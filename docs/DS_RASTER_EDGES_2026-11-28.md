@@ -1,6 +1,6 @@
 # DS raster workload reductions — 2026-11-28
 
-Base: verified walking integration main `5bbeb2bdcfee3f57bafc2d90f440802079fae8e1`. Independent of the pending rubble solver integration PR #87.
+Base: main containing the pre-merge-verified walking integration (post-merge CI pending) `5bbeb2bdcfee3f57bafc2d90f440802079fae8e1`. Independent of the pending rubble solver integration PR #87.
 
 - Horizontal/vertical lines and square-stamped thick lines use one exact clipped rectangle instead of repeated Bresenham point writes. Preserve original 600-point limit, traversal direction, even-width stroke asymmetry, and all non-axis raster code.
 - Partially visible material and wallpaper tiles clip the source rectangle once, then copy only visible rows. Interior tile fast paths and palette data are untouched.

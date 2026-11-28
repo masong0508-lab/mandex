@@ -581,7 +581,7 @@ static inline void clipped_tile(const View *v,const u8 *t,int n,int px,int py){
   const int a=py<0?-py:0,z=py+n>192?192-py:n;
   if(l>=r||a>=z)return;
   for(int j=a;j<z;j++){
-    u8 *d=v->buf+(py+j)*256+px+l;
+    u8 *d=v->buf+(py+j)*256+(px+l);
     opaque_row(d,t+j*n+l,r-l);
   }
 #else
