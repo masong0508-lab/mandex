@@ -31,7 +31,68 @@ static real apex(int held_ticks){
   }
   return miny;
 }
+/* Reference predicates deliberately keep the pre-optimization loops. */
+static int reference_grid(real x,real y){
+  const real xs[3]={x-WHW,x,x+WHW};
+  const real ys[5]={y-WHH,y-R(1.1875),y,y+R(1.1875),y+WHH-R(.0125)};
+  for(int i=0;i<3;i++)for(int j=0;j<5;j++)if(solid_at(&w,xs[i],ys[j]))return 1;
+  return 0;
+}
+static int reference_radial(void){
+  MxMan *m=&w.man;
+  for(int r=4;r<=200;r+=4)for(int a=0;a<16;a++){
+    real an=-R(1.5708)+(a&1?1:-1)*((a+1)/2)*R(0.4);
+    real qx=m->x+rmul(rcos(an),PX(r)),qy=m->y+rmul(rsin(an),PX(r));
+    if(walk_place(&w,qx,qy))return 1;
+  }
+  return 0;
+}
+static void walker_fastpath_regression(void){
+  const int xs[]={-2,0,1,37,MX_COLS-1,MX_COLS,MX_COLS+2};
+  const int ys[]={-3,0,2,29,MX_ROWS-2,MX_ROWS,MX_ROWS+3};
+  for(int pattern=0;pattern<3;pattern++){
+    scene(0);
+    for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
+      if(pattern==1&&(x*13+y*7)%11==0)w.grid[IDX(x,y)]=MX_STEEL;
+      if(pattern==2&&(x+y)%3!=0)w.grid[IDX(x,y)]=MX_SAND;
+    }
+    for(unsigned a=0;a<sizeof xs/sizeof xs[0];a++)
+      for(unsigned b=0;b<sizeof ys/sizeof ys[0];b++)
+        for(int dx=-8;dx<=8;dx++)for(int dy=-8;dy<=8;dy++){
+          real x=RI(xs[a])+rmul(RI(dx),R(.125)),y=RI(ys[b])+rmul(RI(dy),R(.125));
+          CHECK(wblocked(&w,x,y)==reference_grid(x,y),"grid floor, shared columns and world-edge parity");
+        }
+  }
+  for(int scenario=0;scenario<4;scenario++){
+    scene(0);
+    w.man.x=RI(scenario==2?2:60);w.man.y=RI(scenario==2?3:30);
+    if(scenario==1)for(int y=20;y<=40;y++)for(int x=50;x<=70;x++)w.grid[IDX(x,y)]=MX_STEEL;
+    if(scenario==2)for(int y=0;y<=12;y++)for(int x=0;x<=8;x++)w.grid[IDX(x,y)]=MX_STEEL;
+    if(scenario==3)memset(w.grid,MX_STEEL,sizeof w.grid);
+    MxMan start=w.man;
+    int expected=reference_radial();
+    MxMan end=w.man;w.man=start;
+    int actual=walk_radial_escape(&w);
+    CHECK(actual==expected,"cached directions preserve radial success/failure");
+    CHECK(w.man.x==end.x&&w.man.y==end.y&&w.man.walk_safe==end.walk_safe&&
+          w.man.walk_safe_x==end.walk_safe_x&&w.man.walk_safe_y==end.walk_safe_y,
+          "cached directions preserve exact first-clear recovery point");
+    CHECK(actual==(scenario!=3),"clear recovery fixture or deliberately sealed world");
+  }
+  /* Partly off-map punches still affect the same real cells; rubber
+     remains immune. Completely off-map attacks do not mutate the grid. */
+  scene(0);
+  for(int x=0;x<3;x++){w.grid[IDX(x,MX_ROWS-1)]=MX_STEEL;w.hp[IDX(x,MX_ROWS-1)]=RI(150);}
+  w.grid[IDX(1,MX_ROWS-1)]=MX_RUBBER;
+  real d=walk_hit(&w,R(0),RI(MX_ROWS-1),RI(2),RI(2),RI(1),0);
+  CHECK(d==RI(2)&&w.hp[IDX(0,MX_ROWS-1)]==RI(149)&&
+        w.hp[IDX(1,MX_ROWS-1)]==RI(150)&&w.hp[IDX(2,MX_ROWS-1)]==RI(149),
+        "edge-clipped punch retains inclusive hitbox and rubber immunity");
+  CHECK(walk_hit(&w,RI(-20),RI(-20),RI(2),RI(2),RI(1),0)==0,
+        "wholly off-map strike has no stationary damage");
+}
 int main(void){
+  walker_fastpath_regression();
   scene(MX_STEEL);
   real y0=w.man.y;
   tick(0,1,0);
