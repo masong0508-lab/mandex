@@ -142,6 +142,26 @@ void gfx_ell(u8 *b, int cx, int cy, int rx, int ry, u8 c){
 #ifndef MX_DS_OFFSCREEN_LINES
 #define MX_DS_OFFSCREEN_LINES 1
 #endif
+#ifndef MX_DS_AXIS_LINES
+#define MX_DS_AXIS_LINES 1
+#endif
+#if MX_DS_AXIS_LINES
+/* The original raster visits at most 600 points, including its start.
+   Preserve that cap AND its direction even for a long offscreen line. */
+static inline int axis_last(int a,int b){
+  if(b>a&&b-a>599)return a+599;
+  if(b<a&&a-b>599)return a-599;
+  return b;
+}
+static void axis_stroke(u8 *b,int x0,int y0,int x1,int y1,int th,u8 c){
+  x1=axis_last(x0,x1);y1=axis_last(y0,y1);
+  const int x=x0<x1?x0:x1,y=y0<y1?y0:y1;
+  const int dx=x0>x1?x0-x1:x1-x0,dy=y0>y1?y0-y1:y1-y0;
+  /* Overlapping constant-color square stamps form one exact rectangle.
+     No extra pixels, no change to the stroke's asymmetric even widths. */
+  gfx_rect(b,x-th/2,y-th/2,dx+th,dy+th,c);
+}
+#endif
 void gfx_line(u8 *b, int x0, int y0, int x1, int y1, u8 c){
 #if MX_DS_OFFSCREEN_LINES
   /* Bresenham stays within the endpoints' bounding rectangle. Reject
@@ -149,6 +169,9 @@ void gfx_line(u8 *b, int x0, int y0, int x1, int y1, u8 c){
      Visible lines still use exactly the original raster path. */
   if((x0<0 && x1<0) || (x0>=256 && x1>=256) ||
      (y0<0 && y1<0) || (y0>=192 && y1>=192)) return;
+#endif
+#if MX_DS_AXIS_LINES
+  if(x0==x1||y0==y1){axis_stroke(b,x0,y0,x1,y1,1,c);return;}
 #endif
   int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
   int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
@@ -211,6 +234,9 @@ void gfx_tline(u8 *b, int x0, int y0, int x1, int y1, int th, u8 c){
      (x0>=256+left && x1>=256+left) ||
      (y0<-right && y1<-right) ||
      (y0>=192+left && y1>=192+left)) return;
+#endif
+#if MX_DS_AXIS_LINES
+  if(x0==x1||y0==y1){axis_stroke(b,x0,y0,x1,y1,th,c);return;}
 #endif
   int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
   int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy, h = th / 2;
@@ -544,6 +570,24 @@ static inline void opaque_row(u8 *d,const u8 *t,int n){
 /* Direct copies of native 4x4 and overview 2x2 material tiles. The edge
    clipping path is untouched; A/B against the prior row helper with =0. */
 #endif
+#ifndef MX_DS_CLIPPED_TILE_ROWS
+#define MX_DS_CLIPPED_TILE_ROWS 1
+#endif
+/* Called only for partly visible opaque tiles. Clip the source rectangle
+   before copying; no out-of-frame pointers or individual pixel checks. */
+static inline void clipped_tile(const View *v,const u8 *t,int n,int px,int py){
+#if MX_DS_CLIPPED_TILE_ROWS
+  const int l=px<0?-px:0,r=px+n>256?256-px:n;
+  const int a=py<0?-py:0,z=py+n>192?192-py:n;
+  if(l>=r||a>=z)return;
+  for(int j=a;j<z;j++){
+    u8 *d=v->buf+(py+j)*256+(px+l);
+    opaque_row(d,t+j*n+l,r-l);
+  }
+#else
+  for(int j=0;j<n;j++)for(int i=0;i<n;i++)gfx_px(v->buf,px+i,py+j,t[j*n+i]);
+#endif
+}
 void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py){
   int n=v->ppc;
   if(px+n<=0 || py+n<=0 || px>=256 || py>=192)return;
@@ -566,7 +610,7 @@ void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py){
 #endif
     for(int j=0;j<n;j++,d+=256,t+=n)opaque_row(d,t,n);
   }else{
-    for(int j=0;j<n;j++)for(int i=0;i<n;i++)gfx_px(v->buf,px+i,py+j,t[j*n+i]);
+    clipped_tile(v,t,n,px,py);
   }
 }
 
@@ -597,7 +641,7 @@ void gfx_wall(const View *v, int pal, int px, int py){
     for(int j=0;j<n;j++,d+=256,t+=n)opaque_row(d,t,n);
     return;
   }
-  for(int j = 0; j < n; j++) for(int i = 0; i < n; i++) gfx_px(v->buf, px + i, py + j, t[j * n + i]);
+  clipped_tile(v,t,n,px,py);
 }
 
 /* -------------------------------------------------------------------- sprites */
@@ -627,6 +671,9 @@ static inline u8 man_ink(const MsFrame *fr,int sx,int sy,int face,u8 c){
   return (u8)(C_MAN0+c-1);
 }
 #define JM 9                                    /* margin (px) the jiggle may spill outside the frame */
+#ifndef MX_DS_SPRITE_SCAN_CLIP
+#define MX_DS_SPRITE_SCAN_CLIP 1
+#endif
 static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, int rows, const ManJig *jg){
   int w = fr->w, h = rows > 0 && rows < fr->h ? rows : fr->h;
   int dw = w * ppc / 4, dh = h * ppc / 4;
@@ -646,8 +693,18 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
     int lo=x0<0?-x0:0,hi=x0+dw>256?256-x0:dw;
     int ylo=y0<0?-y0:0,yhi=y0+dh>192?192-y0:dh;
     if(lo<hi&&ylo<yhi){
+#if MX_DS_SPRITE_SCAN_CLIP
+      /* Sample exactly floor(i*4/ppc) for each visible pixel, using a
+         quotient/remainder step rather than a division inside the row. */
+      const int first=lo*4/ppc,phase=lo*4%ppc,step=4/ppc,tail=4%ppc;
+#endif
       for(int j=ylo;j<yhi;j++){
+#if MX_DS_SPRITE_SCAN_CLIP
+        const int sy=ppc==4?j:j*4/ppc;
+        const u8 *row=fr->px+sy*w;
+#else
         const u8 *row=fr->px+(j*4/ppc)*w;
+#endif
         u8 *d=b+(y0+j)*256;
         if(ppc==4){
           if(f>0){
@@ -656,11 +713,22 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
             for(int i=lo;i<hi;i++){int sx=w-1-i;u8 c=row[sx];if(c)d[x0+i]=man_ink(fr,sx,j,f,c);}
           }
         }else{
+#if MX_DS_SPRITE_SCAN_CLIP
+          int sx=first,rem=phase;
+          for(int i=lo;i<hi;i++){
+            const int src=f>0?sx:w-1-sx;
+            const u8 c=row[src];
+            if(c)d[x0+i]=man_ink(fr,src,sy,f,c);
+            sx+=step;rem+=tail;
+            if(rem>=ppc){rem-=ppc;sx++;}
+          }
+#else
           for(int i=lo;i<hi;i++){
             int sx=i*4/ppc;
             u8 c=row[f>0?sx:w-1-sx];
             if(c)d[x0+i]=man_ink(fr,f>0?sx:w-1-sx,j*4/ppc,f,c);
           }
+#endif
         }
       }
     }
@@ -697,6 +765,23 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
   int bcx = (f > 0 ? fr->bcx : w - 1 - fr->bcx) * ppc / 4, bcy = fr->bcy * ppc / 4, br = fr->brad * ppc / 4; if(br < 2) br = 2;
   int rcx = (f > 0 ? fr->rcx : w - 1 - fr->rcx) * ppc / 4, rcy = fr->rcy * ppc / 4, rr = fr->rrad * ppc / 4; if(rr < 2) rr = 2;
   int binv = 65536 / (br * br), rinv = 65536 / (rr * rr), b2 = br * br, r2 = rr * rr;
+#if MX_DS_SPRITE_SCAN_CLIP
+  /* Only destination pixels are clipped. Keep the COMPLETE source maps:
+     displacement can pull a visible destination from outside this clip. */
+  const int bx0=x0-m,by0=y0-m;
+  const int left=bx0<0?-bx0:0,right=bx0+nw>256?256-bx0:nw;
+  const int top=by0<0?-by0:0,bottom=by0+nh>192?192-by0:nh;
+  for(int j=top;j<bottom;j++){
+    const int py=by0+j,dyb=j-m-bcy,dyr=j-m-rcy;
+    const int dyb2=dyb*dyb,dyr2=dyr*dyr;
+    u8 *d=&b[py*256];
+    for(int i=left;i<right;i++){
+      const int px=bx0+i,dxb=i-m-bcx,dxr=i-m-rcx;
+      int ox=0,oy=0;
+      int d2=dxb*dxb+dyb2;
+      if(d2 < b2){ int wgt = 256 - ((d2 * binv) >> 8); ox += (jg->bx * wgt) >> 8; oy += (jg->by * wgt) >> 8; }
+      d2=dxr*dxr+dyr2;
+#else
   for(int j = 0; j < nh; j++){
     int py = y0 - m + j;
     if((unsigned)py >= 192u) continue;
@@ -709,6 +794,7 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
       int d2 = dxb * dxb + dyb * dyb;
       if(d2 < b2){ int wgt = 256 - ((d2 * binv) >> 8); ox += (jg->bx * wgt) >> 8; oy += (jg->by * wgt) >> 8; }
       d2 = dxr * dxr + dyr * dyr;
+#endif
       if(d2 < r2){ int wgt = 256 - ((d2 * rinv) >> 8); ox += (jg->rx * wgt) >> 8; oy += (jg->ry * wgt) >> 8; }
       int si = i - ox, sj = j - oy;
       if(si < 0 || sj < 0 || si >= nw || sj >= nh) continue;

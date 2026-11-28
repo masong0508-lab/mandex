@@ -153,6 +153,48 @@ int main(void){
     gfx_tline(have+32,x0,y0,x1,y1,th,105);
     if(check("thick_line",k))return 1;
   }
-  puts("ok: rectangles, ellipses, triangles, dither and thin/thick lines are pixel-identical on 5,880 random/offscreen cases");
+  /* Deliberately exercise the 600-point cap in BOTH directions, even
+     when the first 600 points are completely outside the frame. */
+  const int starts[]={-1000,-620,-599,-20,0,1,191,192,255,256,610,1000};
+  const int centers[]={-8,-1,0,1,95,191,192,255,256,263};
+  unsigned axis_cases=0;
+  for(int axis=0;axis<2;axis++)for(unsigned a=0;a<sizeof starts/sizeof starts[0];a++)
+    for(unsigned b=0;b<sizeof starts/sizeof starts[0];b++)
+      for(unsigned k=0;k<sizeof centers/sizeof centers[0];k++){
+        int x0=axis?centers[k]:starts[a],y0=axis?starts[a]:centers[k];
+        int x1=axis?centers[k]:starts[b],y1=axis?starts[b]:centers[k];
+        reset();ref_line(want+32,x0,y0,x1,y1,17);gfx_line(have+32,x0,y0,x1,y1,17);
+        if(check("axis_line",(int)axis_cases++))return 1;
+        for(int th=2;th<=5;th++){
+          reset();ref_tline(want+32,x0,y0,x1,y1,th,31);gfx_tline(have+32,x0,y0,x1,y1,th,31);
+          if(check("axis_thick_line",(int)axis_cases++))return 1;
+        }
+      }
+  /* Sample each opaque tile from its fully visible blit, then compare the
+     clipped call against the same source pixels through the old gfx_px.
+     Test partial and completely invisible positions, all three zooms,
+     both material and paper layers, plus framebuffer guard bytes. */
+  gfx_init();
+  unsigned tile_cases=0;
+  for(int n=2;n<=4;n++){
+    const int xx[]={-5,-4,-3,-2,-1,0,1,252,253,254,255,256,257};
+    const int yy[]={-5,-4,-3,-2,-1,0,1,188,189,190,191,192,193};
+    for(int layer=0;layer<2;layer++)for(int material=1;material<MX_NMAT;material++){
+      u8 src[16];
+      View sample={have+32,n,0,0};
+      reset();
+      if(layer)gfx_wall(&sample,material,32,32);
+      else gfx_tile(&sample,material,material%3,material&1,32,32);
+      for(int j=0;j<n;j++)for(int i=0;i<n;i++)src[j*n+i]=have[32+(32+j)*W+32+i];
+      for(unsigned x=0;x<sizeof xx/sizeof xx[0];x++)for(unsigned y=0;y<sizeof yy/sizeof yy[0];y++){
+        reset();
+        for(int j=0;j<n;j++)for(int i=0;i<n;i++)gfx_px(want+32,xx[x]+i,yy[y]+j,src[j*n+i]);
+        if(layer)gfx_wall(&sample,material,xx[x],yy[y]);
+        else gfx_tile(&sample,material,material%3,material&1,xx[x],yy[y]);
+        if(check("clipped_tile",(int)tile_cases++))return 1;
+      }
+    }
+  }
+  printf("ok: primitive pixels and guards unchanged; %u axis strokes and %u edge tiles compared\n",axis_cases,tile_cases);
   return 0;
 }

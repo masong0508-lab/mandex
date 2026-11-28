@@ -407,6 +407,13 @@ for rot in before after; do
 done
 cmp rot_sprite_before.txt rot_sprite_after.txt
 cat rot_sprite_after.txt
+echo "--- DS unrotated sprite scan parity: both atlases, scaled/cropped/deformed and clipped ---"
+for mode in 0 1; do
+  gcc -std=gnu99 -O2 -DMX_FIXED -DMX_DS_SPRITE_SCAN_CLIP=$mode -Istubs -I../core -I../art -I../ds/source unrotated_sprite_parity_test.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o ds_sprite_scan_$mode
+  ./ds_sprite_scan_$mode > ds_sprite_scan_$mode.txt
+done
+cmp ds_sprite_scan_0.txt ds_sprite_scan_1.txt
+cat ds_sprite_scan_1.txt
 echo "--- DS sprite contour silhouette parity, original/Wolfman, 2D/rotated ---"
 for mode in 0 1; do
   gcc -std=gnu99 -O2 -DMX_FIXED -DMX_DS_MAN_VOLUME=$mode -Istubs -I../core -I../art -I../ds/source ds_sprite_volume_test.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o ds_volume_$mode
