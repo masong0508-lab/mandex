@@ -49,7 +49,7 @@ console.log('TRIAL_PACK_PASS levels='+levels.length+' raw_cells=7610400 commands
 const walkingSource=html.slice(html.indexOf('function wBlocked('),html.indexOf('function enterWalk()'));
 let entrances=0,bridges=0,transit=0;
 for(const l of levels.slice(540)){
- const grid=Uint8Array.from(l.rows.join(''),Number),env={WHW:7,WHH:19,V:8,COLS:120,ROWS:60,WW:960,RC:4,chunks:[],tubes:[],time:0,shake:0,clamp:(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),ring(){},popText(){},SFX:{whoosh(){}},solidAt(x,y){const gx=Math.floor(x/8),gy=Math.floor(y/8);return y>=480||(gx>=0&&gx<120&&gy>=0&&gy<60&&grid[gy*120+gx]!==0)}};
+ const grid=Uint8Array.from(l.rows.join(''),Number),env={grid,WHW:7,WHH:19,V:8,COLS:120,ROWS:60,WW:960,RC:4,chunks:[],tubes:[],time:0,shake:0,clamp:(v,lo,hi)=>Math.max(lo,Math.min(hi,v)),ring(){},popText(){},SFX:{whoosh(){}},solidAt(x,y){const gx=Math.floor(x/8),gy=Math.floor(y/8);return y>=480||(gx>=0&&gx<120&&gy>=0&&gy<60&&grid[gy*120+gx]!==0)}};
  const clear=new Function('e','with(e){'+walkingSource+String.fromCharCode(10)+'return walkClear;}')(env);
  for(const [x,y,w,h] of l.entries||[]){for(let px=x*8-4;px<=(x+w)*8+4;px+=2)assert(clear(px,(y+h)*8-19.25),'blocked door '+l.id);entrances++}
  for(const [a,y,b] of l.bridges||[]){for(let px=a*8;px<=(b+2)*8;px+=2)assert(clear(px,y*8-19.25),'blocked bridge '+l.id);bridges++}
