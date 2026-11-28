@@ -1022,13 +1022,41 @@ static void impact_damage(MxWorld *w, MxChunk *ch, MxCell *a, int ci, int cj, re
   if(sh > w->shake) w->shake = sh;
 }
 
-static MX_HOT void resolve_static(MxWorld *w, MxChunk *ch, MxCell *a, real nx, real ny, real pen, int ci, int cj){
+/* Contact-only arithmetic: the fixed-point divider need not execute
+   for a zero numerator (including axis-aligned wall impulses).
+   Keep float signed-zero behavior and preserve every nonzero division. */
+#ifdef MX_CONTACT_COST_PROFILE
+static unsigned contact_divisions;
+#endif
+static inline real contact_div(real n,real d){
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_CONTACT_COST)
+  if(!n)return 0;
+#endif
+#ifdef MX_CONTACT_COST_PROFILE
+  contact_divisions++;
+#endif
+  return rdiv(n,d);
+}
+/* Mass is constant during step_chunks: damage marks dead voxels, and
+   clean_chunks recomputes mass only after the solver. Cache the EXACT
+   rounded reciprocal used in denominators, never replace division of
+   impulse numerators by multiplication (that changes fixed rounding). */
+static inline real contact_inv_mass(const MxChunk *ch,real *value,uint8_t *ready){
+#ifdef MX_REFERENCE_CONTACT_COST
+  (void)value;(void)ready;
+  return contact_div(RI(1),ch->m);
+#else
+  if(!*ready){*value=contact_div(RI(1),ch->m);*ready=1;}
+  return *value;
+#endif
+}
+static MX_HOT void resolve_static(MxWorld *w, MxChunk *ch, MxCell *a, real nx, real ny, real pen, int ci, int cj,real *inv_mass,uint8_t *mass_ready){
   real rx = a->wx - ch->x, ry = a->wy - ch->y;
   real vpx = ch->vx - rmul(ch->w, ry), vpy = ch->vy + rmul(ch->w, rx);
   real vn = rmul(vpx, nx) + rmul(vpy, ny);
   if(vn < 0){
     real rn = rmul(rx, ny) - rmul(ry, nx);
-    real den = rdiv(RI(1), ch->m) + rdiv(rmul(rn, rn), ch->I);
+    real den = contact_inv_mass(ch,inv_mass,mass_ready) + contact_div(rmul(rn, rn), ch->I);
     if(a->m==MX_TNT){
       real force=-vn;
       if(INB(ci,cj) &&
@@ -1038,18 +1066,18 @@ static MX_HOT void resolve_static(MxWorld *w, MxChunk *ch, MxCell *a, real nx, r
     }
     const MatProp *mp = &MATS[a->m];
     real e = (-vn > (a->m == MX_RUBBER ? R(3) : R(16.25))) ? mp->rest : 0;
-    real j = rdiv(rmul(-vn, RI(1) + e), den);
-    ch->vx += rdiv(rmul(j, nx), ch->m); ch->vy += rdiv(rmul(j, ny), ch->m); ch->w += rdiv(rmul(rn, j), ch->I);
+    real j = contact_div(rmul(-vn, RI(1) + e), den);
+    ch->vx += contact_div(rmul(j, nx), ch->m); ch->vy += contact_div(rmul(j, ny), ch->m); ch->w += contact_div(rmul(rn, j), ch->I);
     real tx = -ny, ty = nx;
     real vt = rmul(ch->vx - rmul(ch->w, ry), tx) + rmul(ch->vy + rmul(ch->w, rx), ty);
     real rt = rmul(rx, ty) - rmul(ry, tx);
-    real jt = rdiv(-vt, rdiv(RI(1), ch->m) + rdiv(rmul(rt, rt), ch->I));
+    real jt = contact_div(-vt, contact_inv_mass(ch,inv_mass,mass_ready) + contact_div(rmul(rt, rt), ch->I));
     real mx_ = rmul(mp->fric, j);
     jt = rclamp(jt, -mx_, mx_);
-    ch->vx += rdiv(rmul(jt, tx), ch->m); ch->vy += rdiv(rmul(jt, ty), ch->m); ch->w += rdiv(rmul(rt, jt), ch->I);
+    ch->vx += contact_div(rmul(jt, tx), ch->m); ch->vy += contact_div(rmul(jt, ty), ch->m); ch->w += contact_div(rmul(rt, jt), ch->I);
     if(-vn > (a->m == MX_GLASS ? R(9) : R(21.25))) impact_damage(w, ch, a, ci, cj, -vn);
     if(-vn > R(7)){                                          /* the thing that got hit wobbles */
-      real kf = rclamp(rdiv(ch->m, RI(200)), R(0.03), R(0.4));
+      real kf = rclamp(contact_div(ch->m, RI(200)), R(0.03), R(0.4));
       wob_kick(w, ci, cj, 2, rmul(nx, rmul(vn, kf)), rmul(ny, rmul(vn, kf)));
     }
   }
@@ -1060,6 +1088,10 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
   int bodies=0;
   for(int c=0;c<MX_MAX_CHUNKS;c++)if(w->chunks[c].active&&++bodies==2)break;
   if(!bodies)return;
+  /* Per-substep, bounded scratch: 80 bytes at the 16-body DS limit.
+     Reinitialized every call so compaction/settling cannot stale it. */
+  real inv_mass[MX_MAX_CHUNKS];
+  uint8_t mass_ready[MX_MAX_CHUNKS]={0};
 #ifdef MX_REFERENCE_CHUNK_HASH
   const int pair_contacts=1;
 #else
@@ -1133,7 +1165,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
           else { nx = 0; ny = RI(1); pen = b + RC; }
         }
         if(pen > RI(4)) pen = RI(4);
-        resolve_static(w, ch, a, nx, ny, pen, k, j);
+        resolve_static(w,ch,a,nx,ny,pen,k,j,&inv_mass[c],&mass_ready[c]);
       }
       if(a->dead||!pair_contacts)continue;
       /* chunk vs chunk: circle-circle through the spatial buckets */
@@ -1160,14 +1192,14 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
             real rna = rmul(rax, ny) - rmul(ray, nx), rnb = rmul(rbx, ny) - rmul(rby, nx);
             real den, jj;
             if(och->rest){                       /* a sleeper is immovable for a gentle touch (hard ones woke it already) */
-              den = rdiv(RI(1), ch->m) + rdiv(rmul(rna, rna), ch->I);
-              jj = rdiv(rmul(-vn, R(1.1)), den);
-              ch->vx += rdiv(rmul(jj, nx), ch->m); ch->vy += rdiv(rmul(jj, ny), ch->m); ch->w += rdiv(rmul(rna, jj), ch->I);
+              den = contact_inv_mass(ch,&inv_mass[c],&mass_ready[c]) + contact_div(rmul(rna, rna), ch->I);
+              jj = contact_div(rmul(-vn, R(1.1)), den);
+              ch->vx += contact_div(rmul(jj, nx), ch->m); ch->vy += contact_div(rmul(jj, ny), ch->m); ch->w += contact_div(rmul(rna, jj), ch->I);
             } else {
-              den = rdiv(RI(1), ch->m) + rdiv(RI(1), och->m) + rdiv(rmul(rna, rna), ch->I) + rdiv(rmul(rnb, rnb), och->I);
-              jj = rdiv(rmul(-vn, R(1.1)), den);
-              ch->vx += rdiv(rmul(jj, nx), ch->m); ch->vy += rdiv(rmul(jj, ny), ch->m); ch->w += rdiv(rmul(rna, jj), ch->I);
-              och->vx -= rdiv(rmul(jj, nx), och->m); och->vy -= rdiv(rmul(jj, ny), och->m); och->w -= rdiv(rmul(rnb, jj), och->I);
+              den = contact_inv_mass(ch,&inv_mass[c],&mass_ready[c]) + contact_inv_mass(och,&inv_mass[oc],&mass_ready[oc]) + contact_div(rmul(rna, rna), ch->I) + contact_div(rmul(rnb, rnb), och->I);
+              jj = contact_div(rmul(-vn, R(1.1)), den);
+              ch->vx += contact_div(rmul(jj, nx), ch->m); ch->vy += contact_div(rmul(jj, ny), ch->m); ch->w += contact_div(rmul(rna, jj), ch->I);
+              och->vx -= contact_div(rmul(jj, nx), och->m); och->vy -= contact_div(rmul(jj, ny), och->m); och->w -= contact_div(rmul(rnb, jj), och->I);
             }
             if(-vn>R(20)){
               if(a->m==MX_TNT){
@@ -1187,10 +1219,18 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
               if(o->h<=0){if(o->m==MX_TNT)destroy_moving_tnt(w,o);else o->dead=1;}
             }
           }
+#ifdef MX_REFERENCE_CONTACT_COST
           real tm = ch->m + och->m;
-          real fa = rmul(R(0.5), rmul(pen, rdiv(och->m, tm))), fb = rmul(R(0.5), rmul(pen, rdiv(ch->m, tm)));
+          real fa = rmul(R(0.5), rmul(pen, contact_div(och->m, tm))), fb = rmul(R(0.5), rmul(pen, contact_div(ch->m, tm)));
+#endif
           if(och->rest){ real full = rmul(R(0.5), pen); ch->cx += rmul(nx, full); ch->cy += rmul(ny, full); ch->cn++; }
           else {
+#ifndef MX_REFERENCE_CONTACT_COST
+            /* A sleeping body uses the full correction, so neither mass
+               ratio is needed. Preserve the moving-pair evaluation order. */
+            real tm=ch->m+och->m;
+            real fa=rmul(R(0.5),rmul(pen,contact_div(och->m,tm))),fb=rmul(R(0.5),rmul(pen,contact_div(ch->m,tm)));
+#endif
             ch->cx += rmul(nx, fa); ch->cy += rmul(ny, fa); ch->cn++;
             och->cx -= rmul(nx, fb); och->cy -= rmul(ny, fb); och->cn++;
           }

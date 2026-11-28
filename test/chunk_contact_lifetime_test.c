@@ -5,6 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#define MX_CONTACT_COST_PROFILE
 #include "../core/mx.c"
 
 static MxWorld w;
@@ -100,7 +101,48 @@ static unsigned solo_trace(void){
   return hash;
 }
 
+/* Exact whole-world differential trace, including a thick mixed rubble
+ * pile, sleeping contacts, material damage, and end-of-frame compaction.
+ * Instrument only the actual contact divisions, not wall-clock timing. */
+static unsigned contact_cost_trace(void){
+  unsigned hash=2166136261u;
+  contact_divisions=0;
+  for(int variant=0;variant<3;variant++){
+    scene();w.collapse=1;
+    for(int x=14;x<=33;x++)wall(x,25);
+    for(int y=17;y<=24;y++)wall(33,y);
+    for(int i=0;i<8;i++){
+      const real x=R(20.25)+rmul(RI(i%4),R(1.55));
+      const real y=R(21.0)+rmul(RI(i/4),R(1.55));
+      const int material=(i%3==0)?MX_STEEL:(i%3==1)?MX_WOOD:MX_GLASS;
+      MxChunk *ch=body(i,x,y,material,RI(150),variant!=0&&i>=4);
+      ch->count=4;ch->rad=RI(2);
+      for(int k=0;k<4;k++){
+        MxCell *v=&ch->cells[k];
+        v->lx=(k&1)?R(.45):R(-.45);v->ly=(k&2)?R(.45):R(-.45);
+        v->wx=x+v->lx;v->wy=y+v->ly;v->m=(uint8_t)material;
+        v->h=RI(150);v->edge=1;
+      }
+      recompute(ch);
+      if(!ch->rest){ch->vx=R(3)*(i%3-1);ch->vy=RI(8+variant*3);}
+    }
+    for(int n=0;n<160;n++){
+      step_chunks(&w,R(1.0/240.0));
+      if((n&3)==3)clean_chunks(&w,R(1.0/60.0));
+      const unsigned char *p=(const unsigned char *)&w;
+      for(size_t i=0;i<sizeof w;i++){hash^=p[i];hash*=16777619u;}
+      w.nev=0;
+    }
+  }
+  CHECK(contact_divisions>0,"dense cost fixture must exercise real contact divisions");
+  return hash;
+}
 int main(void){
+  if(getenv("MX_CONTACT_COST_TRACE")){
+    unsigned h=contact_cost_trace();
+    printf("CONTACT_COST divisions=%u hash=%08x\n",contact_divisions,h);
+    return failures!=0;
+  }
   if(getenv("MX_SOLO_HASH_TRACE")){
     printf("CHUNK_SOLO_TRACE %08x\n",solo_trace());return failures!=0;
   }
