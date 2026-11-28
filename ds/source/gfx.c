@@ -142,6 +142,26 @@ void gfx_ell(u8 *b, int cx, int cy, int rx, int ry, u8 c){
 #ifndef MX_DS_OFFSCREEN_LINES
 #define MX_DS_OFFSCREEN_LINES 1
 #endif
+#ifndef MX_DS_AXIS_LINES
+#define MX_DS_AXIS_LINES 1
+#endif
+#if MX_DS_AXIS_LINES
+/* The original raster visits at most 600 points, including its start.
+   Preserve that cap AND its direction even for a long offscreen line. */
+static inline int axis_last(int a,int b){
+  if(b>a&&b-a>599)return a+599;
+  if(b<a&&a-b>599)return a-599;
+  return b;
+}
+static void axis_stroke(u8 *b,int x0,int y0,int x1,int y1,int th,u8 c){
+  x1=axis_last(x0,x1);y1=axis_last(y0,y1);
+  const int x=x0<x1?x0:x1,y=y0<y1?y0:y1;
+  const int dx=x0>x1?x0-x1:x1-x0,dy=y0>y1?y0-y1:y1-y0;
+  /* Overlapping constant-color square stamps form one exact rectangle.
+     No extra pixels, no change to the stroke's asymmetric even widths. */
+  gfx_rect(b,x-th/2,y-th/2,dx+th,dy+th,c);
+}
+#endif
 void gfx_line(u8 *b, int x0, int y0, int x1, int y1, u8 c){
 #if MX_DS_OFFSCREEN_LINES
   /* Bresenham stays within the endpoints' bounding rectangle. Reject
@@ -149,6 +169,9 @@ void gfx_line(u8 *b, int x0, int y0, int x1, int y1, u8 c){
      Visible lines still use exactly the original raster path. */
   if((x0<0 && x1<0) || (x0>=256 && x1>=256) ||
      (y0<0 && y1<0) || (y0>=192 && y1>=192)) return;
+#endif
+#if MX_DS_AXIS_LINES
+  if(x0==x1||y0==y1){axis_stroke(b,x0,y0,x1,y1,1,c);return;}
 #endif
   int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
   int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
@@ -211,6 +234,9 @@ void gfx_tline(u8 *b, int x0, int y0, int x1, int y1, int th, u8 c){
      (x0>=256+left && x1>=256+left) ||
      (y0<-right && y1<-right) ||
      (y0>=192+left && y1>=192+left)) return;
+#endif
+#if MX_DS_AXIS_LINES
+  if(x0==x1||y0==y1){axis_stroke(b,x0,y0,x1,y1,th,c);return;}
 #endif
   int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
   int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy, h = th / 2;
@@ -544,6 +570,24 @@ static inline void opaque_row(u8 *d,const u8 *t,int n){
 /* Direct copies of native 4x4 and overview 2x2 material tiles. The edge
    clipping path is untouched; A/B against the prior row helper with =0. */
 #endif
+#ifndef MX_DS_CLIPPED_TILE_ROWS
+#define MX_DS_CLIPPED_TILE_ROWS 1
+#endif
+/* Called only for partly visible opaque tiles. Clip the source rectangle
+   before copying; no out-of-frame pointers or individual pixel checks. */
+static inline void clipped_tile(const View *v,const u8 *t,int n,int px,int py){
+#if MX_DS_CLIPPED_TILE_ROWS
+  const int l=px<0?-px:0,r=px+n>256?256-px:n;
+  const int a=py<0?-py:0,z=py+n>192?192-py:n;
+  if(l>=r||a>=z)return;
+  for(int j=a;j<z;j++){
+    u8 *d=v->buf+(py+j)*256+px+l;
+    opaque_row(d,t+j*n+l,r-l);
+  }
+#else
+  for(int j=0;j<n;j++)for(int i=0;i<n;i++)gfx_px(v->buf,px+i,py+j,t[j*n+i]);
+#endif
+}
 void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py){
   int n=v->ppc;
   if(px+n<=0 || py+n<=0 || px>=256 || py>=192)return;
@@ -566,7 +610,7 @@ void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py){
 #endif
     for(int j=0;j<n;j++,d+=256,t+=n)opaque_row(d,t,n);
   }else{
-    for(int j=0;j<n;j++)for(int i=0;i<n;i++)gfx_px(v->buf,px+i,py+j,t[j*n+i]);
+    clipped_tile(v,t,n,px,py);
   }
 }
 
@@ -597,7 +641,7 @@ void gfx_wall(const View *v, int pal, int px, int py){
     for(int j=0;j<n;j++,d+=256,t+=n)opaque_row(d,t,n);
     return;
   }
-  for(int j = 0; j < n; j++) for(int i = 0; i < n; i++) gfx_px(v->buf, px + i, py + j, t[j * n + i]);
+  clipped_tile(v,t,n,px,py);
 }
 
 /* -------------------------------------------------------------------- sprites */
