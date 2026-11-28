@@ -227,6 +227,15 @@ for mode in float fixed; do
   gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_CHUNK_HASH -DMX_REFERENCE_STATIC_CONTACTS -I../core chunk_contact_lifetime_test.c -lm -o chunk_contact_reference_$mode
   reference=$(./chunk_contact_reference_$mode); echo "$reference"
   test "${normal##*live_trace=}" = "${reference##*live_trace=}"
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_CONTACT_COST -I../core chunk_contact_lifetime_test.c -lm -o chunk_contact_cost_reference_$mode
+  before=$(MX_CONTACT_COST_TRACE=1 ./chunk_contact_cost_reference_$mode)
+  after=$(MX_CONTACT_COST_TRACE=1 ./chunk_contact_lifetime_$mode)
+  echo "$mode reference $before"
+  echo "$mode optimized $after"
+  test "${before##*hash=}" = "${after##*hash=}"
+  before_div=${before#*divisions=};before_div=${before_div%% *}
+  after_div=${after#*divisions=};after_div=${after_div%% *}
+  test "$after_div" -lt "$before_div"
 done
 if command -v node >/dev/null 2>&1;then node browser_dead_rubble_test.js;fi
 echo "--- BANK SHOT trick bonus: true rubber rebound, direct eviction only, 2s expiry (fixed/float) ---"
