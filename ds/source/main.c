@@ -1394,24 +1394,21 @@ static void draw_hats(u8 *b, int x, int y){
 }
 static int demolished_pct(void){ return gfx_clamp(100 - mx_cells_left(&world) * 100 / (cells0 ? cells0 : 1), 0, 100); }
 
-/* One projected locator on the top camera, ONLY for the final landlord
-   when the actor has left the usable view. Top 64px contain objective/header
-   labels; bottom 12px are kept clear of camera and gameplay affordances. */
+/* One projected locator for the last landlord or required summit,
+   only outside the usable view. Retain the existing HUD-safe insets. */
 static void draw_objective_edge(const View *v){
   if(world.state!=MX_PLAY)return;
   MxObjective obj=mx_objective_snapshot(&world);
-  if(obj.phase!=MX_OBJ_LAST||obj.target_index<0)return;
-  const MxTarget *t=&world.targets[obj.target_index];
-  real ox,oy;mx_target_offset(&world,t,&ox,&oy);
-  MxObjectiveEdge edge=mx_objective_edge(vx(v,t->x+ox),vy(v,t->y+oy),
-                                         256,192,64,12);
+  real x,y;
+  if(!mx_objective_locator(&world,&obj,&x,&y))return;
+  if(obj.phase==MX_OBJ_LAST){real ox,oy;mx_target_offset(&world,&world.targets[obj.target_index],&ox,&oy);x+=ox;y+=oy;}
+  MxObjectiveEdge edge=mx_objective_edge(vx(v,x),vy(v,y),256,192,64,12);
   if(!edge.dir)return;
-  const char *label=edge.dir==MX_EDGE_LEFT?"< LAST":
-                    edge.dir==MX_EDGE_RIGHT?"LAST >":
-                    edge.dir==MX_EDGE_UP?"LAST UP":"LAST DN";
+  const char *label=mx_objective_hint(obj.phase,edge.dir,1);
+  const u8 color=obj.phase==MX_OBJ_SUMMIT?C_GOLD:C_PINK;
   gfx_rect(v->buf,edge.x-21,edge.y-8,42,13,C_UIBG);
-  gfx_rect(v->buf,edge.x-21,edge.y-8,42,1,C_PINK);
-  gfx_text_c(v->buf,edge.x,edge.y-5,label,C_PINK,C_BLACK,1);
+  gfx_rect(v->buf,edge.x-21,edge.y-8,42,1,color);
+  gfx_text_c(v->buf,edge.x,edge.y-5,label,color,C_BLACK,1);
 }
 static void top_hud(u8 *b){
   const char *nm = mx_stage_name(&world);

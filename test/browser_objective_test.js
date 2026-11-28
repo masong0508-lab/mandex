@@ -48,8 +48,33 @@ assert(web.includes('drawHUD();drawObjectiveEdge();drawToasts(frameDt)'),
   'draw the cue in screen coordinates above the action but below toasts');
 assert(web.includes('const top=W<700?138:76;'),
   'reserve portrait combo/mission HUD and desktop top bar');
-assert(web.includes('if(o.phase!==\'last\'||!o.target)return;'),
-  'avoid cues before the last landlord and after a cleared level');
+assert(web.includes('if(o.phase!==\'last\'||!o.target)return null;'),
+  'non-navigation objective phases produce no locator');
+const drawStart=web.indexOf('function drawObjectiveEdge()');
+const drawEnd=web.indexOf('// Shared UX semantics',drawStart);
+assert(drawStart>=0&&drawEnd>drawStart,'actual edge renderer exists');
+const paintCue=new Function('targets','men','state','man','required','CAM','W','H',`
+  const V=8,drawn=[],summitNeeded=()=>required,targetOffset=t=>[t.ox||0,t.oy||0];
+  const ctx={fillRect(x,y,w,h){drawn.push(['rect',x,y,w,h,this.fillStyle])}};
+  const txt=(...v)=>drawn.push(['text',...v]);
+  ${impl}
+  ${web.slice(drawStart,drawEnd)}
+  const o=objectiveSnapshot(),p=objectiveLocator(o);
+  drawObjectiveEdge();
+  return {phase:o.phase,point:p&&{...p},drawn};
+`);
+const walk={mode:'walk',x:100,y:300};
+const peak=paintCue([],1,'play',walk,true,{on:true,x:0,y:0,z:1},540,960);
+assert.strictEqual(peak.phase,'summit');assert.deepStrictEqual(peak.point,{x:840,y:72});
+assert(peak.drawn.some(x=>x[0]==='text'&&x[1]==='PEAK >'&&x[5]==='#ffe090'),'offscreen peak is distinct from landlord cue');
+const visiblePeak=paintCue([],1,'play',walk,true,{on:true,x:500,y:-100,z:1},540,960);
+assert.strictEqual(visiblePeak.drawn.length,0,'visible summit flag needs no duplicate cue');
+for(const args of [[[],1,'play',walk,false],[[],0,'play',{mode:'none',x:-999},true],[[],1,'win',walk,true]]){
+  assert.strictEqual(paintCue(...args,{on:false},540,960).drawn.length,0,'no stale summit cue');
+}
+const last=paintCue([{alive:true,x:800,y:300,ox:2,oy:-4}],1,'play',walk,true,{on:false},540,960);
+assert.strictEqual(last.phase,'last');assert.deepStrictEqual(last.point,{x:802,y:296});
+assert(last.drawn.some(x=>x[0]==='text'&&x[1]==='LAST >'),'landlord objective retains priority and wobble offset');
 assert(web.includes('const objective=objectiveSnapshot(),lb=objective.remaining;'),
   'production browser HUD uses objective helper, not old disconnected target counts');
 assert(web.includes("const oy=P?66:38;"),'objective strip is positioned for portrait and landscape');

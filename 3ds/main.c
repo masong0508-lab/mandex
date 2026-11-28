@@ -1449,27 +1449,27 @@ static void draw_hud(const View *camera){
     snprintf(b,sizeof b,"TNT FUSE x%d%s",world.tnt_live,urgent?" !":"");
     text(&top,256,55,b,1,urgent?RGB(255,129,94):RGB(255,211,137));
   }
-  /* Project the sole remaining landlord through this eye's camera. Only
-     display a cue outside the playable view, never over a visible actor.
-     50px top and 30px bottom preserve objective and control strips. */
+  /* Project the active navigation goal through its actual depth plane.
+     Last landlord uses the actor plane; the summit flag uses the wall plane.
+     Keep the existing HUD-safe playfield insets. */
   if(world.state==MX_PLAY){
     MxObjective obj=mx_objective_snapshot(&world);
-    if(obj.phase==MX_OBJ_LAST && obj.target_index>=0){
-      const MxTarget *t=&world.targets[obj.target_index];
-      real ox,oy;mx_target_offset(&world,t,&ox,&oy);
+    real x,y;
+    if(mx_objective_locator(&world,&obj,&x,&y)){
       View actor=*camera;
-      actor.ox-= (int)lroundf(g_sgn*3.0f*g_sl*0.5f);
+      if(obj.phase==MX_OBJ_LAST){
+        real ox,oy;mx_target_offset(&world,&world.targets[obj.target_index],&ox,&oy);x+=ox;y+=oy;
+        actor.ox-=(int)lroundf(g_sgn*3.0f*g_sl*0.5f);
+      }
       MxObjectiveEdge edge=mx_objective_edge(
-        VX(&actor,RTOF(t->x+ox)),VY(&actor,RTOF(t->y+oy)),
-        400,240,54,30);
+        VX(&actor,RTOF(x)),VY(&actor,RTOF(y)),400,240,54,30);
       if(edge.dir){
-        const char *word=edge.dir==MX_EDGE_LEFT?"< LAST":
-                         edge.dir==MX_EDGE_RIGHT?"LAST >":
-                         edge.dir==MX_EDGE_UP?"LAST UP":"LAST DOWN";
+        const char *word=mx_objective_hint(obj.phase,edge.dir,0);
+        const u32 color=obj.phase==MX_OBJ_SUMMIT?RGB(255,210,63):RGB(255,126,176);
         int cx=edge.x<30?30:edge.x>370?370:edge.x;
         rect(&top,cx-29,edge.y-9,58,18,RGB(18,24,42));
-        rect(&top,cx-29,edge.y-9,58,2,RGB(255,126,176));
-        textc(&top,cx,edge.y-4,word,1,RGB(255,126,176));
+        rect(&top,cx-29,edge.y-9,58,2,color);
+        textc(&top,cx,edge.y-4,word,1,color);
       }
     }
   }
