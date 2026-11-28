@@ -671,6 +671,9 @@ static inline u8 man_ink(const MsFrame *fr,int sx,int sy,int face,u8 c){
   return (u8)(C_MAN0+c-1);
 }
 #define JM 9                                    /* margin (px) the jiggle may spill outside the frame */
+#ifndef MX_DS_SPRITE_SCAN_CLIP
+#define MX_DS_SPRITE_SCAN_CLIP 1
+#endif
 static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, int rows, const ManJig *jg){
   int w = fr->w, h = rows > 0 && rows < fr->h ? rows : fr->h;
   int dw = w * ppc / 4, dh = h * ppc / 4;
@@ -690,8 +693,18 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
     int lo=x0<0?-x0:0,hi=x0+dw>256?256-x0:dw;
     int ylo=y0<0?-y0:0,yhi=y0+dh>192?192-y0:dh;
     if(lo<hi&&ylo<yhi){
+#if MX_DS_SPRITE_SCAN_CLIP
+      /* Sample exactly floor(i*4/ppc) for each visible pixel, using a
+         quotient/remainder step rather than a division inside the row. */
+      const int first=lo*4/ppc,phase=lo*4%ppc,step=4/ppc,tail=4%ppc;
+#endif
       for(int j=ylo;j<yhi;j++){
+#if MX_DS_SPRITE_SCAN_CLIP
+        const int sy=ppc==4?j:j*4/ppc;
+        const u8 *row=fr->px+sy*w;
+#else
         const u8 *row=fr->px+(j*4/ppc)*w;
+#endif
         u8 *d=b+(y0+j)*256;
         if(ppc==4){
           if(f>0){
@@ -700,11 +713,22 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
             for(int i=lo;i<hi;i++){int sx=w-1-i;u8 c=row[sx];if(c)d[x0+i]=man_ink(fr,sx,j,f,c);}
           }
         }else{
+#if MX_DS_SPRITE_SCAN_CLIP
+          int sx=first,rem=phase;
+          for(int i=lo;i<hi;i++){
+            const int src=f>0?sx:w-1-sx;
+            const u8 c=row[src];
+            if(c)d[x0+i]=man_ink(fr,src,sy,f,c);
+            sx+=step;rem+=tail;
+            if(rem>=ppc){rem-=ppc;sx++;}
+          }
+#else
           for(int i=lo;i<hi;i++){
             int sx=i*4/ppc;
             u8 c=row[f>0?sx:w-1-sx];
             if(c)d[x0+i]=man_ink(fr,f>0?sx:w-1-sx,j*4/ppc,f,c);
           }
+#endif
         }
       }
     }
@@ -741,6 +765,23 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
   int bcx = (f > 0 ? fr->bcx : w - 1 - fr->bcx) * ppc / 4, bcy = fr->bcy * ppc / 4, br = fr->brad * ppc / 4; if(br < 2) br = 2;
   int rcx = (f > 0 ? fr->rcx : w - 1 - fr->rcx) * ppc / 4, rcy = fr->rcy * ppc / 4, rr = fr->rrad * ppc / 4; if(rr < 2) rr = 2;
   int binv = 65536 / (br * br), rinv = 65536 / (rr * rr), b2 = br * br, r2 = rr * rr;
+#if MX_DS_SPRITE_SCAN_CLIP
+  /* Only destination pixels are clipped. Keep the COMPLETE source maps:
+     displacement can pull a visible destination from outside this clip. */
+  const int bx0=x0-m,by0=y0-m;
+  const int left=bx0<0?-bx0:0,right=bx0+nw>256?256-bx0:nw;
+  const int top=by0<0?-by0:0,bottom=by0+nh>192?192-by0:nh;
+  for(int j=top;j<bottom;j++){
+    const int py=by0+j,dyb=j-m-bcy,dyr=j-m-rcy;
+    const int dyb2=dyb*dyb,dyr2=dyr*dyr;
+    u8 *d=&b[py*256];
+    for(int i=left;i<right;i++){
+      const int px=bx0+i,dxb=i-m-bcx,dxr=i-m-rcx;
+      int ox=0,oy=0;
+      int d2=dxb*dxb+dyb2;
+      if(d2 < b2){ int wgt = 256 - ((d2 * binv) >> 8); ox += (jg->bx * wgt) >> 8; oy += (jg->by * wgt) >> 8; }
+      d2=dxr*dxr+dyr2;
+#else
   for(int j = 0; j < nh; j++){
     int py = y0 - m + j;
     if((unsigned)py >= 192u) continue;
@@ -753,6 +794,7 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
       int d2 = dxb * dxb + dyb * dyb;
       if(d2 < b2){ int wgt = 256 - ((d2 * binv) >> 8); ox += (jg->bx * wgt) >> 8; oy += (jg->by * wgt) >> 8; }
       d2 = dxr * dxr + dyr * dyr;
+#endif
       if(d2 < r2){ int wgt = 256 - ((d2 * rinv) >> 8); ox += (jg->rx * wgt) >> 8; oy += (jg->ry * wgt) >> 8; }
       int si = i - ox, sj = j - oy;
       if(si < 0 || sj < 0 || si >= nw || sj >= nh) continue;

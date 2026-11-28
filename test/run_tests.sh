@@ -227,6 +227,15 @@ for mode in float fixed; do
   gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_CHUNK_HASH -DMX_REFERENCE_STATIC_CONTACTS -I../core chunk_contact_lifetime_test.c -lm -o chunk_contact_reference_$mode
   reference=$(./chunk_contact_reference_$mode); echo "$reference"
   test "${normal##*live_trace=}" = "${reference##*live_trace=}"
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_CONTACT_COST -I../core chunk_contact_lifetime_test.c -lm -o chunk_contact_cost_reference_$mode
+  before=$(MX_CONTACT_COST_TRACE=1 ./chunk_contact_cost_reference_$mode)
+  after=$(MX_CONTACT_COST_TRACE=1 ./chunk_contact_lifetime_$mode)
+  echo "$mode reference $before"
+  echo "$mode optimized $after"
+  test "${before##*hash=}" = "${after##*hash=}"
+  before_div=${before#*divisions=};before_div=${before_div%% *}
+  after_div=${after#*divisions=};after_div=${after_div%% *}
+  test "$after_div" -lt "$before_div"
 done
 if command -v node >/dev/null 2>&1;then node browser_dead_rubble_test.js;fi
 echo "--- BANK SHOT trick bonus: true rubber rebound, direct eviction only, 2s expiry (fixed/float) ---"
@@ -398,6 +407,13 @@ for rot in before after; do
 done
 cmp rot_sprite_before.txt rot_sprite_after.txt
 cat rot_sprite_after.txt
+echo "--- DS unrotated sprite scan parity: both atlases, scaled/cropped/deformed and clipped ---"
+for mode in 0 1; do
+  gcc -std=gnu99 -O2 -DMX_FIXED -DMX_DS_SPRITE_SCAN_CLIP=$mode -Istubs -I../core -I../art -I../ds/source unrotated_sprite_parity_test.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o ds_sprite_scan_$mode
+  ./ds_sprite_scan_$mode > ds_sprite_scan_$mode.txt
+done
+cmp ds_sprite_scan_0.txt ds_sprite_scan_1.txt
+cat ds_sprite_scan_1.txt
 echo "--- DS sprite contour silhouette parity, original/Wolfman, 2D/rotated ---"
 for mode in 0 1; do
   gcc -std=gnu99 -O2 -DMX_FIXED -DMX_DS_MAN_VOLUME=$mode -Istubs -I../core -I../art -I../ds/source ds_sprite_volume_test.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o ds_volume_$mode
