@@ -34,7 +34,7 @@ assert(!collisionCode.includes('Math.hypot(ch.x-qx,ch.y-qy)<=radius'),
 assert(collisionCode.includes('Math.abs(a.wx-x0)')&&collisionCode.includes('Math.abs(a.wx-x2)')&&
        collisionCode.includes('Math.abs(a.wy-y0)')&&collisionCode.includes('Math.abs(a.wy-y4)'),
        'voxel-based walking hitbox retains both axes and extreme sample points');
-const makeFast=new Function('chunks','solidAt','RC','WHW','WHH','Math',collisionCode+'\nreturn wBlocked;');
+const makeFast=new Function('chunks','grid','COLS','ROWS','V','RC','WHW','WHH','Math',collisionCode+'\nreturn wBlocked;');
 let seed=0xc001d00d;
 function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296;}
 function rng(lo,hi){return lo+rnd()*(hi-lo);}
@@ -55,7 +55,7 @@ for(let scene=0;scene<12;scene++){
   const solidAt=(x,y)=>y>=480 || (x>=0&&y>=0&&x<960&&y<480&&grid[Math.floor(y/8)*120+Math.floor(x/8)]>0);
   const countedMath=Object.create(Math);
   countedMath.hypot=(a,b)=>{hypotCalls++;return Math.hypot(a,b);};
-  const fast=makeFast(ch,solidAt,4,7,19,countedMath);
+  const fast=makeFast(ch,grid,120,60,8,4,7,19,countedMath);
   for(let i=0;i<340;i++){
     const x=i%3===0?ch[i%10].x+rng(-18,18):rng(-130,1200);
     const y=i%3===0?ch[i%10].y+rng(-25,25):rng(-80,590);

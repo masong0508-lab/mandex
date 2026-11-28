@@ -61,7 +61,7 @@ const paintCue=new Function('targets','men','state','man','required','CAM','W','
   ${web.slice(drawStart,drawEnd)}
   const o=objectiveSnapshot(),p=objectiveLocator(o);
   drawObjectiveEdge();
-  return {phase:o.phase,point:p&&{...p},drawn};
+  return {phase:o.phase,point:p&&{...p},drawn,missedPeak:objectiveMissedSummit(o)};
 `);
 const walk={mode:'walk',x:100,y:300};
 const peak=paintCue([],1,'play',walk,true,{on:true,x:0,y:0,z:1},540,960);
@@ -75,6 +75,14 @@ for(const args of [[[],1,'play',walk,false],[[],0,'play',{mode:'none',x:-999},tr
 const last=paintCue([{alive:true,x:800,y:300,ox:2,oy:-4}],1,'play',walk,true,{on:false},540,960);
 assert.strictEqual(last.phase,'last');assert.deepStrictEqual(last.point,{x:802,y:296});
 assert(last.drawn.some(x=>x[0]==='text'&&x[1]==='LAST >'),'landlord objective retains priority and wobble offset');
+const losePeak=paintCue([],0,'lose',{mode:'none',x:-999},true,{on:false},540,960);
+assert.strictEqual(losePeak.missedPeak,true,'missed summit is distinguished from surviving landlords');
+assert.strictEqual(losePeak.drawn.length,0,'no compass on loss screen');
+assert.strictEqual(paintCue([{alive:true,x:400}],0,'lose',walk,true,{on:false},540,960).missedPeak,false);
+assert.strictEqual(paintCue([],0,'lose',walk,false,{on:false},540,960).missedPeak,false);
+assert.strictEqual(paintCue([],1,'win',walk,true,{on:false},540,960).missedPeak,false);
+assert.strictEqual(peak.missedPeak,false,'active summit mission is not failure');
+assert(web.includes("missedPeak?'SUMMIT NOT REACHED':'THE LANDLORDS LIVE...'")&&web.includes("else if(missedPeak)txt('REACH FLAG ON FOOT'"),'real end panel uses accurate failure guidance');
 assert(web.includes('const objective=objectiveSnapshot(),lb=objective.remaining;'),
   'production browser HUD uses objective helper, not old disconnected target counts');
 assert(web.includes("const oy=P?66:38;"),'objective strip is positioned for portrait and landscape');

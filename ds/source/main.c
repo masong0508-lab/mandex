@@ -1495,9 +1495,11 @@ static void banner(u8 *b){
 
 static void end_panel(u8 *b){
   if(world.state == MX_PLAY) return;
-  int win = world.state == MX_WIN;
+  int win = world.state == MX_WIN, missed_peak=mx_objective_missed_summit(&world);
   panel(b, 24, 34, 208, 124);
-  gfx_text_c(b, 128, 42, win ? (world.level == MX_MOUNTAIN_LEVEL ? "SUMMIT CONQUERED!" : "EVICTION COMPLETE!") : "THE LANDLORDS LIVE...", win ? C_GOLD : C_RED, C_BLACK, 2);
+  const char *result=win?(world.level==MX_MOUNTAIN_LEVEL?"SUMMIT CONQUERED!":"EVICTION COMPLETE!"):
+    missed_peak?"SUMMIT NOT REACHED":"THE LANDLORDS LIVE...";
+  gfx_text_c(b,128,42,result,win?C_GOLD:C_RED,C_BLACK,2);
   if(win){
     man_with_towel(b, &tow_win[0], 52, 98, 3, 1, mi_dance_frame(frame), 0);          /* victory butt-wiggle, one on each side */
     man_with_towel(b, &tow_win[1], 204, 98, 3, -1, mi_dance_frame(frame + 14), 0);
@@ -1516,7 +1518,7 @@ static void end_panel(u8 *b){
   } else if(win && world.men > 0){
     gfx_text_c(b, 128, 144, world.level == MX_NUM_LEVELS - 1 ? "THE END - THANKS FOR PLAYING" : "SPARE MEN BONUS INCLUDED", C_GOO, C_UIBG, 1);
   } else if(!win){
-    gfx_text_c(b, 128, 144, "DAMAGE IS NEVER ENOUGH", C_UILINE, C_UIBG, 1);
+    gfx_text_c(b,128,144,missed_peak?"REACH FLAG ON FOOT":"DAMAGE IS NEVER ENOUGH",C_UILINE,C_UIBG,1);
   }
   if(win && (int)stats.best[world.level] >= world.score && end_t > 60 && (frame & 16)) gfx_text_c(b, 128, 150, "NEW BEST!", C_PINK, C_BLACK, 1);
 }

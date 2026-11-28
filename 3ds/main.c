@@ -1500,9 +1500,11 @@ static void star(Scr *s, int cx, int cy, int r, u32 c){
 }
 static void draw_end(void){
   if(world.state == MX_PLAY) return;
-  int win = world.state == MX_WIN;
+  int win=world.state==MX_WIN,missed_peak=mx_objective_missed_summit(&world);
   rect(&top, 90, 64, 220, 114, RGB(15, 18, 30));
-  textc(&top, 200, 74, win ? (world.level == MX_MOUNTAIN_LEVEL ? "SUMMIT CONQUERED!" : "LEVEL CLEAR!") : "OUT OF MEN", 3, win ? RGB(125, 255, 90) : RGB(255, 90, 90));
+  const char *result=win?(world.level==MX_MOUNTAIN_LEVEL?"SUMMIT CONQUERED!":"LEVEL CLEAR!"):
+    missed_peak?"SUMMIT NOT REACHED":"OUT OF MEN";
+  textc(&top,200,74,result,3,win?RGB(125,255,90):RGB(255,90,90));
   char b[32]; sprintf(b, "SCORE %d", world.score); textc(&top, 200, 98, b, 2, RGB(255, 255, 255));
   if(win){
     int n = mx_stars_for(&world);
@@ -1510,6 +1512,7 @@ static void draw_end(void){
     if(world.level==MX_CH4_GATE&&mx_ch4_unlocked(&stats))textc(&top,200,146,"SECRET CITY UNLOCKED",1,RGB(125,255,90));
     else if(new_best && (frame & 16)) textc(&top, 200, 146, "NEW BEST!", 2, RGB(255, 126, 176));
   }
+  if(missed_peak)textc(&top,200,146,"REACH FLAG ON FOOT",1,RGB(255,210,63));
   textc(&top, 200, 162, win ? (world.level == MX_NUM_LEVELS - 1 ? "ALL LANDLORDS EVICTED" : "A = NEXT LEVEL") : "A = TRY AGAIN", 2, RGB(255, 210, 63));
   if(win){                                                                   /* two dancers, one on each side of the panel (the 32-beat loop in art/manidle.h) */
     int bob = (int)(fabsf(sinf(frame * .116f)) * 8);

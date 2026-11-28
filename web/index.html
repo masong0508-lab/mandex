@@ -885,6 +885,9 @@ function objectiveSnapshot(){
   o.target=o.phase==='last'?last:null;
   return o;
 }
+function objectiveMissedSummit(o){
+  return o.phase==='failed'&&!o.remaining&&typeof summitNeeded==='function'&&summitNeeded();
+}
 function objectiveLabel(o){
   switch(o.phase){
     case 'summit':return 'CLIMB TO SUMMIT';
@@ -1070,7 +1073,11 @@ function damageCell(x,y,d){if(!inb(x,y))return 0;const i=idx(x,y);
   if(!grid[i]){if(paper[i]&&d>=4)paperHit(x,y);return 0}
   if(hp[i]<=d)return kill(x,y,0,0);hp[i]-=d;return d}
 function blast(cx,cy,r,power){let spent=0;const R=Math.ceil(r);
-  for(let j=-R;j<=R;j++)for(let i=-R;i<=R;i++){const d=Math.hypot(i,j);if(d>r)continue;spent+=damageCell(cx+i,cy+j,power*(1-d/r)+(d<1?power*.25:0))}return spent}
+  // Damage outside the world is a no-op. Clip the scan, retaining the
+  // original row-major order and exact distance/power for each real cell.
+  const left=Math.max(-R,Math.ceil(-cx)),right=Math.min(R,Math.floor(COLS-1-cx)),
+        top=Math.max(-R,Math.ceil(-cy)),bottom=Math.min(R,Math.floor(ROWS-1-cy));
+  for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){const d=Math.hypot(i,j);if(d>r)continue;spent+=damageCell(cx+i,cy+j,power*(1-d/r)+(d<1?power*.25:0))}return spent}
 function applyImpulse(ch,px,py,jx,jy){ch.vx+=jx/ch.m;ch.vy+=jy/ch.m;ch.w+=((px-ch.x)*jy-(py-ch.y)*jx)/ch.I;ch.sleep=0}
 function shockwave(px,py,rpx,power){
   const chunkReach=rpx*1.9,targetReach=rpx*1.05,partReach=rpx*1.6;
@@ -1561,9 +1568,22 @@ const KEYS={},TID={},WHW=7,WHH=19,WALK_T=45;
  * allocated during this very hot walk/jump/stomp collision query. */
 function wBlocked(x,y){
   const x0=x-WHW,x2=x+WHW,y0=y-WHH,y1=y-WHH*.5,y3=y+WHH*.5,y4=y+WHH-.01;
-  for(let i=0;i<3;i++){
-    const qx=i===0?x0:i===1?x:x2;
-    if(solidAt(qx,y0)||solidAt(qx,y1)||solidAt(qx,y)||solidAt(qx,y3)||solidAt(qx,y4))return true;
+  // The static samples use cell coordinates; rubble below still uses
+  // the exact real-valued sample positions. No per-probe arrays.
+  if(grid){
+    const gy0=Math.floor(y0/V),gy1=Math.floor(y1/V),gy2=Math.floor(y/V),
+          gy3=Math.floor(y3/V),gy4=Math.floor(y4/V);
+    if(gy4>=ROWS)return true; // solid ground, even outside horizontal bounds
+    const r0=gy0*COLS,r1=gy1*COLS,r2=gy2*COLS,r3=gy3*COLS,r4=gy4*COLS;
+    let previous=-1;
+    for(let i=0;i<3;i++){
+      const gx=Math.floor((i===0?x0:i===1?x:x2)/V);
+      if(!(gx>=0&&gx<COLS)||gx===previous)continue;
+      previous=gx;
+      if((gy0>=0&&grid[r0+gx]>0)||(gy1>=0&&grid[r1+gx]>0)||
+         (gy2>=0&&grid[r2+gx]>0)||(gy3>=0&&grid[r3+gx]>0)||
+         (gy4>=0&&grid[r4+gx]>0))return true;
+    }
   }
   for(const ch of chunks){
     const radius=ch.rad+RC;
@@ -1599,10 +1619,20 @@ function walkTubeStep(m,dt){
   // Throttle retries only when no reachable lift had a clear exit.
   if(blockedExit)m.tubeCd=.20;
 }
+// Only entered after the local vertical search fails. Cache each
+// direction on its first use; preserve the exact first-clear position.
+function walkRadialEscape(m){
+  const cos=[],sin=[];
+  for(let r=4;r<=200;r+=4)for(let a=0;a<16;a++){
+    if(r===4){const an=-Math.PI/2+(a%2?1:-1)*Math.ceil(a/2)*.4;cos[a]=Math.cos(an);sin[a]=Math.sin(an)}
+    if(walkPlace(m,m.x+cos[a]*r,m.y+sin[a]*r))return true;
+  }
+  return false;
+}
 function enterWalk(){const m=man;m.face=m.vx<0?-1:1;m.mode='walk';m.walked=true;m.turn=0;m.gait=0;m.vx=m.vy=0;m.landFx=0;m.landPower=0;m.gr=false;m.wt=WALK_T;m.parryTimeUsed=0;m.pT=0;m.chargePunch=false;m.pCd=0;m.stomp=false;m.ledgeGrace=0;m.jumpHold=0;m.jumpBuffer=0;m.jumpLatched=false;m.walkSafe=false;m.walkJam=0;m.R=14;m.pwr=m.pwr;
   m.x=clamp(m.x,WHW+2,WW-WHW-2);m.y=clamp(m.y,WHH,ROWS*V-WHH);
   let ok=!wBlocked(m.x,m.y);for(let u=1;u<=110&&!ok;u++){if(m.y-u>=WHH&&!wBlocked(m.x,m.y-u)){m.y-=u;ok=true}}
-  for(let r=4;r<=200&&!ok;r+=4)for(let a=0;a<16&&!ok;a++){const an=-Math.PI/2+(a%2?1:-1)*Math.ceil(a/2)*.4,qx=m.x+Math.cos(an)*r,qy=m.y+Math.sin(an)*r;if(walkPlace(m,qx,qy))ok=true}   // nearest free spot, preferring up
+  if(!ok)ok=walkRadialEscape(m);
   if(!ok)ok=walkRescue(m);if(ok){m.walkSafe=true;m.safeX=m.x;m.safeY=m.y}
   goo(m.x,m.y,22,260);SFX.splat();ring(m.x,m.y,50,'#7dff5a');popText(m.x,m.y-50,'ON YOUR FEET!','#7dff5a',26);shake=Math.max(shake,4)}
 function walkQuit(){const m=man;if(m.mode!=='walk')return;
@@ -1610,9 +1640,14 @@ function walkQuit(){const m=man;if(m.mode!=='walk')return;
   if(typeof TID!=='undefined'&&typeof releaseWalkTouch==='function')for(const id in TID)releaseWalkTouch(id);
   goo(m.x,m.y,20,240);SFX.pop();m.mode='done'}
 // hit everything in a box: cells, loose chunk cells and landlords.  returns the damage actually dealt
-function walkHit(cx,cy,hw,hh,dmg){let dealt=0;const x0=Math.floor((cx-hw)/V),x1=Math.floor((cx+hw)/V),y0=Math.floor((cy-hh)/V),y1=Math.floor((cy+hh)/V);
-  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(inb(x,y)&&grid[idx(x,y)]===RUBBER)continue;dealt+=damageCell(x,y,dmg)}   // bounce pads shrug off fists
-  for(const ch of chunks){if(Math.hypot(ch.x-cx,ch.y-cy)>ch.rad+hw+hh)continue;let hit=false;
+function walkHit(cx,cy,hw,hh,dmg){let dealt=0;
+  const x0=Math.max(0,Math.floor((cx-hw)/V)),x1=Math.min(COLS-1,Math.floor((cx+hw)/V)),
+        y0=Math.max(0,Math.floor((cy-hh)/V)),y1=Math.min(ROWS-1,Math.floor((cy+hh)/V));
+  for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(grid[idx(x,y)]===RUBBER)continue;dealt+=damageCell(x,y,dmg)}   // bounce pads shrug off fists
+  for(const ch of chunks){
+    const dx=ch.x-cx,dy=ch.y-cy,reach=ch.rad+hw+hh;
+    if(Math.abs(dx)>reach||Math.abs(dy)>reach||Math.hypot(dx,dy)>reach)continue;
+    let hit=false;
     for(const a of ch.cells)if(!a.dead&&Math.abs(a.wx-cx)<hw+RC&&Math.abs(a.wy-cy)<hh+RC&&
       Math.max(0,Math.abs(a.wx-cx)-hw)**2+Math.max(0,Math.abs(a.wy-cy)-hh)**2<RC*RC){hit=true;dealt+=Math.min(a.h,dmg);a.h-=dmg;if(a.h<=0){if(a.m===TNT)movedTntBoom(a);else{a.dead=true;chip(a.wx,a.wy,MAT[a.m].c,(rnd()-.5)*200,-rnd()*150)}}}
     if(hit)wake(ch)}
@@ -4871,6 +4906,7 @@ function drawToolPicker(){
 function star(x,y,r,on){ctx.fillStyle=on?'#ffd23f':'#3a3f55';ctx.strokeStyle='#000';ctx.lineWidth=3;ctx.beginPath();for(let i=0;i<10;i++){const a=-1.5708+i*.6283,rr=i%2?r*.45:r;ctx.lineTo(x+Math.cos(a)*rr,y+Math.sin(a)*rr)}ctx.closePath();ctx.stroke();ctx.fill()}
 function drawEnd(){
   ctx.fillStyle='rgba(8,10,20,.72)';ctx.fillRect(0,0,W,H);const win=state==='win';
+  const missedPeak=!win&&objectiveMissedSummit(objectiveSnapshot());
   const P=W<700,y0=P?Math.round(H*.5-230):190,tx=P?W/2:W/2+80;
   ctx.save();ctx.translate(P?W/2:W/2-250,P?y0+200:H/2+20);ctx.scale(.9,.9);
   if(win){
@@ -4887,10 +4923,11 @@ function drawEnd(){
   else{drawManFrame('SAD');                                  // sad pose, tears running down
     for(const sd of[-1,1])for(let k=0;k<2;k++){const f=(time*.9+k*.5+(sd>0?.17:0))%1;ctx.globalAlpha=1-f;ctx.fillStyle='#7fd4ff';ctx.beginPath();ctx.arc(sd*9.4,-18+f*30,2.3,0,7);ctx.fill();ctx.globalAlpha=1}}
   ctx.restore();
-  txt(win?(level===1109?'SUMMIT CONQUERED!':'EVICTION COMPLETE!'):'THE LANDLORDS LIVE...',tx,y0,P?32:38,win?'#7dff5a':'#ff6a6a','center');
+  txt(win?(level===1109?'SUMMIT CONQUERED!':'EVICTION COMPLETE!'):missedPeak?'SUMMIT NOT REACHED':'THE LANDLORDS LIVE...',tx,y0,P?32:38,win?'#7dff5a':'#ff6a6a','center');
   if(win){const st=men>=2?3:men>=1?2:1;for(let i=0;i<3;i++)star(P?tx-70+i*70:W/2-10+i*70,y0+70,28,i<st)}
   txt('SCORE  '+Math.round(score),tx,P?y0+330:330,28,'#fff','center');
   if(win&&level===1098&&typeof chapter4Open==='function'&&chapter4Open())txt('CHAPTER 4 - SECRET CITY OPEN!',tx,P?y0+305:304,16,'#7dff5a','center');
+  else if(missedPeak)txt('REACH FLAG ON FOOT',tx,P?y0+305:304,16,'#ffe090','center');
   const bh=40,by=P?y0+370:366,cx=tx;
   if(win){btn(cx-190,by,120,bh,'RETRY',retry,{size:16});btn(cx-60,by,120,bh,CL.custom?(testing?'EDITOR':'LEVELS'):(level===1109?'THE END':level>=TRIAL_START?(trialAfterWin(level)>=0?'NEXT >':'TRIALS'):level+1<chEnd(level)?'NEXT >':'THE END'),nextAfterWin,{size:16,on:true,col:'#7dff5a'});btn(cx+70,by,120,bh,'MENU',()=>{testing=false;goMenu()},{size:16})}
   else{btn(cx-125,by,120,bh,'RETRY',retry,{size:16,on:true});btn(cx+5,by,120,bh,testing?'EDITOR':'LEVELS',backFromPlay,{size:16})}}

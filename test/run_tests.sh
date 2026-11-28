@@ -77,6 +77,7 @@ if command -v node >/dev/null 2>&1;then
   node browser_combat_recovery_test.js
   node browser_pad_stomp_test.js
   node browser_walk_jump_forgiveness_test.js
+  node browser_walk_blast_fastpath_test.js
   node browser_case_parry_test.js
   node browser_punch_fx_test.js
 fi

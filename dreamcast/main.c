@@ -1175,7 +1175,7 @@ static void draw_all(void){
     } }
   if(world.state != MX_PLAY){
     quad(0, 0, 640, 480, Z_END, argb(8, 10, 20, 184));
-    int win = world.state == MX_WIN;
+    int win=world.state==MX_WIN,missed_peak=mx_objective_missed_summit(&world);
     man_zoom = 1.9f;
     if(win){
       man_with_towel(&tow_win[0], mi_dance_frame(fcount), 110, 330 - fabsf(sinf(fcount * 0.116f)) * 14, 1, Z_END + 1, 0);
@@ -1187,7 +1187,9 @@ static void draw_all(void){
         puff(110 + sd * 22.0f, 284 + f * 60, 4.5f, Z_END + 2, argb(127, 212, 255, (int)(230 * (1 - f))));
       }
     }
-    text(win ? (world.level == MX_MOUNTAIN_LEVEL ? "SUMMIT CONQUERED!" : "EVICTION COMPLETE!") : "THE LANDLORDS LIVE...", 320, 190, 46, win ? argb(125, 255, 90, 255) : argb(255, 106, 106, 255), 1, Z_END + 2);
+    const char *result=win?(world.level==MX_MOUNTAIN_LEVEL?"SUMMIT CONQUERED!":"EVICTION COMPLETE!"):
+      missed_peak?"SUMMIT NOT REACHED":"THE LANDLORDS LIVE...";
+    text(result,320,190,46,win?argb(125,255,90,255):argb(255,106,106,255),1,Z_END+2);
     if(win){ int st = world.men >= 2 ? 3 : world.men >= 1 ? 2 : 1;
       for(int i = 0; i < 3; i++) atl(320 - 105 + i * 70 - 31, 215, 62, 62, &DCA_STARS[i < st ? 0 : 4], Z_END + 2, WHITE); }
     man_zoom = 1.0f;
@@ -1195,6 +1197,7 @@ static void draw_all(void){
     snprintf(buf, sizeof buf, "SCORE  %d", world.score);
     text(buf, 320, 330, 34, WHITE, 1, Z_END + 2);
     if(win&&world.level==MX_CH4_GATE&&mx_ch4_unlocked(&stats))text("CHAPTER 4 - SECRET CITY OPEN!",320,357,19,argb(125,255,90,255),1,Z_END+2);
+    else if(missed_peak)text("REACH FLAG ON FOOT",320,357,19,argb(255,210,63,255),1,Z_END+2);
     if(((fcount >> 5) & 1) == 0 || fcount > 0) text(win ? (world.level == MX_NUM_LEVELS - 1 ? "THE END - THANKS FOR PLAYING!" : "PRESS START: NEXT LEVEL") : "PRESS START: TRY AGAIN", 320, 390, 24, argb(255, 210, 63, 120 + (int)(120 * (0.5f + 0.5f * sinf(fcount * 0.1f)))), 1, Z_END + 2);
   }
 }

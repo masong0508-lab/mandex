@@ -85,6 +85,17 @@ int main(void){
   CHECK(o.phase==MX_OBJ_LAST&&mx_objective_locator(&w,&o,&x,&y)&&x==w.targets[2].x,"last landlord takes priority");
   w.state=MX_WIN;
   CHECK(!mx_objective_locator(&w,&o,&x,&y),"stale locator suppressed on win");
+  CHECK(!mx_objective_missed_summit(&w),"win cannot display a missed peak");
+  w.state=MX_LOSE;
+  CHECK(!mx_objective_missed_summit(&w),"living landlord retains eviction failure");
+  w.targets[2].alive=0;
+  CHECK(mx_objective_missed_summit(&w),"cleared eviction but missed summit has an accurate reason");
+  w.summit_reached=1;
+  CHECK(!mx_objective_missed_summit(&w),"arrived summit cannot be missed");
+  w.summit_reached=0;w.district=MX_MOUNTAIN_STAGES-2;
+  CHECK(!mx_objective_missed_summit(&w),"earlier sector cannot report summit failure");
+  w.district=MX_MOUNTAIN_STAGES-1;w.state=MX_PLAY;
+  CHECK(!mx_objective_missed_summit(&w),"active mission is not a failure");
   if(fails)return 1;
   puts("OBJECTIVE_TRACKER_PASS eviction=1 final_target=1 directions=3 hq_stages=3 summit_locator=1");
   return 0;
