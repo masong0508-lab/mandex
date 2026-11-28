@@ -1988,7 +1988,23 @@ static void upd_cases(MxWorld *w, real dt){
 /* ---- walk mode ---- */
 static int wblocked(const MxWorld *w, real x, real y){
   const real xs[3] = { x - WHW, x, x + WHW }, ys[5] = { y - WHH, y - R(1.1875), y, y + R(1.1875), y + WHH - R(0.0125) };
-  for(int i = 0; i < 3; i++) for(int j = 0; j < 5; j++) if(solid_at(w, xs[i], ys[j])) return 1;
+  /* Grid samples depend only on the floored coordinates; rubble below
+     still uses the original real-valued samples. Hoist floors/bounds
+     out of the Cartesian product, and avoid revisiting a shared column.
+     Below-map ground is solid even when the X sample is out of bounds. */
+  int rows[5], nr=0;
+  for(int j=0;j<5;j++){
+    const int gy=rfloor(ys[j]);
+    if(gy>=MX_ROWS)return 1;
+    if(gy>=0)rows[nr++]=gy*MX_COLS;
+  }
+  int prev=-1;
+  for(int i=0;i<3;i++){
+    const int gx=rfloor(xs[i]);
+    if(gx<0||gx>=MX_COLS||gx==prev)continue;
+    prev=gx;
+    for(int j=0;j<nr;j++)if(w->grid[rows[j]+gx])return 1;
+  }
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
     const MxChunk *ch = &w->chunks[c];
     if(!ch->active || rabs(ch->x - x) > ch->rad + RI(2) || rabs(ch->y - y) > ch->rad + RI(3)) continue;
@@ -2050,6 +2066,24 @@ static void walk_tube_step(MxWorld *w,real dt){
   /* Throttle retries only when every reachable exit was blocked. */
   if(blocked_exit)m->tubeCd=R(.20);
 }
+/* Recovery is exceptional, but a thick tower may require all 800
+   probes. Compute each direction only on its first ring; retain the
+   original angle order, fixed-point rounding and first-clear placement. */
+static int walk_radial_escape(MxWorld *w){
+  MxMan *m=&w->man;
+  real cx[16],cy[16];
+  for(int r=4;r<=200;r+=4){
+    const real radius=PX(r);
+    for(int a=0;a<16;a++){
+      if(r==4){
+        const real an=-R(1.5708)+(a&1?1:-1)*((a+1)/2)*R(0.4);
+        cx[a]=rcos(an);cy[a]=rsin(an);
+      }
+      if(walk_place(w,m->x+rmul(cx[a],radius),m->y+rmul(cy[a],radius)))return 1;
+    }
+  }
+  return 0;
+}
 static void enter_walk(MxWorld *w){
   MxMan *m = &w->man;
   mx_flight_face_update(m);
@@ -2059,11 +2093,7 @@ static void enter_walk(MxWorld *w){
   m->x=rclamp(m->x,WHW+R(.25),RI(MX_COLS)-WHW-R(.25));m->y=rclamp(m->y,WHH,RI(MX_ROWS)-WHH);
   int ok = !wblocked(w, m->x, m->y);
   for(int u = 1; u <= 110 && !ok; u++) if(m->y-PX(u)>=WHH&&!wblocked(w,m->x,m->y-PX(u))){m->y-=PX(u);ok=1;}
-  for(int r = 4; r <= 200 && !ok; r += 4) for(int a = 0; a < 16 && !ok; a++){           /* nearest free spot, preferring up */
-    real an = -R(1.5708) + (a & 1 ? 1 : -1) * ((a + 1) / 2) * R(0.4);
-    real qx = m->x + rmul(rcos(an), PX(r)), qy = m->y + rmul(rsin(an), PX(r));
-    if(walk_place(w,qx,qy))ok=1;
-  }
+  if(!ok)ok=walk_radial_escape(w);
   if(!ok)ok=walk_rescue(w);
   if(ok){m->walk_safe=1;m->walk_safe_x=m->x;m->walk_safe_y=m->y;}
   ev(w, EV_WALK, m->x, m->y, 0, 0, 0);
@@ -2079,7 +2109,17 @@ void mx_walk_input(MxWorld *w, int ax, int jump, int punch, int stomp){
 static real walk_hit(MxWorld *w, real cx, real cy, real hw, real hh, real dmg, int *parried){
   real dealt = 0;
   int x0 = rfloor(cx - hw), x1 = rfloor(cx + hw), y0 = rfloor(cy - hh), y1 = rfloor(cy + hh);
-  for(int y = y0; y <= y1; y++) for(int x = x0; x <= x1; x++){ if(INB(x, y) && w->grid[IDX(x, y)] == MX_RUBBER) continue; dealt += damage_cell(w, x, y, dmg); }
+  /* Out-of-bounds tiles cannot take damage, including background paper.
+     Clip just the stationary-grid pass; rubble and target hitboxes keep
+     their original world-space bounds. */
+  if(x0<0)x0=0;
+  if(x1>=MX_COLS)x1=MX_COLS-1;
+  if(y0<0)y0=0;
+  if(y1>=MX_ROWS)y1=MX_ROWS-1;
+  for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++){
+    if(w->grid[IDX(x,y)]==MX_RUBBER)continue;
+    dealt+=damage_cell(w,x,y,dmg);
+  }
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
     MxChunk *ch = &w->chunks[c];
     if(!ch->active || rabs(ch->x - cx) > ch->rad + hw + hh || rabs(ch->y - cy) > ch->rad + hw + hh) continue;
