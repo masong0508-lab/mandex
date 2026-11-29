@@ -1566,21 +1566,26 @@ static void bottom_overview(View *v){
   button(v->buf, 170, 170, 46, 16, "RESTART");
   button(v->buf, 220, 170, 32, 16, "MENU");
   }
-  if(world.man.mode == MAN_FLY && !world.man.dive && (frame & 32)) gfx_text_c(v->buf, 128, 6, "TAP = BELLY FLOP!", C_WHITE, C_BLACK, 1);
+  const char *action=mx_flight_action(&world);
+  if(*action && (frame & 32)){
+    char prompt[24]="TAP = ";
+    gfx_text_c(v->buf,128,6,strncat(prompt,action,sizeof prompt-sizeof "TAP = "),C_WHITE,C_BLACK,1);
+  }
 }
 
-/* Six real touch targets fit the 256x192 lower DS screen. The existing
+/* Seven real touch targets fit the 256x192 lower DS screen. The existing
    power gauge keeps its own 82px strip; no sprites or framebuffers added. */
-static const struct { int x,y,w,h,pw; const char *name; } AIM_TOOLS[6]={
+static const struct { int x,y,w,h,pw; const char *name; } AIM_TOOLS[PW_COUNT]={
   {6,150,82,18,0,"AIR VALVE"},
   {94,150,49,18,PW_BEANS,"BEANS"},
   {146,150,49,18,PW_TOWEL,"TOWEL"},
   {198,150,51,18,PW_SPLAT,"SPLAT"},
-  {94,172,75,16,PW_TURBO,"TURBO"},
-  {174,172,75,16,PW_QUAKE,"QUAKE"}
+  {94,172,49,16,PW_TURBO,"TURBO"},
+  {146,172,49,16,PW_QUAKE,"QUAKE"},
+  {198,172,51,16,PW_BREAKER,"BREAK"}
 };
 static int aim_tool_at(const touchPosition *t){
-  for(int i=0;i<6;i++)if(hit(t,AIM_TOOLS[i].x,AIM_TOOLS[i].y,AIM_TOOLS[i].w,AIM_TOOLS[i].h))return i;
+  for(int i=0;i<PW_COUNT;i++)if(hit(t,AIM_TOOLS[i].x,AIM_TOOLS[i].y,AIM_TOOLS[i].w,AIM_TOOLS[i].h))return i;
   return -1;
 }
 /* the 4 px/cell sling zoom */
@@ -1608,7 +1613,7 @@ static void bottom_aim(View *v){
     gfx_text_c(v->buf,128,139,mx_tool_status_label(cue.phase),
                cue.phase==MX_SHOT_DAZED?C_RED:
                cue.phase==MX_SHOT_PULL?C_GOO:C_WHITE,C_BLACK,1);
-  for(int k=0;k<6;k++){
+  for(int k=0;k<PW_COUNT;k++){
     int pw=AIM_TOOLS[k].pw;
     int left=k==0?mx_valve_unlocked(&stats):world.pw_left[pw]>0;
     int on=k==0?world.valve_ok:world.pw_sel==pw;

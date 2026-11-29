@@ -122,6 +122,22 @@ int main(void){
           memcmp(before,w.pw_left,sizeof before)==0,
           "invalid selected power cannot touch the inventory array");
   }
+  mx_load(&w,0);
+  mx_select_power(&w,PW_BEANS);
+  mx_set_pull(&w,RI(-8),0); mx_release(&w);
+  CHECK(!strcmp(mx_flight_action(&w),"FART JET"),"fresh Beans shot prompts the jet");
+  mx_dive(&w);
+  CHECK(w.man.beaned && !w.man.dive && !strcmp(mx_flight_action(&w),"BELLY FLOP"),
+        "after the real jet, the next press is a dive");
+  mx_dive(&w);
+  CHECK(w.man.dive && !*mx_flight_action(&w),"committed dive has no additional midair action");
+  mx_load(&w,0);
+  CHECK(!*mx_flight_action(&w),"aim has no flight prompt");
+  mx_set_pull(&w,RI(-8),0); mx_release(&w);
+  CHECK(!strcmp(mx_flight_action(&w),"BELLY FLOP"),"ordinary shot prompts the dive");
+  w.state=MX_WIN;
+  CHECK(!*mx_flight_action(&w),"finished level has no flight prompt");
+  check_guide(PW_BREAKER,1,R(8),0);
   check_guide(PW_NONE,0,R(8),0);
   check_guide(PW_TURBO,1,R(8),R(0.5));
   check_guide(PW_TOWEL,1,R(8),0);

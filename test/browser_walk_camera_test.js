@@ -3,13 +3,13 @@
 'use strict';
 const fs=require('fs'),path=require('path'),assert=require('assert');
 const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
-const start=html.indexOf('function camTick('),end=html.indexOf('let AIM0=',start);
+const start=html.indexOf('const portraitHUDTop='),end=html.indexOf('let AIM0=',start);
 assert(start>=0&&end>start,'production camera and coordinate transforms exist');
 const production=html.slice(start,end);
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 function scene(portrait=true,height=1169,wide=false){
   return {W:portrait?540:960,H:portrait?height:540,WW:wide?2880:960,WH:540,GY:480,
-    portrait,clamp,isPortrait(){return this.portrait},
+    portrait,clamp,combo:0,tntLiveFuses:0,isPortrait(){return this.portrait},
     CAM:{on:portrait||wide,z:1,x:0,y:0,reset:true,snap:false,hold:0},
     CL:wide?{slings:[[128,362],[1088,362],[2048,362]]}:{},
     slingK:wide?1:0,SX:wide?1088:128,SY:362,PULL:92,dragging:false,
@@ -62,6 +62,25 @@ for(const height of [720,960,1169,1240])for(const wide of [false,true]){
       e.man.x=clamp(e.man.x+(frame%40<20?2.25:-2.25),9,e.WW-9);
       h.tick(1/60);safeWalker(h);
     }
+  }
+}
+// The same safe area leaves space in the direction of travel, including
+// walking left after the turn animation and fast airborne corrections.
+for(const side of [-1,1]){
+  const h=boot(scene(true,720,true)),e=h.env;
+  e.man.x=1440;e.man.vx=side*120;e.man.face=side;
+  h.tick(0);safeWalker(h);
+  assert((h.screen(e.man.x,e.man.y)[0]-e.W/2)*side<0,'camera leads the walker');
+}
+for(const mode of ['fly','stuck']){
+  const h=boot(scene(true,720,true)),e=h.env;
+  e.combo=2;e.tntLiveFuses=1;e.man.mode=mode;
+  h.tick(0);
+  for(const [x,y] of [[1800,-300],[2700,450],[1500,60],[90,420]]){
+    e.man.x=x;e.man.y=y;h.tick(1/60);finiteAndBounded(h);
+    const [sx,sy]=h.screen(x,y);
+    assert(sx>=0&&sx<=e.W&&sy>=182-epsilon&&sy<=e.H-112+epsilon,
+      'fast '+mode+' remains inside the HUD safe area');
   }
 }
 // A new wide portrait district must expose its sling immediately, rather

@@ -312,19 +312,22 @@ void swiWaitForVBlank(void){
       TCHECK(!world.valve_ok&&!valve_equipped,"air valve is absent by default");
       TCHECK(aim_tool_at(&(touchPosition){.px=12,.py=158})==0,"DS AIR touch target fits within lower screen");
       TCHECK(aim_tool_at(&(touchPosition){.px=110,.py=180})==4,"DS TURBO has a distinct tappable slot");
-      TCHECK(aim_tool_at(&(touchPosition){.px=200,.py=180})==5,"DS QUAKE has a distinct tappable slot");
+      TCHECK(aim_tool_at(&(touchPosition){.px=165,.py=180})==5,"DS QUAKE has a distinct tappable slot");
     }
     if(vf==4){g_keys|=KEY_TOUCH;g_touch.px=20;g_touch.py=158;}
     if(vf==5)TCHECK(world.valve_ok&&valve_equipped,"tapping AIR reveals the valve");
     if(vf==8){g_keys|=KEY_TOUCH;g_touch.px=110;g_touch.py=180;}
     if(vf==9)TCHECK(!world.valve_ok&&!valve_equipped&&world.pw_sel==PW_TURBO,"TURBO replaces AIR and arms one shot");
-    if(vf==12){g_keys|=KEY_TOUCH;g_touch.px=200;g_touch.py=180;}
+    if(vf==12){g_keys|=KEY_TOUCH;g_touch.px=165;g_touch.py=180;}
     if(vf==13)TCHECK(world.pw_sel==PW_QUAKE,"QUAKE selected from touchscreen");
     if(vf==16){g_keys|=KEY_TOUCH;g_touch.px=20;g_touch.py=158;}
     if(vf==17)TCHECK(world.valve_ok&&world.pw_sel==0,"AIR selection disarms QUAKE");
     if(vf==20){g_keys|=KEY_TOUCH;g_touch.px=20;g_touch.py=158;}
     if(vf==21)TCHECK(!world.valve_ok&&!valve_equipped,"AIR can be turned off before normal aiming");
-    if(vf==23){printf(fails?"toolbar: %d FAILED\n":"toolbar: all passed\n",fails);exit(fails!=0);}
+    if(vf==23){g_keys|=KEY_TOUCH;g_touch.px=225;g_touch.py=180;}
+    if(vf==24)TCHECK(world.pw_sel==PW_BREAKER && mx_tool_stock(&world,PW_BREAKER)==1 && !dragging,
+                     "BREAKER can be tapped without grabbing the sling or spending stock");
+    if(vf==25){printf(fails?"toolbar: %d FAILED\n":"toolbar: all passed\n",fails);exit(fails!=0);}
   } else if(getenv("OPTIONS_TEST")){                                       /* port 13: the options screen, the start tool, the speed safety net, saving */
     static int fails, st, men0, f0;
 #define PCHECK(c, msg) do{ if(!(c)){ printf("FAIL: %s\n", msg); fails++; } else printf("ok: %s\n", msg); }while(0)
@@ -350,7 +353,7 @@ void swiWaitForVBlank(void){
     if(vf == 32)g_keys|=KEY_LEFT;
     if(vf == 34)PCHECK(opt.tool==MX_TOOL_NONE,"left cycles to NONE");
     if(vf == 35)g_keys|=KEY_LEFT;
-    if(vf == 37)PCHECK(opt.tool==MX_TOOL_QUAKE,"reverse wrap selects quake");
+    if(vf == 37)PCHECK(opt.tool==MX_TOOL_BREAKER,"reverse wrap selects Breaker");
     if(vf == 38){g_keys|=KEY_TOUCH;g_touch.px=180;g_touch.py=100;}
     if(vf == 40)PCHECK(opt.tool==MX_TOOL_NONE,"tool touch cycles forward");
     if(vf == 41)g_keys|=KEY_RIGHT;

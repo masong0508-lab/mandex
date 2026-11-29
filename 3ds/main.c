@@ -1693,7 +1693,7 @@ int main(void){
         }
       } else if(m->mode == MAN_AIM){
         /* The dedicated bottom toolbar is separate from the aiming view. */
-        int tool_hit=(down&KEY_TOUCH)&&t.py>=216 ? (t.px>=265?5:t.px/53) : -1;
+        int tool_hit=(down&KEY_TOUCH)&&t.py>=216 ? (t.px*PW_COUNT/320) : -1;
         if(tool_hit>=0){
           if(tool_hit==0){
             if(mx_valve_unlocked(&stats)){
@@ -1702,7 +1702,7 @@ int main(void){
               if(!valve_equipped&&m->seated)mx_set_pull(&world,0,0);
             }
           }else{
-            int pw=tool_hit; /* BEANS...QUAKE = 1..5 */
+            int pw=tool_hit; /* The first card is the valve, then cards follow PW_* IDs. */
             if(world.pw_left[pw]>0){
               if(valve_equipped){valve_equipped=0;if(m->seated)mx_set_pull(&world,0,0);}
               mx_select_power(&world,pw);
@@ -1868,14 +1868,14 @@ int main(void){
         rect(&bot,45,185,power*106/100,7,
              power>84?RGB(255,92,92):
              power>49?RGB(255,210,63):RGB(125,255,90));
-        static const char *const names[6]={"AIR","BEANS","TOWEL","SPLAT","TURBO","QUAKE"};
-        for(int k=0;k<6;k++){
-          int x=k*53,w=k==5?55:53;
+        for(int k=0;k<PW_COUNT;k++){
+          int x=(k*320+PW_COUNT-1)/PW_COUNT;
+          int w=((k+1)*320+PW_COUNT-1)/PW_COUNT-x;
           int available=k==0?mx_valve_unlocked(&stats):world.pw_left[k]>0;
           int selected=k==0?world.valve_ok:world.pw_sel==k;
           rect(&bot,x+1,216,w-2,24,selected?RGB(255,210,63):RGB(22,29,51));
           rect(&bot,x+1,216,w-2,1,available?RGB(210,220,242):RGB(76,79,96));
-          textc(&bot,x+w/2,224,names[k],1,selected?RGB(15,18,30):available?RGB(255,255,255):RGB(100,103,118));
+          textc(&bot,x+w/2,224,k==0?"AIR":mx_power_name(k),1,selected?RGB(15,18,30):available?RGB(255,255,255):RGB(100,103,118));
           if(k>0){
             char qty[8];
             snprintf(qty,sizeof qty,"%d",mx_tool_stock(&world,k));
@@ -1887,7 +1887,11 @@ int main(void){
           textc(&bot,230,183,mx_tool_effect(world.pw_sel),1,RGB(255,210,63));
         textc(&bot,160,204,"TAP TOOL  /  X CYCLE  /  R USE AIR",1,RGB(255,210,63));
       }
-      if(world.man.mode == MAN_FLY && !world.man.dive && (frame & 32)) textc(&bot, 160, 12, "TAP = BELLY FLOP", 2, RGB(255, 255, 255));
+      const char *action=mx_flight_action(&world);
+      if(*action && (frame & 32)){
+        char prompt[24]="TAP = ";
+        textc(&bot,160,12,strncat(prompt,action,sizeof prompt-sizeof "TAP = "),2,RGB(255,255,255));
+      }
     } else if(app == ST_TITLE){
       textc(&bot,160,12,"TOUCH TO START",2,RGB(255,255,255));
       rect(&bot,32,42,256,36,RGB(20,27,46));rect(&bot,32,42,256,2,RGB(255,210,63));

@@ -18,7 +18,7 @@ typedef struct {
    in mx_meta.h (whose mx_tool_name has a different index mapping). */
 static inline const char *mx_power_name(int id){
   static const char *const names[PW_COUNT] = {
-    "NONE", "BEANS", "TOWEL", "SPLAT", "TURBO", "QUAKE"
+    "NONE", "BEANS", "TOWEL", "SPLAT", "TURBO", "QUAKE", "BREAKER"
   };
   return (unsigned)id<PW_COUNT?names[id]:"NONE";
 }
@@ -31,6 +31,7 @@ static inline const char *mx_tool_effect(int id){
     case PW_SPLAT:return "GOO ON IMPACT";
     case PW_TURBO:return "FASTER LAUNCH";
     case PW_QUAKE:return "LANDING SHOCKWAVE";
+    case PW_BREAKER:return "35% LESS WALL ENERGY";
     default:return "";
   }
 }
@@ -72,12 +73,18 @@ static inline MxToolFeedback mx_tool_feedback(const MxWorld *w){
   u.phase=d2>=R(3)?MX_SHOT_PULL:MX_SHOT_IDLE;
   return u;
 }
+/* Match mx_dive: an unused Beans jet takes priority over a belly flop. */
+static inline const char *mx_flight_action(const MxWorld *w){
+  if(w->state!=MX_PLAY || w->man.mode!=MAN_FLY)return "";
+  if(w->man.pwr==PW_BEANS && !w->man.beaned)return "FART JET";
+  return w->man.dive ? "" : "BELLY FLOP";
+}
 static inline const char *mx_tool_status_label(int phase){
   switch(phase){
     case MX_SHOT_PULL:return "RELEASE TO LAUNCH";
     case MX_SHOT_VALVE:return "AIR FILLING - DRAG OFF";
     case MX_SHOT_DAZED:return "DAZED - AIM LOCKED";
-    case MX_SHOT_FLY:return "AIRBORNE - TAP TO DIVE";
+    case MX_SHOT_FLY:return "AIRBORNE";
     case MX_SHOT_WALK:return "ON FOOT - FIGHT OR MOVE";
     case MX_SHOT_RECOVER:return "WAITING FOR NEXT SHOT";
     case MX_SHOT_FINISH:return "LEVEL FINISHED";

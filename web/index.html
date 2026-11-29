@@ -16,7 +16,7 @@ const cv=document.getElementById('c'),ctx=cv.getContext('2d');
 const V=8,ROWS=60,GY=ROWS*V,G=900,K=1100,RC=V*.5;let COLS=120;   // COLS: 120 for every level except the wide finale (see setWorld)
 let W=960,H=540,WW=960;const WH=540;   // W,H = the screen (960x540, or a tall 540xN in portrait play); WW,WH = the world (WW = COLS*V: 960, or 2880 for the wide finale)
 let SX=128,SY=GY-118,VX=36,VY=SY+58;const PULL=92,VGRAB=40,VKEEP=44,VPULL=76;   // VX,VY: the air valve, tucked in the far lower-left corner: a full pull-back stops ~15px short of it
-let pw={sel:null,left:{beans:1,towel:1,splat:1,burp:1,turbo:1,quake:1}};
+let pw={tool:'none',sel:null,left:{beans:1,towel:1,splat:1,burp:1,turbo:1,quake:1,breaker:1}};
 const DX=[1,-1,0,0],DY=[0,0,1,-1];
 const clamp=(v,a,b)=>v<a?a:v>b?b:v,rnd=Math.random;
 const idx=(x,y)=>y*COLS+x,inb=(x,y)=>x>=0&&x<COLS&&y>=0&&y<ROWS;
@@ -794,8 +794,7 @@ function load(l,custom){
   ox=new Float32Array(COLS*ROWS);oy=new Float32Array(COLS*ROWS);ovx=new Float32Array(COLS*ROWS);ovy=new Float32Array(COLS*ROWS);brk=new Uint8Array(COLS*ROWS);dmg.fill(0);wobOn=false;wobQuiet=0;sandOn=true;sandT=0;crackEv=0;
   /* The air valve and every tool begin unequipped for each new level;
      a previously saved AIR choice cannot obstruct the very next shot. */
-  OPT().tool='none';
-  pw={sel:null,left:{beans:1,towel:1,splat:1,burp:1,turbo:1,quake:1}};chunks=[];parts=[];texts=[];targets=[];cases=[];interiors=[];explQ=[];state='play';winT=loseT=0;men=CL.men;score=0;shownScore=0;combo=comboPeak=0;comboLeft=0;bankLeft=0;banner=2.4;waitT=0;shake=slow=freeze=flash=0;
+  pw={tool:'none',sel:null,left:{beans:1,towel:1,splat:1,burp:1,turbo:1,quake:1,breaker:1}};chunks=[];parts=[];texts=[];targets=[];cases=[];interiors=[];explQ=[];state='play';winT=loseT=0;men=CL.men;score=0;shownScore=0;combo=comboPeak=0;comboLeft=0;bankLeft=0;banner=2.4;waitT=0;shake=slow=freeze=flash=0;
   tntLiveFuses=0;tubes=[];pads=[];CL.build();paper.fill(0);interiors.forEach((r,n)=>{for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)if(inb(x,y))paper[idx(x,y)]=n+1});unclipTargets();
   zonePaid=[];if(CL.slings){const zb=CL.zones||[];for(const t of targets){t.zone=0;for(let k=0;k<zb.length;k++)if(t.x>=zb[k]*V)t.zone=k+1}setSling(0)}else{SX=128;SY=GY-118;VX=36;VY=SY+58;slingK=0}
   supportPass();for(const ch of chunks)settleRaw(ch,true);chunks=[];
@@ -808,14 +807,14 @@ function load(l,custom){
   }
   paperDirty=false;paperTorn=false;
   if(carry){men=carry.men;score=carry.score;shownScore=carry.shownScore;combo=carry.combo;comboPeak=carry.comboPeak;comboLeft=carry.comboLeft;Object.assign(lv,carry.lv);}
-  man={mode:'none',x:-999,y:-999,t:0,a:1,R:14};nextMan();
+  man={mode:'none',x:-999,y:-999,t:0,a:1,R:14};nextMan(!carry);
 }
 // ---- the wide finale: three slings along a 360-cell world.  Clear the landlords of the sling you are at and you are resupplied and moved to the next one.
 let slingK=0;
 function setSling(k){slingK=k;const s=CL.slings[k];SX=s[0];SY=s[1];VX=SX-92;VY=SY+58}
 let zonePaid=[];
 // you can walk to any sling yourself (buttons under the men, or [ and ]); clearing a district pays +men once and carries you to the next sling
-function goSling(k){if(!CL.slings||k<0||k>=CL.slings.length||k===slingK)return;setSling(k);if(man.mode==='aim'){man.x=SX;man.y=SY;man.seated=false;man.vlv=false}CAM.hold=0;ring(SX,SY,50,'#ffd23f');popText(SX,SY-90,'SLING '+(k+1)+' OF '+CL.slings.length,'#ffd23f',28);SFX.pop&&SFX.pop()}
+function goSling(k){if(!CL.slings||k<0||k>=CL.slings.length||k===slingK)return;if(CAM.inspect)resetPlayInput();setSling(k);if(man.mode==='aim'){man.x=SX;man.y=SY;man.seated=false;man.vlv=false}CAM.hold=0;ring(SX,SY,50,'#ffd23f');popText(SX,SY-90,'SLING '+(k+1)+' OF '+CL.slings.length,'#ffd23f',28);SFX.pop&&SFX.pop()}
 function zoneAdvance(move=true){
   if(!CL.slings)return false;
   // Pay each genuinely cleared non-final district exactly once, even
@@ -842,10 +841,17 @@ function relayAdvance(){
   flash=.25;SFX.wooo&&SFX.wooo();popText(SX,SY-56,'STAGE '+(next+1)+'/'+CL.relayCount+'  +6 MEN','#7dff5a',24);
   return true;
 }
-function nextMan(){
-  bankLeft=0;
+function nextMan(firstShot=false){
+  resetPlayInput();bankLeft=0;
   if(men>0)man={mode:'aim',x:SX,y:SY,vx:0,vy:0,ang:0,spin:0,face:1,t:0,a:1,R:14,dive:false,gt:0,hitCd:0,gooT:0,pop:1,stT:0,swT:0,G:gagNew(2.5,4,3),jg:jigNew(),inf:0,seated:false,pwr:null,vlv:false,airT:0,beaned:false,bel:0,burped:false,burpT:0,chug:null};
   else man={mode:'none',x:-999,y:-999,t:0,a:1,R:14};
+  pw.tool='none';pw.sel=null;
+  if(!firstShot && man.mode==='aim'){
+    const preferred=OPT().tool;
+    const stock=pw.left[preferred];
+    const stocked=(preferred==='burp'||PWTOOLS.includes(preferred))&&Number.isInteger(stock)&&stock>0;
+    if(stocked||(preferred==='valve'&&valveOpen()))equipShotTool(preferred);
+  }
 }
 const aliveTargets=()=>targets.reduce((n,t)=>n+(t.alive?1:0),0);
 // Objective text is the same across web, DS, 3DS and Dreamcast. Reuse a
@@ -1463,14 +1469,18 @@ function airTick(m,dt){   // backed onto the valve: hold to fill, hold too long 
     if(stom(m)>.5){SFX.creak(Math.min(1,stom(m)))}
     if(stom(m)>.3&&rnd()<.22){const side=dragging&&m.vlv;sweat(m.x+(side?5:0),m.y-(side?36:20))}}
   if(!OPT().noBurst&&stom(m)>=1)explodeMan()}
-// ---- gameplay toolbar: valve and six tools are opt-in. Three reserved slots remain for future updates.
-const TOOLS=[{id:'valve',name:'AIR VALVE'},{id:'burp',name:'BURPBURSTER'},{id:'beans',name:'BEANS'},{id:'towel',name:'TOWEL'},{id:'splat',name:'SPLAT'},{id:'turbo',name:'TURBO'},{id:'quake',name:'QUAKE'}].concat(Array.from({length:3},(_,i)=>({id:'slot'+(i+7),name:'',reserved:true})));
+// The toolbar equips the current shot. Options remembers a separate preference for replacements.
+const TOOLS=[{id:'valve',name:'AIR VALVE'},{id:'burp',name:'BURPBURSTER'},{id:'beans',name:'BEANS'},{id:'towel',name:'TOWEL'},{id:'splat',name:'SPLAT'},{id:'turbo',name:'TURBO'},{id:'quake',name:'QUAKE'},{id:'breaker',name:'BREAKER'}].concat(Array.from({length:2},(_,i)=>({id:'slot'+(i+8),name:'',reserved:true})));
 const toolList=()=>TOOLS.filter(t=>!t.reserved);          // what the player can actually pick
-const toolOn=id=>(OPT().tool||'none')===id;                // the air valve exists only after explicit selection
+const toolK=()=>pw.tool||'none';
+const toolOn=id=>toolK()===id;                // the air valve exists only after explicit selection
 function toolCycle(){const ids=['none'].concat(toolList().map(t=>t.id)),o=OPT(),i=ids.indexOf(o.tool||'none');o.tool=ids[(i+1)%ids.length]}
-const PWTOOLS=['beans','towel','splat','turbo','quake'];
-function toolArm(){const t=OPT().tool||'none';if(man.mode!=='aim'||man.chug||(pw.sel==='burp'&&pw.left.burp>0))return;pw.sel=PWTOOLS.includes(t)&&pw.left[t]>0?t:null}
-const toolName=()=>{const t=OPT().tool||'none';return t==='none'?'NONE':(TOOLS.find(x=>x.id===t)||{name:'?'}).name};
+const PWTOOLS=['beans','towel','splat','turbo','quake','breaker'];
+function equipShotTool(id){
+  pw.tool=id;
+  pw.sel=PWTOOLS.includes(id)?id:null; // Soda only arms when a chug finishes.
+}
+const toolName=(id=toolK())=>id==='none'?'NONE':(TOOLS.find(x=>x.id===id)||{name:'?'}).name;
 function valveOpen(){return PD.unlockAll||storyDone()>=3}   // unlockable: beat 3 story levels (U on the level select unlocks everything)
 function drawValve(){
   if(!toolOn('valve'))return;
@@ -1519,13 +1529,14 @@ function drawInfFX(m){
 function manPlow(){
   bounceRubber();
   const m=man,R=m.R,mass=(m.dive?2.6:1)*(1+m.inf*1.5+(m.bel||0)*.9);let s=Math.hypot(m.vx,m.vy),E=.5*mass*s*s;const E0=E;let touched=false;
+  const costPerHP=m.pwr==='breaker'?K*.65:K;
   const x0=Math.floor((m.x-R)/V),x1=Math.floor((m.x+R)/V),y0=Math.floor((m.y-R)/V),y1=Math.floor((m.y+R)/V),list=[];
   for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){if(!inb(x,y)||!grid[idx(x,y)]||grid[idx(x,y)]===RUBBER)continue;
     const qx=clamp(m.x,x*V,x*V+V),qy=clamp(m.y,y*V,y*V+V),d=Math.hypot(m.x-qx,m.y-qy);if(d<R)list.push({d,x,y})}
   if(list.length){touched=true;list.sort((p,q)=>p.d-q.d);
-    for(const c of list){const i=idx(c.x,c.y);if(!grid[i])continue;const cost=hp[i]*K;
+    for(const c of list){const i=idx(c.x,c.y);if(!grid[i])continue;const cost=hp[i]*costPerHP;
       if(E>=cost){E-=cost;const h=kill(c.x,c.y,m.vx,m.vy);for(let d=0;d<4;d++)damageCell(c.x+DX[d],c.y+DY[d],h*.18)}
-      else{hp[i]-=E/K;E=0;spark(m.x+m.vx*.02,m.y+m.vy*.02,6,260);break}}}
+      else{hp[i]-=E/costPerHP;E=0;spark(m.x+m.vx*.02,m.y+m.vy*.02,6,260);break}}}
   /* Flying physics runs eight substeps each update. Reject far chunks and
      cells using two cheap axes before the original exact hypot check.
      Preserve strict '>' for chunk range and '>=' for individual contacts. */
@@ -1539,8 +1550,8 @@ function manPlow(){
       if(a.dead)continue;
       const dx=a.wx-m.x,dy=a.wy-m.y;
       if(Math.abs(dx)>=cellReach||Math.abs(dy)>=cellReach||
-         Math.hypot(dx,dy)>=cellReach)continue;touched=true;hit=true;ax+=a.wx;ay+=a.wy;n++;const cost=a.h*K;
-      if(E>=cost){E-=cost;if(a.m===TNT)movedTntBoom(a);else{a.dead=true;const c=MAT[a.m].c;for(let k=0;k<2;k++)chip(a.wx,a.wy,c,m.vx*.25+(rnd()-.5)*200,m.vy*.25-rnd()*150)}}else{a.h-=E/K;E=0}}
+         Math.hypot(dx,dy)>=cellReach)continue;touched=true;hit=true;ax+=a.wx;ay+=a.wy;n++;const cost=a.h*costPerHP;
+      if(E>=cost){E-=cost;if(a.m===TNT)movedTntBoom(a);else{a.dead=true;const c=MAT[a.m].c;for(let k=0;k<2;k++)chip(a.wx,a.wy,c,m.vx*.25+(rnd()-.5)*200,m.vy*.25-rnd()*150)}}else{a.h-=E/costPerHP;E=0}}
     if(hit&&ch.hitCd<=0){ch.hitCd=.12;applyImpulse(ch,ax/n,ay/n,m.vx*mass*.9,m.vy*mass*.9)}}
   /* Man-target proximity is checked for every flight substep. Squared
      distance avoids a square root for each landlord without sacrificing
@@ -1901,7 +1912,18 @@ function drawWalkHUD(){const m=man;if(state!=='play'||m.mode!=='walk')return;
   for(const b of walkBtns()){ctx.globalAlpha=KEYS[b.k]?.85:.45;rrect(b.x,b.y,b.w,b.h,10);ctx.fillStyle='#1a2038';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1;txt(b.t,b.x+b.w/2,b.y+b.h/2+5,b.t.length>2?12:20,'#fff','center')}
   // A deliberate tap, never a held/slide-to movement input. This is the
   // mobile equivalent of G / console GIVE UP, with the final life labeled.
-  btn(portrait?184:10,H-(portrait?106:64),portrait?82:134,portrait?80:54,men>0?'NEXT MAN':'END RUN',()=>{if(state==='play'&&man===m)walkQuit()},{size:portrait?11:14});
+  const label=men>0?'NEXT MAN':'END RUN';
+  const armed=portrait&&walkExitArmed(m);
+  btn(portrait?184:10,H-(portrait?106:64),portrait?82:134,portrait?80:54,armed?'CONFIRM':label,()=>{
+    if(state!=='play'||man!==m||m.mode!=='walk')return;
+    if(portrait&&!walkExitArmed(m)){WEB_UI.walkExit={man:m,until:performance.now()+2500};return}
+    if(portrait)WEB_UI.walkExit=null;
+    walkQuit();
+  },{size:portrait?11:14,on:armed,col:'#ffab83'});
+}
+function walkExitArmed(m){
+  const exit=WEB_UI.walkExit;
+  return !!exit&&exit.man===m&&performance.now()<exit.until;
 }
 function manStep(dt){
   const m=man;m.vy+=G*dt*(m.pwr==='towel'&&m.gt<1.8&&!m.dive?.3:1)*(m.tubeT>0?.1:1);m.x+=m.vx*dt;m.y+=m.vy*dt;m.gt+=dt;if(m.hitCd>0)m.hitCd-=dt;
@@ -1923,7 +1945,8 @@ function launch(){if(state!=='play'||man.mode!=='aim'||men<=0||man.chug||man.stu
   // Validate the selected charge again at launch time.
   man.pwr=power;man.bm=1;
   if(power){man.bm=power==='burp'?burpMult(man):1;pw.left[power]--;ST()['pw_'+power]++}
-  pw.sel=null;
+  pw.sel=null;pw.tool='none';
+  if(power==='breaker'){ring(man.x,man.y,35,'#90e6ff');popText(man.x,man.y-35,'BREAKER READY','#90e6ff',20)}
   if(power==='turbo'){
     if(man.jg){man.jg.bvx+=Math.sign(man.vx)*24;man.jg.bvy-=11;man.jg.sq=1;man.jg.st=0;}
     ring(man.x,man.y,35,'#ffcd61');popText(man.x,man.y-35,'TURBO TUSH!','#ffd23f',20);
@@ -2110,11 +2133,17 @@ function pwQuake(armed,spent){
   ctx.lineTo(cx-2,y-3);ctx.closePath();ctx.fill();
   txt('QUAKE',cx,y+27,10,'#ffd23f','center');ctx.restore();
 }
-function drawPwProp(){if(state!=='play')return;const t=OPT().tool||'none';if(!PWTOOLS.includes(t))return;const armed=pw.sel===t&&man.mode==='aim',spent=pw.left[t]<=0;
+function drawPwProp(){if(state!=='play')return;const t=toolK();if(!PWTOOLS.includes(t))return;const armed=pw.sel===t&&man.mode==='aim',spent=pw.left[t]<=0;
+  if(t==='breaker'){
+    ctx.save();if(spent)ctx.globalAlpha=.4;ctx.fillStyle='#253c51';ctx.fillRect(SX-58,GY-33,44,28);
+    ctx.strokeStyle='#90e6ff';ctx.lineWidth=2;ctx.strokeRect(SX-58,GY-33,44,28);
+    txt('BRK',SX-36,GY-14,12,armed?'#90e6ff':'#ccd','center');ctx.restore();return;
+  }
   (t==='beans'?pwBeans:t==='towel'?pwTowel:t==='splat'?pwSplat:t==='turbo'?pwTurbo:pwQuake)(armed,spent)}
 // in flight: the towel cape, a goo trail, stink behind the beans, fizz around a loaded burp
 function pwFlightFX(m){const R=m.R||14,sp=Math.hypot(m.vx,m.vy)||1,ux=-m.vx/sp,uy=-m.vy/sp,t=time;
   if(m.mode!=='fly')return;
+  if(m.pwr==='breaker'){ctx.strokeStyle='#90e6ff';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,R+3,-.85,.85);ctx.stroke()}
   if(m.pwr==='turbo'){for(let i=0;i<5;i++){const d=R+i*6,x=ux*d+Math.sin(t*13+i)*2,y=uy*d+Math.cos(t*11+i)*2;ctx.globalAlpha=.75-i*.12;ctx.fillStyle=i%2?'#fff':'#ffca59';ctx.fillRect(x-2,y-2,4,4)}ctx.globalAlpha=1}
   if(m.pwr==='quake'&&!m.splatted){ctx.globalAlpha=.65+.2*Math.sin(t*7);ctx.strokeStyle='#ffd23f';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,R+4,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1}
   if(m.pwr==='splat'&&!m.splatted){for(let i=0;i<7;i++){const d=R*.8+i*9+Math.sin(t*14+i*2)*2,x=ux*d+(pwQ(i)-.5)*10,y=uy*d+(pwQ(i+9)-.5)*10,r=Math.max(1.6,5.4-i*.55);ctx.globalAlpha=Math.max(.2,1-i*.11);ctx.fillStyle=pwVG(y-r,y+r,[0,'#b8ff7a',1,'#46a024']);ctx.beginPath();ctx.arc(x,y,r,0,7);ctx.fill();ctx.lineWidth=1.4;ctx.strokeStyle='#1c4a0c';ctx.stroke()}
@@ -2400,7 +2429,6 @@ function updTargets(dt){
 //  UPDATE
 // =====================================================================
 function update(dt){
-  if(state==='play')toolArm();
   crackEv=0;time+=dt;for(const c of clouds){c.x+=c.v*dt;if(c.x>WW+140)c.x=-160}
   if(outfitCur.rainbow)applyOutfit(outfitCur,time);
   if(state==='cutscene'){cutTick(dt);titleTick(dt);return}
@@ -4362,13 +4390,13 @@ function drawSling1(back){
 // Landscape is untouched (zoom 1, camera at 0,0).  In portrait the screen is a tall 540xN canvas, the world is drawn zoomed in,
 // the ground sits at the bottom, and the camera slides sideways: to the buildings while you pull back, with the man in flight,
 // and to the wreckage between throws.  Aiming works in SCREEN distance, so the moving camera never fights your finger.
-const CAM={on:false,z:1,x:0,y:0,reset:true,snap:false,hold:0,manual:false};
+const CAM={on:false,z:1,x:0,y:0,reset:true,snap:false,hold:0,manual:false,inspect:null};
 /* UI state never changes physics/world dimensions. The portrait virtual
    canvas is 540px wide and fills the available display at its real ratio;
    landscapes retain the original 960x540 artwork and screen geometry. */
 const WEB_UI={portrait:false,viewportW:0,viewportH:0,
   page:{select:0,ach:0,outfit:0,options:0,edit:0},editorX:0,editorScale:1,
-  editorHeight:480,gesture:null,toolPicker:false,toolPointer:null};
+  editorHeight:480,gesture:null,toolPicker:false,toolPointer:null,walkExit:null};
 const isPortrait=()=>WEB_UI.portrait;
 const mobilePage=(kind,n,size)=>Math.max(0,Math.min(Math.max(0,Math.ceil(n/size)-1),WEB_UI.page[kind]||0));
 function layoutTick(){
@@ -4395,6 +4423,7 @@ function layoutTick(){
   const rs=(state==='play'||state==='win'||state==='lose')&&typeof webRenderScale==='function'&&typeof OPT==='function'?webRenderScale(OPT()):1;
   const bw=Math.max(1,Math.round(w*rs)),bh=Math.max(1,Math.round(h*rs));if(cv.width!==bw||cv.height!==bh){cv.width=bw;cv.height=bh;_vig=null;}
   if(vw!==WEB_UI.viewportW||vh!==WEB_UI.viewportH||changed){
+    if(CAM.inspect)resetPlayInput();
     WEB_UI.viewportW=vw;WEB_UI.viewportH=vh;
     const rect=document.body.getBoundingClientRect(),
       css=window.getComputedStyle?window.getComputedStyle(document.body):null,
@@ -4410,9 +4439,13 @@ function layoutTick(){
   if(state!=='play'&&state!=='win'&&state!=='lose'&&COLS!==120)setWorld(120);
   const playing=state==='play'||state==='win'||state==='lose';
   if(state!=='play'&&CAM.manual){CAM.manual=false;CAM.reset=true;if(typeof resetPlayInput==='function')resetPlayInput()}
+  if(WEB_UI.walkExit&&(state!=='play'||man.mode!=='walk'||!walkExitArmed(man)))WEB_UI.walkExit=null;
   CAM.on=playing&&(por||!!(CL&&CL.cols>120)||CAM.manual);
 }
+const portraitHUDTop=()=>tntLiveFuses>0&&combo>1?152:138;
+const portraitHUDBottom=mode=>mode==='walk'?174:mode==='aim'&&!CAM.inspect?160:112;
 function camTick(dt){
+  if(CAM.inspect&&!aimInspectionValid())resetPlayInput();
   if(!CAM.on){CAM.z=1;CAM.x=0;CAM.y=0;return}
   if(CAM.manual){manualCameraClamp();return}
   // Aim frames the sling and its targets. Portrait walking instead shows
@@ -4437,7 +4470,11 @@ function camTick(dt){
   const cameraMaxX=Math.max(0,WW-vw);
   const bL=CL.slings?clamp((n?sx/n:640)-vw*.5,0,cameraMaxX):clamp(SX-90,0,cameraMaxX),iL=CL.slings?clamp(SX-vw*.2,0,cameraMaxX):bL;
   let tl=bL,ty=baseY,fast=4;
-  if(walking){CAM.hold=0;tl=clamp(m.x-vw*.38,0,cameraMaxX);ty=Math.min(baseY,m.y-(138+(H-318)*.48)/z);fast=5}
+  if(walking){
+    const left=Math.abs(m.vx)>25?m.vx<0:m.face<0,top=portraitHUDTop(),bottom=portraitHUDBottom(m.mode);
+    CAM.hold=0;tl=clamp(m.x-vw*(left?.62:.38),0,cameraMaxX);
+    ty=Math.min(baseY,m.y-(top+(H-top-bottom)*.48)/z);fast=5;
+  }
   else if(CAM.hold>0){CAM.hold-=dt}
   else if(m.mode==='aim'){if(dragging){const k=Math.min(1,Math.hypot(m.x-SX,m.y-SY)/PULL);tl=iL+(bL-iL)*k*k*(3-2*k);fast=8}else tl=iL}
   else if(m.mode==='fly'||m.mode==='stuck'||m.mode==='walk'){tl=clamp(m.x-vw*.38,0,cameraMaxX);ty=Math.min(baseY,m.y-vh*.3);fast=5}
@@ -4453,7 +4490,13 @@ function camTick(dt){
   CAM.x=clamp(CAM.x,0,cameraMaxX);
   // Fast falls, rising platforms and a zoom transition cannot put the head
   // behind the mission HUD or the feet behind the timer/control strip.
-  if(walking)CAM.y=clamp(CAM.y,m.y-(H-174-22*z)/z,m.y-(138+40*z)/z);
+  if(walking)CAM.y=clamp(CAM.y,m.y-(H-portraitHUDBottom(m.mode)-22*z)/z,m.y-(portraitHUDTop()+40*z)/z);
+  if(portrait&&(walking||m.mode==='fly'||m.mode==='stuck')){
+    // Camera easing can lag a fast shot. Keep the actor between the HUD
+    // strips, while respecting the world edges in both travel directions.
+    CAM.x=clamp(clamp(CAM.x,m.x-(W-32)/z,m.x-32/z),0,cameraMaxX);
+    if(!walking)CAM.y=clamp(CAM.y,m.y-(H-portraitHUDBottom(m.mode)-22*z)/z,m.y-(portraitHUDTop()+30)/z);
+  }
 }
 const toWorld=(sx,sy)=>CAM.on?[sx/CAM.z+CAM.x,sy/CAM.z+CAM.y]:[sx,sy];
 const toScreen=(x,y)=>CAM.on?[(x-CAM.x)*CAM.z,(y-CAM.y)*CAM.z]:[x,y];
@@ -4473,13 +4516,67 @@ function cancelAim(id){
 function resetPlayInput(){
   WEB_UI.toolPicker=false;WEB_UI.toolPointer=null;
   cancelAim();PLAY_INPUT.soda=null;sodaHold=false;PLAY_INPUT.pan.clear();
+  WEB_UI.walkExit=null;
   for(const id in TID){if(TID[id])KEYS[TID[id]]=false;delete TID[id]}
+  if(CAM.inspect){
+    CAM.inspect=null;CAM.manual=false;CAM.reset=CAM.snap=true;CAM.hold=0;hits=[];
+  }
 }
+function aimInspectionAllowed(){
+  return isPortrait()&&CAM.on&&state==='play'&&man&&man.mode==='aim'&&
+    !dragging&&!PLAY_INPUT.aim&&!sodaHold&&PLAY_INPUT.soda===null&&
+    !man.chug&&!man.seated&&!man.vlv&&!(man.stun>0)&&!WEB_UI.toolPicker;
+}
+function aimInspectionValid(){
+  return aimInspectionAllowed()&&CAM.inspect.man===man&&CAM.inspect.sling===slingK&&CAM.inspect.layout===CL;
+}
+// Compute a live bounding box once on entry or recenter. Other districts
+// can remain alive when the player moves between slings.
+function districtFit(){
+  if(!CAM.inspect||!aimInspectionValid()||PLAY_INPUT.pan.size)return;
+  let left=Infinity,right=-Infinity,top=Infinity,bottom=-Infinity;
+  for(const t of targets){
+    if(!t.alive||(CL.slings&&t.zone!==slingK))continue;
+    const [dx,dy]=targetOffset(t),x=t.x+dx,y=t.y+dy;
+    left=Math.min(left,x-28);right=Math.max(right,x+28);
+    top=Math.min(top,y-48);bottom=Math.max(bottom,y+24);
+  }
+  if(left===Infinity){
+    const peak=summitNeeded(),x=peak?105*V:SX+180,y=peak?9*V:GY*.5;
+    left=x-150;right=x+150;top=y-90;bottom=y+90;
+  }
+  const hudTop=portraitHUDTop(),hudBottom=H-portraitHUDBottom('aim');
+  CAM.z=clamp(Math.min((W-48)/(right-left),(hudBottom-hudTop)/(bottom-top)),.55,1.8);
+  CAM.x=(left+right)/2-W/(2*CAM.z);
+  CAM.y=(top+bottom)/2-(hudTop+hudBottom)/(2*CAM.z);
+  manualCameraClamp();
+}
+function startAimInspection(){
+  if(!aimInspectionAllowed()||CAM.inspect||PLAY_INPUT.pan.size)return;
+  cameraMode(true);
+  CAM.inspect={man,sling:slingK,layout:CL};CAM.hold=0;hits=[];
+  districtFit();
+}
+function backToAim(){
+  if(!CAM.inspect)return;
+  cameraMode(false);camTick(0);
+}
+const manualMinZoom=()=>CAM.inspect ? .55 : Math.max(.55,W/WW);
 function manualCameraClamp(){
-  CAM.z=clamp(CAM.z,Math.max(.55,W/WW),1.8);
-  const bottom=WH-H/CAM.z;
-  CAM.x=clamp(CAM.x,0,Math.max(0,WW-W/CAM.z));
-  CAM.y=clamp(CAM.y,Math.min(0,bottom),Math.max(0,bottom));
+  const z=CAM.z=clamp(CAM.z,manualMinZoom(),1.8);
+  CAM.x=clamp(CAM.x,0,Math.max(0,WW-W/z));
+  const bottom=WH-H/z;
+  if(!CAM.inspect){CAM.y=clamp(CAM.y,Math.min(0,bottom),Math.max(0,bottom));return}
+  const lo=-portraitHUDTop()/z,hi=bottom+portraitHUDBottom('aim')/z;
+  CAM.y=hi>=lo?clamp(CAM.y,lo,hi):(lo+hi)*.5;
+}
+function insideInspectionWorld(x,y){
+  return x>=0&&x<W&&y>=portraitHUDTop()&&y<H-portraitHUDBottom('aim');
+}
+function zoomInspection(factor){
+  if(!CAM.inspect||!aimInspectionValid()||PLAY_INPUT.pan.size)return;
+  const y=(portraitHUDTop()+H-portraitHUDBottom('aim'))*.5;
+  manualCameraTransform(W*.5,y,W*.5,y,factor);
 }
 function cameraMode(on){
   if(state!=='play')return;
@@ -4495,13 +4592,13 @@ function cameraMode(on){
 /* Transform the old gesture centroid into the new one, preserving the
  * world point under the fingers/cursor except at a world boundary. */
 function manualCameraTransform(x0,y0,x1,y1,scale){
-  const old=CAM.z,z=clamp(old*scale,Math.max(.55,W/WW),1.8);
+  const old=CAM.z,z=clamp(old*scale,manualMinZoom(),1.8);
   CAM.x+=x0/old-x1/z;CAM.y+=y0/old-y1/z;CAM.z=z;
   manualCameraClamp();
 }
 function manualCameraDown(e,x,y){
   const p=PLAY_INPUT.pan;
-  if(p.has(e.pointerId)||p.size>=2)return;
+  if(p.has(e.pointerId)||p.size>=2||(CAM.inspect&&(!aimInspectionValid()||!insideInspectionWorld(x,y))))return;
   p.set(e.pointerId,{x,y});
   try{cv.setPointerCapture(e.pointerId)}catch(_){}
 }
@@ -4724,8 +4821,8 @@ function drawObjectiveEdge(){
   const p=objectiveLocator(o);if(!p)return;
   const sx=CAM.on?(p.x-CAM.x)*CAM.z:p.x;
   const sy=CAM.on?(p.y-CAM.y)*CAM.z:p.y;
-  const top=W<700?138:76;
-  const edge=objectiveScreenEdge(sx,sy,W,H,top,56);
+  const portrait=isPortrait(),top=portrait?portraitHUDTop():76,bottom=portrait?portraitHUDBottom(man.mode):56;
+  const edge=objectiveScreenEdge(sx,sy,W,H,top,bottom);
   if(!edge.dir)return;
   const peak=o.phase==='summit',color=peak?'#ffe090':'#ff9ec8';
   const label=peak?(edge.dir===1?'< PEAK':edge.dir===2?'PEAK >':edge.dir===3?'PEAK UP':'PEAK DOWN'):
@@ -4743,6 +4840,28 @@ function shotReadiness(m){
   if(m.seated||m.vlv)return 'AIR FILLING - DRAG OFF';
   const dx=m.x-SX,dy=m.y-SY;
   return dx*dx+dy*dy>=3*V*V?'RELEASE TO LAUNCH':'DRAG BACK TO AIM';
+}
+function drawPullMeter(){
+  let power=0;
+  if(dragging&&men>0&&!man.chug&&!(man.stun>0)&&!man.seated&&!man.vlv){
+    const [dx,dy]=pullVec(),pull=Math.hypot(dx,dy);
+    if(pull>=14)power=clamp(pull/PULL,0,1);
+  }
+  txt('PULL '+Math.round(power*100)+'%',26,H-108,12,'#fff','left');
+  ctx.fillStyle='rgba(255,255,255,.2)';ctx.fillRect(115,H-117,224,10);
+  ctx.fillStyle=power>.85?'#ffd23f':'#7dff5a';ctx.fillRect(115,H-117,224*power,10);
+}
+function drawInspectionBar(){
+  txt('DRAG TO PAN  ·  '+Math.round(CAM.z*100)+'% ZOOM',W/2,H-92,15,'#ffe190','center');
+  btn(12,H-76,150,60,'BACK TO AIM',backToAim,{size:16,on:true});
+  btn(172,H-76,80,60,'−',()=>zoomInspection(1/1.25),{size:26,disabled:CAM.z<=.55});
+  btn(262,H-76,80,60,'+',()=>zoomInspection(1.25),{size:26,disabled:CAM.z>=1.8});
+  btn(352,H-76,176,60,'FIND TARGETS',districtFit,{size:16});
+}
+function flightAction(m){
+  if(m.pwr==='burp'&&!m.burped)return 'BURP BLAST';
+  if(m.pwr==='beans'&&!m.beaned)return 'FART JET';
+  return m.dive?'DIVING...':'BELLY FLOP';
 }
 function drawHUD(){
   drawWalkHUD();
@@ -4785,32 +4904,52 @@ function drawHUD(){
   const menIcons=Math.min(Math.max(0,men),P?8:10),mstp=Math.min(P?16:20,(P?150:200)/Math.max(1,menIcons));   // a long row of men squeezes together (the wide finale can have 17)
   for(let i=0;i<menIcons;i++){const x=(P?330:300)+i*mstp,dy=P?30:0;ell(x,15+dy,6,6.5,SK,1.2);ctx.fillStyle=HAIR;ctx.fillRect(x-4,18+dy,8,2.2);ctx.fillStyle=HAIR;ctx.beginPath();ctx.arc(x,11+dy,6,3.3,6.1);ctx.fill()}
   txt('MEN',P?290:270,P?54:24,12,'#bbb','left');if(men>menIcons)txt('x'+men,(P?330:300)+menIcons*mstp+4,P?54:24,13,'#ffd23f','left');
-  if(hint>0&&state==='play'&&man.mode==='aim'){ctx.globalAlpha=.7+.3*Math.sin(time*5);{const hp=toScreen(SX+80,SY-60),fs=W<700?18:22,hw=fs*6.4;txt('DRAG BACK  &  RELEASE!',Math.max(hw+8,Math.min(W-hw-8,hp[0])),hp[1],fs,'#fff','center')};ctx.globalAlpha=1}
-  if(state==='play'){const tid=OPT().tool||'none',chg=(PWTOOLS.includes(tid)||tid==='burp')?' x'+Math.max(0,pw.left[tid]||0):'';
-    if(CL.slings&&man.mode==='aim'&&!dragging&&!man.chug){const ny=P?84:46;
-      btn(W-212,H-44,96,32,'< SLING',()=>goSling(slingK-1),{size:13,disabled:slingK<=0});btn(W-108,H-44,96,32,'SLING >',()=>goSling(slingK+1),{size:13,disabled:slingK>=CL.slings.length-1});void ny}
-    // Separate immediate shot readiness from tool inventory. The
-    // selection badge already shows charges and consumes none until launch.
+  if(hint>0&&state==='play'&&man.mode==='aim'&&!CAM.inspect){ctx.globalAlpha=.7+.3*Math.sin(time*5);{const hp=toScreen(SX+80,SY-60),fs=W<700?18:22,hw=fs*6.4;txt('DRAG BACK  &  RELEASE!',Math.max(hw+8,Math.min(W-hw-8,hp[0])),hp[1],fs,'#fff','center')};ctx.globalAlpha=1}
+  if(state==='play'&&CAM.inspect)drawInspectionBar();
+  else if(state==='play'){const tid=toolK(),chg=(PWTOOLS.includes(tid)||tid==='burp')?' x'+Math.max(0,pw.left[tid]||0):'';
+    const actionY=H-(P?76:44),actionH=P?60:32;
+    if(CL.slings&&man.mode==='aim'&&!dragging&&!man.chug){
+      btn(W-212,actionY,96,actionH,'< SLING',()=>goSling(slingK-1),{size:P?16:13,disabled:slingK<=0});
+      btn(W-108,actionY,96,actionH,'SLING >',()=>goSling(slingK+1),{size:P?16:13,disabled:slingK>=CL.slings.length-1});
+    }
     if(man.mode==='aim'){
       const ready=shotReadiness(man);
       if(ready){
-        const cy=H-83;
+        const cy=H-(P?132:83);
         ctx.fillStyle='rgba(15,18,30,.82)';
-        ctx.fillRect(Math.max(5,W/2-144),cy-17,Math.min(W-10,288),23);
-        txt(ready,W/2,cy,13,man.stun>0?'#ff7474':
+        ctx.fillRect(P?12:Math.max(5,W/2-144),cy-17,P?342:Math.min(W-10,288),P?64:23);
+        txt(ready,P?183:W/2,cy,13,man.stun>0?'#ff7474':
            ready==='RELEASE TO LAUNCH'?'#7dff5a':'#ffe190','center');
+        if(P){
+          drawPullMeter();
+          btn(364,H-149,164,60,'INSPECT',startAimInspection,{size:16,disabled:!aimInspectionAllowed()||!!PLAY_INPUT.pan.size});
+        }
       }
     }
-    if(man.mode!=='walk')btn(12,H-44,236,32,'TOOL: '+toolName()+chg+'  >',()=>openToolPicker(),{size:13,on:toolName()!=='NONE',disabled:!toolPickerAllowed()});
-    if(pw.sel){const tip={beans:'BEANS: tap to boost or recover from a fall',towel:'TOWEL: glide further',splat:'SPLAT: huge goo blast on landing',turbo:'TURBO: 35% faster launch',quake:'QUAKE: dive for a stronger shockwave',burp:'BURPBURSTER: tap in the air for a shockwave; no tap = burst on impact'}[pw.sel];txt(tip,W/2,H-54,15,'#ffd23f','center')}}
-  if(man.mode==='fly'&&man.pwr==='beans'&&!man.beaned){ctx.globalAlpha=.8+.2*Math.sin(time*12);txt('TAP = FART JET!',W/2,P?H-60:H-18,18,'#b6e04a','center');ctx.globalAlpha=1}
-  if(man.mode==='fly'&&man.pwr==='burp'&&!man.burped){ctx.globalAlpha=.8+.2*Math.sin(time*12);txt('TAP = BURP BLAST!',W/2,P?H-60:H-18,18,'#ffd23f','center');ctx.globalAlpha=1}
-  else if(man.mode==='fly'&&!man.dive){ctx.globalAlpha=.8;txt('TAP = BELLY FLOP',W/2,P?H-60:H-18,16,'#fff','center');ctx.globalAlpha=1}
+    if(man.mode!=='walk'&&!(P&&man.mode==='fly'))btn(12,actionY,236,actionH,'TOOL: '+toolName()+chg+'  >',()=>openToolPicker(),{size:P?16:13,on:toolName()!=='NONE',disabled:!toolPickerAllowed()});
+    if(pw.sel){const tip={beans:'BEANS: tap to boost or recover from a fall',towel:'TOWEL: glide further',splat:'SPLAT: huge goo blast on landing',turbo:'TURBO: 35% faster launch',quake:'QUAKE: dive for a stronger shockwave',breaker:'BREAKER: 35% less energy per wall HP',burp:'BURPBURSTER: tap in the air for a shockwave; no tap = burst on impact'}[pw.sel];
+      if(!P)txt(tip,W/2,H-54,15,'#ffd23f','center');
+      else if(man.mode==='aim')txt(pw.sel==='burp'?'BURP: tap in flight or burst on impact':tip,183,H-91,11,'#ffd23f','center');
+    }
+    if(man.mode==='fly'){
+      const m=man,action=flightAction(m),diving=action==='DIVING...';
+      if(P)btn(12,actionY,W-24,actionH,action,()=>{
+        if(state==='play'&&man===m&&m.mode==='fly'&&!CAM.manual&&flightAction(m)!=='DIVING...')dive();
+      },{size:20,on:!diving&&!CAM.manual,disabled:diving||CAM.manual});
+      else if(!diving){
+        ctx.globalAlpha=action==='BELLY FLOP'?.8:.8+.2*Math.sin(time*12);
+        txt('TAP = '+action+(action==='BELLY FLOP'?'':'!'),W/2,H-18,action==='BELLY FLOP'?16:18,
+          action==='BURP BLAST'?'#ffd23f':action==='FART JET'?'#b6e04a':'#fff','center');
+        ctx.globalAlpha=1;
+      }
+    }
+  }
   if(banner>0&&state==='play'){ctx.globalAlpha=Math.min(1,banner);trialTextFit(CL.name+(CL.relayPhase!=null?'  STAGE '+(CL.relayPhase+1)+'/'+CL.relayCount:''),W/2,180,W-30,32,'#fff');trialTextFit(CL.tip||'Evict landlords. Falling TNT may survive!',W/2,214,W-30,20,'#ffd23f');if(level>=1099){const metro=level===1109&&CL.relayPhase<7;const label=metro?'TOWERS '+METRO_TOWER_FEET[CL.relayPhase].join(' / ')+' FT':'ALTITUDE '+(200*(level===1109?CL.relayPhase-6:level-1098))+' FT';txt(label,W/2,244,17,'#d9efff','center');}ctx.globalAlpha=1}
   if(CAM.on&&state==='play'&&man.mode==='aim'&&dragging){const q=toScreen(man.x,man.y);if(q[0]<14){const yy=clamp(q[1],90,H-110);ctx.save();ctx.fillStyle='rgba(15,18,30,.78)';ctx.strokeStyle='#fff';ctx.lineWidth=2;rrect(4,yy-18,64,36,10);ctx.fill();ctx.stroke();ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.moveTo(12,yy);ctx.lineTo(24,yy-9);ctx.lineTo(24,yy+9);ctx.closePath();ctx.fill();ctx.restore();txt('YOU',48,yy+5,13,'#fff','center')}}
   if(state==='play'){
     btn(W-232,3,84,28,testing?'EDITOR':'MENU',backFromPlay,{size:13});
-    btn(W-146,P?66:74,138,30,CAM.manual?'FOLLOW':'CAMERA',()=>cameraMode(!CAM.manual),{size:14,on:CAM.manual});
+    if(!CAM.inspect&&(!P||CAM.manual||!aimInspectionAllowed()))
+      btn(W-146,P?66:74,138,30,CAM.manual?'FOLLOW':'CAMERA',()=>cameraMode(!CAM.manual),{size:14,on:CAM.manual});
   }
   if(state==='win'||state==='lose')drawEnd()}
 /* Direct modal picker: actual inventory, no launch or background gesture,
@@ -4818,21 +4957,21 @@ function drawHUD(){
 const TOOL_PICKER_DETAILS={
   none:'Standard launch',valve:'Inflate before launch',burp:'Chug soda, then blast',
   beans:'Boost or recover from a fall',towel:'Glide further',splat:'Goo burst on impact',
-  turbo:'35% faster launch',quake:'Dive for a stronger quake'
+  turbo:'35% faster launch',quake:'Dive for a stronger quake',breaker:'35% less energy per wall HP'
 };
 function toolPickerAllowed(){
-  return state==='play'&&man&&man.mode==='aim'&&!dragging&&!man.chug&&
+  return state==='play'&&man&&man.mode==='aim'&&!CAM.inspect&&!dragging&&!man.chug&&
     !(pw.sel==='burp'&&pw.left.burp>0)&&!PLAY_INPUT.aim&&PLAY_INPUT.soda===null&&!PLAY_INPUT.pan.size;
 }
 function toolPickerStatus(id){
   if(id==='none')return 'STANDARD';
   if(id==='valve')return valveOpen()?'UNLIMITED':'LOCKED - 3 CLEARS';
-  const n=Math.max(0,Number(pw.left[id])||0);
-  return n>0?'READY x'+n:'USED';
+  const n=pw.left[id];
+  return Number.isInteger(n)&&n>0?'READY x'+n:'USED';
 }
 function toolPickerLayout(w,h){
   const portrait=w<700,cols=portrait?2:4,ids=['none'].concat(toolList().map(t=>t.id));
-  const width=Math.min(w-24,760),height=portrait?484:306,x=(w-width)/2,y=(h-height)/2;
+  const width=Math.min(w-24,760),height=128+Math.ceil(ids.length/cols)*(portrait?90:92),x=(w-width)/2,y=(h-height)/2;
   const gap=8,cardW=(width-32-(cols-1)*gap)/cols,cardH=portrait?82:84;
   const cards=ids.map((id,i)=>({id,x:x+16+(i%cols)*(cardW+gap),y:y+72+Math.floor(i/cols)*(cardH+gap),w:cardW,h:cardH}));
   return {x,y,w:width,h:height,cards,close:{x:x+16,y:y+height-44,w:width-32,h:32}};
@@ -4855,11 +4994,11 @@ function toolPickerSelect(id){
   if(!Object.prototype.hasOwnProperty.call(TOOL_PICKER_DETAILS,id))return false;
   const status=toolPickerStatus(id);
   if(status.startsWith('LOCKED')||status==='USED')return false;
-  OPT().tool=id;toolArm();
+  equipShotTool(id);
   if(id!=='valve'&&(man.seated||man.vlv)){
     man.seated=false;man.vlv=false;man.x=SX;man.y=SY;
   }
-  closeToolPicker();pdTouch();pdSave();SFX.pop();return true;
+  closeToolPicker();SFX.pop();return true;
 }
 function toolPickerDown(e,x,y){
   if(WEB_UI.toolPointer!==null||(e.button!==undefined&&e.button!==0))return;
@@ -4879,13 +5018,13 @@ function toolPickerKey(e){
   if(!WEB_UI.toolPicker)return false;
   e.preventDefault();if(e.repeat)return true;
   if(e.code==='Escape'||e.code==='KeyT')closeToolPicker();
-  else if(/^(Digit|Numpad)[1-8]$/.test(e.code)){
+  else if(/^(Digit|Numpad)[1-9]$/.test(e.code)){
     const ids=['none'].concat(toolList().map(t=>t.id));toolPickerSelect(ids[+e.code.slice(-1)-1]);
   }
   else if(['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Home','End','Enter','Space'].includes(e.code)){
     const ids=['none'].concat(toolList().map(t=>t.id));
     const ready=ids.filter(id=>{const status=toolPickerStatus(id);return status!=='USED'&&!status.startsWith('LOCKED')});
-    let i=ready.indexOf(WEB_UI.toolFocus||OPT().tool||'none');
+    let i=ready.indexOf(WEB_UI.toolFocus||toolK());
     if(e.code==='Enter'||e.code==='Space'){if(i>=0&&WEB_UI.toolPointer===null)toolPickerSelect(ready[i]);}
     else if(e.code==='Home')WEB_UI.toolFocus=ready[0];
     else if(e.code==='End')WEB_UI.toolFocus=ready[ready.length-1];
@@ -4908,7 +5047,7 @@ function toolPickerKey(e){
 }
 function drawToolPicker(){
   if(!toolPickerAllowed()){closeToolPicker();return}
-  const p=toolPickerLayout(W,H),selected=OPT().tool||'none';
+  const p=toolPickerLayout(W,H),selected=toolK();
   ctx.fillStyle='rgba(4,8,18,.76)';ctx.fillRect(0,0,W,H);
   rrect(p.x,p.y,p.w,p.h,15);ctx.fillStyle='#16223a';ctx.fill();ctx.strokeStyle='#d6ad74';ctx.lineWidth=2;ctx.stroke();
   txt('CHOOSE A TOOL',W/2,p.y+28,24,'#ffe090','center');
@@ -4983,7 +5122,7 @@ function drawEnding(){ctx.fillStyle='rgba(8,10,20,.6)';ctx.fillRect(0,0,W,H);end
   JIG={bo:[sw*4,Math.cos(ph)*1.5],ro:[sw*5,0],bs:[1,1]};drawManFrame(seg===0?(sw>0?'DANCE_A':'DANCE_B'):seg===1?(sw>.33?'BACK_R':sw<-.33?'BACK_L':'BACK_C'):(Math.sin(time*3)>.4?'BK_B':sw>0?'POSE_A':'POSE_B'));JIG=null;ctx.restore();
   if(rnd()<.25)P({k:rnd()<.5?12:13,x:rnd()*W,y:H+10,vx:(rnd()-.5)*30,vy:-60-rnd()*60,l:3,l0:3,s:5+rnd()*5,ph:rnd()*6});if(rnd()<.3)P({k:13,x:rnd()*W,y:rnd()*H,vx:0,vy:0,l:.7,l0:1,s:5+rnd()*6,ph:0});
   drawParts();btn(W-150,H-56,130,40,'MENU',goMenu,{size:16,on:true})}
-function backFromPlay(){if(testing){openEditor(true);return}goSelect()}
+function backFromPlay(){releaseAllWalkTouches();if(testing){openEditor(true);return}goSelect()}
 cv.addEventListener('pointerdown',e=>{
   audioInit();if(man&&man.G&&!(state==='play'&&CAM.manual))gagReset(man.G);const[x,y]=pt(e);mouseX=x;mouseY=y;
   if(state==='cutscene'){cutClick(x,y);return}
@@ -5069,7 +5208,7 @@ cv.addEventListener('pointerup',e=>{
   if(state!=='play')return;
   if(PLAY_INPUT.pan.delete(e.pointerId))return;
   if(PLAY_INPUT.soda===e.pointerId){PLAY_INPUT.soda=null;sodaHold=false;return}
-  if(!PLAY_INPUT.aim||PLAY_INPUT.aim.id!==e.pointerId)return;
+  if(CAM.inspect||!PLAY_INPUT.aim||PLAY_INPUT.aim.id!==e.pointerId)return;
   if(PLAY_INPUT.aim.man!==man){cancelAim(e.pointerId);return}
   PLAY_INPUT.aim=null;
   if(dragging){dragging=false;if(man.mode==='aim'){
@@ -5106,11 +5245,18 @@ cv.addEventListener('wheel',e=>{
   if(state!=='play')return;
   e.preventDefault();
   if(WEB_UI.toolPicker||dragging||PLAY_INPUT.soda!==null||PLAY_INPUT.pan.size)return;
-  if(!CAM.manual)cameraMode(true);
   const [x,y]=pt(e),dy=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?H:1);
+  if(CAM.inspect&&(!aimInspectionValid()||!insideInspectionWorld(x,y)))return;
+  if(!CAM.manual)cameraMode(true);
   manualCameraTransform(x,y,x,y,Math.exp(clamp(-dy*.002,-.65,.65)));
 },{passive:false});
-addEventListener('keydown',e=>{audioInit();if(man&&man.G)gagReset(man.G);
+addEventListener('keydown',e=>{audioInit();
+  if(state==='play'&&CAM.inspect){
+    if((e.code==='KeyC'||e.code==='Escape')&&!e.repeat)backToAim();
+    if(e.code==='Equal'||e.code==='Minus')zoomInspection(e.code==='Equal'?1.15:1/1.15);
+    e.preventDefault();return;
+  }
+  if(man&&man.G)gagReset(man.G);
   if(WEB_UI.toolPicker&&toolPickerKey(e))return;
   if(state==='play'&&e.code==='KeyT'&&!e.repeat){e.preventDefault();openToolPicker();return}
   KEYS[e.code]=true;
@@ -5143,7 +5289,7 @@ addEventListener('keydown',e=>{audioInit();if(man&&man.G)gagReset(man.G);
 //  META: save data, achievements, outfits, menus, level select, LEVEL CREATOR
 // =====================================================================
 const SAVE_KEY='mandex.save.v1';
-const ST0=()=>({kills:0,cells:0,booms:0,shots:0,flops:0,wins:0,oneShots:0,created:0,customWins:0,exported:0,maxChain:0,bestScore:0,inflated:0,pops:0,pw_beans:0,pw_towel:0,pw_splat:0,pw_burp:0,pw_turbo:0,pw_quake:0});
+const ST0=()=>({kills:0,cells:0,booms:0,shots:0,flops:0,wins:0,oneShots:0,created:0,customWins:0,exported:0,maxChain:0,bestScore:0,inflated:0,pops:0,pw_beans:0,pw_towel:0,pw_splat:0,pw_burp:0,pw_turbo:0,pw_quake:0,pw_breaker:0});
 let PD={stars:{},best:{},ach:{},outfit:'classic',own:{},custom:[],st:ST0(),unlockAll:false,opt:{collapse:false,tool:'none'}};
 function pdLoad(){try{const s=localStorage.getItem(SAVE_KEY);if(s){const o=JSON.parse(s);PD=Object.assign(PD,o);PD.st=Object.assign(ST0(),o.st||{})}}catch(e){}}
 let pdDirty=false;
@@ -6420,7 +6566,7 @@ function drawSettings(){
   const toggle=(key)=>{o[key]=!o[key]};
   if(page===0){
     add('COLLAPSIBLE BUILDINGS',o.collapse?'ON':'OFF','Fallen rubble stays loose and can topple.',()=>toggle('collapse'),!!o.collapse);
-    add('START POWER',toolName(),'Pre-arm an available power on reload.',toolCycle,toolName()!=='NONE');
+    add('START POWER',toolName(o.tool||'none'),'Equip on reload after the first shot.',toolCycle,!!o.tool&&o.tool!=='none');
     add('AIM GUIDE',GUIDES[o.guide==null?2:o.guide],'Preview your launch trajectory.',()=>{o.guide=((o.guide==null?2:o.guide)+1)%3},(o.guide==null?2:o.guide)>0);
     add('BURP CHARGE',o.burpCharge?'ON':'OFF','Charge the soda-powered attack.',()=>toggle('burpCharge'),!!o.burpCharge);
     add('NO STOMACH BURST',o.noBurst?'ON':'OFF','Cheat: disable over-inflation bursts.',()=>toggle('noBurst'),!!o.noBurst);

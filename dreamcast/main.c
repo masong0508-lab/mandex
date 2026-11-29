@@ -1129,7 +1129,11 @@ static void draw_all(void){
     if(parry_toast_t>0)text(parry_toast_bonus?"PARRY +150 / +1S":"PARRY +150",320,443,15,argb(255,210,63,255),1,Z_HUD+.1f);
     text("A JUMP   B PUNCH   X SLAM   L GIVE UP", 320, 466, 14, argb(255, 255, 255, 205), 1, Z_HUD);
   }
-  if(m->mode == MAN_FLY && !m->dive) text("PRESS A = BELLY FLOP", 320, 466, 20, argb(255, 255, 255, 205), 1, Z_HUD);
+  const char *action=mx_flight_action(&world);
+  if(*action){
+    snprintf(buf,sizeof buf,"PRESS A = %s",action);
+    text(buf,320,466,20,argb(255,255,255,205),1,Z_HUD);
+  }
   if(world.state == MX_PLAY && m->mode == MAN_AIM){
     MxToolFeedback cue=mx_tool_feedback(&world);
     if(cue.selected)

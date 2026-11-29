@@ -198,10 +198,15 @@ static int save_size(int nlev, int ver){ return SAVE_STARS - (ver<4) + nlev + 4 
 
 void mx_options_default(MxOptions *o){ memset(o,0,sizeof *o); }
 const char *mx_tool_name(int t){
-  static const char *const N[MX_NUM_TOOLS] = { "NONE", "AIR VALVE", "BEANS", "TOWEL", "SPLAT", "TURBO", "QUAKE" };
+  static const char *const N[MX_NUM_TOOLS] = { "NONE", "AIR VALVE", "BEANS", "TOWEL", "SPLAT", "TURBO", "QUAKE", "BREAKER" };
   return t >= 0 && t < MX_NUM_TOOLS ? N[t] : "?";
 }
-int mx_tool_power(int t){ return t == MX_TOOL_BEANS ? PW_BEANS : t == MX_TOOL_TOWEL ? PW_TOWEL : t == MX_TOOL_SPLAT ? PW_SPLAT : t == MX_TOOL_TURBO ? PW_TURBO : t == MX_TOOL_QUAKE ? PW_QUAKE : PW_NONE; }
+int mx_tool_power(int t){
+  static const uint8_t powers[MX_NUM_TOOLS] = {
+    PW_NONE, PW_NONE, PW_BEANS, PW_TOWEL, PW_SPLAT, PW_TURBO, PW_QUAKE, PW_BREAKER
+  };
+  return (unsigned)t < MX_NUM_TOOLS ? powers[t] : PW_NONE;
+}
 
 int mx_meta_pack(const MxStats *s, int outfit, uint8_t *out, int cap){ return mx_meta_pack_opt(s, outfit, 0, out, cap); }
 int mx_meta_pack_opt(const MxStats *s, int outfit, const MxOptions *opt, uint8_t *out, int cap){
