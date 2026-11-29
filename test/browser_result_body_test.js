@@ -15,11 +15,16 @@ const context=new Proxy({measureText:s=>({width:s.length*9}),getTransform:()=>({
 class Path2D{
   constructor(){this.oval=null;return new Proxy(this,{get:(o,k)=>k in o?o[k]:noop})}
   ellipse(...args){this.oval=args}
+  addPath(p,m){if(p.oval&&m)this.oval=[m.e+m.a*p.oval[0],m.f+m.d*p.oval[1],m.a*p.oval[2],m.d*p.oval[3]]}
 }
 const canvas=()=>({width:960,height:540,style:{},getContext:()=>context,addEventListener:listener('canvas'),
   getBoundingClientRect:()=>({left:0,top:0,width:canvasWidth,height:540}),setPointerCapture:id=>captures.add(id),
   hasPointerCapture:id=>captures.has(id),releasePointerCapture:id=>captures.delete(id)});
-class DOMMatrix{constructor(){Object.assign(this,{a:1,b:0,c:0,d:1,e:0,f:0})}translateSelf(){return this}scaleSelf(){return this}}
+class DOMMatrix{
+  constructor(){Object.assign(this,{a:1,b:0,c:0,d:1,e:0,f:0})}
+  translateSelf(x,y){this.e+=x*this.a;this.f+=y*this.d;return this}
+  scaleSelf(x,y){this.a*=x;this.d*=y;return this}
+}
 const cv=canvas(),window={innerWidth:960,innerHeight:540,visualViewport:{width:960,height:540}};
 const document={body:cv,hidden:false,createElement:canvas,getElementById:()=>cv,addEventListener:listener('document')};
 const game=vm.createContext({document,window,Math:math,Path2D,DOMMatrix,ResizeObserver,console,navigator:{},performance:{now:()=>100},
@@ -111,7 +116,7 @@ check('results preserve the Wolfman head and the work helmet across turns',()=>{
   }
 });
 check('fourth victory retains the waving towel, then finishes its dance',()=>{
-  start();run("globalThis.waves=0;globalThis.dance=[];const clothPainter=towelJobs,framePainter=drawManFrame;towelJobs=(...a)=>{waves++;return clothPainter(...a)};drawManFrame=n=>{dance.push(n);return framePainter(n)};resultVariant=3;resultStart=time-.6");
+  start();run("globalThis.waves=0;globalThis.dance=[];const clothPainter=towelJobs,framePainter=drawManFrame;towelJobs=(...a)=>{waves++;return clothPainter(...a)};drawManFrame=(n,...args)=>{dance.push(n);return framePainter(n,...args)};resultVariant=3;resultStart=time-.6");
   paint();assert(run('waves')>0,'hand-held towel');
   run('resultStart=time-3.77');paint();run('resultStart=time-3.96');paint();assert.equal(run("dance.join(',')"),'DANCE_A,DANCE_B');
 });
@@ -119,5 +124,23 @@ check('credits keep looping without publishing interactive regions',()=>{
   start();run("resultBodyReset(true);state='ending';drawResultActor(true,1,2)");
   assert(!run("resultRegions.some(r=>r.visible)"));
   assert.equal(run("resultBodyDown({pointerId:7,button:0},100,100)"),false);
+});
+check('the two painted closing dance bellies capture and freeze at their authored offsets',()=>{
+  for(const elapsed of [3.77,3.96]){
+    start();run('resultVariant=3;resultStart=time-'+elapsed);paint();
+    const body=run('RESULT_BODY'),p=hold('belly',73),x=elapsed<3.85?4:-4;
+    assert(Math.abs(p.x-(body.x+x*body.scale))<.001);assert(Math.abs(p.y-(body.y-body.scale))<.001);
+    pointer('pointermove',73,p.x+40,p.y+15);run('time+=1');tick(60);paint();
+    assert(Math.abs(body.elapsed-elapsed)<.001);assert(region('belly').cx>p.x+4*body.scale);
+    assert(region('underarmL').visible&&region('underarmR').visible);
+    pointer('pointerup',73,p.x,p.y);
+  }
+});
+check('canvas-only resize also resets a released, recovering spring',()=>{
+  start();const p=hold('belly',45);pointer('pointermove',45,p.x+80,p.y+32);tick(45);
+  pointer('pointerup',45,p.x,p.y);assert(region('belly').dx>3);
+  canvasWidth=920;if(observing)observing.cb();canvasWidth=960;
+  assert.equal(region('belly').dx,0);assert.equal(region('belly').dy,0);
+  assert.equal(run('RESULT_BODY.frozen'),null);assert.equal(observing,null);
 });
 if(failures)process.exitCode=1;

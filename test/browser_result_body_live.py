@@ -146,6 +146,26 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
         touch('touchEnd')
         page.set_viewport_size(old)
 
+def closing_dance(page, cdp, style):
+    for t, x in [(3.77,4),(3.96,-4)]:
+        page.evaluate('args=>probe.start(args)', ['win',style,'classic'])
+        page.evaluate('t=>{resultVariant=3;resultStart=time-t;probe.panel();probe.remember()}',t)
+        def touch(kind, dx=0, dy=0):
+            points=[] if kind=='touchEnd' else [dict(id=1,**page.evaluate(
+                'p=>probe.local(...p)', [x+dx,-1+dy]))]
+            cdp.send('Input.dispatchTouchEvent', {'type':kind,'touchPoints':points})
+        touch('touchStart')
+        assert page.evaluate('probe.owners().belly') is not None, ('dance grab',style,t)
+        touch('touchMove',12,6)
+        page.evaluate('time+=1;probe.tick(90)')
+        assert abs(page.evaluate('RESULT_BODY.elapsed')-t)<.001
+        assert page.evaluate('probe.changes([-15,-11,19,13])')>20
+        for rect in [[-13,-54,13,-32],[-25,55,25,65],[-26,66,26,69]]:
+            assert page.evaluate('r=>probe.changes(r)',rect)==0, ('dance anchors',style,t,rect)
+        touch('touchEnd')
+        page.evaluate('probe.tick(150)')
+        assert page.evaluate('probe.changes([-15,-11,19,13])')==0, ('dance did not settle',style,t)
+
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--chromium',default=os.getenv('CHROMIUM_PATH'))
@@ -165,6 +185,8 @@ def main():
                 for mode in ['win','lose']:
                     outfit='wolf' if mode=='lose' else 'classic'
                     play(page,cdp,mode,style,outfit,args.out_dir/f'{width}x{height}-{style}-{mode}',width in (320,568))
+                if width==960:
+                    closing_dance(page,cdp,style)
             page.close()
         browser.close()
     print('RESULT_BODY_LIVE_PASS viewports=4 styles=2 outcomes=2 independent_cheeks=1 anchors=3')

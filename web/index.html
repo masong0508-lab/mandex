@@ -2967,6 +2967,10 @@ const PITH=[ // [x0,y0, dx,dy, bend]: base point, tip offset, sideways bow of th
   [-2.6,1.6,-1.0,-4.6,.5],[-1.6,2.2,-.2,-5.4,-.4],[-.6,1.8,.9,-5.0,.6],[.4,2.4,-.9,-4.2,-.5],[1.3,1.8,1.4,-5.2,.4],
   [2.2,2.6,.6,-4.0,-.6],[-2.2,3.2,-1.6,-3.2,.4],[-.2,3.4,.2,-3.6,-.3],[1.8,3.4,1.9,-3.0,.5],[-1.0,.6,.6,-4.4,.3],[.8,.4,-.4,-4.8,-.5]];
 const PIT_FRACTION=.42;
+function resultUpperArm(parts,sx,sy,ex,ey,r){
+  const x=sx+(ex-sx)*PIT_FRACTION+r.dx,y=sy+(ey-sy)*PIT_FRACTION+r.dy;
+  parts[0]=pTap(sx,sy,6.9,x,y,6.65);parts.push(pTap(x,y,6.65,ex,ey,6.3));
+}
 function pitHair(rx,ry,ex,ey,s,r,body){   // drawn right after the arm and BEFORE the torso, so the torso edge overlaps it and the bundle stays rooted in the crease
   const t=PIT_FRACTION,x=rx+(ex-rx)*t+(r?r.dx:0),y=ry+(ey-ry)*t+3.1+(r?r.dy:0),ang=Math.atan2(ey-ry,(ex-rx)*s)*.6;
   if(body)resultBodySurface(body,r.id,x,y,4.5,3.7);
@@ -3110,6 +3114,13 @@ function drawWardrobeFolds(x,y,sx,sy){
 }
 function drawFront(pose,fk,t,o){
   o=jigMerge(o);
+  const body=o&&o.resultBody;
+  if(body){
+    body.sway=body.bob=0;
+    const belly=body.regions.belly;
+    o.bo=[o.bo[0]+belly.dx,o.bo[1]+belly.dy];
+    o.belly=[o.belly[0]*(1+Math.abs(belly.dx)*.011),o.belly[1]*(1+belly.dy*.012)];
+  }
   const sw=Math.sin(t*4);
   if(pose!=='star'&&!(o&&o.nocape)){ctx.beginPath();ctx.moveTo(-20,-30);ctx.lineTo(20,-30);ctx.quadraticCurveTo(40,8,32+sw*3,48);ctx.quadraticCurveTo(0,54+sw*2,-32-sw*3,48);ctx.quadraticCurveTo(-40,8,-20,-30);
     ctx.fillStyle=TOW;ctx.fill();ctx.strokeStyle=OUT;ctx.lineWidth=2;ctx.stroke();ctx.strokeStyle=TOWS;ctx.lineWidth=3;
@@ -3126,7 +3137,10 @@ function drawFront(pose,fk,t,o){
   for(const s of[-1,1]){const A=o&&(s<0?o.armL:o.armR)||[s*AR[0],AR[1],s*AR[2],AR[3]];                                    // each arm is one mass: tapered upper arm and forearm, elbow, hand
     const parts=[pTap(s*21.5,-20.5,6.9,A[0],A[1],6.3),pTap(A[0],A[1],6,A[2],A[3],4.9),pEll(A[0],A[1],6.2,6.1),pEll(A[2],A[3],6.8,6.8)];
     if(pose==='flex')parts.push(pEll(s*31,-27,6.4,5.4));                                                                   // the bicep
-    blob(parts);pitHair(s*21.5,-20.5,A[0],A[1],s)}
+    const pit=body&&body.regions[s<0?'underarmL':'underarmR'];
+    if(pit&&(pit.dx||pit.dy))resultUpperArm(parts,s*21.5,-20.5,A[0],A[1],pit);
+    blob(parts);if(body)body.layers.push(parts);
+    pitHair(s*21.5,-20.5,A[0],A[1],s,pit,body)}
   if(o&&o.ro){ctx.save();ctx.translate(o.ro[0],o.ro[1])}
   const SQ=Math.min(INF,1.8);if(SQ>.04){ctx.save();ctx.translate(0,11);ctx.scale(1+SQ*.3,1+SQ*.12);ctx.translate(0,-11)}
   {const bp=new Path2D();bp.moveTo(-20,11);bp.bezierCurveTo(-21.6,14.6,-24.6,19,-25,25.4);bp.bezierCurveTo(-25.2,28.6,-23,31,-20.2,32.4);bp.bezierCurveTo(-15.4,29.2,-7,29.6,-3,36);bp.lineTo(3,36);bp.bezierCurveTo(7,29.6,15.4,29.2,20.2,32.4);bp.bezierCurveTo(23,31,25.2,28.6,25,25.4);bp.bezierCurveTo(24.6,19,21.6,14.6,20,11);bp.closePath();   // the hips: flare out from the waist to the widest point, then taper smoothly into the thighs (no wings, no ledge)   // the hips: flare out from the waist to the widest point, then taper smoothly into the thighs (no wings, no ledge)   // the hips: flare out from the waist to the widest point, then taper smoothly into the thighs (no wings, no ledge)
@@ -3145,7 +3159,12 @@ function drawFront(pose,fk,t,o){
      return{p,fill:q.fill,bb:[Math.min(...pts.map(c=>c[0])),Math.min(...pts.map(c=>c[1])),Math.max(...pts.map(c=>c[0])),Math.max(...pts.map(c=>c[1]))]}};
    ctx.fillStyle='rgba(110,30,30,.30)';for(const q of[-1,1]){ctx.beginPath();ctx.ellipse(q*17.5+wo[0],15.4+wo[1],10.6,3.2,0,0,6.3);ctx.fill()}                  // the shadow a love handle throws on the shorts
    const {cy,rx,ry}=frontBody(INF);
-   blob([pYoke(1,0,0),pEll(0,-22,21,10),(o&&o.sk?pSkin(skPts(0,cy,rx,ry,o.sk,o.belly,o.bdy)):xf(INF>.04?pEgg(0,cy,rx,ry):pEll(0,cy,rx,ry),bM)),pEll(-17.5+wo[0],10.4+wo[1],11,6.4),pEll(17.5+wo[0],10.4+wo[1],11,6.4)]);
+   const torso=[pYoke(1,0,0),pEll(0,-22,21,10),(o&&o.sk?pSkin(skPts(0,cy,rx,ry,o.sk,o.belly,o.bdy)):xf(INF>.04?pEgg(0,cy,rx,ry):pEll(0,cy,rx,ry),bM)),pEll(-17.5+wo[0],10.4+wo[1],11,6.4),pEll(17.5+wo[0],10.4+wo[1],11,6.4)];
+   blob(torso);
+   if(body){
+     body.layers.push(torso);
+     resultBodySurface(body,'belly',bM.e,bM.f+cy*bM.d,rx*bM.a*.79,ry*bM.d*.81,torso[2].p);
+   }
    ctx.save();ctx.translate(0,-3);curls(Array.from({length:14},(_,k)=>[-5+(k*7)%11,-21+((k*5)%9),k%2?1:-1]));ctx.restore();
    ctx.strokeStyle='rgba(176,92,52,.7)';ctx.lineWidth=1.3;ctx.lineCap='round';ctx.beginPath();ctx.arc(-9,-18,7,.2,2.6);ctx.stroke();ctx.beginPath();ctx.arc(9,-18,7,.5,2.9);ctx.stroke();       // under each pec
    ctx.fillStyle='rgba(255,255,255,.28)';ctx.beginPath();ctx.ellipse(-8,-28,6,2.8,-.3,0,6.3);ctx.fill();
@@ -3937,10 +3956,7 @@ function drawSpin(th,o){
   // each arm is ONE mass: a tapered upper arm, a tapered forearm, a soft elbow and the hand, so there are no ball-and-stick joints
   const armParts=(S,E,F,r)=>{
     const parts=[pTap(S[0],S[1],6.9,E[0],E[1],6.3),pTap(E[0],E[1],6.0,F[0],F[1],4.9),pEll(E[0],E[1],6.2,6.1),pEll(F[0],F[1],hRx,hRy)];
-    if(r&&(r.dx||r.dy)){
-      const x=S[0]+(E[0]-S[0])*PIT_FRACTION+r.dx,y=S[1]+(E[1]-S[1])*PIT_FRACTION+r.dy;
-      parts[0]=pTap(S[0],S[1],6.9,x,y,6.65);parts.push(pTap(x,y,6.65,E[0],E[1],6.3));
-    }
+    if(r&&(r.dx||r.dy))resultUpperArm(parts,S[0],S[1],E[0],E[1],r);
     return parts;
   };
   const knuckles=(F)=>{ctx.save();ctx.strokeStyle='rgba(140,72,44,.55)';ctx.lineWidth=1;ctx.lineCap='round';for(let n=-1;n<=1;n++){ctx.beginPath();ctx.arc(F[0]+n*2.7,F[1]+.4,1.5,.3,2.8);ctx.stroke()}ctx.restore()};
@@ -4250,7 +4266,7 @@ function spinLive(Q){
 // little props for the new idle poses: beads of sweat on the brow, and a puff of belly-button lint
 function sweatBeads(){ctx.save();ctx.fillStyle='#bfe8ff';ctx.strokeStyle='rgba(60,120,170,.7)';ctx.lineWidth=.7;for(const[x,y]of[[-9,-51],[-3,-55],[10,-50],[-13,-44]]){ctx.beginPath();ctx.moveTo(x,y-2.4);ctx.quadraticCurveTo(x+1.9,y+.4,x,y+1.6);ctx.quadraticCurveTo(x-1.9,y+.4,x,y-2.4);ctx.fill();ctx.stroke()}ctx.restore()}
 function lint(x,y){ctx.save();ctx.fillStyle='#d7d4cf';ctx.strokeStyle='#8f8a84';ctx.lineWidth=.8;for(const[dx,dy,r]of[[0,0,2.3],[-1.9,.9,1.6],[1.8,1.1,1.7],[.3,-1.7,1.5]]){ctx.beginPath();ctx.arc(x+dx,y+dy,r,0,6.3);ctx.fill();ctx.stroke()}for(const[dx,dy,r]of[[0,0,2.3],[-1.9,.9,1.6],[1.8,1.1,1.7]]){ctx.beginPath();ctx.arc(x+dx,y+dy,r-.5,0,6.3);ctx.fill()}ctx.restore()}
-function drawManFrame(n){
+function drawManFrame(n,resultBody){
   const hang=(j)=>({armL:[-33,-6,-31+(j||0),16],armR:[33,-6,31-(j||0),16]});
   switch(n){
   case 'IDLE_A':drawFront('up','cool',.3927);break;
@@ -4310,7 +4326,7 @@ function drawManFrame(n){
   case 'POSE_A':case 'POSE_B':{const a=n==='POSE_A',sg=a?1:-1;                                                              // pin-up pose: hand behind the head, fist on the hip, hip popped
     drawFront('up','flirt',.3,{armL:a?[-40,-6,-23,7]:[-36,-38,-13,-52],armR:a?[36,-38,13,-52]:[40,-6,23,7],head:[sg*1.5,0,sg*.1],belly:[1.02,.99],bdy:0,bo:[-sg*3,0]});break}
   case 'DANCE_A':case 'DANCE_B':{const a=n==='DANCE_A',sg=a?1:-1;                                                           // disco: one finger to the sky, the other hand low, belly thrown the other way
-    drawFront('up','bliss',.3,{armL:a?[-40,-34,-52,-56]:[-38,-8,-22,10],armR:a?[38,-8,22,10]:[40,-34,52,-56],head:[0,0,-sg*.12],belly:[1.05,.97],bo:[sg*4,1]});break}
+    drawFront('up','bliss',.3,{armL:a?[-40,-34,-52,-56]:[-38,-8,-22,10],armR:a?[38,-8,22,10]:[40,-34,52,-56],head:[0,0,-sg*.12],belly:[1.05,.97],bo:[sg*4,1],resultBody});break}
   case 'PEC_A':case 'PEC_B':{const a=n==='PEC_A';                                                                           // flexing, and the pecs take turns
     drawFront('flex','flirt',a?.3927:1.1781,{after(){ctx.strokeStyle=SKD;ctx.lineWidth=1.8;ctx.lineCap='round';
       for(const sd of[-1,1]){const up=(sd<0)===a?-2.6:.6;ctx.beginPath();ctx.arc(sd*9.5,-17+up,7.4,sd<0?.25:.55,sd<0?Math.PI-.55:Math.PI-.25);ctx.stroke();
@@ -5668,7 +5684,7 @@ function drawResultActor(win,elapsed,variant,body){
     const shuffle=win&&variant===3;
     const clip=RESULT_CLIPS[win?variant%3:3],end=shuffle?4:clip[clip.length-1][0];
     const entry=!body.turned&&elapsed<end;
-    if(shuffle&&entry&&elapsed>=3.7){body.showingRear=false;drawManFrame(elapsed<3.85?'DANCE_A':'DANCE_B');return}
+    if(shuffle&&entry&&elapsed>=3.7){body.showingRear=false;drawManFrame(elapsed<3.85?'DANCE_A':'DANCE_B',body);return}
     const pose=resultMotionSample(win,entry&&!shuffle?elapsed:win?0:end,variant);
     // Keep mutable presentation state off the shared credits/baking pose.
     const q={...pose,resultBody:body};
@@ -5765,9 +5781,13 @@ function resultBodyUp(pointerId){
   const r=resultRegions.find(r=>r.owner===pointerId);
   if(!r)return false;
   r.owner=null;r.tx=r.ty=0;
-  if(RESULT_BODY.observer&&!resultRegions.some(part=>part.owner!==null)){RESULT_BODY.observer.disconnect();RESULT_BODY.observer=null}
   try{if(cv.hasPointerCapture(pointerId))cv.releasePointerCapture(pointerId)}catch(_){}
   return true;
+}
+function resultBodyRest(b){
+  if(b.observer){b.observer.disconnect();b.observer=null}
+  if(b.frozen!==null)b.delay=Math.max(0,time-resultStart-b.frozen);
+  b.frozen=null;b.active=false;
 }
 function resultBodyReset(newScene=false){
   const b=RESULT_BODY;
@@ -5775,8 +5795,7 @@ function resultBodyReset(newScene=false){
     if(r.owner!==null)resultBodyUp(r.owner);
     r.dx=r.dy=r.vx=r.vy=r.tx=r.ty=0;r.visible=false;
   }
-  if(b.frozen!==null)b.delay=Math.max(0,time-resultStart-b.frozen);
-  b.layers.length=0;b.frozen=null;b.active=false;
+  b.layers.length=0;resultBodyRest(b);
   if(newScene){b.towel.c=null;b.rear=false;b.turned=false;b.delay=b.elapsed=0}
 }
 function resultBodyTurn(){
@@ -5838,8 +5857,7 @@ function resultBodyTick(dt){
     }
     if(r.owner!==null||r.dx||r.dy||r.vx||r.vy)active=true;
   }
-  b.active=active;
-  if(!active){b.delay=Math.max(0,time-resultStart-b.frozen);b.frozen=null}
+  if(!active)resultBodyRest(b);
 }
 const RESULT_SPRING_AXES=[['dx','vx','tx'],['dy','vy','ty']];
 
