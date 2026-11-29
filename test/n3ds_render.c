@@ -149,7 +149,7 @@ static unsigned n3_hash(const u8 *p, size_t n){
   for(size_t i=0;i<n;i++){h^=p[i];h*=16777619u;}
   return h;
 }
-/* The previous production rasterizer is an independent pixel oracle.
+/* The previous rasterizer checks tinting and blending against the cached base.
    Exercise every tile/material/damage/alpha combination at all clip edges,
    with guard bytes around a small column-major framebuffer. */
 static void n3_tile_reference(Scr *s,int sx,int sy,int p,int m,int v,int d,int dm){
@@ -223,6 +223,12 @@ static int n3_tile_clip_probe(void){
         digest=(digest^n3_hash(actual,sizeof actual))*16777619u;cases++;
       }
     }
+  }
+  /* Recorded from the original tile rasterizer before the cache was repacked.
+     This checks the shared base texels independently of either actor atlas. */
+  if(cases!=584064u || digest!=0x448eec6du){
+    fprintf(stderr,"FAIL: 3DS tile baseline expected 584064 cases/448eec6d, got %u/%08x\n",cases,digest);
+    return 1;
   }
   printf("N3_TILE_CLIP_PASS cases=%u materials=8 variants=4 damage=3 brightness=9 sizes=2 styles=2 guards=1 hash=%08x\n",cases,digest);
   if(getenv("N3DS_TILE_CLIP_BENCH")){

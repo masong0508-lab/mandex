@@ -33,17 +33,17 @@ FIXTURE = """() => {
     tick(n){for(let i=0;i<n;i++)resultBodyTick(1/60);this.panel()},
     remember(){reference=ctx.getImageData(0,0,cv.width,cv.height).data},
     // Pixel rectangles use neutral pose landmarks, independent of hit records.
-    changes(rect,vest=false){
+    changes(rect,garment){
       const [x0,y0,x1,y1]=rect,sx=cv.width/W,sy=cv.height/H;
       const x=Math.floor((b.x+x0*b.scale)*sx),y=Math.floor((b.y+y0*b.scale)*sy),
         w=Math.ceil((x1-x0)*b.scale*sx),h=Math.ceil((y1-y0)*b.scale*sy);
       const cur=ctx.getImageData(x,y,w,h).data;let changed=0;
+      const matches=(p,k)=>garment==='strap'
+        ? p[k]>210&&p[k+1]>65&&p[k+1]<145&&p[k+2]<35
+        : p[k]>=200&&p[k+1]>=220&&p[k+2]<100;
       for(let j=0;j<h;j++)for(let i=0;i<w;i++){
         const a=4*((y+j)*cv.width+x+i),c=4*(j*w+i);
-        if(vest){
-          const stripe=(p,k)=>p[k]>=200&&p[k+1]>=220&&p[k+2]<100;
-          if(!stripe(reference,a)&&!stripe(cur,c))continue;
-        }
+        if(garment&&!matches(reference,a)&&!matches(cur,c))continue;
         if(Math.abs(reference[a]-cur[c])+Math.abs(reference[a+1]-cur[c+1])+Math.abs(reference[a+2]-cur[c+2])>9)changed++;
       }
       return changed;
@@ -90,8 +90,10 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
         for region in [[-14,-55,14,-32],[-25,56,25,65],[-27,66,27,69]]:
             assert count(region)==0, ('head, shoes or shadow moved',region)
     def miss(p):
-        tap(p)
+        touch('touchStart',p)
         assert run('state')==mode and all(v is None for v in owners().values())
+        touch('touchEnd')
+        assert run('state')==mode
 
     snap('front')
     for key,x,y in [('belly',0,2),('underarmL',-30.5,-17.4),('underarmR',30.5,-17.4)]:
@@ -150,6 +152,42 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
         touch('touchEnd')
         page.set_viewport_size(old)
 
+
+def settled_workman(page, cdp, style):
+    page.evaluate('args=>probe.start(args)', ['win',style,'workman'])
+    page.evaluate('probe.panel();probe.remember()')
+    for dx,dy in [(15,12),(-15,-12)]:
+        for kind,x,y in [('touchStart',0,2),('touchMove',dx,2+dy)]:
+            p=dict(id=1,**page.evaluate('p=>probe.local(...p)', [x,y]))
+            cdp.send('Input.dispatchTouchEvent', {'type':kind,'touchPoints':[p]})
+            assert page.evaluate('probe.owners().belly') is not None
+        page.evaluate('probe.tick(90)')
+        assert page.evaluate("probe.changes([-26,-6,26,12],'stripe')")>20, ('lower vest',style,dx,dy)
+        for rect in [[-22,-33,-8,-25],[8,-33,22,-25]]:
+            changed=page.evaluate("r=>probe.changes(r,'strap')",rect)
+            assert changed==0, ('settled strap',style,dx,dy,rect,changed)
+        for rect in [[-14,-55,14,-32],[-25,56,25,65],[-27,66,27,69]]:
+            assert page.evaluate('r=>probe.changes(r)',rect)==0, ('settled anchor',style,dx,dy,rect)
+        cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+        page.evaluate('probe.tick(150)')
+        for color in ['strap','stripe']:
+            assert page.evaluate("c=>probe.changes([-26,-33,26,14],c)",color)==0, ('settled vest recovery',style,color)
+
+
+def occluded_underarm(page, cdp, style):
+    page.evaluate('args=>probe.start(args)', ['win',style,'classic'])
+    page.evaluate('resultVariant=1;resultStart=time-2.47;probe.panel()')
+    x,y=-27,-13
+    assert page.evaluate('''([x,y])=>{
+      const b=RESULT_BODY,r=b.regions.underarmL;
+      return r.visible&&((b.x+x*b.scale-r.cx)/r.rx)**2+((b.y+y*b.scale-r.cy)/r.ry)**2<1;
+    }''',[x,y]), ('outside underarm ellipse',style)
+    p=dict(id=1,**page.evaluate('p=>probe.local(...p)', [x,y]))
+    cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[p]})
+    assert all(v is None for v in page.evaluate('probe.owners()').values()), ('torso exposes hidden underarm',style)
+    cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+
+
 def closing_dance(page, cdp, style, outfit):
     for t, x in [(3.77,4),(3.96,-4)]:
         page.evaluate('args=>probe.start(args)', ['win',style,outfit])
@@ -176,7 +214,7 @@ def closing_dance(page, cdp, style, outfit):
             anchors=[[-13,-54,13,-32],[-25,55,25,65],[-26,66,26,69]]
             if outfit=='workman':
                 anchors.extend([[-22,-33,-8,-25],[8,-33,22,-25]])
-                assert page.evaluate('probe.changes([-26,-6,26,12],true)')>20, 'lower vest remains pinned'
+                assert page.evaluate("probe.changes([-26,-6,26,12],'stripe')")>20, 'lower vest remains pinned'
             for rect in anchors:
                 changed=page.evaluate('r=>probe.changes(r)',rect)
                 assert changed==0, ('dance anchor',style,outfit,t,dx,dy,rect,changed)
@@ -204,6 +242,8 @@ def main():
                     outfit='wolf' if mode=='lose' else 'classic'
                     play(page,cdp,mode,style,outfit,args.out_dir/f'{width}x{height}-{style}-{mode}',width in (320,568))
                 if width==960:
+                    settled_workman(page,cdp,style)
+                    occluded_underarm(page,cdp,style)
                     for outfit in ['classic','workman']:
                         closing_dance(page,cdp,style,outfit)
             page.close()

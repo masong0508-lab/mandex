@@ -1711,7 +1711,7 @@ static void draw_result_bottom(void){
   text(&bot,6,86,"HOLD SIDES",1,RGB(255,255,255));
   text(&bot,258,74,"PAD",1,RGB(255,210,63));
   text(&bot,258,86,"PULL",1,RGB(255,255,255));
-  text(&bot,258,132,"TOUCH + DRAG",1,RGB(180,195,212));
+  text(&bot,258,132,"TOUCH AND DRAG",1,RGB(180,195,212));
   if(!results.body.rear)text(&bot,6,132,"SELECT BELLY",1,RGB(180,195,212));
   for(int i=MX_RC_TURN;i<=MX_RC_MENU;i++){
     MxResultRect r=mx_result_button(i,320);

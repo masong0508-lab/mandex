@@ -3,8 +3,8 @@
 // exercises real Canvas path occlusion, character pixels and browser capture.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8').split('<script>')[1].split('</script>')[0];
-const noop=()=>{},events={},labels=[],ellipses=[],captures=new Set();
-let writes=0,blocked=false,randoms=0,observing,canvasWidth=960;
+const noop=()=>{},events={},labels=[],ellipses=[],captures=new Set(),intervals=new Map();
+let savedProgress,writes=0,blocked=false,randoms=0,observing,canvasWidth=960;
 class ResizeObserver{constructor(cb){this.cb=cb}observe(){observing=this}disconnect(){observing=null}}
 const math=Object.create(Math);math.random=()=>{randoms++;return .43};
 const listener=target=>(name,fn)=>(events[target+name]||=[]).push(fn);
@@ -28,8 +28,8 @@ class DOMMatrix{
 const cv=canvas(),window={innerWidth:960,innerHeight:540,visualViewport:{width:960,height:540}};
 const document={body:cv,hidden:false,createElement:canvas,getElementById:()=>cv,addEventListener:listener('document')};
 const game=vm.createContext({document,window,Math:math,Path2D,DOMMatrix,ResizeObserver,console,navigator:{},performance:{now:()=>100},
-  addEventListener:listener('window'),localStorage:{getItem:()=>null,setItem(){writes++;if(blocked)throw Error('full')}},
-  setTimeout:noop,setInterval:noop,requestAnimationFrame:noop});
+  addEventListener:listener('window'),localStorage:{getItem:()=>null,setItem(key,value){writes++;if(blocked)throw Error('full');savedProgress=value}},
+  setTimeout:noop,setInterval:(fn,ms)=>intervals.set(ms,fn),requestAnimationFrame:noop});
 const run=s=>vm.runInContext(s,game);
 run(source);
 function paint(){labels.length=ellipses.length=0;run('hits=[];drawEnd()')}
@@ -92,6 +92,22 @@ check('storage error remains visible through a turn and failed retry, without an
   assert.equal(run('JSON.stringify([PD,score])'),snapshot);
   blocked=true;run('onWin()');paint();hit('SAVE AGAIN');blocked=false;run('pdSave()');paint();
   assert(!labels.some(t=>t.s==='PROGRESS NOT SAVED'),'background save success clears warning');
+});
+check('first failed loss autosave and later failed win autosave can retry without another award',()=>{
+  for(const mode of ['lose','win']){
+    blocked=false;
+    if(mode==='lose')run('load(1);layoutTick();onShot();men=0;nextMan();loseT=15;update(1/60)');
+    else{start('win');run('onWin();pdTouch()')}
+    assert.equal(run('state'),mode);paint();assert(!labels.some(t=>t.s==='PROGRESS NOT SAVED'));
+    const progress=run('JSON.stringify(PD)'),before=writes;
+    blocked=true;intervals.get(4000)();paint();
+    assert.equal(writes,before+1);assert(run('pdDirty'));hit('PROGRESS NOT SAVED');
+    const retry=hit('SAVE AGAIN');pointer('pointerdown',20,retry.x,retry.y);paint();
+    assert.equal(writes,before+2);assert(run('pdDirty'));hit('PROGRESS NOT SAVED');hit('SAVE AGAIN');
+    blocked=false;pointer('pointerdown',21,retry.x,retry.y);paint();
+    assert.equal(writes,before+3);assert.equal(savedProgress,progress);assert.equal(run('JSON.stringify(PD)'),progress);
+    assert(!run('pdDirty'));assert(!labels.some(t=>t.s==='PROGRESS NOT SAVED'||t.s==='SAVE AGAIN'));
+  }
 });
 check('root, head, planted shoes and shadow stay fixed during a belly pull',()=>{
   start('lose');

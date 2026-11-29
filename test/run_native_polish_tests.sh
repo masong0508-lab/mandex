@@ -7,7 +7,7 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 cc=${CC:-gcc}
 build(){
   "$cc" -std=gnu99 -O1 -Wno-unused -Wno-misleading-indentation \
-    "$@" -Itest/stubs -Icore -Iart -Ids/source
+    "$@" -Itest/stubs -Icore -I"${MX_RESULT_ART_DIR:-art}" -Iart -Ids/source
 }
 
 build -DMX_FIXED -DMX_NATIVE_POLISH_WORK test/ds_render.c \

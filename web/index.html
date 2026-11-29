@@ -4088,7 +4088,7 @@ function drawSpin(th,o){
       const r=body.regions.belly;
       if(C>.7&&WOLF)wolfFront(r);
       if(WORK){
-        if(C>=0){ctx.translate(0,-30);ctx.transform(1,0,r.dx/32,1+r.dy/32,0,0);ctx.translate(0,30);workVestF()}
+        if(C>=0)workVestF(null,r);
         else workVestB(0);
       }
       ctx.restore();
@@ -6096,7 +6096,7 @@ let pdDirty=false;
 let resultSaveFailed=false;
 function pdSave(){
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(PD));pdDirty=false;resultSaveFailed=false;return true}
-  catch(e){pdDirty=true;return false}
+  catch(e){pdDirty=true;resultSaveFailed=true;return false}
 }
 function pdTouch(){pdDirty=true}
 pdLoad();
@@ -8155,7 +8155,7 @@ function onWin(){
     if(!hadArt&&artUnlocked())toast('ach','GOLDEN CELS UNLOCKED','Options > Gameplay > Art Style');if(reveal){selTab=5;trialDistrict=0;toast('ach','CHAPTER 4 UNLOCKED','Secret City - 100 levels')}}
   const used=lv.shots;if(used<=1)ST().oneShots++;
   ST().bestScore=Math.max(ST().bestScore,sc);
-  achCheck();resultSaveFailed=!pdSave()}
+  achCheck();pdSave()}
 function onShot(){lv.shots++;ST().shots++;pdTouch()}
 function onBoom(){lv.booms++;ST().booms++;ST().maxChain=Math.max(ST().maxChain,lv.booms);pdTouch()}
 function onCell(){ST().cells++}
