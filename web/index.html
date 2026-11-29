@@ -3019,11 +3019,33 @@ function workHatSide(){ctx.save();ctx.lineJoin='round';ctx.strokeStyle=OUT;ctx.l
  ctx.beginPath();ctx.ellipse(36,-27,19,2.8,.06,0,6.3);ctx.fillStyle='#e8a800';ctx.fill();ctx.stroke();
  ctx.beginPath();ctx.moveTo(17.5,-27);ctx.bezierCurveTo(17,-39,24,-43,31,-43);ctx.bezierCurveTo(38,-43,44,-37,43,-27);ctx.closePath();ctx.fillStyle='#ffc61a';ctx.fill();ctx.stroke();
  ctx.fillStyle='#ffe57a';ctx.beginPath();ctx.moveTo(27,-42.5);ctx.lineTo(25,-27);ctx.lineTo(33,-27);ctx.lineTo(33,-42.5);ctx.closePath();ctx.fill();ctx.restore()}
-function workVestF(o){const f=INF,{rx,ry,cy}=frontBody(f),yh=cy+ry*.62;ctx.save();ctx.lineJoin='round';
+function workVestF(o,pull){const f=INF,{rx,ry,cy}=frontBody(f),yh=cy+ry*.62;ctx.save();ctx.lineJoin='round';
  if(o&&o.bo)ctx.translate(o.bo[0],o.bo[1]);if(o&&o.belly){ctx.translate(0,-2+(o.bdy||0));ctx.scale(o.belly[0],o.belly[1]);ctx.translate(0,2)}
- for(const s of[-1,1]){const P=()=>{ctx.beginPath();ctx.moveTo(s*6.5,-30.5);ctx.quadraticCurveTo(s*14,-33,s*20,-29);ctx.lineTo(s*22.5,-20);ctx.bezierCurveTo(s*(rx+1.5),-8,s*(rx+2),cy-ry*.2,s*rx*.97,yh-1);ctx.quadraticCurveTo(s*rx*.7,yh+2.5,s*rx*.38,yh);ctx.bezierCurveTo(s*11,cy+ry*.2,s*9,-14,s*6.5,-30.5);ctx.closePath()};
-  P();ctx.fillStyle='#ff6a00';ctx.fill();ctx.save();ctx.clip();ctx.fillStyle='#e6ff3a';ctx.fillRect(-40,cy-ry*.35,80,3.2);ctx.fillRect(-40,cy+ry*.3,80,3.2);ctx.fillStyle='rgba(120,40,0,.25)';ctx.fillRect(-40,cy+ry*.45,80,30);ctx.restore();
-  P();ctx.strokeStyle=OUT;ctx.lineWidth=1.8;ctx.stroke()}
+ const moving=pull&&(pull.dx||pull.dy);
+ const warp=(x,y)=>{
+   const w=clamp((y+20)/23,0,1);
+   return [x+pull.dx*w,y+pull.dy*w];
+ };
+ for(const s of[-1,1]){
+  const path=()=>{ctx.beginPath();ctx.moveTo(s*6.5,-30.5);ctx.quadraticCurveTo(s*14,-33,s*20,-29);ctx.lineTo(s*22.5,-20);
+  if(moving){
+    ctx.bezierCurveTo(...warp(s*(rx+1.5),-8),...warp(s*(rx+2),cy-ry*.2),...warp(s*rx*.97,yh-1));
+    ctx.quadraticCurveTo(...warp(s*rx*.7,yh+2.5),...warp(s*rx*.38,yh));
+    // Bisect the original inner cubic. Its upper half stays on the exact
+    // authored curve, including its tangent at the shoulder attachment.
+    const mid=(a,b)=>[(a[0]+b[0])/2,(a[1]+b[1])/2];
+    const ab=mid([s*rx*.38,yh],[s*11,cy+ry*.2]),bc=mid([s*11,cy+ry*.2],[s*9,-14]);
+    const cd=mid([s*9,-14],[s*6.5,-30.5]),abc=mid(ab,bc),bcd=mid(bc,cd);
+    ctx.bezierCurveTo(...warp(...ab),...abc,...mid(abc,bcd));
+    ctx.bezierCurveTo(...bcd,...cd,s*6.5,-30.5);
+  }else{
+    ctx.bezierCurveTo(s*(rx+1.5),-8,s*(rx+2),cy-ry*.2,s*rx*.97,yh-1);ctx.quadraticCurveTo(s*rx*.7,yh+2.5,s*rx*.38,yh);ctx.bezierCurveTo(s*11,cy+ry*.2,s*9,-14,s*6.5,-30.5);
+  }
+  ctx.closePath()};
+  path();ctx.fillStyle='#ff6a00';ctx.fill();ctx.save();ctx.clip();
+  if(moving){ctx.translate(0,-20);ctx.transform(1,0,pull.dx/23,1+pull.dy/23,0,0);ctx.translate(0,20)}
+  ctx.fillStyle='#e6ff3a';ctx.fillRect(-40,cy-ry*.35,80,3.2);ctx.fillRect(-40,cy+ry*.3,80,3.2);ctx.fillStyle='rgba(120,40,0,.25)';ctx.fillRect(-40,cy+ry*.45,80,30);ctx.restore();
+  path();ctx.strokeStyle=OUT;ctx.lineWidth=1.8;ctx.stroke()}
  ctx.restore()}
 function workBeltF(){const yc=x=>13+4.6*(1-(x/21)*(x/21))+wardrobeBandOffset(x,21);blob([ribbonPoly(-21,21,yc,3.4,24,'#6b4423',.3)],{ow:1.5,shc:'rgba(30,15,5,.45)',hl:0});
  ctx.fillStyle='#d9dbe2';ctx.strokeStyle=OUT;ctx.lineWidth=1.3;ctx.fillRect(-4.6,yc(0)-3.4,9.2,6.8);ctx.strokeRect(-4.6,yc(0)-3.4,9.2,6.8);ctx.fillStyle='#6b4423';ctx.fillRect(-2.2,yc(0)-1.6,4.4,3.2);
@@ -3114,12 +3136,12 @@ function drawWardrobeFolds(x,y,sx,sy){
 }
 function drawFront(pose,fk,t,o){
   o=jigMerge(o);
-  const body=o&&o.resultBody;
+  const neutralPose=o,body=o&&o.resultBody;
   if(body){
     body.sway=body.bob=0;
     const belly=body.regions.belly;
-    o.bo=[o.bo[0]+belly.dx,o.bo[1]+belly.dy];
-    o.belly=[o.belly[0]*(1+Math.abs(belly.dx)*.011),o.belly[1]*(1+belly.dy*.012)];
+    o={...o,bo:[o.bo[0]+belly.dx,o.bo[1]+belly.dy],
+      belly:[o.belly[0]*(1+Math.abs(belly.dx)*.011),o.belly[1]*(1+belly.dy*.012)]};
   }
   const sw=Math.sin(t*4);
   if(pose!=='star'&&!(o&&o.nocape)){ctx.beginPath();ctx.moveTo(-20,-30);ctx.lineTo(20,-30);ctx.quadraticCurveTo(40,8,32+sw*3,48);ctx.quadraticCurveTo(0,54+sw*2,-32-sw*3,48);ctx.quadraticCurveTo(-40,8,-20,-30);
@@ -3160,6 +3182,13 @@ function drawFront(pose,fk,t,o){
    ctx.fillStyle='rgba(110,30,30,.30)';for(const q of[-1,1]){ctx.beginPath();ctx.ellipse(q*17.5+wo[0],15.4+wo[1],10.6,3.2,0,0,6.3);ctx.fill()}                  // the shadow a love handle throws on the shorts
    const {cy,rx,ry}=frontBody(INF);
    const torso=[pYoke(1,0,0),pEll(0,-22,21,10),(o&&o.sk?pSkin(skPts(0,cy,rx,ry,o.sk,o.belly,o.bdy)):xf(INF>.04?pEgg(0,cy,rx,ry):pEll(0,cy,rx,ry),bM)),pEll(-17.5+wo[0],10.4+wo[1],11,6.4),pEll(17.5+wo[0],10.4+wo[1],11,6.4)];
+   if(body&&celCharacter()){
+     // The cel highlight spans the joined torso. Its lighting reference
+     // stays on the neutral pose so a belly pull cannot relight the straps.
+     const [sx,sy]=neutralPose.belly,[x,oy]=neutralPose.bo;
+     const y=oy-2+(neutralPose.bdy||0)+(cy+2)*sy,rad=Math.max(rx,ry);
+     torso[2].bb=[x-rad*sx,y-rad*sy,x+rad*sx,y+rad*sy];
+   }
    blob(torso);
    if(body){
      body.layers.push(torso);
@@ -3178,7 +3207,7 @@ function drawFront(pose,fk,t,o){
    if(bgrp)ctx.restore();
    for(const q of[-1,1]){ctx.strokeStyle='rgba(170,90,50,.5)';ctx.lineWidth=1.2;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(q*10+wo[0],12.4+wo[1]);ctx.quadraticCurveTo(q*19+wo[0],15+wo[1],q*26+wo[0],11.6+wo[1]);ctx.stroke()}}   // the fold under each roll
   if(o&&o.head){ctx.save();ctx.translate(o.head[0],o.head[1]);ctx.translate(0,-30);ctx.rotate(o.head[2]||0);ctx.translate(0,30)}
-  if(WORK)workVestF(o);
+  if(WORK)workVestF(neutralPose,body&&body.regions.belly);
   ell(0,-31,10,6,SKD);blob([pEll(-14,-44,4,5)],{ow:1.5,sd:1.2,hl:0});blob([pEll(14,-44,4,5)],{ow:1.5,sd:1.2,hl:0});
   if(celCharacter())celHead(0,-44,14.3,13.3,0,-34,13.9,8.2);
   else blob([pEll(-10.8,-38,5.4,5.8),pEll(10.8,-38,5.4,5.8),pEll(0,-34,11.2,8.2),pEll(0,-44,14.3,13.3)],{ow:1.8});               // cheeks, jaw and skull: one head, no seams

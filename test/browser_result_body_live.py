@@ -33,13 +33,17 @@ FIXTURE = """() => {
     tick(n){for(let i=0;i<n;i++)resultBodyTick(1/60);this.panel()},
     remember(){reference=ctx.getImageData(0,0,cv.width,cv.height).data},
     // Pixel rectangles use neutral pose landmarks, independent of hit records.
-    changes(rect){
+    changes(rect,vest=false){
       const [x0,y0,x1,y1]=rect,sx=cv.width/W,sy=cv.height/H;
       const x=Math.floor((b.x+x0*b.scale)*sx),y=Math.floor((b.y+y0*b.scale)*sy),
         w=Math.ceil((x1-x0)*b.scale*sx),h=Math.ceil((y1-y0)*b.scale*sy);
       const cur=ctx.getImageData(x,y,w,h).data;let changed=0;
       for(let j=0;j<h;j++)for(let i=0;i<w;i++){
         const a=4*((y+j)*cv.width+x+i),c=4*(j*w+i);
+        if(vest){
+          const stripe=(p,k)=>p[k]>=200&&p[k+1]>=220&&p[k+2]<100;
+          if(!stripe(reference,a)&&!stripe(cur,c))continue;
+        }
         if(Math.abs(reference[a]-cur[c])+Math.abs(reference[a+1]-cur[c+1])+Math.abs(reference[a+2]-cur[c+2])>9)changed++;
       }
       return changed;
@@ -146,25 +150,39 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
         touch('touchEnd')
         page.set_viewport_size(old)
 
-def closing_dance(page, cdp, style):
+def closing_dance(page, cdp, style, outfit):
     for t, x in [(3.77,4),(3.96,-4)]:
-        page.evaluate('args=>probe.start(args)', ['win',style,'classic'])
+        page.evaluate('args=>probe.start(args)', ['win',style,outfit])
         page.evaluate('t=>{resultVariant=3;resultStart=time-t;probe.panel();probe.remember()}',t)
+        # Compare the neutral interactive image to the original one-argument
+        # frame painter, including both straps in their authored positions.
+        page.evaluate('''() => {
+          const painter=drawManFrame;
+          try{drawManFrame=name=>painter(name);probe.panel()}finally{drawManFrame=painter}
+        }''')
+        assert page.evaluate('probe.changes([-60,-80,60,65])')==0, ('neutral dance pose',style,outfit,t)
+        page.evaluate('probe.panel()')
         def touch(kind, dx=0, dy=0):
             points=[] if kind=='touchEnd' else [dict(id=1,**page.evaluate(
                 'p=>probe.local(...p)', [x+dx,-1+dy]))]
             cdp.send('Input.dispatchTouchEvent', {'type':kind,'touchPoints':points})
-        touch('touchStart')
-        assert page.evaluate('probe.owners().belly') is not None, ('dance grab',style,t)
-        touch('touchMove',12,6)
-        page.evaluate('time+=1;probe.tick(90)')
-        assert abs(page.evaluate('RESULT_BODY.elapsed')-t)<.001
-        assert page.evaluate('probe.changes([-15,-11,19,13])')>20
-        for rect in [[-13,-54,13,-32],[-25,55,25,65],[-26,66,26,69]]:
-            assert page.evaluate('r=>probe.changes(r)',rect)==0, ('dance anchors',style,t,rect)
-        touch('touchEnd')
-        page.evaluate('probe.tick(150)')
-        assert page.evaluate('probe.changes([-15,-11,19,13])')==0, ('dance did not settle',style,t)
+        for dx, dy in [(12,6),(-8,-13)]:
+            touch('touchStart')
+            assert page.evaluate('probe.owners().belly') is not None, ('dance grab',style,outfit,t)
+            touch('touchMove',dx,dy)
+            page.evaluate('time+=1;probe.tick(90)')
+            assert abs(page.evaluate('RESULT_BODY.elapsed')-t)<.001
+            assert page.evaluate('probe.changes([-15,-11,19,13])')>20
+            anchors=[[-13,-54,13,-32],[-25,55,25,65],[-26,66,26,69]]
+            if outfit=='workman':
+                anchors.extend([[-22,-33,-8,-25],[8,-33,22,-25]])
+                assert page.evaluate('probe.changes([-26,-6,26,12],true)')>20, 'lower vest remains pinned'
+            for rect in anchors:
+                changed=page.evaluate('r=>probe.changes(r)',rect)
+                assert changed==0, ('dance anchor',style,outfit,t,dx,dy,rect,changed)
+            touch('touchEnd')
+            page.evaluate('probe.tick(150)')
+            assert page.evaluate('probe.changes([-15,-11,19,13])')==0, ('dance did not settle',style,outfit,t)
 
 def main():
     parser=argparse.ArgumentParser()
@@ -186,7 +204,8 @@ def main():
                     outfit='wolf' if mode=='lose' else 'classic'
                     play(page,cdp,mode,style,outfit,args.out_dir/f'{width}x{height}-{style}-{mode}',width in (320,568))
                 if width==960:
-                    closing_dance(page,cdp,style)
+                    for outfit in ['classic','workman']:
+                        closing_dance(page,cdp,style,outfit)
             page.close()
         browser.close()
     print('RESULT_BODY_LIVE_PASS viewports=4 styles=2 outcomes=2 independent_cheeks=1 anchors=3')
