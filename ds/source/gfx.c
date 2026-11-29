@@ -951,6 +951,81 @@ void spr_man_frame(u8 *b, int x, int y, int ppc, int f, int frame, const ManJig 
   blit_frame(b, MFR(frame), x, y, ppc, f, 0, jg);
 }
 
+static const MsFrame *result_frame(const MxResultIndexedPose *pose) {
+  if ((pose->frame != MSF_FLEX_A && pose->frame != MSF_BACK_C) || pose->ppc <= 0) return 0;
+  return mx_man_frame(pose->frame + (pose->fur ? MSF_NBASE : 0), pose->cel);
+}
+
+static MxRbPoint result_point(const MsFrame *fr, const MxResultIndexedPose *pose, int x, int y) {
+  int ppc = pose->ppc;
+  int x0 = pose->x - fr->ax * ppc / 4, y0 = pose->y - fr->ay * ppc / 4;
+  return (MxRbPoint){ (x - x0) * 1024 / ppc - fr->ax * 256,
+                     (y - y0) * 1024 / ppc - fr->ay * 256 };
+}
+
+MxRbPoint spr_man_result_point(const MxResultIndexedPose *pose, int x, int y) {
+  const MsFrame *fr = result_frame(pose);
+  if (!fr) return (MxRbPoint){0, 0};
+  return result_point(fr, pose, x, y);
+}
+
+static inline u8 result_texel(const MsFrame *fr, MxRbPoint source, int *sx, int *sy) {
+  int x = source.x + fr->ax * 256, y = source.y + fr->ay * 256;
+  if ((unsigned)x >= (unsigned)fr->w * 256 || (unsigned)y >= (unsigned)fr->h * 256)
+    return 0;
+  *sx = x >> 8;
+  *sy = y >> 8;
+  return fr->px[*sy * fr->w + *sx];
+}
+
+MxRbRegion spr_man_result_pick(const MxResultBody *body, const MxResultIndexedPose *pose, int x, int y) {
+  const MsFrame *fr = result_frame(pose);
+  if (!fr || body->rear != (pose->frame == MSF_BACK_C) ||
+      (unsigned)x >= 256 || (unsigned)y >= 192) return MX_RB_NONE;
+  const int ppc = pose->ppc;
+  const int u = x - pose->x + fr->ax * ppc / 4, v = y - pose->y + fr->ay * ppc / 4;
+  if ((unsigned)u >= (unsigned)(fr->w * ppc / 4) ||
+      (unsigned)v >= (unsigned)(fr->h * ppc / 4)) return MX_RB_NONE;
+  MxRbPoint source = mx_result_body_source(body, result_point(fr, pose, x, y));
+  int sx, sy;
+  if (!result_texel(fr, source, &sx, &sy)) return MX_RB_NONE;
+  return mx_result_body_region(body, source);
+}
+
+void spr_man_result_draw(u8 *b, const MxResultBody *body, const MxResultIndexedPose *pose) {
+  const MsFrame *fr = result_frame(pose);
+  if (!fr || body->rear != (pose->frame == MSF_BACK_C)) return;
+  const int ppc = pose->ppc;
+  if (!mx_result_body_active(body)) {
+    blit_frame(b, fr, pose->x, pose->y, ppc, 1, 0, 0);
+    return;
+  }
+
+  /* The entire compact field lies inside the source rectangle and is the
+     identity at its perimeter. Clip only destination pixels. */
+  const int x0 = pose->x - fr->ax * ppc / 4, y0 = pose->y - fr->ay * ppc / 4;
+  const int left = gfx_clamp(x0, 0, 256), right = gfx_clamp(x0 + fr->w * ppc / 4, 0, 256);
+  const int top = gfx_clamp(y0, 0, 192), bottom = gfx_clamp(y0 + fr->h * ppc / 4, 0, 192);
+  if (left >= right || top >= bottom) return;
+  const int first_x = (left - x0) * 1024 / ppc - fr->ax * 256;
+  const int first_phase = (left - x0) * 1024 % ppc;
+  const int step = 1024 / ppc, tail = 1024 % ppc;
+  for (int y = top; y < bottom; y++) {
+    int xq = first_x, phase = first_phase;
+    const int yq = (y - y0) * 1024 / ppc - fr->ay * 256;
+    u8 *dst = b + y * 256;
+    for (int x = left; x < right; x++) {
+      MxRbPoint source = mx_result_body_source(body, (MxRbPoint){xq, yq});
+      int sx, sy;
+      u8 c = result_texel(fr, source, &sx, &sy);
+      if (c) dst[x] = man_ink(fr, sx, sy, 1, c);
+      xq += step;
+      phase += tail;
+      if (phase >= ppc) { phase -= ppc; xq++; }
+    }
+  }
+}
+
 void spr_man(u8 *b, int x, int y, int ppc, int f, int pose, int ph){ spr_man_j(b, x, y, ppc, f, pose, ph, 0); }
 
 void spr_man_j(u8 *b, int x, int y, int ppc, int f, int pose, int ph, const ManJig *jg){

@@ -11,6 +11,7 @@
 #include <nds.h>
 #include "mx.h"
 #include "cloth.h"
+#include "mx_result_body.h"
 
 #ifndef MX_FIXED
 #error "the DS front-end only supports the fixed-point core (build with -DMX_FIXED)"
@@ -78,6 +79,15 @@ enum { POSE_IDLE, POSE_FLY, POSE_DIVE, POSE_STUCK, POSE_DRAG, POSE_FLEX, POSE_SA
 typedef struct { int bx, by, rx, ry, sx, sy; } ManJig;
 void spr_man_frame_rot(u8 *b,int x,int y,int ppc,int face,int frame,const ManJig *jg,int sn,int cs);
 void spr_man_frame(u8 *b, int x, int y, int ppc, int face, int frame, const ManJig *jg);   /* frame = MSF_* */
+/* Results use an unmirrored static front/rear frame. x, y are the screen
+   anchor and ppc is the indexed sprite's pixels per cell. frame is MSF_*;
+   cel and fur select the active indexed atlas and character variant. */
+typedef struct { int frame, cel, fur, x, y, ppc; } MxResultIndexedPose;
+void spr_man_result_draw(u8 *b, const MxResultBody *body, const MxResultIndexedPose *pose);
+MxRbRegion spr_man_result_pick(const MxResultBody *body, const MxResultIndexedPose *pose, int x, int y);
+/* Screen point -> unwarped destination Q8 for begin/drag, including outside
+   the sprite during capture. Pick internally maps this point to the source. */
+MxRbPoint spr_man_result_point(const MxResultIndexedPose *pose, int x, int y);
 /* the towel (core/cloth.c) of the man whose centre is at x,y: pass 0 = the part behind him (draw before his sprite), 1 = the part in front */
 const short *spr_man_hand(int frame);          /* where the raised hand is in this frame (quarter design units x,y,z; x == CL_NONE: no towel) */
 void gfx_cloth(u8 *b, const Cloth *c, int x, int y, int ppc, int face, int pass);
