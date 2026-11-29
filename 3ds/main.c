@@ -1273,8 +1273,9 @@ static void draw_aim(const View *v){
 #if MX_N3DS_AIM_CACHE
   if(n3_aim_frame != frame){
     n3_aim_frame = frame; n3_aim_count = 0;
+    MxSlingShot shot = mx_sling_shot(&world);
     for(int k = 1; k < 40; k++){
-      real ox, oy; mx_preview_point(&world, R(0.075) * k, &ox, &oy);
+      real ox, oy; mx_shot_point(&shot, R(0.075) * k, &ox, &oy);
       float fx = RTOF(ox), fy = RTOF(oy);
       int gx = (int)fx, gy = (int)fy;
       if(gx < 0 || gx >= MX_COLS || gy >= MX_ROWS) break;
@@ -1282,6 +1283,8 @@ static void draw_aim(const View *v){
       n3_aim_x[n3_aim_count] = ox; n3_aim_y[n3_aim_count] = oy; n3_aim_count++;
     }
   }
+#else
+  MxSlingShot shot = mx_sling_shot(&world);
 #endif
   for(int k = 1; k < 40; k++){
     real ox, oy;
@@ -1289,7 +1292,7 @@ static void draw_aim(const View *v){
     if(k > n3_aim_count) break;
     ox = n3_aim_x[k - 1]; oy = n3_aim_y[k - 1];
 #else
-    mx_preview_point(&world, R(0.075) * k, &ox, &oy);
+    mx_shot_point(&shot, R(0.075) * k, &ox, &oy);
     float fx = RTOF(ox), fy = RTOF(oy);
     int gx = (int)fx, gy = (int)fy;
     if(gx < 0 || gx >= MX_COLS || gy >= MX_ROWS) break;

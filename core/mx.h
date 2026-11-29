@@ -488,7 +488,10 @@ static inline int mx_trial_district_step(int level,int dir){
 const char *mx_level_tactic(int level); /* read-only stage guidance */
 void mx_set_wobble_budget(MxWorld *w, int cells);   /* handhelds: cap the lattice work per frame (0 = off); hits then wake fewer cells instead of stalling the frame */
 void mx_set_substeps(MxWorld *w, int n);       /* 2..4: physics steps per frame */
-/* Ballistic preview of the current pull: position after t seconds (for aim dots). */
+/* Prepare once per guide, then sample the unobstructed shot in world coordinates. */
+typedef struct { real x, y, vx, vy; int power; } MxSlingShot;
+MxSlingShot mx_sling_shot(const MxWorld *w);
+void mx_shot_point(const MxSlingShot *shot, real t, real *ox, real *oy);
 void mx_preview_point(const MxWorld *w, real t, real *ox, real *oy);
 const uint8_t *mx_material_rgb(int m);        /* 3 bytes */
 int  mx_material_hp(int m);                   /* full health of a block of this kind (for damage tints) */

@@ -63,6 +63,8 @@ void mx_profile_dump(void){
 
 /* ---- tuning (cell units; 1 cell = 8 px in the HTML prototype) ---- */
 #define GRAV      R(112.5)
+#define TOWEL_TIME R(1.8)
+#define TOWEL_GRAV rmul(GRAV, R(0.3))
 #define KCOST     R(17.19)      /* energy cost per hp */
 #define RC        R(0.5)        /* chunk cell radius */
 #define MAN_R0    R(1.75)
@@ -1597,7 +1599,7 @@ static MX_HOT void man_plow(MxWorld *w){
 static void man_step(MxWorld *w, real dt){
   MxMan *m = &w->man;
   real g = GRAV;
-  if(m->pwr == PW_TOWEL && m->gt < R(1.8) && !m->dive) g = rmul(g, R(0.3));      /* towel wings: glide */
+  if(m->pwr == PW_TOWEL && m->gt < TOWEL_TIME && !m->dive) g = TOWEL_GRAV;      /* towel wings: glide */
   if(m->tubeT > 0) g = rmul(g, R(0.1));                                           /* just out of a tube: nearly weightless for 0.55 s */
   m->vy += rmul(g, dt); m->x += rmul(m->vx, dt); m->y += rmul(m->vy, dt); m->gt += dt;
   if(m->hitCd > 0) m->hitCd -= dt;
@@ -1674,33 +1676,47 @@ int mx_valve_seat(MxWorld *w){
   m->x = MX_VALVE_X; m->y = MX_VALVE_Y; m->vlv = 1; m->seated = 1;
   return 1;
 }
+MxSlingShot mx_sling_shot(const MxWorld *w){
+  const MxMan *m = &w->man;
+  MxSlingShot shot = {m->x, m->y, 0, 0, PW_NONE};
+  real dx = MX_ANCHOR_X - m->x, dy = MX_ANCHOR_Y - m->y;
+  real d2 = rmul(dx, dx) + rmul(dy, dy);
+  if(d2 > rmul(MX_PULL_MAX, MX_PULL_MAX)){
+    real d = rsqrt(d2);
+    if(d > MX_PULL_MAX){
+      real k = rdiv(MX_PULL_MAX, d);
+      dx = rmul(dx, k); dy = rmul(dy, k);
+      shot.x = MX_ANCHOR_X - dx; shot.y = MX_ANCHOR_Y - dy;
+    }
+  }
+  int power = w->pw_sel;
+  if(power > PW_NONE && power < PW_COUNT && w->pw_left[power] > 0)shot.power = power;
+  real speed = RI(1) - rmul(m->inf, R(0.5));
+  shot.vx = rmul(rmul(dx, R(9.2)), speed);
+  shot.vy = rmul(rmul(dy, R(9.2)), speed);
+  if(shot.power == PW_TURBO){
+    shot.vx = rmul(shot.vx, R(1.35)); shot.vy = rmul(shot.vy, R(1.35));
+  }
+  return shot;
+}
 void mx_release(MxWorld *w){
   MxMan *m = &w->man;
   if(m->mode != MAN_AIM || w->state != MX_PLAY || m->stun > 0) return;
   if(m->vlv){ m->seated = 1; return; }                  /* let go ON the valve: he stays and keeps filling; drag him off to fire */
   real dx = MX_ANCHOR_X - m->x, dy = MX_ANCHOR_Y - m->y;
   if(rmul(dx, dx) + rmul(dy, dy) < R(3)){ m->x = MX_ANCHOR_X; m->y = MX_ANCHOR_Y; return; }
-  { real d = rsqrt(rmul(dx, dx) + rmul(dy, dy));                   /* stretched on toward the valve: power is still a full pull at most */
-    if(d > MX_PULL_MAX){ real k = rdiv(MX_PULL_MAX, d); dx = rmul(dx, k); dy = rmul(dy, k); m->x = MX_ANCHOR_X - dx; m->y = MX_ANCHOR_Y - dy; } }
-  { real sp0 = RI(1) - rmul(m->inf, R(0.5));            /* inflated: slower but bigger and heavier */
-    m->rad = rmul(MAN_R0, RI(1) + rmul(m->inf, R(0.9)));
-    m->vx = rmul(rmul(dx, R(9.2)), sp0); m->vy = rmul(rmul(dy, R(9.2)), sp0);
-    if(m->inf > R(0.6)) w->st_inflated++;
-    if(w->pw_sel){
-      int pw=w->pw_sel;
-      /* Recheck the inventory at launch, not just at selection. A stale,
-         depleted or corrupt power ID must not index beyond pw_left or
-         grant a phantom shot. Valid launches retain identical behavior. */
-      if(pw > PW_NONE && pw < PW_COUNT && w->pw_left[pw] > 0){
-        m->pwr=(uint8_t)pw;
-        w->pw_left[pw]--;
-        /* Legacy 4-counter achievement/save data remains binary-identical.
-           New one-shot powers are per-level and do not alter old counters. */
-        if(pw<=PW_SPLAT)w->st_pw[pw]++;
-        if(pw==PW_TURBO){m->vx=rmul(m->vx,R(1.35));m->vy=rmul(m->vy,R(1.35));}
-      }
-      w->pw_sel=PW_NONE;
-    } }
+  MxSlingShot shot = mx_sling_shot(w);
+  m->x = shot.x; m->y = shot.y;
+  m->vx = shot.vx; m->vy = shot.vy;
+  m->rad = rmul(MAN_R0, RI(1) + rmul(m->inf, R(0.9)));
+  if(m->inf > R(0.6)) w->st_inflated++;
+  if(shot.power != PW_NONE){
+    m->pwr = (uint8_t)shot.power;
+    w->pw_left[shot.power]--;
+    /* Only the original three powers have persistent counters. */
+    if(shot.power <= PW_SPLAT) w->st_pw[shot.power]++;
+  }
+  w->pw_sel = PW_NONE;
   m->mode = MAN_FLY; m->gt = 0; w->men--;
   m->face = m->vx < 0 ? -1 : 1;
   m->spin = m->dive_age = 0; m->ang = rmul(ratan2(m->vy, rabs(m->vx)), R(0.6));
@@ -3056,11 +3072,19 @@ int mx_metro_tower_height(const MxWorld *w){return w->level==MX_MOUNTAIN_LEVEL&&
 const char *mx_stage_tactic(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return l>=MX_METRO_START&&l<MX_METRO_START+MX_METRO_STAGES?MX_TRIALS[l-MX_TRIAL_START].tip:mx_level_tactic(l);}
 void mx_set_wobble_budget(MxWorld *w, int cells){ w->wob_budget = cells < 0 ? 0 : cells; if(!cells) w->wob_shift = 0; }
 void mx_set_substeps(MxWorld *w, int n){ w->substeps = n < 2 ? 2 : n > 4 ? 4 : n; }
+void mx_shot_point(const MxSlingShot *shot, real t, real *ox, real *oy){
+  real gravity = shot->power == PW_TOWEL ? TOWEL_GRAV : GRAV;
+  real fall = rmul(rmul(gravity, R(0.5)), rmul(t, t));
+  if(shot->power == PW_TOWEL && t > TOWEL_TIME){
+    real tail = t - TOWEL_TIME;
+    fall += rmul(rmul(GRAV - gravity, R(0.5)), rmul(tail, tail));
+  }
+  *ox = shot->x + rmul(shot->vx, t);
+  *oy = shot->y + rmul(shot->vy, t) + fall;
+}
 void mx_preview_point(const MxWorld *w, real t, real *ox, real *oy){
-  const MxMan *m = &w->man;
-  real vx = rmul(MX_ANCHOR_X - m->x, R(9.2)), vy = rmul(MX_ANCHOR_Y - m->y, R(9.2));
-  *ox = m->x + rmul(vx, t);
-  *oy = m->y + rmul(vy, t) + rmul(rmul(GRAV, R(0.5)), rmul(t, t));
+  MxSlingShot shot = mx_sling_shot(w);
+  mx_shot_point(&shot, t, ox, oy);
 }
 int mx_targets_alive(const MxWorld *w){ int n = 0; for(int i = 0; i < w->ntargets; i++) n += w->targets[i].alive; return n; }
 int mx_cells_left(const MxWorld *w){ int n = 0; for(int i = 0; i < MX_ROWS * MX_COLS; i++) n += w->grid[i] != 0; return n; }
