@@ -211,6 +211,26 @@ jobs:
           node test/contract_music_test.js pack/audio
           cd pack && ls -la && ls -la 3ds
           printf 'MANDEX ALL-PORT BUILDS (commit %s, hardware FPS not verified)\n\nPLAYABLE FILES:\n  mandex.nds             Nintendo DS: DraStic / melonDS / DeSmuME / flashcart\n  mandex_nosound.nds     Nintendo DS: same game with sound disabled\n  mandex.cdi             Dreamcast disc image: Flycast / redream\n  3ds/mandex.3dsx        Nintendo 3DS homebrew launcher (not a .3ds cartridge ROM)\n  mandex.html            Browser: open directly as a local standalone web page\n\nDEVELOPER / DIAGNOSTIC FILES:\n  mandex.elf             Dreamcast developer loader\n  3ds/mandex.elf         3DS developer binary\n  stage0_red_crt.nds     Early-boot diagnostic ROM\n  stage1_red.nds         Early-boot diagnostic ROM\n  stage2_green.nds       Early-boot diagnostic ROM\n  stage4_yellow.nds      Early-boot diagnostic ROM\n\nConsole binaries are automated builds, not guaranteed hardware-validated.\n' "${{ github.sha }}" > README.txt
+          cat >> README.txt <<'TXT'
+
+          RECOVERED CONTRACTS:
+            The existing 1,110 campaign levels remain, with 96 additional contracts.
+            DS / 3DS: press SELECT on the title selector to switch catalogs.
+            Dreamcast: hold B and press D-pad RIGHT on the title selector.
+            Browser: open the Contracts tab in level selection.
+
+          ORIGINAL SOUNDTRACK:
+            Extract the complete ZIP. Keep the audio folder beside mandex.html.
+            Audio options include CONTRACT MUSIC: Original / Synth.
+            The HTML also works by itself using the built-in synthesized fallback.
+
+          SAVE UPGRADE:
+            Existing campaign saves migrate forward without moving earned records.
+            New native saves include the extra contract records; older binaries
+            may not read the expanded save. Keep a copy before returning to an old build.
+            Importing old PR 58 browser progress requires its explicitly labeled
+            archive import; current Trial records are never automatically remapped.
+          TXT
           files=(mandex.nds mandex_nosound.nds stage0_red_crt.nds stage1_red.nds stage2_green.nds stage4_yellow.nds mandex.cdi mandex.elf 3ds/mandex.3dsx 3ds/mandex.elf mandex.html audio/*.wav audio/manifest.json README.txt)
           for f in "${files[@]}"; do test -s "$f"; done
           sha256sum "${files[@]}" > SHA256SUMS

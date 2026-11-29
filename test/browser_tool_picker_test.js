@@ -111,7 +111,7 @@ f=fire(1,'turbo',7,'aim','play');assert.strictEqual(f.shots,0);assert.strictEqua
 for(const [mode,status] of [['fly','play'],['aim','win']]){f=fire(1,'turbo',70,mode,status);assert.strictEqual(f.shots,0);assert.strictEqual(f.pw.left.turbo,1)}
 // Exercise the aim renderer before firing the same shot. Capture canvas dot
 // positions so a disconnected helper cannot satisfy this regression.
-const drawGuide=cut("  if(man.mode==='aim'&&dragging)",'  renderMan();');
+const drawGuide=cut("  if(man.mode==='aim'&&dragging)",'  const hero=man.mode');
 const sample=new Function('selected','stock','pull','inf','bel','guide',`
   const SX=128,SY=362,PULL=92,time=0,state='play',G=900,dragging=true;
   let men=3,hint=1;

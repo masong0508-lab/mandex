@@ -4,7 +4,7 @@
 
 The recovery starts from main `249f979cedba29977ead4b9d7e32580f362eeb0d`, after PRs 76–93 were integrated. That exact main passed all 24 workflows, including the 48 physics shards and the all-port ROM package. Those results are baseline evidence, not acceptance of the changes described below.
 
-The user authorized recovering outstanding work, preserving newer content, and integrating verified changes into main. Recovery work is being completed in the existing isolated checkouts. Final combined review, exact-source CI and package verification remain required before publication.
+The user authorized recovering outstanding work, preserving newer content, and integrating verified changes into main. All six implementation tasks have passed their scoped specification and quality reviews and are combined. Final whole-branch review, exact-source CI and package verification remain required before main integration; the recovery PR and its linked workflow runs record those final results.
 
 ## Content that must survive
 
@@ -49,8 +49,26 @@ The current border-mask traversal, fixed-step simulation, optimized collision pa
 
 The archived blanket rectangle fill was measured at 4.35 times the cost of the current packed-map workload in the original recovery audit, so the current fill stays. Existing single-body hash bypass, visible-tile culling, sparse blast selection and improved canonical art also stay. Cosmetic changes must not consume gameplay randomness or change stock, life budgets, collision positions or result-saving order.
 
+## Recovered play and presentation
+
+The browser has a dedicated Contracts tab. DS and 3DS use SELECT to switch the campaign/contract catalog; Dreamcast uses B+Right. Contract progress remains separate from campaign progression. Returning to a damaged Dreamcast contract reloads its intact schematic while preserving earned scores and stars.
+
+Breaker is appended to the existing gadget identifiers and retains the original 65% structural energy cost. Browser shot selection is temporary and does not rewrite the preferred tool. Portrait play restores larger flight controls, a two-tap walking finish, target inspection, Back to Aim and a live pull meter through the current input and camera owners.
+
+All six original deterministic browser soundtrack recordings are generated and packaged next to the HTML, with a hash manifest. Audio settings offer Original or Synth contract music; volume, music and sound effects remain independent. The standalone HTML remains playable with synth fallback. Original recordings are a browser feature, not a new native audio claim.
+
+The current character rig now supplies the three recovered victory clips, the retained fourth rear-shuffle result, defeat recovery, credits cycling, tool reactions and level-local air-station wardrobe acting. The selected result clip is captured once at the real win transition, so later rubble points do not restart or change it. Both art styles retain the current hand-mounted two-bottle choreography and display the soda cheek reaction.
+
+Drawing interpolates body poses between fixed simulation ticks without per-cell buffers. It suppresses interpolation at teleports, mode changes and punch discontinuities. Ragdoll projection follows the actual Canvas transform; visual inflation eases to a bounded silhouette independently of gameplay pressure. Text measurement is bounded to 384 entries, long captions wrap, and narrow menus paginate.
+
+Low/Balanced/Quality visible particle budgets remain 220/360/1,400. Important impact rings can displace decorative effects. Bounded lifetime accounting preserves the original admission decisions, gameplay random stream and audible projectile landing order when visible effects are capped or replaced. That bookkeeping is limited to 1,400 numeric lifetimes; it introduces no native or per-cell allocation. Backing-resolution vignette drawing and distant-sleeper rejection retain pixel parity. No physical-device frame-rate claim follows from local browser timing.
+
 ## Acceptance record
 
 Completed before this continuation: scoped reviews and focused native/browser tests for corrected rubble poses/support retries, Breaker/shot selection, portrait controls and DS shock-ring sampling. DS sampling retains all 2,052 angle values and 8,568 pixel cases.
 
-Continuation audit: older PR successors checked, original contract JSON verified, unchanged Trial sources/payload confirmed, and current orientation, multitouch, tool-feedback, landscape selection and walking regressions passed. The final combined branch must additionally run the contract and presentation runners, real Chromium navigation and visual checks, host/native/save/art gates, exact-source physics matrix and all-port builds. Physical hardware FPS or complete hardware playthrough is not established by these checks.
+The contract review verified all 96 layouts against independent archived native and browser builders, all 192 actual pointer/touch selections across both orientations, save migration, all 18 finale phases, and byte-identical generation of all six recordings (7,376,808 bytes). Native v2/v3/older-v4 saves, new-slot zero fill, last-contract round trips and interrupted VMU writes passed their focused checks.
+
+The presentation review verified 182 canonical full PNGs against the integrated-main baseline, eight neutral drinking frames, 177 complete Canvas comparisons covering 385,171,200 RGBA bytes, and real result/stock/reset behavior at 120 Hz. A separate differential review matched 1,600 updates, 48,000 mixed particle admissions, 72,976 random draws and 59 audible landings against the original behavior. The reviewed fixes preserve random order after capped particles expire, hold victory selection stable after late rubble scoring, and paint the drinking reaction through the current rig.
+
+Combined host and browser runners include the recovered behavior. CI additionally runs actual Chromium presentation checks in both orientations, both art styles and all three detail profiles, the existing native/save/art suites, the 48-shard physics matrix, and DS/3DS/Dreamcast builds with ROM packaging and boot smoke. Verify the recovery PR and final main commit's run results; baseline success alone is not acceptance. Physical hardware FPS, a complete hardware playthrough, and saves on physical devices remain unverified.

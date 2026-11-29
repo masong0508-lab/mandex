@@ -28,6 +28,7 @@ const create=new Function('portrait',`
   const ctx={beginPath(){},arc(){},fill(){},save(){},restore(){},stroke(){},moveTo(){},lineTo(){},closePath(){},
     measureText(t){return {width:t.length*6}},fillRect(x,y,w,h){fills.push([x,y,w,h])}};
   const txt=(s,x,y)=>labels.push({s,x,y}),rrect=()=>{},ell=()=>{},drawEnd=()=>{},drawToasts=()=>{};
+  const uiText=(s,x,y)=>labels.push({s,x,y});
   function btn(x,y,w,h,s,fn,o={}){const b={x,y,w,h,s,fn,disabled:!!o.disabled};hits.push(b);buttons.push(b)}
   ${cut('function hitTest(x,y){','function drawToasts(dt){')}
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),performance={now:()=>clock};

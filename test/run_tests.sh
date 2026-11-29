@@ -13,11 +13,12 @@ run_filtered() (
   sed '/^ok:/d' "$log" || exit $?
   exit "$rc"
 )
-echo "--- Recovered physics, tool, portrait, contracts and DS shock-ring behavior ---"
+echo "--- Recovered physics, tool, portrait, contracts, presentation and DS shock-ring behavior ---"
 sh run_recovery_physics_tests.sh
 sh run_recovery_tool_tests.sh
 sh run_recovery_portrait_tests.sh
 sh run_recovery_contract_tests.sh
+sh run_recovery_presentation_tests.sh
 sh run_ds_shock_tests.sh
 echo "--- Canonical face, hair and side-profile bake consistency (web and all console atlases) ---"
 python3 character_turnaround_test.py

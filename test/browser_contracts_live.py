@@ -16,7 +16,7 @@ def button(page, label):
     return page.evaluate(
         """label => {
             layoutTick();
-            const original = btn, originalText = txt;
+            const original = btn, originalText = txt, originalUiText = uiText;
             let point;
             function locate(x, y) {
                 const r = cv.getBoundingClientRect();
@@ -30,7 +30,14 @@ def button(page, label):
                 if (text === label) locate(x, y - 4);
                 originalText(text, x, y, ...args);
             };
-            try { draw() } finally { btn = original; txt = originalText }
+            uiText = (text, x, y, w, h, ...args) => {
+                const result = originalUiText(text, x, y, w, h, ...args);
+                if (text === label) locate(x + w / 2, y + h / 2);
+                return result;
+            };
+            try { draw() } finally {
+                btn = original; txt = originalText; uiText = originalUiText;
+            }
             return point;
         }""",
         label,
