@@ -1,7 +1,8 @@
 /*
  * MANDEX: objective clarity shared by DS, 3DS and Dreamcast.
  *
- * Destroyed cells are optional score; evicting landlords is the win condition.
+ * Destroyed cells are optional score; evicting landlords is the win condition
+ * except for the final sector, which also requires the summit visit.
  * The game can remain in MX_PLAY for 1.6 seconds after the last eviction,
  * and Landlord HQ advances to another district rather than ending the level.
  * This read-only projection keeps all HUDs truthful without extra gameplay
@@ -26,7 +27,7 @@ typedef struct { int dir, x, y; } MxObjectiveEdge;
 
 /* Small reusable screen-space navigation hint. The viewport rectangle
    excludes the top mission HUD and bottom action controls. A cue is drawn
-   ONLY when the last landlord is outside that playable rectangle. */
+   ONLY when the active locator is outside that playable rectangle. */
 static inline MxObjectiveEdge mx_objective_edge(int sx,int sy,int width,
                                                int height,int top,int bottom){
   MxObjectiveEdge e={MX_EDGE_NONE,0,0};
@@ -65,6 +66,33 @@ static inline MxObjective mx_objective_snapshot(const MxWorld *w){
   return o;
 }
 
+/* Base world position of the current navigation objective. The front
+   ends add their existing landlord wobble/depth offset ONLY for an actor.
+   The summit is a fixed landmark, not a target/NPC or a teleport. */
+static inline int mx_objective_locator(const MxWorld *w,const MxObjective *o,real *x,real *y){
+  if(w->state!=MX_PLAY)return 0;
+  if(o->phase==MX_OBJ_SUMMIT&&mx_summit_needed(w)){
+    *x=RI(105);*y=RI(9);return 1;
+  }
+  if(o->phase!=MX_OBJ_LAST||o->target_index<0||o->target_index>=w->ntargets||
+     !w->targets[o->target_index].alive)return 0;
+  *x=w->targets[o->target_index].x;*y=w->targets[o->target_index].y;
+  return 1;
+}
+static inline const char *mx_objective_hint(int phase,int dir,int compact){
+  if(!dir)return "";
+  if(phase==MX_OBJ_SUMMIT)return dir==MX_EDGE_LEFT?"< PEAK":dir==MX_EDGE_RIGHT?"PEAK >":
+    dir==MX_EDGE_UP?"PEAK UP":compact?"PEAK DN":"PEAK DOWN";
+  return dir==MX_EDGE_LEFT?"< LAST":dir==MX_EDGE_RIGHT?"LAST >":
+    dir==MX_EDGE_UP?"LAST UP":compact?"LAST DN":"LAST DOWN";
+}
+/* A cleared eviction objective can still fail at the summit. Do not
+   describe that result as surviving landlords or grant the final win. */
+static inline int mx_objective_missed_summit(const MxWorld *w){
+  if(w->state!=MX_LOSE||!mx_summit_needed(w))return 0;
+  for(int i=0;i<w->ntargets;i++)if(w->targets[i].alive)return 0;
+  return 1;
+}
 static inline const char *mx_objective_label(int phase){
   switch(phase){
     case MX_OBJ_SUMMIT: return "CLIMB TO SUMMIT";

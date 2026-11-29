@@ -1070,25 +1070,23 @@ static void draw_all(void){
   }
   { static float shown; shown += (world.score - shown) * 0.12f; if(fabsf(world.score - shown) < 0.6f) shown = (float)world.score;
     snprintf(buf, sizeof buf, "%06d", (int)(shown + 0.5f)); text(buf, 634, 27, 14, WHITE, 2, Z_HUD + 0.1f); }
-  /* Final-target-only edge hint: project with the same world camera as
-     the actor, then clip to the unobscured action view. Does not follow
-     world movement when the target is already visible on screen. */
-  if(objective.phase==MX_OBJ_LAST && objective.target_index>=0){
-    const MxTarget *t=&world.targets[objective.target_index];
-    float ox,oy;mx_target_offset(&world,t,&ox,&oy);
+  /* Final-target/summit edge hint: project the actual world location,
+     then clip to the unobscured action view. */
+  real goal_x,goal_y;
+  if(mx_objective_locator(&world,&objective,&goal_x,&goal_y)){
+    if(objective.phase==MX_OBJ_LAST){
+      real ox,oy;mx_target_offset(&world,&world.targets[objective.target_index],&ox,&oy);goal_x+=ox;goal_y+=oy;
+    }
     MxObjectiveEdge edge=mx_objective_edge(
-      (int)X(t->x+ox),(int)Y(t->y+oy),640,480,74,34);
+      (int)X(goal_x),(int)Y(goal_y),640,480,74,34);
     if(edge.dir){
-      const char *hint=edge.dir==MX_EDGE_LEFT?"< LAST":
-                       edge.dir==MX_EDGE_RIGHT?"LAST >":
-                       edge.dir==MX_EDGE_UP?"LAST UP":"LAST DOWN";
+      const char *hint=mx_objective_hint(objective.phase,edge.dir,0);
+      const uint32_t color=objective.phase==MX_OBJ_SUMMIT?argb(255,210,63,255):argb(255,126,176,255);
       int cx=edge.x<44?44:edge.x>596?596:edge.x;
       quad((float)cx-43,(float)edge.y-13,86,25,Z_HUD+0.06f,
            argb(15,18,30,222));
-      quad((float)cx-43,(float)edge.y-13,86,2,Z_HUD+0.07f,
-           argb(255,126,176,255));
-      text(hint,(float)cx,(float)edge.y+5,15,
-           argb(255,126,176,255),1,Z_HUD+0.11f);
+      quad((float)cx-43,(float)edge.y-13,86,2,Z_HUD+0.07f,color);
+      text(hint,(float)cx,(float)edge.y+5,15,color,1,Z_HUD+0.11f);
     }
   }
   text("MEN", 292, 25, 11, argb(190, 190, 190, 255), 0, Z_HUD + 0.1f);
@@ -1177,7 +1175,7 @@ static void draw_all(void){
     } }
   if(world.state != MX_PLAY){
     quad(0, 0, 640, 480, Z_END, argb(8, 10, 20, 184));
-    int win = world.state == MX_WIN;
+    int win=world.state==MX_WIN,missed_peak=mx_objective_missed_summit(&world);
     man_zoom = 1.9f;
     if(win){
       man_with_towel(&tow_win[0], mi_dance_frame(fcount), 110, 330 - fabsf(sinf(fcount * 0.116f)) * 14, 1, Z_END + 1, 0);
@@ -1189,7 +1187,9 @@ static void draw_all(void){
         puff(110 + sd * 22.0f, 284 + f * 60, 4.5f, Z_END + 2, argb(127, 212, 255, (int)(230 * (1 - f))));
       }
     }
-    text(win ? (world.level == MX_MOUNTAIN_LEVEL ? "SUMMIT CONQUERED!" : "EVICTION COMPLETE!") : "THE LANDLORDS LIVE...", 320, 190, 46, win ? argb(125, 255, 90, 255) : argb(255, 106, 106, 255), 1, Z_END + 2);
+    const char *result=win?(world.level==MX_MOUNTAIN_LEVEL?"SUMMIT CONQUERED!":"EVICTION COMPLETE!"):
+      missed_peak?"SUMMIT NOT REACHED":"THE LANDLORDS LIVE...";
+    text(result,320,190,46,win?argb(125,255,90,255):argb(255,106,106,255),1,Z_END+2);
     if(win){ int st = world.men >= 2 ? 3 : world.men >= 1 ? 2 : 1;
       for(int i = 0; i < 3; i++) atl(320 - 105 + i * 70 - 31, 215, 62, 62, &DCA_STARS[i < st ? 0 : 4], Z_END + 2, WHITE); }
     man_zoom = 1.0f;
@@ -1197,6 +1197,7 @@ static void draw_all(void){
     snprintf(buf, sizeof buf, "SCORE  %d", world.score);
     text(buf, 320, 330, 34, WHITE, 1, Z_END + 2);
     if(win&&world.level==MX_CH4_GATE&&mx_ch4_unlocked(&stats))text("CHAPTER 4 - SECRET CITY OPEN!",320,357,19,argb(125,255,90,255),1,Z_END+2);
+    else if(missed_peak)text("REACH FLAG ON FOOT",320,357,19,argb(255,210,63,255),1,Z_END+2);
     if(((fcount >> 5) & 1) == 0 || fcount > 0) text(win ? (world.level == MX_NUM_LEVELS - 1 ? "THE END - THANKS FOR PLAYING!" : "PRESS START: NEXT LEVEL") : "PRESS START: TRY AGAIN", 320, 390, 24, argb(255, 210, 63, 120 + (int)(120 * (0.5f + 0.5f * sinf(fcount * 0.1f)))), 1, Z_END + 2);
   }
 }

@@ -1394,24 +1394,21 @@ static void draw_hats(u8 *b, int x, int y){
 }
 static int demolished_pct(void){ return gfx_clamp(100 - mx_cells_left(&world) * 100 / (cells0 ? cells0 : 1), 0, 100); }
 
-/* One projected locator on the top camera, ONLY for the final landlord
-   when the actor has left the usable view. Top 64px contain objective/header
-   labels; bottom 12px are kept clear of camera and gameplay affordances. */
+/* One projected locator for the last landlord or required summit,
+   only outside the usable view. Retain the existing HUD-safe insets. */
 static void draw_objective_edge(const View *v){
   if(world.state!=MX_PLAY)return;
   MxObjective obj=mx_objective_snapshot(&world);
-  if(obj.phase!=MX_OBJ_LAST||obj.target_index<0)return;
-  const MxTarget *t=&world.targets[obj.target_index];
-  real ox,oy;mx_target_offset(&world,t,&ox,&oy);
-  MxObjectiveEdge edge=mx_objective_edge(vx(v,t->x+ox),vy(v,t->y+oy),
-                                         256,192,64,12);
+  real x,y;
+  if(!mx_objective_locator(&world,&obj,&x,&y))return;
+  if(obj.phase==MX_OBJ_LAST){real ox,oy;mx_target_offset(&world,&world.targets[obj.target_index],&ox,&oy);x+=ox;y+=oy;}
+  MxObjectiveEdge edge=mx_objective_edge(vx(v,x),vy(v,y),256,192,64,12);
   if(!edge.dir)return;
-  const char *label=edge.dir==MX_EDGE_LEFT?"< LAST":
-                    edge.dir==MX_EDGE_RIGHT?"LAST >":
-                    edge.dir==MX_EDGE_UP?"LAST UP":"LAST DN";
+  const char *label=mx_objective_hint(obj.phase,edge.dir,1);
+  const u8 color=obj.phase==MX_OBJ_SUMMIT?C_GOLD:C_PINK;
   gfx_rect(v->buf,edge.x-21,edge.y-8,42,13,C_UIBG);
-  gfx_rect(v->buf,edge.x-21,edge.y-8,42,1,C_PINK);
-  gfx_text_c(v->buf,edge.x,edge.y-5,label,C_PINK,C_BLACK,1);
+  gfx_rect(v->buf,edge.x-21,edge.y-8,42,1,color);
+  gfx_text_c(v->buf,edge.x,edge.y-5,label,color,C_BLACK,1);
 }
 static void top_hud(u8 *b){
   const char *nm = mx_stage_name(&world);
@@ -1498,9 +1495,11 @@ static void banner(u8 *b){
 
 static void end_panel(u8 *b){
   if(world.state == MX_PLAY) return;
-  int win = world.state == MX_WIN;
+  int win = world.state == MX_WIN, missed_peak=mx_objective_missed_summit(&world);
   panel(b, 24, 34, 208, 124);
-  gfx_text_c(b, 128, 42, win ? (world.level == MX_MOUNTAIN_LEVEL ? "SUMMIT CONQUERED!" : "EVICTION COMPLETE!") : "THE LANDLORDS LIVE...", win ? C_GOLD : C_RED, C_BLACK, 2);
+  const char *result=win?(world.level==MX_MOUNTAIN_LEVEL?"SUMMIT CONQUERED!":"EVICTION COMPLETE!"):
+    missed_peak?"SUMMIT NOT REACHED":"THE LANDLORDS LIVE...";
+  gfx_text_c(b,128,42,result,win?C_GOLD:C_RED,C_BLACK,2);
   if(win){
     man_with_towel(b, &tow_win[0], 52, 98, 3, 1, mi_dance_frame(frame), 0);          /* victory butt-wiggle, one on each side */
     man_with_towel(b, &tow_win[1], 204, 98, 3, -1, mi_dance_frame(frame + 14), 0);
@@ -1519,7 +1518,7 @@ static void end_panel(u8 *b){
   } else if(win && world.men > 0){
     gfx_text_c(b, 128, 144, world.level == MX_NUM_LEVELS - 1 ? "THE END - THANKS FOR PLAYING" : "SPARE MEN BONUS INCLUDED", C_GOO, C_UIBG, 1);
   } else if(!win){
-    gfx_text_c(b, 128, 144, "DAMAGE IS NEVER ENOUGH", C_UILINE, C_UIBG, 1);
+    gfx_text_c(b,128,144,missed_peak?"REACH FLAG ON FOOT":"DAMAGE IS NEVER ENOUGH",C_UILINE,C_UIBG,1);
   }
   if(win && (int)stats.best[world.level] >= world.score && end_t > 60 && (frame & 16)) gfx_text_c(b, 128, 150, "NEW BEST!", C_PINK, C_BLACK, 1);
 }

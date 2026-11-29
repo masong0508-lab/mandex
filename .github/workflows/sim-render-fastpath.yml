@@ -14,6 +14,10 @@ on:
       - "test/ds_render.c"
       - "test/rot_sprite_parity_test.c"
       - ".github/workflows/sim-render-fastpath.yml"
+  # Exercise the complete benchmark when its gate itself is changed.
+  pull_request:
+    paths:
+      - ".github/workflows/sim-render-fastpath.yml"
   workflow_dispatch:
 
 concurrency:
@@ -23,7 +27,7 @@ concurrency:
 jobs:
   parity:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - name: Compare fracture decisions at every material and damage threshold
@@ -47,7 +51,7 @@ jobs:
               gcc -std=gnu99 -O2 $defs $ref -Icore core/mx.c test/bench.c -lm -o /tmp/sim_${mode}_${variant}_bench
             done
           done
-      - name: Verify exact whole-world state over all 660 levels x 360 frames, both modes
+      - name: Verify exact whole-world state over all campaign levels x 360 frames, both modes
         run: |
           for mode in float fixed; do
             /tmp/sim_${mode}_before_digest > /tmp/world-${mode}-before
@@ -73,6 +77,11 @@ jobs:
             print(f'SIM_AB mode={mode} reference_ms={a:.2f} optimized_ms={b:.2f} improvement_pct={(a-b)*100/a:.2f}')
           PY
 
+  joint-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
       - name: Isolate conservative fracture rejection and compare complete simulation state
         run: |
           set -eu
@@ -103,6 +112,11 @@ jobs:
             print(f'WOB_JOINT_AB mode={mode} reference_ms={a:.2f} optimized_ms={b:.2f} gain_pct={(a-b)*100/a:.2f} [host only]')
           PY
 
+  rubble-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
       - name: Isolate rubble AABB cost and prove exact contact-physics state parity
         run: |
           for mode in fixed float; do
@@ -133,6 +147,11 @@ jobs:
             print(f'RUBBLE_AABB_AB mode={mode} off_ms={off:.2f} on_ms={on:.2f} improvement_pct={(off-on)*100/off:.2f} [host only]')
           PY
 
+  landlord-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
       - name: Isolate landlord debris-danger spatial rejection (float/fixed)
         run: |
           for mode in fixed float; do
