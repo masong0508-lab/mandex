@@ -26,6 +26,10 @@ All **96 material layouts** are distinct from one another and from the 1,117 lay
 
 Both old catalogs start at internal level ID 60 and use the selector slot now occupied by Trials. Main assigns IDs 60–131 to existing trials and 1110–1116 to internal city geometry. An integration needs distinct contract IDs, save records, menu entries, win returns and music routing. Preserve old trial stars. #59's browser stars have a separate `PD.contracts` key. #58's stars share numeric slots with main. Also translate enemy kinds explicitly when packing #58. It encodes boss as 6 and healer as 7, while the main browser trial decoder reads those two values in the opposite order.
 
+### Existing enemy differences across ports
+
+The current trial pack already contains this mismatch. On level 181, Delivery Court 1, the second landlord is a healer in the browser and a three-HP boss in the native game. On level 204, Night Court 4, the first landlord is a browser boss and a native healer. The authored generator assigns code 7 to the Night Court boss. Across the 1,050 public trial maps, 765 entries use code 6 and 74 use code 7, spanning 499 maps. Another 20 code-6 entries occur in the seven internal city maps. Material-grid comparisons alone cannot detect these differences. Testing a contract import should compare each target's decoded kind alongside the terrain. [Authored trial generator](../tools/trial_pack.js) · [Native decoder](../core/mx.c) · [Browser decoder](../web/index.html)
+
 ## Other branch work to retain
 
 - **Portrait play.** Main has touch ownership, wide-district sling visibility, manual pan and zoom, a gadget picker and walking controls. #56 also has a full-width airborne action button, larger sling/tool buttons, two-tap walking exit confirmation and additional flight and walking camera tracking. #57 builds on #56 with an aim-time inspection view, a button to fit the current district's targets, a return-to-aim action and a live pull meter. [#56](https://github.com/masong0508-lab/mandex/pull/56) · [#57](https://github.com/masong0508-lab/mandex/pull/57)
