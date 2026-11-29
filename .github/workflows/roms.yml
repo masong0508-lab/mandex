@@ -9,10 +9,10 @@ name: ROMs
 on:
   push:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   pull_request:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   workflow_dispatch:
 
 # Only the newest commit should occupy heavy build/emulator resources.
@@ -40,6 +40,7 @@ jobs:
               "/tmp/$probe"
             done
           done
+          python3 test/archive_save_test.py
           node test/browser_walk_jump_forgiveness_test.js
           node test/browser_creator_codec_test.js
 
@@ -206,6 +207,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cp tools/convert_archive_save.py docs/NATIVE-ARCHIVE-SAVES.md pack/
           cp web/index.html pack/mandex.html
           node tools/render_contract_music.js pack/audio
           node test/contract_music_test.js pack/audio
@@ -228,10 +230,14 @@ jobs:
             Existing campaign saves migrate forward without moving earned records.
             New native saves include the extra contract records; older binaries
             may not read the expanded save. Keep a copy before returning to an old build.
-            Importing old PR 58 browser progress requires its explicitly labeled
-            archive import; current Trial records are never automatically remapped.
+            Known native PR 58 or PR 59 saves: back up your DS cartridge save or
+            both 3DS / VMU slots before the first save in the new build.
+            See NATIVE-ARCHIVE-SAVES.md and use convert_archive_save.py with
+            an explicit --source pr58 or --source pr59 to create a separate save.
+            Browser JSON: choose Import PR 58 Save in Contracts for a known
+            PR 58 export. PR 59 browser contract stars migrate automatically.
           TXT
-          files=(mandex.nds mandex_nosound.nds stage0_red_crt.nds stage1_red.nds stage2_green.nds stage4_yellow.nds mandex.cdi mandex.elf 3ds/mandex.3dsx 3ds/mandex.elf mandex.html audio/*.wav audio/manifest.json README.txt)
+          files=(mandex.nds mandex_nosound.nds stage0_red_crt.nds stage1_red.nds stage2_green.nds stage4_yellow.nds mandex.cdi mandex.elf 3ds/mandex.3dsx 3ds/mandex.elf mandex.html audio/*.wav audio/manifest.json convert_archive_save.py NATIVE-ARCHIVE-SAVES.md README.txt)
           for f in "${files[@]}"; do test -s "$f"; done
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS

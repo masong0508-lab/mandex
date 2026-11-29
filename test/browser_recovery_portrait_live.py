@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Check real Chromium portrait gestures and render both art styles."""
 import argparse
+import math
 import os
 from pathlib import Path
 
@@ -27,7 +28,7 @@ HARNESS = r"""
     return {portrait:isPortrait(),w:W,h:H,style:CEL_ACTIVE?'golden-cels':'classic',
       inspect:!!CAM.inspect,manual:CAM.manual,cam:[CAM.x,CAM.y,CAM.z],pan:PLAY_INPUT.pan.size,
       dragging,mode:man.mode,pwr:man.pwr,beaned:!!man.beaned,dive:!!man.dive,
-      shots:lv.shots,men,sling:slingK,selected:pw.sel,stock:{...pw.left},picker:WEB_UI.toolPicker,
+      burped:!!man.burped,vx:man.vx,chug:!!man.chug,shots:lv.shots,men,sling:slingK,selected:pw.sel,stock:{...pw.left},picker:WEB_UI.toolPicker,
       labels:[...labels]};
   }
   window.recoveryPortrait={
@@ -42,6 +43,7 @@ HARNESS = r"""
       const item=toolPickerLayout(W,H).cards.find(card=>card.id===id);
       return point(item.x+item.w/2,item.y+item.h/2);
     },
+    soda(){return point(...toScreen(STX,CHUG_Y))},
     sling(dx=0,dy=0){return point(...toScreen(man.x+dx,man.y+dy))},
     world(px,py){return point(W*px,H*py)},
     step(count){
@@ -154,6 +156,33 @@ def exercise(browser, out_dir, width, height, style):
         page.screenshot(path=out_dir / f'{prefix}-walk-confirm.png')
         control('CONFIRM')
         assert paint()['mode'] == 'done'
+
+        fresh = page.evaluate('recoveryPortrait.step(Math.ceil(4/WEB_SIM_DT))')
+        assert fresh['mode'] == 'aim'
+        control('TOOL')
+        paint()
+        tap(page.evaluate("recoveryPortrait.tool('burp')"))
+        paint()
+        tap(page.evaluate('recoveryPortrait.soda()'))
+        assert paint()['chug']
+        assert page.evaluate('recoveryPortrait.step(Math.ceil(CT_END/WEB_SIM_DT)+1)')['selected'] == 'burp'
+        send('touchStart', page.evaluate('recoveryPortrait.sling()'))
+        send('touchMove', page.evaluate('recoveryPortrait.sling(-75, 6)'))
+        send('touchEnd')
+        loaded = paint()
+        assert loaded['mode'] == 'fly' and loaded['pwr'] == 'burp' and not loaded['burped']
+        assert loaded['stock']['burp'] == fresh['stock']['burp'] - 1
+        blast = control('BURP BLAST')
+        assert blast['w'] == loaded['w'] - 24 and blast['h'] == 60
+        spent = paint()
+        assert spent['burped'] and not spent['dive']
+        assert math.isclose(spent['vx'], loaded['vx'] * .55)  # exactly one blast recoil
+        control('BELLY FLOP')
+        diving = paint()
+        assert diving['burped'] and diving['dive'] and diving['stock'] == loaded['stock']
+        assert math.isclose(diving['vx'], spent['vx'] * .4)  # ordinary dive after the blast
+        control('DIVING...')
+        assert paint()['vx'] == diving['vx'] and paint()['shots'] == fresh['shots'] + 1
     else:
         assert control('CAMERA')['h'] == 30
         assert paint()['manual'] and not paint()['inspect']

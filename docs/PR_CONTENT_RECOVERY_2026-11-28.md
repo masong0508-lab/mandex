@@ -41,6 +41,8 @@ The old branches overlap newer campaign, save, UI and rendering work. Whole-file
 
 Campaign progress retains its original indices. Native v4 saves grow to 1,206 progress records: payload 6,108 bytes, journal record 6,120 bytes, and padded Dreamcast VMU slots 6,144 bytes. The DS EEPROM allocation remains 8,192 bytes. Known older saves migrate with new contract slots empty. This is a forward save upgrade; an older binary may not read the enlarged record.
 
+For known PR 58 or PR 59 native saves, back up the original before playing the new build and run the packaged converter with the explicit archive origin. It checks both journal and payload integrity where applicable, preserves story/settings, and writes a separate save with the archived contracts’ stars and best scores at their recovered IDs. [Native archive save instructions](NATIVE-ARCHIVE-SAVES.md)
+
 PR 59 browser progress has an unambiguous `PD.contracts` namespace and migrates to the recovered records. PR 58 reused indices 60–83, which now belong to Trials. Its progress therefore requires an explicitly identified archive import; current Trial scores are never automatically interpreted as old contract scores.
 
 ## Performance decisions

@@ -1540,7 +1540,13 @@ static void draw_end(void){
     else if(new_best && (frame & 16)) textc(&top, 200, 146, "NEW BEST!", 2, RGB(255, 126, 176));
   }
   if(missed_peak)textc(&top,200,146,"REACH FLAG ON FOOT",1,RGB(255,210,63));
-  textc(&top, 200, 162, win ? (world.level == MX_NUM_LEVELS - 1 ? "ALL LANDLORDS EVICTED" : "A = NEXT LEVEL") : "A = TRY AGAIN", 2, RGB(255, 210, 63));
+  const char *prompt = "A = TRY AGAIN";
+  if(win){
+    prompt = "A = NEXT LEVEL";
+    if(world.level == MX_NUM_LEVELS - 1) prompt = "ALL LANDLORDS EVICTED";
+    else if(mx_is_contract(world.level) && mx_campaign_next(&stats, world.level) < 0) prompt = "A = CONTRACTS";
+  }
+  textc(&top, 200, 162, prompt, 2, RGB(255, 210, 63));
   if(win){                                                                   /* two dancers, one on each side of the panel (the 32-beat loop in art/manidle.h) */
     int bob = (int)(fabsf(sinf(frame * .116f)) * 8);
     blit_frame(&top, mi_dance_frame(frame), 52, 150 - bob, 3, 1);

@@ -1229,7 +1229,13 @@ static void draw_all(void){
     text(buf, 320, 330, 34, WHITE, 1, Z_END + 2);
     if(win&&world.level==MX_CH4_GATE&&mx_ch4_unlocked(&stats))text("CHAPTER 4 - SECRET CITY OPEN!",320,357,19,argb(125,255,90,255),1,Z_END+2);
     else if(missed_peak)text("REACH FLAG ON FOOT",320,357,19,argb(255,210,63,255),1,Z_END+2);
-    if(((fcount >> 5) & 1) == 0 || fcount > 0) text(win ? (world.level == MX_NUM_LEVELS - 1 ? "THE END - THANKS FOR PLAYING!" : "PRESS START: NEXT LEVEL") : "PRESS START: TRY AGAIN", 320, 390, 24, argb(255, 210, 63, 120 + (int)(120 * (0.5f + 0.5f * sinf(fcount * 0.1f)))), 1, Z_END + 2);
+    const char *prompt = "PRESS START: TRY AGAIN";
+    if(win){
+      prompt = "PRESS START: NEXT LEVEL";
+      if(world.level == MX_NUM_LEVELS - 1) prompt = "THE END - THANKS FOR PLAYING!";
+      else if(mx_is_contract(world.level) && mx_campaign_next(&stats, world.level) < 0) prompt = "PRESS START: CONTRACTS";
+    }
+    if(((fcount >> 5) & 1) == 0 || fcount > 0) text(prompt, 320, 390, 24, argb(255, 210, 63, 120 + (int)(120 * (0.5f + 0.5f * sinf(fcount * 0.1f)))), 1, Z_END + 2);
   }
 }
 

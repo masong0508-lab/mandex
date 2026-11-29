@@ -3,6 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
+python3 test/archive_save_test.py
 node tools/contract_pack.js --check
 cc -std=gnu99 -O1 -Icore test/contract_disjoint_test.c -lm -o "$tmp/disjoint"
 "$tmp/disjoint"

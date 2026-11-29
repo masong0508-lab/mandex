@@ -2409,8 +2409,13 @@ int main(void){
       } else {
         bot.cx += sx; bot.cy += sy;
         bottom_overview(&bot);
-        if(world.state != MX_PLAY && end_t > 30 && (frame & 32))
-          gfx_text_c(buf_bot, 128, 6, world.state == MX_WIN ? "TOUCH / START = NEXT LEVEL" : "TOUCH / START = TRY AGAIN", C_WHITE, C_BLACK, 1);
+        if(world.state != MX_PLAY && end_t > 30 && (frame & 32)){
+          const char *prompt = "TOUCH / START = TRY AGAIN";
+          if(world.state == MX_WIN)
+            prompt = mx_is_contract(world.level) && mx_campaign_next(&stats, world.level) < 0
+              ? "TOUCH / START = CONTRACTS" : "TOUCH / START = NEXT LEVEL";
+          gfx_text_c(buf_bot, 128, 6, prompt, C_WHITE, C_BLACK, 1);
+        }
       }
       }
       if(app == ST_PAUSE){

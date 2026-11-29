@@ -26,7 +26,9 @@ Demolition starts with three open jobs. Overtime opens at its first job, and dis
 
 Existing native saves keep their campaign records and settings. The next progress write upgrades the v4 payload from 5,628 to 6,108 bytes, adding empty contract records for a returning player. The 3DS and Dreamcast journals grow to 6,120 bytes, and Dreamcast pads each VMU slot to 6,144 bytes (12 blocks). The Nintendo DS still uses an 8,192-byte EEPROM. Use the upgraded saves with this release or later.
 
-Browser PR 59 contract stars migrate from their dedicated save field. If you have a JSON progress export you know came from PR 58, choose **Import PR 58 Save** in the Contracts directory to merge its 24 contract records. PR 58 reused early Trial IDs, so the browser keeps existing Trial records under their current IDs. Native saves from that period have no reliable build identifier for reassigning overlapping slots.
+If you know your **native DS, 3DS or Dreamcast save came from PR 58 or PR 59**, back it up and convert it **before the first save in the new build**. The all-port ZIP includes a Python 3 converter that creates a separate save with the original story, settings and contract progress. [Native archive save instructions](docs/NATIVE-ARCHIVE-SAVES.md)
+
+Browser PR 59 contract stars migrate from their dedicated save field. If you have a JSON progress export you know came from PR 58, choose **Import PR 58 Save** in the Contracts directory to merge its 24 contract records. PR 58 reused early Trial IDs, so the browser keeps existing Trial records under their current IDs.
 
 `core/mx.c` implements the console simulation with a 120×60 voxel grid, rigid chunks, a wobble lattice and eight block materials. `core/mx_meta.c` holds the star, achievement and outfit rules. Generated pixel art lives in `art/`, the sprite generator in `tools/` and host regressions in `test/`. [Porting notes](PORTING.md)
 
