@@ -1,10 +1,39 @@
 #include <stdio.h>
+#include <math.h>
 #include <string.h>
 #include "mx_meta.h" /* Cross-header compile guard: MX_TOOL_* != PW_* */
 #include "mx_tool_feedback.h"
 static MxWorld w;
 static int bad;
 #define CHECK(expr,msg) do{if(!(expr)){fprintf(stderr,"FAIL: %s\n",msg);bad++;}}while(0)
+/* Compare the read-only guide to the clamped position and velocity the
+   real first-level release produces. The 3DS guide extends past glide expiry. */
+static void check_guide(int power, int stock, real pull, real inflation){
+  const real times[] = {0, R(0.5), R(1.8), R(2.7)};
+  real x[4], y[4];
+  mx_load(&w,0);
+  w.man.inf=inflation;
+  w.man.x=MX_ANCHOR_X-pull;
+  w.man.y=MX_ANCHOR_Y+R(2);
+  w.pw_sel=power;
+  if(power>PW_NONE && power<PW_COUNT)w.pw_left[power]=stock;
+  for(int i=0;i<4;i++)mx_preview_point(&w,times[i],&x[i],&y[i]);
+  CHECK(w.pw_sel==power && w.man.mode==MAN_AIM,"preview leaves the shot armed");
+  mx_release(&w);
+  CHECK(w.man.mode==MAN_FLY,"guide fixture fires");
+  for(int i=0;i<4;i++){
+    double t=RTOF(times[i]);
+    double fall=56.25*t*t;
+    if(w.man.pwr==PW_TOWEL){
+      double tail=t>1.8?t-1.8:0;
+      fall=56.25*(0.3*t*t+0.7*tail*tail);
+    }
+    CHECK(fabs(RTOF(x[i])-(RTOF(w.man.x)+RTOF(w.man.vx)*t))<0.025,
+          "guide follows released horizontal velocity and origin");
+    CHECK(fabs(RTOF(y[i])-(RTOF(w.man.y)+RTOF(w.man.vy)*t+fall))<0.08,
+          "guide follows released vertical velocity and glide duration");
+  }
+}
 int main(void){
   memset(&w,0,sizeof w);
   w.state=MX_PLAY;w.man.mode=MAN_AIM;w.man.x=MX_ANCHOR_X;w.man.y=MX_ANCHOR_Y;
@@ -93,6 +122,11 @@ int main(void){
           memcmp(before,w.pw_left,sizeof before)==0,
           "invalid selected power cannot touch the inventory array");
   }
+  check_guide(PW_NONE,0,R(8),0);
+  check_guide(PW_TURBO,1,R(8),R(0.5));
+  check_guide(PW_TOWEL,1,R(8),0);
+  check_guide(PW_TOWEL,0,R(8),0);
+  check_guide(PW_COUNT+1,0,R(-16),R(0.7));
   if(bad)return 1;
   puts("TOOL_FEEDBACK_PASS modes=8 pull_threshold=exact gauge=0..100 stock=read-only invalid_ids=guarded launch_stock=guarded");
   return 0;

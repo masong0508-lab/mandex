@@ -97,5 +97,40 @@ for(const stock of [0,-1,.5,NaN]){f=fire(stock,'turbo',70,'aim','play');assert.s
 f=fire(1,'__proto__',70,'aim','play');assert.strictEqual(f.man.pwr,null);assert.strictEqual(f.pw.left.turbo,1);
 f=fire(1,'turbo',7,'aim','play');assert.strictEqual(f.shots,0);assert.strictEqual(f.pw.left.turbo,1);assert.strictEqual(f.pw.sel,'turbo');
 for(const [mode,status] of [['fly','play'],['aim','win']]){f=fire(1,'turbo',70,mode,status);assert.strictEqual(f.shots,0);assert.strictEqual(f.pw.left.turbo,1)}
+// Exercise the aim renderer before firing the same shot. Capture canvas dot
+// positions so a disconnected helper cannot satisfy this regression.
+const drawGuide=cut("  if(man.mode==='aim'&&dragging)",'  renderMan();');
+const sample=new Function('selected','stock','pull','inf','bel','guide',`
+  const SX=128,SY=362,PULL=92,time=0,state='play',G=900,dragging=true;
+  let men=3,hint=1;
+  const man={mode:'aim',x:SX-pull,y:SY+4,inf,bel,face:1};
+  const pw={sel:selected,left:{turbo:stock,towel:stock}};
+  const PWTOOLS=['beans','towel','splat','turbo','quake'];
+  const dots=[],ctx={beginPath(){},arc(x,y){dots.push([x,y])},fill(){}};
+  const OPT=()=>({guide}),ST=()=>({}),ring=()=>{},popText=()=>{},pdTouch=()=>{},onShot=()=>{};
+  const SFX={launch(){},wooo(){}},flightFaceFor=()=>1,flightPitch=()=>0;
+  ${cut('function pullVec(','// ---- BURPBURSTER')}
+  ${drawGuide}
+  const stockAfterDraw=pw.left[selected];
+  launch();
+  return {dots,man,stockAfterDraw};
+`);
+for(const [power,stock,pull,inf,bel] of [
+  [null,0,60,0,0],['turbo',1,60,.6,.2],['towel',1,60,0,0],
+  ['turbo',.5,-130,.3,0],['towel',0,130,0,.2]
+]){
+  const {dots,man,stockAfterDraw}=sample(power,stock,pull,inf,bel,2);
+  if(power)assert.strictEqual(stockAfterDraw,stock);
+  assert.strictEqual(dots.length,22);
+  for(let i=0;i<dots.length;i++){
+    const t=.06+.075*i;
+    assert(Math.abs(dots[i][0]-(man.x+man.vx*t))<1e-7,'dot uses actual launch origin and speed');
+    assert(Math.abs(dots[i][1]-(man.y+man.vy*t+(man.pwr==='towel'?135:450)*t*t))<1e-7,
+      'dot uses actual launch and glide');
+  }
+}
+assert.strictEqual(sample('turbo',1,2,0,0,2).dots.length,0);
+assert.strictEqual(sample('turbo',1,60,0,0,0).dots.length,0);
+assert.strictEqual(sample('turbo',1,60,0,0,1).dots.length,7);
 new Function(cut('<script>','</script>').slice(8));
 console.log('WEB_TOOL_PICKER_PASS layout_rects='+count+' touch_owner=1 drag_cancel=1 stock=1 valve=1 pause=1 keyboard=1 launch_stock=1 duplicate_launch=1');

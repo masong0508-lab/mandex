@@ -950,12 +950,15 @@ static void draw_all(void){
   /* the aiming dots */
   if(m->mode == MAN_AIM){
     float dx = m->x - MX_ANCHOR_X, dy = m->y - MX_ANCHOR_Y;
-    if(!console_opt.no_guide && dx * dx + dy * dy > 3.0f) for(int k = 1; k <= 16; k++){
-      float ox, oy; mx_preview_point(&world, (float)k / 9.0f, &ox, &oy);
-      int gx = (int)ox, gy = (int)oy;
-      if(gx < 0 || gx >= MX_COLS || gy >= MX_ROWS) break;
-      if(gy >= 0 && world.grid[gy * MX_COLS + gx]) break;
-      puff(X(ox), Y(oy), 4.2f - k * 0.12f, Z_FX, argb(255, 255, 255, 235 - k * 11));
+    if(!console_opt.no_guide && dx * dx + dy * dy > 3.0f){
+      MxSlingShot shot = mx_sling_shot(&world);
+      for(int k = 1; k <= 16; k++){
+        float ox, oy; mx_shot_point(&shot, (float)k / 9.0f, &ox, &oy);
+        int gx = (int)ox, gy = (int)oy;
+        if(gx < 0 || gx >= MX_COLS || gy >= MX_ROWS) break;
+        if(gy >= 0 && world.grid[gy * MX_COLS + gx]) break;
+        puff(X(ox), Y(oy), 4.2f - k * 0.12f, Z_FX, argb(255, 255, 255, 235 - k * 11));
+      }
     }
   }
   /* the man: smooth sprites from art/dcart.h */

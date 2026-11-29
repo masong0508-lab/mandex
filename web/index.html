@@ -1918,18 +1918,41 @@ function manStep(dt){
 function pullVec(){let dx=SX-man.x,dy=SY-man.y;const d=Math.hypot(dx,dy);if(d>PULL){dx*=PULL/d;dy*=PULL/d}return[dx,dy]}
 function launch(){if(state!=='play'||man.mode!=='aim'||men<=0||man.chug||man.stun>0||man.seated||man.vlv)return;const[dx,dy]=pullVec();if(Math.hypot(dx,dy)<14){man.x=SX;man.y=SY;return}man.x=SX-dx;man.y=SY-dy;
   man.recoilAt=time;man.recoilSX=SX;man.recoilSY=SY;man.recoilDX=dx;man.recoilDY=dy;
-  const sp0=1-.5*man.inf-.1*(man.bel||0);man.R=14*(1+.9*man.inf+.35*(man.bel||0));man.vx=dx*9.2*sp0;man.vy=dy*9.2*sp0;man.mode='fly';if(man.inf>.6){ST().inflated++;popText(man.x,man.y-60,'HOT AIR!','#9fd8ff',26)}
+  const power=selectedShotPower(),load=shotLoad(man);
+  man.R=14*(1+.9*man.inf+.35*(man.bel||0));man.vx=shotVelocity(dx,load,power);man.vy=shotVelocity(dy,load,power);man.mode='fly';if(man.inf>.6){ST().inflated++;popText(man.x,man.y-60,'HOT AIR!','#9fd8ff',26)}
   // Validate the selected charge again at launch time.
-  const selected=pw.sel;man.pwr=null;man.bm=1;
-  if((PWTOOLS.includes(selected)||selected==='burp')&&Number.isInteger(pw.left[selected])&&pw.left[selected]>0){man.pwr=selected;man.bm=selected==='burp'?burpMult(man):1;pw.left[selected]--;ST()['pw_'+selected]++}
+  man.pwr=power;man.bm=1;
+  if(power){man.bm=power==='burp'?burpMult(man):1;pw.left[power]--;ST()['pw_'+power]++}
   pw.sel=null;
-  if(man.pwr==='turbo'){
-    man.vx*=1.35;man.vy*=1.35;
+  if(power==='turbo'){
     if(man.jg){man.jg.bvx+=Math.sign(man.vx)*24;man.jg.bvy-=11;man.jg.sq=1;man.jg.st=0;}
     ring(man.x,man.y,35,'#ffcd61');popText(man.x,man.y-35,'TURBO TUSH!','#ffd23f',20);
   }
   pdTouch();man.gt=0;men--;onShot();hint=0;SFX.launch();SFX.wooo();
   man.face=flightFaceFor(man.vx,man.face);man.ang=flightPitch(man.vx,man.vy)}
+function selectedShotPower(){
+  const id=pw.sel;
+  return (PWTOOLS.includes(id)||id==='burp')&&Number.isInteger(pw.left[id])&&pw.left[id]>0?id:null;
+}
+function shotLoad(m){return 1-.5*m.inf-.1*(m.bel||0)}
+function shotVelocity(pull,load,power){
+  const speed=pull*9.2*load;
+  return power==='turbo'?speed*1.35:speed;
+}
+function drawAimGuide(){
+  const guide=OPT().guide??2;
+  if(!guide||men<=0||man.stun>0||man.seated||man.vlv||man.chug)return;
+  const [dx,dy]=pullVec();
+  if(dx*dx+dy*dy<14*14)return;
+  const power=selectedShotPower(),load=shotLoad(man);
+  const x=SX-dx,y=SY-dy,vx=shotVelocity(dx,load,power),vy=shotVelocity(dy,load,power);
+  const halfGravity=G*.5*(power==='towel'?.3:1);
+  const duration=guide===1?.55:1.7;
+  for(let t=.06,i=0;t<duration;t+=.075,i++){
+    ctx.fillStyle=`rgba(255,255,255,${.9-i*.035})`;
+    ctx.beginPath();ctx.arc(x+vx*t,y+vy*t+halfGravity*t*t,3.4-i*.07,0,7);ctx.fill();
+  }
+}
 // ---- BURPBURSTER: two big sodas on a stand, chugged in the sling's shadow; then a burp shockwave (tap) or a small delayed burst (no tap)
 const STX=88,CHUG_Y=GY-30,BEL_MAX=.3,BEL_SET=.27;
 // ONE stomach for both tools: air from the valve (m.inf, also slows the launch) + soda (m.bel, cosmetic).  stom(m) is how full he is overall.
@@ -4682,7 +4705,7 @@ function draw(){
   if(level===1109&&CL.relayPhase===17){const x=105*V,y=9*V;ctx.fillStyle='#f0f8ff';ctx.fillRect(x,y-34,2,34);ctx.fillStyle=CL.summitReached?'#7dff5a':'#ffe090';ctx.fillRect(x+2,y-34,26,13);}
   // sling band behind man
   drawSlingBand(true,man);
-  if(man.mode==='aim'&&dragging){const pv=pullVec(),vx=pv[0]*9.2,vy=pv[1]*9.2;const gd=OPT().guide==null?2:OPT().guide;for(let t=.06,i=0;t<[0,.55,1.7][gd];t+=.075,i++){ctx.fillStyle=`rgba(255,255,255,${.9-i*.035})`;ctx.beginPath();ctx.arc(man.x+vx*t,man.y+vy*t+450*t*t,3.4-i*.07,0,7);ctx.fill()}}
+  if(man.mode==='aim'&&dragging)drawAimGuide();
   renderMan();if(man.mode==='aim'||man.mode==='fly')drawInfFX(man);
   drawSlingBand(false,man);
   drawSling(false);
