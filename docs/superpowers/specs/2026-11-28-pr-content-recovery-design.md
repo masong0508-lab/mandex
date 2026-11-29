@@ -50,6 +50,8 @@ Recover portrait 60px tool/sling actions, full-width airborne action, 2.5-second
 
 Recover #59's three articulated victory clips, defeat recovery, occasional completion expressions, level-local rumpled wardrobe and enclosed air-station presentation through the current rig. Preserve both art styles and canonical offline baking. Recover measured text and caption wrapping after navigation is integrated.
 
+The feature audit also identified distinct earlier #59 continuity work: draw-only interpolation of body/actor/case poses between fixed simulation ticks, paint-transform alignment for ragdoll jiggle/burp/mirroring and transitions, bounded eased visual inflation and stable valve seating with readable fill/release feedback. Account for these explicitly and recover compatible behavior without changing simulation positions, cadence or RNG. Retain the newer hand-mounted Golden Cels bottle choreography and current dive spin. Body-pose interpolation is separate from the rejected large per-cell caches.
+
 Recover priority for important impact rings within existing FX caps, enforce profile caps on direct particle emitters, bounded lighting-mask clearing/backing-resolution overlays, distant-sleeper axis rejection, and exact DS shock-ring angle stepping. Verify behavior/pixel parity and relevant performance before adopting. The archived blanket rectangle fill was 4.35x slower on the actual packed-map command stream in the audit; retain the current implementation. Existing equivalent/superior features and unproven memory-heavy caches must receive an explicit disposition rather than a blind transplant.
 
 ## Completion
