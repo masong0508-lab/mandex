@@ -31,7 +31,7 @@ LIFECYCLE = """() => {
   check(score===start+men*3000,'unchanged score bonus');
   const saved=JSON.stringify([PD.stars,PD.best]),atWin=score,clock=resultStart;
   const variants=[],actor=drawResultActor;
-  drawResultActor=(win,t,v)=>{variants.push(v);actor(win,t,v)};
+  drawResultActor=(win,t,v,body)=>{variants.push(v);actor(win,t,v,body)};
   try{
     drawEnd();
     const chunk=newChunk([{x:10,y:8,m:WOOD,h:1}]);chunk.cells[0].dead=true;

@@ -1,0 +1,123 @@
+'use strict';
+// Run the shipped game and its event listeners. The live suite additionally
+// exercises real Canvas path occlusion, character pixels and browser capture.
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const source=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8').split('<script>')[1].split('</script>')[0];
+const noop=()=>{},events={},labels=[],ellipses=[],captures=new Set();
+let writes=0,blocked=false,randoms=0,observing,canvasWidth=960;
+class ResizeObserver{constructor(cb){this.cb=cb}observe(){observing=this}disconnect(){observing=null}}
+const math=Object.create(Math);math.random=()=>{randoms++;return .43};
+const listener=target=>(name,fn)=>(events[target+name]||=[]).push(fn);
+const context=new Proxy({measureText:s=>({width:s.length*9}),getTransform:()=>({a:1,b:0,c:0,d:1,e:0,f:0}),
+  fillText:(s,x,y)=>labels.push({s,x,y}),ellipse:(...e)=>ellipses.push(e),
+  isPointInPath:(p,x,y)=>p.oval&&((x-p.oval[0])/p.oval[2])**2+((y-p.oval[1])/p.oval[3])**2<=1,
+  createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop})},{get:(o,k)=>k in o?o[k]:noop});
+class Path2D{
+  constructor(){this.oval=null;return new Proxy(this,{get:(o,k)=>k in o?o[k]:noop})}
+  ellipse(...args){this.oval=args}
+}
+const canvas=()=>({width:960,height:540,style:{},getContext:()=>context,addEventListener:listener('canvas'),
+  getBoundingClientRect:()=>({left:0,top:0,width:canvasWidth,height:540}),setPointerCapture:id=>captures.add(id),
+  hasPointerCapture:id=>captures.has(id),releasePointerCapture:id=>captures.delete(id)});
+class DOMMatrix{constructor(){Object.assign(this,{a:1,b:0,c:0,d:1,e:0,f:0})}translateSelf(){return this}scaleSelf(){return this}}
+const cv=canvas(),window={innerWidth:960,innerHeight:540,visualViewport:{width:960,height:540}};
+const document={body:cv,hidden:false,createElement:canvas,getElementById:()=>cv,addEventListener:listener('document')};
+const game=vm.createContext({document,window,Math:math,Path2D,DOMMatrix,ResizeObserver,console,navigator:{},performance:{now:()=>100},
+  addEventListener:listener('window'),localStorage:{getItem:()=>null,setItem(){writes++;if(blocked)throw Error('full')}},
+  setTimeout:noop,setInterval:noop,requestAnimationFrame:noop});
+const run=s=>vm.runInContext(s,game);
+run(source);
+function paint(){labels.length=ellipses.length=0;run('hits=[];drawEnd()')}
+function start(mode='win'){run("load(1);layoutTick();state='"+mode+"';resultStart=time-8;resultVariant=1");paint()}
+function emit(target,type,data){for(const f of events[target+type]||[])f({preventDefault:noop,...data})}
+function pointer(type,id,x,y){emit('canvas',type,{pointerId:id,isPrimary:id===1,button:0,pointerType:'touch',clientX:x,clientY:y})}
+function hit(label){const b=labels.find(t=>t.s===label);assert(b,'visible button '+label);return b}
+function turn(){const b=hit('TURN');pointer('pointerdown',90,b.x,b.y);paint()}
+function region(key){return run('RESULT_BODY.regions.'+key)}
+function surface(key){const r=region(key);assert(r.visible,key+' is exposed');return {x:r.cx,y:r.cy}}
+function hold(key,id){const p=surface(key);pointer('pointerdown',id,p.x,p.y);assert.equal(region(key).owner,id);return p}
+function tick(n){for(let i=0;i<n;i++)run('resultBodyTick(1/60)')}
+let failures=0;
+function check(name,fn){try{fn();console.log('PASS',name)}catch(e){failures++;console.error('FAIL',name,e.message)}}
+check('an empty result tap preserves both win and loss',()=>{
+  for(const mode of ['win','lose']){start(mode);pointer('pointerdown',1,2,2);assert.equal(run('state'),mode)}
+});
+check('independent opposite cheek drags, crossing, partial release and exact settling',()=>{
+  start();turn();
+  const b=run('RESULT_BODY');pointer('pointerdown',4,b.x+3*b.scale,b.y+29.5*b.scale);assert(!captures.has(4),'stationary skin next to the cleft');
+  const l=hold('cheekL',1),r=hold('cheekR',2);
+  pointer('pointerdown',3,r.x,r.y);assert.equal(region('cheekR').owner,2);assert(!captures.has(3));
+  const saved=run('JSON.stringify([PD,score,men,man])'),rng=randoms,count=writes;
+  pointer('pointermove',1,r.x-70,r.y-80);pointer('pointermove',2,l.x+70,l.y+80);tick(25);
+  assert(region('cheekL').dx<0&&region('cheekL').dy<0&&region('cheekR').dx>0&&region('cheekR').dy>0);
+  assert(Math.hypot(region('cheekL').dx,region('cheekL').dy)<=8);
+  pointer('pointerup',2,4,4);tick(180);assert.equal(region('cheekR').dx,0);assert.equal(region('cheekL').owner,1);
+  const next=hit('NEXT >');pointer('pointerup',1,next.x,next.y);assert.equal(run('state'),'win');tick(180);
+  assert.equal(region('cheekL').dx,0);assert.equal(region('cheekL').dy,0);
+  assert.equal(randoms,rng);assert.equal(writes,count);assert.equal(run('JSON.stringify([PD,score,men,man])'),saved);
+});
+check('offset at initial grab, fresh button and keyboard while held',()=>{
+  for(const key of ['n','r','Escape','button']){
+    start();const b=surface('belly');pointer('pointerdown',6,b.x+4,b.y);pointer('pointermove',6,b.x+4,b.y);
+    assert.equal(region('belly').tx,0);assert.equal(region('belly').owner,6);
+    if(key==='button'){const p=hit('NEXT >');pointer('pointerdown',7,p.x,p.y)}
+    else emit('window','keydown',{key,code:key==='Escape'?key:'Key'+key.toUpperCase()});
+    assert.notEqual(run('state'),'win');assert.equal(region('belly').owner,null);assert(!captures.has(6));
+  }
+});
+check('view and input lifetime invalidate stale owners and geometry',()=>{
+  for(const action of ['turn','blur','hidden','orientation','css','canvasCss','logical','load','lost','cancel']){
+    window.visualViewport={width:960,height:540};window.innerHeight=540;start();hold('underarmL',5);
+    if(action==='turn')turn();
+    if(action==='blur'||action==='orientation')emit('window',action==='blur'?'blur':'orientationchange',{});
+    if(action==='hidden'){document.hidden=true;emit('document','visibilitychange',{});document.hidden=false}
+    if(action==='css'){window.visualViewport.height=510;run('layoutTick()')}
+    if(action==='canvasCss'){canvasWidth=935;if(observing)observing.cb();canvasWidth=960}
+    if(action==='logical'){window.innerHeight=1000;window.innerWidth=390;run('layoutTick()');window.innerWidth=960}
+    if(action==='load')run('load(3)');
+    if(action==='lost'||action==='cancel')pointer(action==='lost'?'lostpointercapture':'pointercancel',5,0,0);
+    assert.equal(region('underarmL').owner,null,action);assert(!captures.has(5),action);
+  }
+});
+check('storage error remains visible through a turn and failed retry, without another award',()=>{
+  start();blocked=true;run('onWin()');paint();assert(labels.some(t=>t.s==='PROGRESS NOT SAVED'));
+  const snapshot=run('JSON.stringify([PD,score])');turn();
+  const button=hit('SAVE AGAIN');pointer('pointerdown',11,button.x,button.y);paint();hit('SAVE AGAIN');
+  blocked=false;pointer('pointerdown',12,button.x,button.y);paint();assert(!labels.some(t=>t.s==='PROGRESS NOT SAVED'));
+  assert.equal(run('JSON.stringify([PD,score])'),snapshot);
+  blocked=true;run('onWin()');paint();hit('SAVE AGAIN');blocked=false;run('pdSave()');paint();
+  assert(!labels.some(t=>t.s==='PROGRESS NOT SAVED'),'background save success clears warning');
+});
+check('root, head, planted shoes and shadow stay fixed during a belly pull',()=>{
+  start('lose');
+  const anchors=()=>JSON.stringify([run('[RESULT_BODY.x,RESULT_BODY.y,RESULT_BODY.scale]'),
+    ellipses.filter(e=>e[1]===65||e[1]===60||e[1]<-38)]);
+  const before=anchors(),p=hold('belly',18);pointer('pointermove',18,p.x+90,p.y+50);tick(30);paint();
+  assert(region('belly').dx>2);assert.equal(anchors(),before);
+  assert(ellipses.some(e=>e[1]===60)&&ellipses.some(e=>e[1]===65));
+  assert(ellipses.some(e=>e[1]<-38));
+});
+check('rear turn during the fourth victory opens the front, and the grabbed pose freezes',()=>{
+  start();run('resultVariant=3;resultStart=time-1.5');paint();
+  assert(region('cheekL').visible);turn();assert(region('belly').visible);
+  start();run('resultVariant=1;resultStart=time-.7');paint();hold('belly',23);
+  const clock=run('RESULT_BODY.elapsed');run('time+=1');tick(6);paint();
+  assert.equal(run('RESULT_BODY.elapsed'),clock);
+});
+check('results preserve the Wolfman head and the work helmet across turns',()=>{
+  const calls=run("globalThis.worn=[];for(const [key,fn] of [['wolfHeadF',wolfHeadF],['wolfHeadB',wolfHeadB],['workHatF',workHatF]])globalThis[key]=(...args)=>{worn.push(key);return fn(...args)};worn");
+  for(const [outfit,front,back] of [['wolf','wolfHeadF','wolfHeadB'],['workman','workHatF','workHatF']]){
+    start();run("applyOutfit(outfitById('"+outfit+"'),time)");calls.length=0;paint();assert(calls.includes(front),outfit+' front');calls.length=0;turn();assert(calls.includes(back),outfit+' back');
+  }
+});
+check('fourth victory retains the waving towel, then finishes its dance',()=>{
+  start();run("globalThis.waves=0;globalThis.dance=[];const clothPainter=towelJobs,framePainter=drawManFrame;towelJobs=(...a)=>{waves++;return clothPainter(...a)};drawManFrame=n=>{dance.push(n);return framePainter(n)};resultVariant=3;resultStart=time-.6");
+  paint();assert(run('waves')>0,'hand-held towel');
+  run('resultStart=time-3.77');paint();run('resultStart=time-3.96');paint();assert.equal(run("dance.join(',')"),'DANCE_A,DANCE_B');
+});
+check('credits keep looping without publishing interactive regions',()=>{
+  start();run("resultBodyReset(true);state='ending';drawResultActor(true,1,2)");
+  assert(!run("resultRegions.some(r=>r.visible)"));
+  assert.equal(run("resultBodyDown({pointerId:7,button:0},100,100)"),false);
+});
+if(failures)process.exitCode=1;

@@ -850,6 +850,7 @@ function finaleSource(d){const p=Math.max(0,Math.min(17,d|0));return p<7?1206+p:
 function summitNeeded(){return level===1109&&CL&&CL.relayPhase===17&&!CL.summitReached}
 function summitVisit(){if(summitNeeded()&&man.mode==='walk'&&man.x>=96*V&&man.x<=113*V&&man.y<=9*V){CL.summitReached=true;popText(man.x,Math.max(25,man.y-30),'SUMMIT REACHED!','#ffe090',24);SFX.wooo&&SFX.wooo()}}
 function load(l,custom){
+  if(state==='win'||state==='lose')resultBodyReset(true);
   if(!arguments[3])valveUsedThisLevel=false;
   const phase=arguments.length>2?arguments[2]:0,carry=arguments[3]||null;
   const wasMountain=level>=1099&&level<=1109;resetPlayInput();CAM.manual=false;CAM.reset=true;CAM.snap=true;CAM.hold=0;level=custom?-1:l;CL=custom||LEVELS[l]||CONTRACTS[l-CONTRACT_START];
@@ -2692,8 +2693,8 @@ function update(dt){
   shake*=.9;
   if(state==='win'){endT+=dt;if(endT>.34){endT=0;SFX.wig()}}
   if(state==='play'){
-    summitVisit();if(aliveTargets()===0&&!summitNeeded()){winT+=dt;if(winT>1.6){if(typeof relayAdvance==='function'&&relayAdvance())return;if(CL.slings)zoneAdvance(false);state='win';resultStart=time;endT=0;score+=men*3000;resultVariant=((level+(score|0))%4+4)%4;SFX.ding();onWin()}}
-    else if(men===0&&man.mode==='none'){loseT+=dt;if((!busy()&&loseT>1.8)||loseT>15){state='lose';resultStart=time}}}
+    summitVisit();if(aliveTargets()===0&&!summitNeeded()){winT+=dt;if(winT>1.6){if(typeof relayAdvance==='function'&&relayAdvance())return;if(CL.slings)zoneAdvance(false);state='win';hits=[];resultStart=time;endT=0;score+=men*3000;resultVariant=((level+(score|0))%4+4)%4;SFX.ding();onWin()}}
+    else if(men===0&&man.mode==='none'){loseT+=dt;if((!busy()&&loseT>1.8)||loseT>15){state='lose';hits=[];resultStart=time}}}
 }
 
 // =====================================================================
@@ -2818,7 +2819,7 @@ function wolfEyes(gaze){ctx.save();for(const q of[-1,1]){ctx.save();ctx.translat
     ctx.fillStyle='#17110e';ctx.beginPath();ctx.ellipse(q*(.6+(gaze||0)),.4,1.3,2.8,0,0,6.3);ctx.fill();
     ctx.fillStyle=WF;ctx.beginPath();ctx.moveTo(-6,-6);ctx.lineTo(6,-6);ctx.lineTo(6,-.6+q*.4);ctx.quadraticCurveTo(0,-2.6,-6,.4-q*.4);ctx.closePath();ctx.fill();ctx.restore()}
   ctx.strokeStyle='#17110e';ctx.lineWidth=1.5;ctx.lineCap='round';for(const q of[-1,1]){ctx.beginPath();ctx.moveTo(q*2,-49.2+(q>0?-.4:0));ctx.quadraticCurveTo(q*7,-51.2,q*11.6,-47.4);ctx.stroke()}ctx.restore()}
-function wolfFront(){ctx.save();ctx.lineJoin='round';
+function wolfFront(pull){ctx.save();ctx.lineJoin='round';
   // ragged brown shorts: a torn waistband and a zig-zag hem, one leg ripped higher than the other
   ctx.beginPath();ctx.moveTo(-23,14);ctx.quadraticCurveTo(0,21,23,14);ctx.lineTo(25,25);for(let i=0;i<7;i++)ctx.lineTo(23-i*3.8,(i&1?33:28)+(i>4?-4:0));ctx.lineTo(-25,26);ctx.closePath();
   ctx.fillStyle='#8a5a2b';ctx.fill();ctx.strokeStyle='#3a220c';ctx.lineWidth=1.5;ctx.stroke();
@@ -2827,9 +2828,11 @@ function wolfFront(){ctx.save();ctx.lineJoin='round';
   ctx.restore();
   // fur: a pale chest ruff and belly patch, tufts down the middle, a bushy tail swinging out behind the hip
   ctx.save();ctx.fillStyle=WFL;ctx.strokeStyle='#2c2f3a';ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(-13,-22);for(let i=0;i<7;i++){ctx.lineTo(-13+i*4.3+2.1,(i&1?-10:-18)+i*.6);ctx.lineTo(-13+(i+1)*4.3,-22+(i+1)*.5)}ctx.lineTo(0,-6);ctx.closePath();ctx.globalAlpha=.9;ctx.fill();ctx.globalAlpha=1;ctx.stroke();
+  if(pull)ctx.translate(pull.dx,pull.dy);
   ctx.beginPath();ctx.ellipse(0,4,10,12,0,0,7);ctx.fillStyle='rgba(185,189,201,.55)';ctx.fill();ctx.restore();
   ctx.save();ctx.translate(24,18);wolfTail(40,-.35+Math.sin(time*5)*.14);ctx.restore();
-  furTufts([[-9,-8,1],[0,-4,1],[9,-8,1],[-14,3,1],[14,3,1],[-4,5,1],[5,6,1],[0,12,1],[-20,-14,1],[20,-14,1],[-8,16,1],[8,16,1]],WFD)}
+  if(pull){ctx.save();ctx.translate(pull.dx,pull.dy)}
+  furTufts([[-9,-8,1],[0,-4,1],[9,-8,1],[-14,3,1],[14,3,1],[-4,5,1],[5,6,1],[0,12,1],[-20,-14,1],[20,-14,1],[-8,16,1],[8,16,1]],WFD);if(pull)ctx.restore()}
 function wolfBack(bx,cy0){ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
   // what is left of the shorts: two shreds on the hips and a torn waistband, cheeks completely out
   for(const q of[-1,1]){ctx.beginPath();ctx.moveTo(bx+q*24,14);ctx.lineTo(bx+q*15,16);ctx.lineTo(bx+q*18,23);ctx.lineTo(bx+q*22,20);ctx.lineTo(bx+q*26,27);ctx.closePath();ctx.fillStyle='#8a5a2b';ctx.fill();ctx.strokeStyle='#3a220c';ctx.lineWidth=1.3;ctx.stroke()}
@@ -2963,8 +2966,10 @@ function face(cx,cy,sc,kind,t,side,x){ctx.save();ctx.translate(cx,cy);ctx.scale(
 const PITH=[ // [x0,y0, dx,dy, bend]: base point, tip offset, sideways bow of the hair; criss-crossed on purpose so it reads as a scruffy bristle patch
   [-2.6,1.6,-1.0,-4.6,.5],[-1.6,2.2,-.2,-5.4,-.4],[-.6,1.8,.9,-5.0,.6],[.4,2.4,-.9,-4.2,-.5],[1.3,1.8,1.4,-5.2,.4],
   [2.2,2.6,.6,-4.0,-.6],[-2.2,3.2,-1.6,-3.2,.4],[-.2,3.4,.2,-3.6,-.3],[1.8,3.4,1.9,-3.0,.5],[-1.0,.6,.6,-4.4,.3],[.8,.4,-.4,-4.8,-.5]];
-function pitHair(rx,ry,ex,ey,s){   // drawn right after the arm and BEFORE the torso, so the torso edge overlaps it and the bundle stays rooted in the crease
-  const t=.42,x=rx+(ex-rx)*t,y=ry+(ey-ry)*t+3.1,ang=Math.atan2(ey-ry,(ex-rx)*s)*.6;
+const PIT_FRACTION=.42;
+function pitHair(rx,ry,ex,ey,s,r,body){   // drawn right after the arm and BEFORE the torso, so the torso edge overlaps it and the bundle stays rooted in the crease
+  const t=PIT_FRACTION,x=rx+(ex-rx)*t+(r?r.dx:0),y=ry+(ey-ry)*t+3.1+(r?r.dy:0),ang=Math.atan2(ey-ry,(ex-rx)*s)*.6;
+  if(body)resultBodySurface(body,r.id,x,y,4.5,3.7);
   ctx.save();ctx.translate(x,y);ctx.scale(s,1);ctx.rotate(ang);ctx.strokeStyle=HAIR;ctx.fillStyle=HAIR;ctx.lineCap='round';ctx.lineJoin='round';
   ctx.beginPath();ctx.ellipse(0,2.4,3.3,1.7,0,0,6.3);ctx.fill();                       // dark root shadow so the strokes sit in the skin, not on it
   ctx.lineWidth=.95;
@@ -3554,18 +3559,18 @@ class Cloth{
 // live driver: a towel state is advanced by the real clock in fixed 1/60 s steps (at most 5 per drawn frame, so a slow tab never explodes).
 // If nobody drew it for a quarter second (gag over, man dragged) it starts again, hanging from the hand.
 const TW_SPIN={c:null,seen:-9,T:0,acc:0},TW_BACK={c:null,seen:-9,T:0,acc:0};
-function towelFor(tw,H,pre,mode){
-  if(!tw.c||tw.c.mode!==(mode|0)||time-tw.seen>.25){tw.c=new Cloth(H,mode);tw.T=0;tw.acc=0;if(pre)for(let n=0;n<120;n++){tw.c.step(H,tw.T);tw.T+=CL_DT}}
-  else{tw.acc+=Math.min(.1,time-tw.seen);let n=0;while(tw.acc>=CL_DT&&n<5){tw.c.step(H,tw.T);tw.T+=CL_DT;tw.acc-=CL_DT;n++}if(tw.acc>=CL_DT)tw.acc=0}
-  tw.seen=time;return tw.c}
+function towelFor(tw,H,pre,mode,clock=time){
+  if(!tw.c||tw.c.mode!==(mode|0)||clock-tw.seen>.25){tw.c=new Cloth(H,mode);tw.T=0;tw.acc=0;if(pre)for(let n=0;n<120;n++){tw.c.step(H,tw.T);tw.T+=CL_DT}}
+  else{tw.acc+=Math.min(.1,clock-tw.seen);let n=0;while(tw.acc>=CL_DT&&n<5){tw.c.step(H,tw.T);tw.T+=CL_DT;tw.acc-=CL_DT;n++}if(tw.acc>=CL_DT)tw.acc=0}
+  tw.seen=clock;return tw.c}
 function towelStatic(H,mode){const c=new Cloth(H,mode||1);for(let n=0;n<150;n++)c.step(H,n*CL_DT);return c}   // a settled flag, for poses drawn with no live clock
-function armWave(a){const p=6.2832*2.3*time;return[a*5*Math.sin(p),a*2.5*Math.cos(p),a*3*Math.cos(p+1.3)]}   // small circular wave of the raised hand
+function armWave(a,clock=time){const p=6.2832*2.3*clock;return[a*5*Math.sin(p),a*2.5*Math.cos(p),a*3*Math.cos(p+1.3)]}   // small circular wave of the raised hand
 // the cloth as draw jobs {d,fn}.  d = mean z of the quad (bigger = nearer); the quads on the held edge never get in front of the fist (fz = the fist's z).
 // Front face (the way it hangs at rest) = towel pink, back face = darker pink; both brighter the more squarely they face the light (upper left, front).
 const TW_LIGHT=(()=>{const l=[-.45,-.55,.7],n=Math.hypot(l[0],l[1],l[2]);return l.map(v=>v/n)})();
 const TW_COL={f:[255,126,176],b:[234,102,156],sf:[255,84,146],sb:[208,60,122]};
 const twRGB=(c,k)=>`rgb(${Math.min(255,c[0]*k|0)},${Math.min(255,c[1]*k|0)},${Math.min(255,c[2]*k|0)})`;
-function towelJobs(cl,fz){
+function towelJobs(cl,fz,body){
   const x=cl.x,jobs=[];
   for(let i=0;i<CL_NX-1;i++)for(let j=0;j<CL_NY-1;j++){
     const a=3*(i*CL_NY+j),b=3*((i+1)*CL_NY+j),c=3*(i*CL_NY+j+1),d=3*((i+1)*CL_NY+j+1);
@@ -3577,6 +3582,7 @@ function towelJobs(cl,fz){
     let dz=(x[a+2]+x[b+2]+x[c+2]+x[d+2])/4;if(i===0)dz=Math.min(dz,fz-.3);
     const edges=[];if(j===0)edges.push([0,1]);if(i===CL_NX-2)edges.push([1,2]);if(j===CL_NY-2)edges.push([2,3]);if(i===0)edges.push([3,0]);
     jobs.push({d:dz,i,fn:()=>{
+      if(body)body.layers.push([pPoly(P)]);
       ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);for(let n=1;n<4;n++)ctx.lineTo(P[n][0],P[n][1]);ctx.closePath();
       ctx.fillStyle=col;ctx.fill();ctx.lineJoin='round';ctx.lineWidth=1;ctx.strokeStyle=col;ctx.stroke();      // the hair-thin stroke paints over the seams
       if(i===1||i===4){const l=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t],s0=l(P[0],P[1],.3),s1=l(P[0],P[1],.64),s2=l(P[3],P[2],.64),s3=l(P[3],P[2],.3);
@@ -3792,8 +3798,32 @@ function capeAng(th){if(time-CAPET>.3)CAPEA=th;else CAPEA+=(th-CAPEA)*.1;CAPET=t
  * creating 27 arrays on EVERY walking/idle/flight character render. Reusing
  * these immutable points preserves identical silhouettes and hair strokes. */
 const SPIN_WISP=(()=>{const w=[];let r=7;const rn=()=>(r=(r*1103515245+12345)&0x7fffffff)/0x7fffffff;for(let k=0;k<26;k++){const edge=rn();w.push([2+rn()*22,17+rn()*21+(edge<.35?0:0),(rn()-.5)*2.6,1.2+rn()*1.8])}return w})();
+// Screen-local warp of a projected rear cheek. Influence falls to exactly
+// zero along the cleft. The outline and its cloth/fur details use one field.
+function resultCheekWeight(w,x){
+  const t=clamp(((x-w.seam)*w.sign-2)/10,0,1);
+  return t*t*(3-2*t);
+}
+function resultCheekShape(r,shape,rx,ry){
+  const w=r.warp;
+  // Stable bounds keep cel highlights on the other cheek still.
+  shape.bb[0]-=6;shape.bb[1]-=6;shape.bb[2]+=6;shape.bb[3]+=6;
+  if(!w.spring.dx&&!w.spring.dy)return shape;
+  const p=new Path2D(),step=Math.PI/8,k=4/3*Math.tan(step/4);
+  const point=(x,y)=>{
+    const f=resultCheekWeight(w,x);
+    return [x+w.spring.dx*f,y+w.spring.dy*f];
+  };
+  p.moveTo(...point(r.px+rx,r.py));
+  for(let i=0;i<16;i++){
+    const a=i*step,b=(i+1)*step,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
+    p.bezierCurveTo(...point(r.px+rx*(ca-k*sa),r.py+ry*(sa+k*ca)),
+      ...point(r.px+rx*(cb+k*sb),r.py+ry*(sb-k*cb)),...point(r.px+rx*cb,r.py+ry*sb));
+  }
+  p.closePath();shape.p=p;return shape;
+}
 function drawSpin(th,o){
-  o=o||{};
+  o=o||{};const body=o.resultBody;
   const hip=o.hip||0,cl=o.cl||0,cr=o.cr||0,psi=(o.psi||0)*Math.PI/180+(o.plant?-.6*th:0),ld=(o.plant?58*Math.tanh((o.ld||0)/58):(o.ld||0))*Math.PI/180,hpA=(o.hp||0)*Math.PI/180,pdv=hpA*13,CA=o.arms,fk=o.face||'',FX=FACE3[fk]||FACE3.base,gzv=o.gz||[0,0],spd=o.spd==null?1:o.spd,dir=o.dir||1,tt=o.t||0;
   const C=Math.cos(th),S=Math.sin(th),C2=Math.cos(th+psi),S2=Math.sin(th+psi),Ch=Math.cos(th+ld),Sh=Math.sin(th+ld);        // C,S = whole body; C2,S2 = hips (twisted a bit more for the wiggle)
   const oU=-hip*.35,oM=hip*.15,oL=hip*.6;                                              // screen sway of the upper body / belly / hips
@@ -3801,12 +3831,13 @@ function drawSpin(th,o){
   const cmp=(a,b)=>Math.abs(a.d-b.d)>1e-4?a.d-b.d:a.n-b.n;
   let list=[],seq=0;
   const add=(d,f)=>{list.push({d,f,n:seq++})},addLeg=(d,f)=>{list.push({d,f,n:seq++,leg:1})};   // legs are not shifted by the sway/crouch (their hips already are)
-  const SW=o.plant?spinSway(0,0,hip):spinSway(th*180/Math.PI,(o.psi||0),hip),shx=SW.shx,walk=o.walk;
+  const SW=o.resultStepTurn?spinSway(th*180/Math.PI,psi*180/Math.PI,hip):o.plant?spinSway(0,0,hip):spinSway(th*180/Math.PI,(o.psi||0),hip),shx=SW.shx,walk=o.walk;
   let bob=o.walkBob??SW.bob;
   if(walk)for(const side of[-1,1]){
     const F=side>0?SW.F.R:SW.F.L,a=F.ang*Math.PI/180,k=side>0?walk.R:walk.L;
     bob=celWalkHipBob(bob,side*10*C2+oL+shx,-side*10*S2,side*14*Math.cos(a),-side*14*Math.sin(a),k.travel,F.lift+k.lift,k.travel*C);
   }
+  if(body){body.sway=shx;body.bob=bob;body.showingRear=C<0}
   const OP=o.oops?Object.assign({},OOPS_DEF,o.oops):null;                                                            // the "oops" gag: boxers down, bare butt, covering up
   // the bare butt, seen from behind: curvy, full and heavy (a little muscle under the curves), a paler 'tan line' skin, a deep soft cleft, a fold under each cheek, sparse hair, a heavy wobble
   // little curly wisps, deterministic: [x, y, dx, dy] on a cheek (x counted from the cleft)
@@ -3872,6 +3903,7 @@ function drawSpin(th,o){
   const dec=(hosts,gx,gy,fn,q)=>{q=q||{};let best=null;
     for(const h of hosts){const s=onS(h,gx,gy,q.back);if(s&&(!best||(q.back?s.gz<best.gz:s.gz>best.gz)))best=s}
     if(!best||best.f<(q.min==null?.1:q.min))return;
+    if(best.h.warp){const w=best.h.warp,f=resultCheekWeight(w,best.px);best.px+=w.spring.dx*f;best.py+=w.spring.dy*f}
     ctx.save();ctx.translate(best.px,best.py);ctx.scale(Math.max(.08,best.sx),best.sy);fn(best);ctx.restore()};
   ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
 
@@ -3899,15 +3931,28 @@ function drawSpin(th,o){
   // ---------------- arms: left fist on the hip, right hand held up high with the towel
   const AR=CA?{lE:CA.L.slice(0,3),lF:CA.L.slice(3),rE:CA.R.slice(0,3),rF:CA.R.slice(3)}:oopsArms(OP),lS=P3(-21.5,-20.5,0,oU),lE=P3(AR.lE[0],AR.lE[1],AR.lE[2],oU),lF=P3(AR.lF[0],AR.lF[1],AR.lF[2],oU),rS=P3(21.5,-20.5,0,oU),rE=P3(AR.rE[0],AR.rE[1],AR.rE[2],oU),rF=P3(AR.rF[0],AR.rF[1],AR.rF[2],oU);
   if(walk){const arm=-walk.L.travel*.4;lE[0]+=arm*.5;lF[0]+=arm;lE[2]+=arm*C*.5;lF[2]+=arm*C;}
-  const live=!NOTOWEL&&o.t!=null&&!CA,wv=live?armWave(OP?1-.85*OP.cover:1):[0,0,0];                                                          // browser only: he waves the raised hand (the exported baked hand has no wave)
+  const live=!NOTOWEL&&o.t!=null&&!CA,wv=live?armWave(OP?1-.85*OP.cover:1,body?tt:time):[0,0,0];                                                          // browser only: he waves the raised hand (the exported baked hand has no wave)
   for(let n=0;n<3;n++){rF[n]+=wv[n];rE[n]+=wv[n]*.5}
   const covering=OP&&OP.cover>.05,kc=OP?OP.cover:0,hRx=6.8+3*kc,hRy=6.8+1.8*kc;
   // each arm is ONE mass: a tapered upper arm, a tapered forearm, a soft elbow and the hand, so there are no ball-and-stick joints
-  const armParts=(S,E,F)=>[pTap(S[0],S[1],6.9,E[0],E[1],6.3),pTap(E[0],E[1],6.0,F[0],F[1],4.9),pEll(E[0],E[1],6.2,6.1),pEll(F[0],F[1],hRx,hRy)];
+  const armParts=(S,E,F,r)=>{
+    const parts=[pTap(S[0],S[1],6.9,E[0],E[1],6.3),pTap(E[0],E[1],6.0,F[0],F[1],4.9),pEll(E[0],E[1],6.2,6.1),pEll(F[0],F[1],hRx,hRy)];
+    if(r&&(r.dx||r.dy)){
+      const x=S[0]+(E[0]-S[0])*PIT_FRACTION+r.dx,y=S[1]+(E[1]-S[1])*PIT_FRACTION+r.dy;
+      parts[0]=pTap(S[0],S[1],6.9,x,y,6.65);parts.push(pTap(x,y,6.65,E[0],E[1],6.3));
+    }
+    return parts;
+  };
   const knuckles=(F)=>{ctx.save();ctx.strokeStyle='rgba(140,72,44,.55)';ctx.lineWidth=1;ctx.lineCap='round';for(let n=-1;n<=1;n++){ctx.beginPath();ctx.arc(F[0]+n*2.7,F[1]+.4,1.5,.3,2.8);ctx.stroke()}ctx.restore()};
   const AD=(E,F,i)=>(E[2]+F[2])/2+(o.ad?o.ad[i]:0);
-  add(CA?AD(lE,lF,0):covering?Math.max(lE[2],lF[2])-.5:lF[2]+6,()=>{blob(armParts(lS,lE,lF));if(CA&&AD(lE,lF,0)<6)pitHair(lS[0],lS[1],lE[0],lE[1],-1);if(!covering)knuckles(lF)});                       // left arm (hand on the hip, or reaching back)
-  add(CA?AD(rE,rF,1):covering?Math.max(rE[2],rF[2])-.5:rS[2]-.3,()=>{blob(armParts(rS,rE,rF));if(CA&&AD(rE,rF,1)<6)pitHair(rS[0],rS[1],rE[0],rE[1],1)});                                                  // right arm (raised with the towel)
+  const paintArm=(S,E,F,i)=>{
+    const r=body&&body.regions[i?'underarmR':'underarmL'],parts=armParts(S,E,F,r);
+    blob(parts);if(body)body.layers.push(parts);
+    if(CA&&AD(E,F,i)<6)pitHair(S[0],S[1],E[0],E[1],i?1:-1,r,body&&C>.58?body:null);
+    if(!i&&!covering)knuckles(F);
+  };
+  add(CA?AD(lE,lF,0):covering?Math.max(lE[2],lF[2])-.5:lF[2]+6,()=>paintArm(lS,lE,lF,0));
+  add(CA?AD(rE,rF,1):covering?Math.max(rE[2],rF[2])-.5:rS[2]-.3,()=>paintArm(rS,rE,rF,1));
   const palm=F=>{blob([pEll(F[0],F[1],hRx,hRy)],{ow:0});                                                                          // the hand again on top: a big flat palm, fingers pressed over the butt
     if(kc>.5){ctx.strokeStyle='rgba(140,72,44,.6)';ctx.lineWidth=1.1;ctx.lineCap='round';for(let n=-1;n<=1;n++){ctx.beginPath();ctx.moveTo(F[0]+n*3.6,F[1]+3.2);ctx.lineTo(F[0]+n*3.9,F[1]+7);ctx.stroke()}}};
 
@@ -3916,9 +3961,19 @@ function drawSpin(th,o){
   const lo={low:1,ox:oL+ro[0],oy:ro[1]};
   const hipsR=G3(0,21,-2,23.5,12.5,16,lo),chk=[-1,1].map(q=>G3(q*11,23.5,-7,13,12.5,11,Object.assign({},lo,{oy:ro[1]+((q*C2<0)?cl:cr)})));
   const RED=THONG?{ow:1.65,shc:'rgba(150,82,50,.20)',hlc:'rgba(255,235,214,.18)'}:{ow:1.8,shc:'rgba(100,8,30,.38)',hlc:'rgba(255,190,200,.32)'};
-  const pe=r=>pEll(r.px,r.py,THONG?r.rx*.97:r.rx,THONG?r.b*.94:r.b,THONG?SK:BR);
+  if(body&&C2<-.94){
+    const seam=hipsR.px;
+    chk.forEach((r,i)=>{r.warp={seam,sign:Math.sign(r.px-seam),spring:body.regions[i?'cheekR':'cheekL']}});
+  }
+  const pe=r=>{
+    const rx=THONG?r.rx*.97:r.rx,ry=THONG?r.b*.94:r.b,p=pEll(r.px,r.py,rx,ry,THONG?SK:BR);
+    return r.warp?resultCheekShape(r,p,rx,ry):p;
+  };
   const logo=()=>THONG?0:dec([hipsR],0,25,()=>{ctx.strokeStyle='#ffd23f';ctx.lineWidth=2;ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-5,4);ctx.lineTo(-5,-4);ctx.lineTo(0,1);ctx.lineTo(5,-4);ctx.lineTo(5,4);ctx.stroke()});
   const deco=(r,q)=>{
+    if(body&&WOLF&&r.warp){
+      dec([r],q*12,26,()=>furTufts([[-2,1,1],[1.8,-2,1]],WFD),{back:1});
+    }
     if(THONG){
       dec([r],q*6,27,()=>{
         ctx.strokeStyle='rgba(137,75,50,.55)';ctx.lineWidth=1.1;ctx.lineCap='round';
@@ -3930,14 +3985,24 @@ function drawSpin(th,o){
     dec([r],q*7,19,()=>{ctx.fillStyle='rgba(255,255,255,.22)';ctx.beginPath();ctx.ellipse(0,0,2.6,5.4,q*.4,0,6.3);ctx.fill()});
     if(OUTFIT_RUMPLED&&!THONG)for(const back of [0,1])dec([r],q*17,19,()=>drawWardrobeFolds(0,0,-q,.7),{back});
   };
-  if(Math.abs(S2)<.45)add(hipsR.d,()=>{blob([pe(hipsR),pe(chk[0]),pe(chk[1])],RED);logo();deco(chk[0],-1);deco(chk[1],1)});        // front or back: one soft mass of cloth
+  if(Math.abs(S2)<.45)add(hipsR.d,()=>{const pants=[pe(hipsR),pe(chk[0]),pe(chk[1])];blob(pants,RED);logo();deco(chk[0],-1);deco(chk[1],1);
+    if(body){body.layers.push(pants);for(const [i,r] of chk.entries())if(r.warp){
+      const w=r.warp,f=resultCheekWeight(w,r.px),x=r.px+w.spring.dx*f;
+      // Reject the nearly stationary skin beside the cleft as well as the
+      // seam itself. Project this boundary through the same displacement.
+      const edge=w.seam+w.sign*5,warpedEdge=edge+w.spring.dx*resultCheekWeight(w,edge);
+      resultBodySurface(body,w.spring.id,x,r.py+2+w.spring.dy*f,Math.min(r.rx*.68,Math.abs(x-warpedEdge)),r.b*.64,pants[i+1].p);
+    }}});        // front or back: one soft mass of cloth
   else{add(hipsR.d,()=>{blob([pe(hipsR)],RED);logo()});chk.forEach((r,n)=>add(r.d,()=>{blob([pe(r)],RED);deco(r,n?1:-1)}))}     // from the side the near cheek keeps its outline over the far one
+  if(body&&WOLF&&C2<-.7)add(14,()=>{
+    ctx.save();ctx.translate(oL,16);wolfTail(24,-.89);ctx.restore();
+  });
   const bandR=G3(0,15.5,-1,23.8,3.6,17.5,Object.assign({},lo,{bias:3+14*Math.max(0,-C2)}));
   add(bandR.d,()=>{                                                                                                         // the waistband: the visible half of a ring, a rippled ribbon that is lower where it comes toward us
     const pts=[];for(let i=0;i<48;i++){const f=i/48*6.2832,sn=Math.sin(f),cs=Math.cos(f),X=bandR.a*sn*C2+(bandR.z+bandR.c*cs)*S2,Z=-bandR.a*sn*S2+(bandR.z+bandR.c*cs)*C2;if(Z>-1.5)pts.push([X,Z])}
     pts.sort((u,v)=>u[0]-v[0]);if(pts.length>3){const hw=THONG?.9:2.7,T=[],B=[];
       pts.forEach(([X,Z],k)=>{const u=k/(pts.length-1),h=hw*(1-.2*Math.pow(2*u-1,4)),y=bandR.py+2.6*Z/bandR.c+.35*Math.sin(X*.85+1)+wardrobeBandOffset(X,bandR.rx);T.push([bandR.ox+X,y-h]);B.push([bandR.ox+X,y+h*.9])});
-      blob([pPoly(T.concat(B.reverse()),THONG?TG:'#fff8f2')],{ow:1.3,shc:'rgba(120,100,140,.38)',hl:0});
+      const ribbon=[pPoly(T.concat(B.reverse()),body&&WOLF?'#755136':THONG?TG:'#fff8f2')];blob(ribbon,{ow:1.3,shc:'rgba(120,100,140,.38)',hl:0});if(body)body.layers.push(ribbon);
       ctx.save();ctx.strokeStyle='rgba(224,36,58,.85)';ctx.lineWidth=1.25;ctx.lineCap='round';
       for(let k=1;!THONG&&k<T.length-1;k+=2){const a=T[k],b=B[B.length-1-k];ctx.beginPath();ctx.moveTo(a[0],a[1]+.5);ctx.quadraticCurveTo((a[0]+b[0])/2+.4,(a[1]+b[1])/2,b[0],b[1]-.4);ctx.stroke()}ctx.restore()}
     });          // the little tag
@@ -3949,10 +4014,19 @@ function drawSpin(th,o){
   // ---------------- upper body: shoulders, chest, belly and love handles are ONE mass (see blob); the chest and belly marks sit on top of it
   const volume=frontBody(o.pressure||0);
   const shL=G3(-20.5,-21.5,0,7.4,6.8,7,{ox:oU}),shR=G3(20.5,-21.5,0,7.4,6.8,7,{ox:oU}),trL=G3(-9,-28.5,0,9.5,5.2,8,{ox:oU}),trR=G3(9,-28.5,0,9.5,5.2,8,{ox:oU}),chest=G3(0,-21,0,21,11.5,11,{ox:oU}),belly=G3(0,volume.cy,volume.z,volume.rx*bs[0],volume.ry*bs[1],volume.depth,{ox:oM+bo[0],oy:bo[1],bias:3});
+  if(body&&C>.58){
+    const r=body.regions.belly;
+    belly.ox+=r.dx;belly.px+=r.dx;belly.oy+=r.dy;belly.py+=r.dy;
+    belly.a*=1+Math.abs(r.dx)*.011;belly.rx=Math.hypot(belly.a*C,belly.c*S);belly.b*=1+r.dy*.012;
+  }
   const hnd=[-1,1].map(q=>{const hxx=q*18,hz=4,a=10.5,b=6,c=13,hy=10;return{q,px:hxx*C+hz*S+oM+wo[0],py:hy+wo[1],rx:Math.hypot(a*C,c*S),b}});
   add(belly.d,()=>{
     ctx.fillStyle='rgba(110,30,30,.30)';for(const h of hnd){ctx.beginPath();ctx.ellipse(h.px,h.py+5.4,h.rx*.98,h.b*.85,0,0,6.2832);ctx.fill()}                  // the shadow a love handle throws on the shorts
-    blob([pYoke(C,S,oU)].concat([chest,belly].map(r=>pEll(r.px,r.py,r.rx,r.b))).concat(hnd.map(h=>pEll(h.px,h.py,h.rx,h.b))));
+    const torso=[pYoke(C,S,oU)].concat([chest,belly].map(r=>pEll(r.px,r.py,r.rx,r.b))).concat(hnd.map(h=>pEll(h.px,h.py,h.rx,h.b)));
+    blob(torso);if(body){body.layers.push(torso);if(C>.58){
+      const skin=onS(belly,belly.x,belly.y,0);
+      if(skin&&skin.f>.48)resultBodySurface(body,'belly',skin.px,skin.py,belly.rx*.79*skin.sx,belly.b*.81,torso[2].p);
+    }}
     dec([chest],0,-21,()=>{curls(Array.from({length:14},(_,k)=>[-5+(k*7)%11,-3+((k*5)%9),k%2?1:-1]));
       ctx.strokeStyle='rgba(176,92,52,.7)';ctx.lineWidth=1.3;ctx.lineCap='round';ctx.beginPath();ctx.arc(-9,3,7,.2,2.6);ctx.stroke();ctx.beginPath();ctx.arc(9,3,7,.5,2.9);ctx.stroke()});   // under each pec
     dec([chest],-8,-27,()=>{ctx.fillStyle='rgba(255,255,255,.3)';ctx.beginPath();ctx.ellipse(0,0,6,2.8,-.3,0,6.3);ctx.fill()});
@@ -3963,7 +4037,17 @@ function drawSpin(th,o){
     dec([belly],-7,-10,()=>{ctx.fillStyle='rgba(255,255,255,.3)';ctx.beginPath();ctx.ellipse(0,0,8,5,-.4,0,6.3);ctx.fill()});
     dec([belly],0,5.5,()=>{ctx.strokeStyle='rgba(176,92,52,.85)';ctx.lineWidth=1.4;ctx.lineCap='round';ctx.beginPath();ctx.arc(0,-1.5,2.4,.1,3.1);ctx.stroke()});               // navel
     dec([belly],0,0,()=>{ctx.fillStyle='rgba(176,92,52,.24)';ctx.beginPath();ctx.ellipse(0,0,1.6,10,0,0,6.3);ctx.fill();dimples(0,4,6.2)},{back:1});      // spine and the two dimples above the butt
-    for(const h of hnd){ctx.strokeStyle='rgba(170,90,50,.5)';ctx.lineWidth=1.2;ctx.lineCap='round';ctx.beginPath();ctx.ellipse(h.px,h.py,h.rx*.8,h.b*.7,0,.35,Math.PI-.35);ctx.stroke()}});            // the fold under each roll
+    for(const h of hnd){ctx.strokeStyle='rgba(170,90,50,.5)';ctx.lineWidth=1.2;ctx.lineCap='round';ctx.beginPath();ctx.ellipse(h.px,h.py,h.rx*.8,h.b*.7,0,.35,Math.PI-.35);ctx.stroke()} // the fold under each roll
+    if(body&&(WORK||WOLF)){
+      ctx.save();ctx.translate(oM,0);ctx.scale(Math.max(.2,Math.abs(C)),1);
+      const r=body.regions.belly;
+      if(C>.7&&WOLF)wolfFront(r);
+      if(WORK){
+        if(C>=0){ctx.translate(0,-30);ctx.transform(1,0,r.dx/32,1+r.dy/32,0,0);ctx.translate(0,30);workVestF()}
+        else workVestB(0);
+      }
+      ctx.restore();
+    }});
 
   // ---------------- head: neck, jaw, skull, ears, hair shell (painted as small quads over a wavy hairline), top knot, nose and face
   group(1,()=>{
@@ -4049,6 +4133,12 @@ function drawSpin(th,o){
       if(MM.teeth){path(top.map(p=>P(p[0],p[1]-.3)).concat(top.slice().reverse().map(p=>P(p[0],p[1]+2.2))));ctx.fillStyle='#fff';ctx.fill()}
       const tg=[];for(let i=0;i<14;i++){const a=i/14*6.2832;tg.push(P(Math.cos(a)*w*.5,y+d*.85+Math.sin(a)*d*.36))}if(MM.tongue){path(tg);ctx.fillStyle='#ff7b97';ctx.fill()}ctx.restore();
       path(poly);ctx.strokeStyle=OUT;ctx.lineWidth=1.4;ctx.lineJoin='round';ctx.stroke()}
+    if(body&&(WORK||WOLF))add(50,()=>{
+      ctx.save();ctx.translate(oU+Sh*4,0);ctx.scale(Math.max(.36,Math.abs(Ch)),1);
+      if(WORK)workHatF(Ch<0);
+      if(WOLF){if(Ch>=0){wolfEyes();wolfHeadF(3)}else wolfHeadB()}
+      ctx.restore();
+    });
   });
 
   if(OP&&(OP.sweat>0||OP.bang>0))add(60,()=>{
@@ -4058,7 +4148,7 @@ function drawSpin(th,o){
     if(OP.bang>0){const k=OP.bang;ctx.save();ctx.translate(hx0+27,-66);ctx.scale(k,k);ctx.lineJoin='round';ctx.fillStyle='#ff3b30';ctx.strokeStyle=OUT;ctx.lineWidth=1.4;
       ctx.beginPath();ctx.moveTo(-2.2,-5);ctx.lineTo(2.2,-5);ctx.lineTo(1.2,3);ctx.lineTo(-1.2,3);ctx.closePath();ctx.fill();ctx.stroke();ctx.beginPath();ctx.arc(0,6.2,1.5,0,6.3);ctx.fill();ctx.stroke();ctx.restore()}});
   // ---------------- the towel: a real cloth pinned to the raised hand (see TOWEL CLOTH), drawn as depth sorted 3D quads
-  if(!NOTOWEL&&!CA){const Hh=[rF[0],rF[1],rF[2]],tm=rF[1]>-62.5?2:1,cl=live?towelFor(TW_SPIN,Hh,0,tm):towelStatic(Hh,tm);for(const q of towelJobs(cl,rF[2]))add(q.d,q.fn)}
+  if(!NOTOWEL&&!CA){const Hh=[rF[0],rF[1],rF[2]],tm=rF[1]>-62.5?2:1,cl=live?towelFor(body?body.towel:TW_SPIN,Hh,0,tm,body?tt:time):towelStatic(Hh,tm);for(const q of towelJobs(cl,rF[2],body))add(q.d,q.fn)}
   if(o.bottle&&CA){
     // The prop is attached to the projected fist, sharing body sway,
     // turn angle and depth order. No screen-space floating bottle.
@@ -4070,11 +4160,21 @@ function drawSpin(th,o){
 
   if(o.prop){const H=o.prop.h==='L'?lF:rF;add(H[2]+.8,()=>{if(o.prop.k==='lint')lint(H[0]+(o.prop.dx||0),H[1]+(o.prop.dy||-7))})}
   if(o.sweatB)add(60,()=>{ctx.save();ctx.translate(oU,0);sweatBeads();ctx.restore()});
-  if(o.cape){const ca=capeAng(th),Cq=Math.cos(ca),Sq=Math.sin(ca),N=8,Lp=[],Rp=[];
+  if(o.cape){const ca=body?th:capeAng(th),Cq=Math.cos(ca),Sq=Math.sin(ca),N=8,Lp=[],Rp=[];
     for(let j=0;j<=N;j++){const u=j/N,y=-27+u*76,w=14+u*18+Math.sin(tt*4+u*2)*1.4*u,z=-11.5-u*4+Math.sin(tt*3+u*3)*1.8*u;Lp.push([-w*Cq+z*Sq+oU*(1-u),y]);Rp.push([w*Cq+z*Sq+oU*(1-u),y])}
+    if(body&&Cq<0){
+      // Keep the cape pinned at the shoulders. Gather the hem to one side
+      // as he turns, exposing the paired surfaces of the rear pose.
+      const fold=Math.min(1,-Cq*2);
+      for(let j=1;j<=N;j++){
+        const u=j/N,mid=(Lp[j][0]+Rp[j][0])/2,shift=fold*48*Math.min(1,u*1.6),width=1-fold*.56*Math.min(1,u*2);
+        for(const edge of [Lp[j],Rp[j]])edge[0]=mid+(edge[0]-mid)*width+shift;
+      }
+    }
     add(Cq>=0?-80:60,()=>{const mid=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k];
       ctx.beginPath();ctx.moveTo(Lp[0][0],Lp[0][1]);for(let j=1;j<=N;j++)ctx.lineTo(Lp[j][0],Lp[j][1]);ctx.quadraticCurveTo((Lp[N][0]+Rp[N][0])/2,Lp[N][1]+7,Rp[N][0],Rp[N][1]);for(let j=N-1;j>=0;j--)ctx.lineTo(Rp[j][0],Rp[j][1]);ctx.closePath();
-      ctx.fillStyle=Cq>=0?TOW:'#e8669f';ctx.fill();ctx.strokeStyle=OUT;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke();
+      if(body&&Cq<0)body.layers.push([pPoly(Lp.concat(Rp.slice().reverse()))]);
+      ctx.fillStyle=Cq>=0||body?TOW:'#e8669f';ctx.fill();ctx.strokeStyle=OUT;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke();
       ctx.strokeStyle=TOWS;ctx.lineWidth=3;ctx.lineCap='round';
       for(let k=0;k<3;k++){const u=(57+k*6)/76,j=Math.min(N-1,Math.floor(u*N)),f=u*N-j,a=mid(Lp[j],Lp[j+1],f),b=mid(Rp[j],Rp[j+1],f);const ins=.06;ctx.beginPath();ctx.moveTo(a[0]+(b[0]-a[0])*ins,a[1]);ctx.quadraticCurveTo((a[0]+b[0])/2,a[1]+5,b[0]-(b[0]-a[0])*ins,b[1]);ctx.stroke()}})}
   list.sort(cmp);for(const p of list){if(p.leg)p.f();else{ctx.save();ctx.translate(shx,bob);p.f();ctx.restore()}}
@@ -4828,6 +4928,7 @@ function layoutTick(){
     for(const key in TID){if(TID[key])KEYS[TID[key]]=false;delete TID[key]}
     CAM.reset=true;CAM.snap=true;hits=[];
   }
+  if((state==='win'||state==='lose')&&(w!==W||h!==H||vw!==WEB_UI.viewportW||vh!==WEB_UI.viewportH||changed))resultBodyReset();
   if(w!==W||h!==H){if(typeof resetPlayInput==='function')resetPlayInput();W=w;H=h;CAM.snap=true;_vig=null;}
   const rs=(state==='play'||state==='win'||state==='lose')&&typeof webRenderScale==='function'&&typeof OPT==='function'?webRenderScale(OPT()):1;
   const bw=Math.max(1,Math.round(w*rs)),bh=Math.max(1,Math.round(h*rs));if(cv.width!==bw||cv.height!==bh){cv.width=bw;cv.height=bh;_vig=null;}
@@ -5557,39 +5658,69 @@ function resultMotionSample(win,elapsed,variant=0){
   for(const hand of ['L','R'])for(let k=0;k<6;k++)q.arms[hand][k]=lerp(a[hand][k],b[hand][k]);
   return q;
 }
-function drawResultActor(win,elapsed,variant){
-  const q=resultMotionSample(win,elapsed,variant);
-  ctx.save();ctx.fillStyle='rgba(0,0,0,.22)';ctx.beginPath();ctx.ellipse(0,65,27,4.5,0,0,6.2832);ctx.fill();
-  const prior=JIG;JIG=null;
-  try{drawSpin(q.th,q)}finally{JIG=prior;ctx.restore()}
+const RESULT_FLEX={L:[-43,-30,1,-43,-49,3],R:[43,-30,1,43,-49,3]};
+function drawResultActor(win,elapsed,variant,body){
+  const prior=JIG;ctx.save();JIG=null;
+  try{
+    ctx.fillStyle='rgba(0,0,0,.22)';ctx.beginPath();ctx.ellipse(0,65,27,4.5,0,0,6.2832);ctx.fill();
+    // Credits keep looping the original clips without publishing contacts.
+    if(!body){const q=resultMotionSample(win,elapsed,variant);drawSpin(q.th,q);return}
+    const shuffle=win&&variant===3;
+    const clip=RESULT_CLIPS[win?variant%3:3],end=shuffle?4:clip[clip.length-1][0];
+    const entry=!body.turned&&elapsed<end;
+    if(shuffle&&entry&&elapsed>=3.7){body.showingRear=false;drawManFrame(elapsed<3.85?'DANCE_A':'DANCE_B');return}
+    const pose=resultMotionSample(win,entry&&!shuffle?elapsed:win?0:end,variant);
+    // Keep mutable presentation state off the shared credits/baking pose.
+    const q={...pose,resultBody:body};
+    if(shuffle&&entry){
+      const phase=elapsed*15,wave=Math.sin(phase),u=clamp(Math.min(elapsed/.95,(3.7-elapsed)/.95),0,1);
+      const e=clamp(Math.min((elapsed-.95)*8,(2.75-elapsed)*8),0,1);
+      q.th=Math.PI*u;q.hip=wave*6*e;q.cl=wave*2.5*e;q.cr=-q.cl;q.psi=108*u+wave*4*e;
+      q.resultStepTurn=true;q.t=elapsed;q.arms=null;
+      JIG={bo:[-Math.sin(phase-1.2)*1.8,Math.cos(phase*.5)],ro:[wave*3,-Math.abs(Math.cos(phase))*1.5],bs:[1,1]};
+    }else if(!entry){
+      const k=body.turned?1:clamp((elapsed-end)/.35,0,1);
+      for(const side of ['L','R'])for(let i=0;i<6;i++)
+        pose.arms[side][i]+=(RESULT_FLEX[side][i]-pose.arms[side][i])*k;
+      if(body.rear){q.th=Math.PI;q.psi=108;q.resultStepTurn=true}
+      q.t=0;
+    }
+    drawSpin(q.th,q);
+  }finally{JIG=prior;ctx.restore()}
 }
 function drawEnd(){
-  ctx.fillStyle='rgba(8,10,20,.72)';ctx.fillRect(0,0,W,H);const win=state==='win';
-  const missedPeak=!win&&objectiveMissedSummit(objectiveSnapshot());
-  const P=W<700,y0=P?Math.round(H*.5-230):190,tx=P?W/2:W/2+80;
-  ctx.save();ctx.translate(P?W/2:W/2-250,P?y0+200:H/2+20);ctx.scale(.9,.9);
-  const elapsed=Math.max(0,time-resultStart),variant=resultVariant;
-  if(!win||variant<3)drawResultActor(win,elapsed,variant);
-  else{
-    // A full step-turn into the rear, a two-bar hip shuffle, and turn out.
-    // Timing comes from the presentation clock, not render FPS.
-    const q=elapsed%4,ph=q*15,sw=Math.sin(ph);
-    ctx.translate(0,-Math.abs(Math.sin(q*7))*8);
-    JIG={bo:[-Math.sin(ph-1.2)*1.8,Math.cos(ph*.5)],ro:[sw*3,-Math.abs(Math.cos(ph))*1.5],bs:[1,1]};
-    if(q<.95||q>2.75&&q<3.7){const u=q<.95?q/.95:1-(q-2.75)/.95;drawSpin(Math.PI*Math.max(0,Math.min(1,u)),{t:time,hip:0,face:'cool',plant:1,cape:1});}
-    else if(q<=2.75){const e=Math.min(1,(q-.95)*8,(2.75-q)*8);drawSpin(Math.PI,{t:time,hip:sw*6*e,psi:sw*4*e,cl:sw*2.5*e,cr:-sw*2.5*e,cape:1,plant:1});}
-    else drawManFrame(q<3.85?'DANCE_A':'DANCE_B');
-    JIG=null}
-
-  ctx.restore();
-  txt(win?(level===1109?'SUMMIT CONQUERED!':'EVICTION COMPLETE!'):missedPeak?'SUMMIT NOT REACHED':'THE LANDLORDS LIVE...',tx,y0,P?32:38,win?'#7dff5a':'#ff6a6a','center');
-  if(win){const st=men>=2?3:men>=1?2:1;for(let i=0;i<3;i++)star(P?tx-70+i*70:W/2-10+i*70,y0+70,28,i<st)}
-  txt('SCORE  '+Math.round(score),tx,P?y0+330:330,28,'#fff','center');
-  if(win&&level===1098&&typeof chapter4Open==='function'&&chapter4Open())txt('CHAPTER 4 - SECRET CITY OPEN!',tx,P?y0+305:304,16,'#7dff5a','center');
-  else if(missedPeak)txt('REACH FLAG ON FOOT',tx,P?y0+305:304,16,'#ffe090','center');
-  const bh=40,by=P?y0+370:366,cx=tx;
-  if(win){btn(cx-190,by,120,bh,'RETRY',retry,{size:16});btn(cx-60,by,120,bh,CL.custom?(testing?'EDITOR':'LEVELS'):CL.contractId!=null?(contractNext(CL.contractId)>=0?'NEXT >':'CONTRACTS'):(level===1109?'THE END':level>=TRIAL_START?(trialAfterWin(level)>=0?'NEXT >':'TRIALS'):level+1<chEnd(level)?'NEXT >':'THE END'),nextAfterWin,{size:16,on:true,col:'#7dff5a'});btn(cx+70,by,120,bh,'MENU',()=>{testing=false;goMenu()},{size:16})}
-  else{btn(cx-125,by,120,bh,'RETRY',retry,{size:16,on:true});btn(cx+5,by,120,bh,testing?'EDITOR':'LEVELS',backFromPlay,{size:16})}}
+  hits=[]; // The results sheet owns all controls, including its empty space.
+  const win=state==='win',missedPeak=!win&&objectiveMissedSummit(objectiveSnapshot());
+  const portrait=W<700,tx=portrait?W/2:W*.69,actorX=portrait?W/2:W*.25;
+  const heading=portrait?Math.max(70,(H-890)*.26):H*.22;
+  const cssScale=Math.min(WEB_UI.viewportW/W,WEB_UI.viewportH/H)||1;
+  const bh=clamp(Math.ceil(44/cssScale),46,80),by=H-(portrait?14:22)-bh;
+  const saveY=by-bh-9,scoreY=portrait?saveY-47:heading+154;
+  const turnY=portrait?scoreY-bh-56:H-bh-37;
+  const actorTop=portrait?heading+110:36,actorBottom=turnY-9;
+  const body=RESULT_BODY;
+  body.x=actorX;body.y=(actorTop+actorBottom)*.5;body.scale=Math.min(3.65,(actorBottom-actorTop)/145,(actorX-10)/(win&&resultVariant===3?85:68));
+  body.layers.length=0;for(const r of resultRegions)r.visible=false;
+  body.elapsed=body.frozen??Math.max(0,time-resultStart-body.delay);
+  ctx.fillStyle='rgba(8,10,20,.83)';ctx.fillRect(0,0,W,H);
+  ctx.save();ctx.translate(body.x,body.y);ctx.scale(body.scale,body.scale);
+  try{drawResultActor(win,body.elapsed,resultVariant,body)}finally{ctx.restore()}
+  const title=win?(level===1109?'SUMMIT CONQUERED!':'EVICTION COMPLETE!'):missedPeak?'SUMMIT NOT REACHED':'THE LANDLORDS LIVE...';
+  const width=portrait?W-28:W*.56;
+  uiText(title,tx-width/2,heading,width,44,{size:portrait?35:38,min:17,color:win?'#7dff5a':'#ff8787',stroke:'#151322'});
+  if(win){const st=men>=2?3:men>=1?2:1;for(let i=0;i<3;i++)star(tx+(i-1)*61,heading+77,23,i<st)}
+  btn(actorX-66,turnY,132,bh,'TURN',resultBodyTurn,{size:18});
+  txt(body.showingRear?'Drag either cheek':'Drag the belly or underarms',actorX,turnY+bh+19,15,'#e5d5d5','center');
+  txt('SCORE  '+Math.round(score),tx,scoreY,28,'#fff','center');
+  if(win&&level===1098&&typeof chapter4Open==='function'&&chapter4Open())txt('CHAPTER 4 - SECRET CITY OPEN!',tx,scoreY+27,16,'#7dff5a','center');
+  else if(missedPeak)txt('REACH FLAG ON FOOT',tx,scoreY+27,16,'#ffe090','center');
+  if(resultSaveFailed){
+    txt('PROGRESS NOT SAVED',tx-62,saveY+bh/2+5,15,'#ffb989','center');
+    btn(tx+36,saveY,128,bh,'SAVE AGAIN',pdSave,{size:16});
+  }
+  if(win){btn(tx-190,by,120,bh,'RETRY',retry,{size:16});btn(tx-60,by,120,bh,CL.custom?(testing?'EDITOR':'LEVELS'):CL.contractId!=null?(contractNext(CL.contractId)>=0?'NEXT >':'CONTRACTS'):(level===1109?'THE END':level>=TRIAL_START?(trialAfterWin(level)>=0?'NEXT >':'TRIALS'):level+1<chEnd(level)?'NEXT >':'THE END'),nextAfterWin,{size:16,on:true,col:'#7dff5a'});btn(tx+70,by,120,bh,'MENU',()=>{testing=false;goMenu()},{size:16})}
+  else{btn(tx-125,by,120,bh,'RETRY',retry,{size:16,on:true});btn(tx+5,by,120,bh,testing?'EDITOR':'LEVELS',backFromPlay,{size:16})}
+}
 // the WHOLE title picture (the full backdrop, no text but the logo) for the consoles: tools/gen_title.py draws it into a w x h canvas and the small screens pan across it; words = bake the logo in (the Dreamcast has no font)
 function drawTitlePicture(w,h,t,words){
   ctx.setTransform(1,0,0,1,0,0);ctx.clearRect(0,0,w,h);const k=h/WH;ctx.save();ctx.scale(k,k);
@@ -5609,7 +5740,7 @@ function drawTitle(){
 // =====================================================================
 function pt(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
 function retry(){load(level,CL&&CL.custom?CL:undefined)}
-function nextAfterWin(){if(state!=='win')return false;if(CL.custom){if(testing)openEditor(true);else goSelect()}else if(CL.contractId!=null){const n=contractNext(CL.contractId);if(n>=0)openContract(n);else goSelect()}else if(level===1109){startCredits()}else if(level>=TRIAL_START){const next=trialAfterWin(level);if(next>=0)startStory(next);else goSelect()}else if(level+1<chEnd(level))startStory(level+1);else if(level+1===CH1)startCutEnd(1);else if(level+1===CH2)startCutEnd(2);else{startCredits()}}
+function nextAfterWin(){if(state!=='win')return false;resultBodyReset(true);if(CL.custom){if(testing)openEditor(true);else goSelect()}else if(CL.contractId!=null){const n=contractNext(CL.contractId);if(n>=0)openContract(n);else goSelect()}else if(level===1109){startCredits()}else if(level>=TRIAL_START){const next=trialAfterWin(level);if(next>=0)startStory(next);else goSelect()}else if(level+1<chEnd(level))startStory(level+1);else if(level+1===CH1)startCutEnd(1);else if(level+1===CH2)startCutEnd(2);else{startCredits()}}
 function startCredits(){state='ending';resultStart=time;endScroll=0;hits=[]}
 let endScroll=0;
 const CREDITS=['MANDEX','THE LANDLORD SMASHER','','Every landlord has been evicted.','The neighbourhood is free.','Rent is cancelled.','','STARRING','The Man  -  as himself','His Towel  -  as the cape','The Belly  -  stunts and special effects','','LANDLORDS HARMED','all of them','','Thank you for playing!'];
@@ -5619,9 +5750,107 @@ function drawEnding(){ctx.fillStyle='rgba(8,10,20,.6)';ctx.fillRect(0,0,W,H);end
   drawResultActor(true,elapsed,Math.floor(elapsed/12));ctx.restore();
   if(rnd()<.25)P({k:rnd()<.5?12:13,x:rnd()*W,y:H+10,vx:(rnd()-.5)*30,vy:-60-rnd()*60,l:3,l0:3,s:5+rnd()*5,ph:rnd()*6});if(rnd()<.3)P({k:13,x:rnd()*W,y:rnd()*H,vx:0,vy:0,l:.7,l0:1,s:5+rnd()*6,ph:0});
   drawParts();btn(W-150,H-56,130,40,'MENU',goMenu,{size:16,on:true})}
-function backFromPlay(){releaseAllWalkTouches();if(testing){openEditor(true);return}goSelect()}
+function backFromPlay(){if(state==='win'||state==='lose')resultBodyReset(true);releaseAllWalkTouches();if(testing){openEditor(true);return}goSelect()}
+// Pointer ownership and spring coordinates are local to the displayed results rig.
+// Only the painter publishes visible contacts. Pointer IDs never select a new
+// anatomical region after capture, even when two fingers cross.
+const RESULT_BODY={
+  regions:Object.fromEntries(['belly','underarmL','underarmR','cheekL','cheekR'].map(id=>[id,
+    {id,owner:null,dx:0,dy:0,vx:0,vy:0,tx:0,ty:0,visible:false,cx:0,cy:0,rx:0,ry:0}])),
+  layers:[],rear:false,turned:false,active:false,elapsed:0,frozen:null,delay:0,observer:null,
+  x:0,y:0,scale:1,sway:0,bob:0,towel:{c:null,seen:-9,T:0,acc:0}
+};
+const resultRegions=Object.values(RESULT_BODY.regions);
+function resultBodyUp(pointerId){
+  const r=resultRegions.find(r=>r.owner===pointerId);
+  if(!r)return false;
+  r.owner=null;r.tx=r.ty=0;
+  if(RESULT_BODY.observer&&!resultRegions.some(part=>part.owner!==null)){RESULT_BODY.observer.disconnect();RESULT_BODY.observer=null}
+  try{if(cv.hasPointerCapture(pointerId))cv.releasePointerCapture(pointerId)}catch(_){}
+  return true;
+}
+function resultBodyReset(newScene=false){
+  const b=RESULT_BODY;
+  for(const r of resultRegions){
+    if(r.owner!==null)resultBodyUp(r.owner);
+    r.dx=r.dy=r.vx=r.vy=r.tx=r.ty=0;r.visible=false;
+  }
+  if(b.frozen!==null)b.delay=Math.max(0,time-resultStart-b.frozen);
+  b.layers.length=0;b.frozen=null;b.active=false;
+  if(newScene){b.towel.c=null;b.rear=false;b.turned=false;b.delay=b.elapsed=0}
+}
+function resultBodyTurn(){
+  if(state!=='win'&&state!=='lose')return;
+  const rear=!RESULT_BODY.showingRear;resultBodyReset();RESULT_BODY.rear=rear;RESULT_BODY.turned=true;
+}
+function resultBodySurface(b,id,x,y,rx,ry,shape){
+  const r=b.regions[id],s=b.scale;
+  r.cx=b.x+(x+b.sway)*s;r.cy=b.y+(y+b.bob)*s;r.rx=rx*s;r.ry=ry*s;
+  r.visible=true;r.shape=shape;b.layers.push(r);
+}
+function resultBodyDown(event,x,y){
+  const b=RESULT_BODY;
+  if((state!=='win'&&state!=='lose')||event.button>0||resultRegions.some(r=>r.owner===event.pointerId))return false;
+  const lx=(x-b.x)/b.scale-b.sway,ly=(y-b.y)/b.scale-b.bob;
+  // Masks are the same local Path2Ds the sorted painter just filled. Check
+  // only at contact start. This also rejects an arm covering a turning belly.
+  ctx.save();ctx.resetTransform();
+  try{
+    for(let i=b.layers.length-1;i>=0;i--){
+      const r=b.layers[i];
+      if(Array.isArray(r)){if(r.some(p=>ctx.isPointInPath(p.p,lx,ly)))return false;continue}
+      if(((x-r.cx)/r.rx)**2+((y-r.cy)/r.ry)**2>1)continue;
+      if(r.shape&&!ctx.isPointInPath(r.shape,lx,ly))continue;
+      if(r.owner!==null)return false;
+      r.owner=event.pointerId;r.grabX=x;r.grabY=y;r.startX=r.dx;r.startY=r.dy;
+      r.tx=r.dx;r.ty=r.dy;r.vy=-48; // a brief, local compression on a tap
+      b.active=true;b.frozen=b.elapsed;
+      if(!b.observer&&typeof ResizeObserver!=='undefined'){
+        const atGrab=cv.getBoundingClientRect();
+        b.observer=new ResizeObserver(()=>{
+          const now=cv.getBoundingClientRect();
+          if(now.width!==atGrab.width||now.height!==atGrab.height)resultBodyReset();
+        });
+        b.observer.observe(cv);
+      }
+      try{cv.setPointerCapture(event.pointerId)}catch(_){}
+      return true;
+    }
+  }finally{ctx.restore()}
+  return false;
+}
+function resultBodyMove(event,x,y){
+  const b=RESULT_BODY,r=resultRegions.find(r=>r.owner===event.pointerId);
+  if(!r)return;
+  const dx=r.startX+(x-r.grabX)/b.scale,dy=r.startY+(y-r.grabY)/b.scale;
+  const limit=r.id==='belly'?8:r.id.startsWith('cheek')?6:5,k=Math.min(1,limit/(Math.hypot(dx,dy)||1));
+  r.tx=dx*k;r.ty=dy*k;
+}
+function resultBodyTick(dt){
+  const b=RESULT_BODY;if(!b.active)return;
+  // Exact critically damped step for a constant target, stable at any refresh rate.
+  const t=clamp(dt,0,.1),rate=23,decay=Math.exp(-rate*t);let active=false;
+  for(const r of resultRegions){
+    for(const [pos,vel,target] of RESULT_SPRING_AXES){
+      const e=r[pos]-r[target],a=r[vel]+rate*e;
+      r[pos]=r[target]+(e+a*t)*decay;r[vel]=(r[vel]-rate*a*t)*decay;
+      if(Math.abs(r[pos]-r[target])<.008&&Math.abs(r[vel])<.1){r[pos]=r[target];r[vel]=0}
+    }
+    if(r.owner!==null||r.dx||r.dy||r.vx||r.vy)active=true;
+  }
+  b.active=active;
+  if(!active){b.delay=Math.max(0,time-resultStart-b.frozen);b.frozen=null}
+}
+const RESULT_SPRING_AXES=[['dx','vx','tx'],['dy','vy','ty']];
+
 cv.addEventListener('pointerdown',e=>{
-  audioInit();if(man&&man.G&&!(state==='play'&&CAM.manual))gagReset(man.G);const[x,y]=pt(e);mouseX=x;mouseY=y;
+  audioInit();const[x,y]=pt(e);mouseX=x;mouseY=y;
+  if(state==='win'||state==='lose'){
+    if(e.button>0||resultRegions.some(r=>r.owner===e.pointerId))return;
+    if(!hitTest(x,y))resultBodyDown(e,x,y);
+    return;
+  }
+  if(man&&man.G&&!(state==='play'&&CAM.manual))gagReset(man.G);
   if(state==='cutscene'){cutClick(x,y);return}
   if(state==='title'){goMenu();return}
   if(isPortrait()&&['menu','select','ach','outfit','options'].includes(state)){
@@ -5659,8 +5888,6 @@ cv.addEventListener('pointerdown',e=>{
     if(walkTouch(x,y,e.pointerId))try{cv.setPointerCapture(e.pointerId)}catch(_){}
     return;
   }
-  if(state==='win'){nextAfterWin();return}
-  if(state==='lose'){retry();return}
   const[wx,wy]=toWorld(x,y);
   if(man.mode==='aim'&&toolOn('burp')&&!man.chug&&!man.seated&&pw.left.burp>0&&Math.abs(wx-STX)<48&&wy>GY-62){PLAY_INPUT.soda=e.pointerId;sodaHold=true;startChug();if(!man.chug){sodaHold=false;PLAY_INPUT.soda=null}try{cv.setPointerCapture(e.pointerId)}catch(_){}return}   // tap the soda stand: he hops over and chugs
   if(man.mode==='aim'&&!man.chug&&toolOn('valve')&&valveOpen()&&!man.seated&&Math.hypot(wx-VX,wy-VY)<38){man.vlv=true;man.seated=true;man.x=VX;man.y=VY;noteValveUse(man);SFX.valveCrack();return}   // tap the valve: he sits and fills; drag him off to fire
@@ -5668,6 +5895,7 @@ cv.addEventListener('pointerdown',e=>{
   if(man.mode==='aim'&&!man.chug&&!(man.stun>0)&&(isPortrait()?pickup*aimScale<64:pickup<(CAM.on?130:70))){PLAY_INPUT.aim={id:e.pointerId,man,x:man.x,y:man.y,seated:man.seated,vlv:man.vlv};AIM0={sx:x,sy:y,wx:man.x,wy:man.y,z:aimScale};dragging=true;try{cv.setPointerCapture(e.pointerId)}catch(_){}}
   else dive()});
 cv.addEventListener('pointermove',e=>{{const[mx,my]=pt(e);mouseX=mx;mouseY=my;
+  if(state==='win'||state==='lose'){resultBodyMove(e,mx,my);return}
   if(WEB_UI.toolPicker)return;
   if(state==='play'&&CAM.manual){manualCameraMove(e,mx,my);return}
   if(state==='play'&&man.mode==='walk'&&TID[e.pointerId]!==undefined){
@@ -5686,6 +5914,7 @@ cv.addEventListener('pointermove',e=>{{const[mx,my]=pt(e);mouseX=mx;mouseY=my;
   if(sliderDrag&&state==='options'){setVolFromX(mx);return}}if(!dragging||state!=='play'||!PLAY_INPUT.aim||PLAY_INPUT.aim.id!==e.pointerId||PLAY_INPUT.aim.man!==man||man.mode!=='aim')return;gagReset(man.G);const[sx,sy]=pt(e),zz=AIM0.z,x=AIM0.wx+(sx-AIM0.sx)/zz,y=AIM0.wy+(sy-AIM0.sy)/zz;let dx=x-SX,dy=y-SY;const d=Math.hypot(dx,dy);if(d>PULL){dx*=PULL/d;dy*=PULL/d}const dv=Math.hypot(x-VX,y-VY),vOn=toolOn('valve')&&valveOpen();if(man.seated&&dv<VKEEP)return;if(vOn&&!man.seated&&dv<VGRAB){man.vlv=true;man.seated=true;man.x=VX;man.y=VY;noteValveUse(man);SFX.valveCrack();return}if(man.seated)SFX.plop();man.x=SX+dx;man.y=SY+dy;man.vlv=false;man.seated=false;
   if(vOn&&dv<VPULL){const k=.9*(VPULL-dv)/(VPULL-VGRAB);man.x+=(VX-man.x)*k;man.y+=(VY-man.y)*k}});   // nearing the valve the sling stretches on back toward it (power stays a full pull), then he drops onto it
 cv.addEventListener('pointerup',e=>{
+  if(state==='win'||state==='lose'){resultBodyUp(e.pointerId);return}
   if(WEB_UI.toolPicker){const p=pt(e);toolPickerUp(e,p[0],p[1]);return}
   if(WEB_UI.gesture&&WEB_UI.gesture.id===e.pointerId){
     const g=WEB_UI.gesture;WEB_UI.gesture=null;
@@ -5714,6 +5943,7 @@ cv.addEventListener('pointerup',e=>{
 });   // let go ON the valve: he stays seated and keeps filling; drag him off to fire
 addEventListener('keyup',e=>{KEYS[e.code]=false});
 function releaseAllWalkTouches(){
+  if(state==='win'||state==='lose')resultBodyReset();
   for(const id in TID){if(TID[id])KEYS[TID[id]]=false;delete TID[id]}
   WEB_UI.gesture=null;
   resetPlayInput();dragging=false;sodaHold=false;sliderDrag=false;
@@ -5724,6 +5954,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseAllW
 for(const ev of['pointerup','pointercancel'])cv.addEventListener(ev,e=>{
   releaseWalkTouch(e.pointerId);
   if(ev==='pointercancel'){
+    if(state==='win'||state==='lose')resultBodyUp(e.pointerId);
     if(WEB_UI.toolPicker)toolPickerCancel(e.pointerId);
     if(WEB_UI.gesture&&WEB_UI.gesture.id===e.pointerId)WEB_UI.gesture=null;
     if(state==='edit')eEndStroke(e.pointerId,true);
@@ -5731,6 +5962,7 @@ for(const ev of['pointerup','pointercancel'])cv.addEventListener(ev,e=>{
   }
 });
 cv.addEventListener('lostpointercapture',e=>{
+  if(state==='win'||state==='lose')resultBodyUp(e.pointerId);
   if(WEB_UI.toolPicker)toolPickerCancel(e.pointerId);
   releaseWalkTouch(e.pointerId);
   if(WEB_UI.gesture&&WEB_UI.gesture.id===e.pointerId)WEB_UI.gesture=null;
@@ -5814,8 +6046,9 @@ function choosePr58Progress(){
 }
 function pdLoad(){try{const s=localStorage.getItem(SAVE_KEY);if(s){const o=JSON.parse(s);PD=Object.assign(PD,o);PD.st=Object.assign(ST0(),o.st||{});if(o.contracts){mergeContractStars(PD,o.contracts,24,72);delete PD.contracts}}}catch(e){}}
 let pdDirty=false;
+let resultSaveFailed=false;
 function pdSave(){
-  try{localStorage.setItem(SAVE_KEY,JSON.stringify(PD));pdDirty=false;return true}
+  try{localStorage.setItem(SAVE_KEY,JSON.stringify(PD));pdDirty=false;resultSaveFailed=false;return true}
   catch(e){pdDirty=true;return false}
 }
 function pdTouch(){pdDirty=true}
@@ -5924,9 +6157,9 @@ function drawToasts(dt){
   if(!toasts.length)return;
   const q=toasts[0];q.t+=dt;
   if(q.t>4.6){toasts.shift();return}
-  const bw=Math.min(430,W-24),top=state==='play'&&isPortrait()?portraitHUDTop()+6:76;
+  const bw=Math.min(430,W-24),top=state==='win'||state==='lose'?7:state==='play'&&isPortrait()?portraitHUDTop()+6:76;
   const ach=q.kind==='ach',col=ach?'#ffd23f':'#7dff5a',a=Math.max(0,Math.min(1,q.t*5,(4.6-q.t)*3));
-  const e=1-Math.pow(1-Math.min(1,q.t*4),3),y=top+5*(1-e),x=W/2-bw/2;
+  const e=1-Math.pow(1-Math.min(1,q.t*4),3),y=top+5*(1-e),x=((state==='win'||state==='lose')&&W>=700?W*.69:W/2)-bw/2;
   ctx.save();ctx.globalAlpha=a;
   ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=14;ctx.shadowOffsetY=4;rrect(x,y,bw,54,14);
   let g=ctx.createLinearGradient(0,y,0,y+54);g.addColorStop(0,'rgba(34,40,72,.97)');g.addColorStop(1,'rgba(14,18,36,.97)');ctx.fillStyle=g;ctx.fill();ctx.shadowColor='transparent';
@@ -6014,7 +6247,7 @@ function trialResumeLabel(p,next){
 function trialTextFit(s,x,y,maxWidth,size,color){
   uiText(s,x-maxWidth/2,y-size,maxWidth,size*1.4,{size,min:10,color,stroke:'#000'});
 }
-function goMenu(){stopContractAudio();contractReview=-1;contractPlan=null;WEB_UI.districtPicker=false;state='menu';hits=[]}
+function goMenu(){if(state==='win'||state==='lose')resultBodyReset(true);stopContractAudio();contractReview=-1;contractPlan=null;WEB_UI.districtPicker=false;state='menu';hits=[]}
 function goSelect(){stopContractAudio();contractReview=-1;contractPlan=null;WEB_UI.districtPicker=false;if(selTab===5&&!chapter4Open()){selTab=4;trialDistrict=0}if(selTab===4||selTab===5)trialDistrict=Math.max(0,Math.min(trialGroupCount()-1,trialDistrict));state='select';hits=[]}
 function startStory(i){if(!trialVisible(i))return false;testing=false;if(i>=TRIAL_START){selTab=chapter4Open()&&i>=1010?5:4;trialDistrict=selTab===5?Math.floor((i-1010)/20):chapter4Available()&&i===1098?trialRegularGroups():Math.floor((i-TRIAL_START)/20);load(i);return true}selTab=i>=CH2?3:i>=CH1?2:0;if(i===0){startCut();return}if(i===CH2){startCut3();return}load(i)}
 // ---------- OPENING CUTSCENE: the origin of MANDEX (plays before story level 1; tap = next, SKIP or Esc = straight to the level) ----------
@@ -7875,7 +8108,7 @@ function onWin(){
     if(!hadArt&&artUnlocked())toast('ach','GOLDEN CELS UNLOCKED','Options > Gameplay > Art Style');if(reveal){selTab=5;trialDistrict=0;toast('ach','CHAPTER 4 UNLOCKED','Secret City - 100 levels')}}
   const used=lv.shots;if(used<=1)ST().oneShots++;
   ST().bestScore=Math.max(ST().bestScore,sc);
-  achCheck();pdSave()}
+  achCheck();resultSaveFailed=!pdSave()}
 function onShot(){lv.shots++;ST().shots++;pdTouch()}
 function onBoom(){lv.booms++;ST().booms++;ST().maxChain=Math.max(ST().maxChain,lv.booms);pdTouch()}
 function onCell(){ST().cells++}
@@ -7940,6 +8173,7 @@ function loop(t){
     const force=state!==webDrawState||mode!==webDrawMode||cv.width!==webDrawW||cv.height!==webDrawH||cap!==webDrawCap;
     if(force||t+1>=webNextDraw){
       frameDt=Math.min(.067,Math.max(0,(t-webLastDraw)/1000));
+      if(state==='win'||state==='lose')resultBodyTick(frameDt);
       draw();if(frameMeterVisible&&state==='play')drawFrameMeter();painted=true;webLastDraw=t;
       webNextDraw=webNextPaint(t,cap,webNextDraw,force);webDrawCap=cap;
       webDrawState=state;webDrawMode=mode;webDrawW=cv.width;webDrawH=cv.height;
