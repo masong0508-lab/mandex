@@ -1342,7 +1342,7 @@ extern void ds_perf_layer(int stage);
 #endif
 static void draw_world(const View *v, int parallax){
   DS_LAYER(v,0);
-  gfx_bg(v, parallax);
+  gfx_bg_before_ground(v, parallax);
   DS_LAYER(v,1);
   gfx_ground(v);
   draw_street_dressing(v);

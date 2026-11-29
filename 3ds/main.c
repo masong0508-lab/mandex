@@ -724,19 +724,52 @@ static void snowcap_prepare(void){
   }
   snowcap_ready=1;
 }
+#ifndef MX_N3DS_SKY_COLUMN
+#define MX_N3DS_SKY_COLUMN 1
+#endif
+static inline u32 sky_band_color(int y,int gy,int night,int altitude){
+  float t = (float)y / (gy > 1 ? gy : 1), r, g, b;           /* #3d8fe8 -> #8ccaf7 -> #ffeccb: the web's warm horizon */
+  if(cel_active){r=night?35+125*t:87+159*t;g=night?28+79*t:84+130*t;b=night?57+53*t:119+42*t;}
+  else if(night){r=11+30*t;g=16+28*t;b=41+42*t;}
+  else if(t<.55f){float u=t/.55f;r=61+(140-61)*u;g=143+(202-143)*u;b=232+(247-232)*u;}
+  else{float u=(t-.55f)/.45f;r=140+(255-140)*u;g=202+(236-202)*u;b=247+(203-247)*u;}
+  if(altitude){r=35+100*t;g=58+100*t;b=99+95*t;if(altitude>=1600){r+=18;g+=20;b+=18;}}
+  return RGB((int)r,(int)g,(int)b);
+}
+#if MX_N3DS_SKY_COLUMN
+static inline void sky_bgr(u8 *pixel,u32 color){
+  pixel[0]=(u8)color;pixel[1]=(u8)(color>>8);pixel[2]=(u8)(color>>16);
+}
+#endif
+static void draw_sky_base(Scr *s,int gy,int night,int altitude){
+  const u32 soil=RGB(100,68,40);
+  int limit=gy<s->h?gy:s->h;
+#if MX_N3DS_SKY_COLUMN
+  /* The base is identical in every column of the bottom-up BGR8 buffer. */
+  if(s->h>0&&s->h<=240){
+    u8 pixels[240*3] __attribute__((aligned(4)));
+    for(int y=0;y<limit;y+=2){
+      u32 color=sky_band_color(y,gy,night,altitude);
+      u8 *pixel=pixels+(s->h-1-y)*3;
+      sky_bgr(pixel,color);
+      if(y+1<s->h)sky_bgr(pixel-3,color);
+    }
+    /* At an odd horizon soil overwrites the last row of the gradient band. */
+    for(int y=gy<0?0:gy;y<s->h;y++)sky_bgr(pixels+(s->h-1-y)*3,soil);
+    const size_t bytes=(size_t)s->h*3;
+    u8 *dest=s->fb;
+    for(int x=0;x<s->w;x++,dest+=bytes)memcpy(dest,pixels,bytes);
+    return;
+  }
+#endif
+  for(int y=0;y<limit;y+=2)rect(s,0,y,s->w,2,sky_band_color(y,gy,night,altitude));
+  if(gy<s->h)rect(s,0,gy,s->w,s->h-gy,soil);
+}
 static void draw_sky(const View *v){
   Scr *s=v->s;int gy=VY(v,MX_ROWS);float k=v->ppc/8.0f;
   int night=world.level>=MX_CH3_START;
-  int altitude=mx_mountain_altitude(&world);
   snowcap_prepare();
-  for(int y = 0; y < gy; y += 2){ float t = (float)y / (gy > 1 ? gy : 1), r, g, b;           /* #3d8fe8 -> #8ccaf7 -> #ffeccb: the web's warm horizon */
-    if(cel_active){r=night?35+125*t:87+159*t;g=night?28+79*t:84+130*t;b=night?57+53*t:119+42*t;}
-    else if(night){r=11+30*t;g=16+28*t;b=41+42*t;}
-    else if(t<.55f){float u=t/.55f;r=61+(140-61)*u;g=143+(202-143)*u;b=232+(247-232)*u;}
-    else{float u=(t-.55f)/.45f;r=140+(255-140)*u;g=202+(236-202)*u;b=247+(203-247)*u;}
-    if(altitude){r=35+100*t;g=58+100*t;b=99+95*t;if(altitude>=1600){r+=18;g+=20;b+=18;}}
-    rect(s,0,y,s->w,2,RGB((int)r,(int)g,(int)b)); }
-  if(gy < s->h) rect(s, 0, gy, s->w, s->h - gy, RGB(100, 68, 40));
+  draw_sky_base(s,gy,night,mx_mountain_altitude(&world));
   { int sx=330+LD(10)-(int)(g_pan*.02f);
     if(night){disc(s,sx,44,46,RGB(64,77,117));disc(s,sx,44,36,RGB(132,151,183));disc(s,sx,44,28,RGB(214,220,228));disc(s,sx,44,22,RGB(240,240,233));}
     else{disc(s,sx,44,46,RGB(190,226,250));disc(s,sx,44,36,RGB(222,238,244));disc(s,sx,44,28,RGB(252,246,214));disc(s,sx,44,22,RGB(255,245,190));}

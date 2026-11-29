@@ -67,6 +67,7 @@ const char *gfx_int(int v);                           /* static buffer, rotating
 
 /* scene */
 void gfx_bg(const View *v, int parallax);             /* sky + hills, scrolls at half speed */
+void gfx_bg_before_ground(const View *v, int parallax); /* immediately follow with gfx_ground */
 void gfx_ground(const View *v);
 void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py);
 void gfx_wall(const View *v, int pal, int px, int py);

@@ -512,14 +512,30 @@ void gfx_init(void){
 }
 
 /* ---------------------------------------------------------------------- scene */
-void gfx_bg(const View *v, int parallax){
+static void gfx_bg_rows(const View *v, int parallax, int rows){
   int xoff = 0, roff = 0;
   if(parallax){
     xoff = gfx_clamp(v->cx >> 1, 0, BGW - 256 - 4);
     roff = gfx_clamp(v->cy >> 2, 0, BGH - 192);
   }
   const u8 *src = bgs[xoff & 3] + (xoff & ~3);
-  for(int y = 0; y < 192; y++) memcpy(&v->buf[y * 256], src + (y + roff) * BGW, 256);
+  for(int y = 0; y < rows; y++) memcpy(&v->buf[y * 256], src + (y + roff) * BGW, 256);
+}
+
+void gfx_bg(const View *v, int parallax){
+  gfx_bg_rows(v,parallax,192);
+}
+
+#ifndef MX_DS_BG_SKY_ROWS
+#define MX_DS_BG_SKY_ROWS 1
+#endif
+void gfx_bg_before_ground(const View *v, int parallax){
+#if MX_DS_BG_SKY_ROWS
+  /* gfx_ground fills every row from the horizon down before any props. */
+  gfx_bg_rows(v,parallax,gfx_clamp(MX_ROWS*v->ppc-v->cy,0,192));
+#else
+  gfx_bg(v,parallax);
+#endif
 }
 
 void gfx_ground(const View *v){
@@ -532,7 +548,7 @@ void gfx_ground(const View *v){
     for(int b = 0; b < 2; b++) for(int o = 0; o < 16; o++){ memset(rowtpl[b][o], b ? C_DIRT2 : C_DIRT, 256); for(int x = o; x < 256; x += 23) rowtpl[b][o][x] = C_DIRT2; }   /* pebbles */
     rowtpl_ok = 1;
   }
-  for(int y = gy + 4; y < 192; y++) memcpy(&v->buf[y * 256], rowtpl[((y - gy) & 4) ? 1 : 0][(y * 37) & 15], 256);
+  for(int y = gy < -4 ? 0 : gy + 4; y < 192; y++) memcpy(&v->buf[y * 256], rowtpl[((y - gy) & 4) ? 1 : 0][(y * 37) & 15], 256);
   /* grass blades and the odd flower along the edge (world anchored, so they scroll with the ground) */
   for(int x = 0; x < 256; x++){
     int wx = x + v->cx, hsh = (wx * 2654435761u) >> 28;
