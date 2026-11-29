@@ -976,18 +976,22 @@ static void draw_cells(const View *v){
   static float minv[MX_NMAT]; static int mready;
   if(!mready){ for(int m = 1; m < MX_NMAT; m++) minv[m] = 1.0f / (float)mx_material_hp(m); mready = 1; }
   const int sw = v->s->w, sh = v->s->h;
-  const int margin = world.wob_on ? MX_WOB_MAX_OFFSET_CELLS : 2;
+  const int wob = world.wob_on;
+  const int margin = wob ? MX_WOB_MAX_OFFSET_CELLS : 2;
+  /* Inverse projection can round a visible cell onto the exclusive high
+     bound. Leave one more column and row there while wobble is active. */
+  const int high_margin = margin + (wob != 0);
   int x0=(int)floorf(v->cx-v->ox/(float)p)-margin;
-  int x1=(int)ceilf(v->cx+(sw-v->ox)/(float)p)+margin;
+  int x1=(int)ceilf(v->cx+(sw-v->ox)/(float)p)+high_margin;
   int y0=(int)floorf(v->cy-v->oy/(float)p)-margin;
-  int y1=(int)ceilf(v->cy+(sh-v->oy)/(float)p)+margin;
+  int y1=(int)ceilf(v->cy+(sh-v->oy)/(float)p)+high_margin;
   if(x0<0)x0=0; if(x1>MX_COLS)x1=MX_COLS;
   if(y0<0)y0=0; if(y1>MX_ROWS)y1=MX_ROWS;
   for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++){
     int i = y * MX_COLS + x, m = world.grid[i];
     if(!m) continue;
     float fx = x, fy = y;
-    if(world.wob_on){ fx += RTOF(world.ox[i]); fy += RTOF(world.oy[i]); }
+    if(wob){ fx += RTOF(world.ox[i]); fy += RTOF(world.oy[i]); }
     int sx = VX(v, fx), sy = VY(v, fy);
     if(sx + p < 0 || sx >= sw || sy + p < 0 || sy >= sh) continue;
     float r = RTOF(world.hp[i]) * minv[m];

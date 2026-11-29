@@ -267,9 +267,20 @@ static void n3_full_standing_grid(const View *v){
                       ((x*374761393u+y*668265263u)>>13)&3,0,256);
   }
 }
-static int n3_wobble_edge_probe(void){
-  enum {W=400,H=240, GUARD=32, BYTES=W*H*3+2*GUARD};
+enum { EDGE_W=400, EDGE_H=240 };
+static int n3_compare_wobble_edge(View v,int *visible){
+  enum {GUARD=32, BYTES=EDGE_W*EDGE_H*3+2*GUARD};
   static u8 expected[BYTES],actual[BYTES];
+  Scr scr={actual+GUARD,EDGE_W,EDGE_H},ref={expected+GUARD,EDGE_W,EDGE_H};
+  memset(expected,0x75,sizeof expected);memset(actual,0x75,sizeof actual);
+  v.s=&scr;draw_cells(&v);
+  v.s=&ref;n3_full_standing_grid(&v);
+  *visible=0;
+  for(int b=GUARD;b<BYTES-GUARD;b+=3)
+    *visible+=expected[b]!=0x75||expected[b+1]!=0x75||expected[b+2]!=0x75;
+  return !memcmp(expected,actual,sizeof expected);
+}
+static int n3_wobble_edge_probe(void){
   int visible=0,matches=0;
   memset(&world,0,sizeof world);
   g_dim=1.0f;world.wob_on=1;
@@ -277,26 +288,42 @@ static int n3_wobble_edge_probe(void){
   world.grid[i]=MX_WOOD;world.hp[i]=R(mx_material_hp(MX_WOOD));
   const float fractions[]={0.25f,0.5f,0.75f};
   for(int p=3;p<=4;p++)for(int k=0;k<3;k++)for(int edge=0;edge<4;edge++){
-    const int sx[]={-3*p-1,W+3*p-1,30,30};
-    const int sy[]={30,30,-3*p-1,H+3*p-1};
-    Scr scr={actual+GUARD,W,H},ref={expected+GUARD,W,H};
-    View v={&scr,p,0,0,x+fractions[k],y+fractions[k]};
+    const int sx[]={-3*p-1,EDGE_W+3*p-1,30,30};
+    const int sy[]={30,30,-3*p-1,EDGE_H+3*p-1};
+    View v={NULL,p,0,0,x+fractions[k],y+fractions[k]};
     v.ox=sx[edge]-VX(&v,x);v.oy=sy[edge]-VY(&v,y);
     world.ox[i]=edge==0?R(3):edge==1?R(-3):0;
     world.oy[i]=edge==2?R(3):edge==3?R(-3):0;
-    memset(expected,0x75,sizeof expected);memset(actual,0x75,sizeof actual);
-    draw_cells(&v);
-    v.s=&ref;n3_full_standing_grid(&v);
-    int lit=0;
-    for(int b=GUARD;b<BYTES-GUARD;b+=3)
-      lit+=expected[b]!=0x75||expected[b+1]!=0x75||expected[b+2]!=0x75;
-    if(!lit || memcmp(expected,actual,sizeof expected)){
+    int lit;
+    if(!n3_compare_wobble_edge(v,&lit) || !lit){
       fprintf(stderr,"FAIL: 3DS wobble edge=%d zoom=%d fraction=%.2f visible=%d\n",edge,p,fractions[k],lit);
     }else matches++;
     visible+=lit;
   }
-  printf("N3_WOBBLE_EDGES matched=%d/24 reference_pixels=%d\n",matches,visible);
-  return matches!=24;
+  /* At these floats the inverse camera bound can round exactly to the
+     undisplaced cell while its forward projection still reaches the last pixel. */
+  world.grid[i]=MX_EMPTY;
+  const int edge_y=52,edge_i=edge_y*MX_COLS+x;
+  world.grid[edge_i]=MX_WOOD;world.hp[edge_i]=R(mx_material_hp(MX_WOOD));
+  const float centers[]={60.66666793823242f,52.66666793823242f};
+  for(int axis=0;axis<2;axis++){
+    const float center=centers[axis];
+    const float cameras[]={nextafterf(center,-INFINITY),center,nextafterf(center,INFINITY)};
+    world.ox[edge_i]=axis?0:R(-3);
+    world.oy[edge_i]=axis?R(-3):0;
+    for(int k=0;k<3;k++){
+      View v=axis?(View){NULL,3,30,251,x,cameras[k]}:(View){NULL,3,411,30,cameras[k],edge_y};
+      const int want=k==0?0:3;
+      int lit;
+      if(!n3_compare_wobble_edge(v,&lit) || lit!=want){
+        fprintf(stderr,"FAIL: 3DS wobble high edge=%s camera=%.9g visible=%d expected=%d\n",
+                axis?"bottom":"right",cameras[k],lit,want);
+      }else matches++;
+      visible+=lit;
+    }
+  }
+  printf("N3_WOBBLE_EDGES matched=%d/30 reference_pixels=%d\n",matches,visible);
+  return matches!=30;
 }
 enum { SCENE_GUARD=32, SCENE_TOP=400*240*3, SCENE_BOT=320*240*3 };
 typedef struct {

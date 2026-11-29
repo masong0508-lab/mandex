@@ -15,7 +15,7 @@ The payload saves 34,020 bytes. Options still rebuilds both zooms when switching
 
 ## Standing tiles and menus
 
-DS and 3DS standing-cell scans account for the core’s three-cell displacement along either axis while wobble is active. Both use their original scan bounds while wobble is inactive and retain row-major paint order when it is active. Framebuffer comparisons against full-grid scans matched all 16 DS cases and 24 3DS cases. The reference edge tiles contributed 104 DS pixels and 150 3DS pixels across two zooms per platform.
+DS and 3DS standing-cell scans account for the core’s three-cell displacement along either axis while wobble is active. The 3DS scan includes an extra column and row at its right and bottom edges to account for floating-point rounding at the exclusive bounds. Both use their original scan bounds while wobble is inactive and retain row-major paint order when it is active. Framebuffer comparisons against full-grid scans matched all 16 DS cases and 30 3DS cases. The reference edge tiles contributed 104 DS pixels and 162 3DS pixels across two zooms per platform.
 
 DS pause Options, 3DS Options and the 3DS Contracts card with its footer each now draw zero lower worlds per covered frame. Each used to draw one. The host probes compare the full lower-screen pixel bytes in each state and also exercise returning from Options.
 
