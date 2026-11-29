@@ -258,7 +258,44 @@ static void summary(void){
   printf("sound calls=%d dropped(no free channel)=%d  peak PSG=%d/6  peak noise=%d/2  music wave channels peak=%d (fades=%d, bad=%d)  substeps=%d\n", sound_calls, sound_dropped, psg_peak, noise_peak, wave_peak, wave_vol_calls, wave_bad_vol, world.substeps);
   save_report();
 }
+#ifdef MX_RESULT_TEST
+#define PROBE_PORT "DS"
+#define PROBE_W 256
+#define PROBE_H 192
+#define PROBE_X 128
+#define PROBE_Y 86
+#define PROBE_SCALE 3
+#define PROBE_BAR_Y 170
+#define PROBE_BORDER C_UILINE
+#define PROBE_PULL KEY_LEFT
+#define PROBE_WORLD_DRAWS ds_bottom_world_draws
+static unsigned probe_pixel(int x,int y){return buf_bot[y*256+x];}
+static MxRbRegion probe_pick(int x,int y){
+  MxResultIndexedPose pose=result_pose();
+  return spr_man_result_pick(&results.body,&pose,x,y);
+}
+static void probe_style(int cel,int outfit){opt.art_style=cel;outfit_sel=outfit;apply_outfit(outfit);}
+static void probe_setup(void){save_off=1;end_t=70;ds_bottom_world_draws=0;debug_on=0;}
+static int probe_warning(void){
+  int count=0;
+  for(int y=161;y<166;y++)for(int x=66;x<190;x++)count+=buf_top[y*256+x]==C_RED;
+  return count>25;
+}
+static int probe_shortcuts_clear(void){return !debug_on;}
+static void probe_capture(const char *pose){
+  const char *dir=getenv("MX_RESULT_SHOTS");if(!dir)return;
+  char path[512];snprintf(path,sizeof path,"%s/ds-%d-%d-%s.ppm",dir,cel_pal_active,outfit_sel,pose);
+  dump(buf_bot,BG_PALETTE,path);
+  if(!strcmp(pose,"front")){
+    snprintf(path,sizeof path,"%s/ds-%d-%d-status.ppm",dir,cel_pal_active,outfit_sel);dump(buf_top,BG_PALETTE_SUB,path);
+  }
+}
+#include "native_result_body_handheld_probe.h"
+#endif
 void swiWaitForVBlank(void){
+#ifdef MX_RESULT_TEST
+  if(getenv("DS_RESULT_PROBE")){result_probe_step();return;}
+#endif
   vf++;
   g_keys = 0; /* default: nothing held; script sets below */
 #ifdef MX_NATIVE_POLISH_WORK

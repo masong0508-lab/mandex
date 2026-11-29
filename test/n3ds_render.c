@@ -12,6 +12,10 @@
 #include <math.h>
 #include <time.h>
 #include "3ds.h"
+#ifdef MX_RESULT_TEST
+#undef MX_N3DS_NO_SAVE
+#define MX_N3DS_NO_SAVE 0
+#endif
 
 static u8 fb_top[2][400 * 240 * 3], fb_bot[320 * 240 * 3];
 static float g_slider; static int g_keys, g_prev, g_dn, g_up;
@@ -53,7 +57,46 @@ static int gold(u32 c){ return c == RGB(255, 210, 63); }
 static int stars_lit(int eye){ int n = 0; for(int i = 0; i < 3; i++){ int g = 0; for(int dy = -1; dy <= 1; dy++) for(int dx = -1; dx <= 1; dx++) g += gold(topix(eye, 200 + (i - 1) * 30 + dx, 128 + dy)); n += g == 9; } return n; }
 
 /* the scripted player lives in aptMainLoop(): the real loop calls it once per frame, after drawing, so the framebuffers hold the frame just drawn */
+#ifdef MX_RESULT_TEST
+#define PROBE_PORT "3DS"
+#define PROBE_W 320
+#define PROBE_H 240
+#define PROBE_X 160
+#define PROBE_Y 112
+#define PROBE_SCALE 4
+#define PROBE_BAR_Y 212
+#define PROBE_BORDER RGB(200,210,234)
+#define PROBE_PULL KEY_CPAD_LEFT
+#define probe_pick result_pick
+#define PROBE_WORLD_DRAWS n3_bottom_world_draws
+static unsigned probe_pixel(int x,int y){
+  u8 *p=fb_bot+3*(x*240+239-y);
+  return RGB(p[2],p[1],p[0]);
+}
+static void probe_style(int cel,int outfit){console_opt.art_style=cel;outfit_sel=outfit;apply_outfit(outfit);}
+static void probe_setup(void){n3_save_status=-1;n3_bottom_world_draws=0;}
+static int probe_warning(void){
+  int count=0;
+  for(int y=184;y<192;y++)for(int x=95;x<305;x++)count+=topix(0,x,y)==RGB(255,90,90);
+  return count>25;
+}
+static int probe_shortcuts_clear(void){
+  return topix(0,2,2)!=RGB(15,18,30) && topix(1,2,2)!=RGB(15,18,30);
+}
+static void probe_capture(const char *pose){
+  const char *dir=getenv("MX_RESULT_SHOTS");if(!dir)return;
+  char path[512];snprintf(path,sizeof path,"%s/n3-%d-%d-%s.ppm",dir,cel_active,outfit_sel,pose);
+  dump(fb_bot,320,240,path);
+  if(!strcmp(pose,"front")){
+    snprintf(path,sizeof path,"%s/n3-%d-%d-status.ppm",dir,cel_active,outfit_sel);dump(fb_top[0],400,240,path);
+  }
+}
+#include "native_result_body_handheld_probe.h"
+#endif
 bool aptMainLoop(void){
+#ifdef MX_RESULT_TEST
+  if(getenv("N3DS_RESULT_PROBE")){result_probe_step();return true;}
+#endif
 #ifdef MX_NATIVE_POLISH_WORK
   if(getenv("N3DS_NATIVE_MENU_PROBE"))return n3_native_menu_probe();
 #endif

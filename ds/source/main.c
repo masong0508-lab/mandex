@@ -25,6 +25,7 @@
 #include "mx_options_menu.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
+#include "mx_result_controls.h"
 #include "gfx.h"
 #include "sfx.h"
 #include "intro.h"
@@ -55,6 +56,9 @@ static int wob_budget = DS_WOB_MAX;
 #define MX_DS_OVERLOAD_BOTTOM15 0 /* off by default: DeSmuME A/B mixed */
 #endif
 
+extern int gfx_man_fur; /* currently worn variant in the indexed sprite renderer */
+static int save_off;
+static MxResultControls results;
 static MxWorld world;                         /* ~320 KB, lives in main RAM */
 static u8 buf_top[256 * 192] __attribute__((aligned(4)));
 static u8 buf_bot[256 * 192] __attribute__((aligned(4)));
@@ -1561,6 +1565,10 @@ static void end_panel(u8 *b){
   } else if(!win){
     gfx_text_c(b,128,144,missed_peak?"REACH FLAG ON FOOT":"DAMAGE IS NEVER ENOUGH",C_UILINE,C_UIBG,1);
   }
+  if(save_off){
+    gfx_rect(b,69,158,118,11,C_UIBG);
+    gfx_text_c(b,128,161,"SAVE UNAVAILABLE - RAM ONLY",C_RED,C_BLACK,1);
+  }
   if(win && new_best && end_t > 60 && (frame & 16)) gfx_text_c(b, 128, 150, "NEW BEST!", C_PINK, C_BLACK, 1);
 }
 
@@ -1650,8 +1658,8 @@ static void bottom_aim(View *v){
 /* outfit: recolour the man's boxers and towel palette entries (MS_PAL 5,6,7 boxers; 13,14,15 towel) */
 /* ---- cartridge save (port 11): the blob is ~175 bytes.  save_sync() packs the stats and writes only when the bytes differ from what the chip holds, so it is
    safe to call at every calm moment: after a level ends, on the way back to the title and when leaving it for a level.  Never during play (a page write takes
-   milliseconds and the bare runtime has no interrupts to hide it).  A missing or unwritable chip turns saving off for the session without a message. */
-static u8 saved_blob[MX_SAVE_MAX]; static int saved_n, save_off;
+   milliseconds and the bare runtime has no interrupts to hide it).  A failed write disables saving for the session and is shown on results and in Options. */
+static u8 saved_blob[MX_SAVE_MAX]; static int saved_n;
 static void save_load(void){
   u8 b[MX_SAVE_MAX];
   if(!card_save_read(b, MX_SAVE_MAX)) return;
@@ -1690,7 +1698,7 @@ static void apply_outfit(int o){
     u16 c = RGB15(sh[k][0] >> 3, sh[k][1] >> 3, sh[k][2] >> 3);
     gfx_pal[C_MAN0 + idx[k]] = c; BG_PALETTE[C_MAN0 + idx[k]] = c; BG_PALETTE_SUB[C_MAN0 + idx[k]] = c;
   }
-  { uint8_t sk[4][3]; extern int gfx_man_fur; gfx_man_fur = mx_outfit_skin(o, sk);                                   /* the Wolfman's skin is grey fur */
+  { uint8_t sk[4][3]; gfx_man_fur = mx_outfit_skin(o, sk);                                   /* the Wolfman's skin is grey fur */
     if(cel)for(int k=0;k<4;k++)mx_art_color(sk[k]);
     for(int k = 0; k < 4; k++){ u16 c = RGB15(sk[k][0] >> 3, sk[k][1] >> 3, sk[k][2] >> 3); gfx_pal[C_MAN0 + 1 + k] = c; BG_PALETTE[C_MAN0 + 1 + k] = c; BG_PALETTE_SUB[C_MAN0 + 1 + k] = c; } }
   /* Palette-only volume shading follows the chosen outfit/skin. The 25
@@ -1709,7 +1717,50 @@ static void apply_outfit(int o){
    start tool must never silently summon the valve into normal shots. */
 static int valve_allowed(void){ return valve_equipped && mx_valve_unlocked(&stats); }
 static void apply_options(void){ mx_set_collapse(&world, opt.collapse); world.valve_ok = valve_allowed(); mx_set_fight(&world, !opt.nofight); }
+static MxResultIndexedPose result_pose(void){
+  return (MxResultIndexedPose){results.body.rear?MSF_BACK_C:MSF_FLEX_A,
+                               cel_pal_active,gfx_man_fur,128,86,12};
+}
+static void draw_result_bottom(void){
+  MxResultIndexedPose pose=result_pose();
+  memset(buf_bot,C_UIBG,sizeof buf_bot);
+  gfx_ell(buf_bot,128,160,34,4,C_BLACK);
+  spr_man_result_draw(buf_bot,&results.body,&pose);
+  gfx_text(buf_bot,5,64,"L/R",C_GOLD,1);
+  gfx_text(buf_bot,5,73,"HOLD SIDES",C_WHITE,1);
+  gfx_text(buf_bot,205,64,"PAD",C_GOLD,1);
+  gfx_text(buf_bot,205,73,"PULL",C_WHITE,1);
+  gfx_text(buf_bot,205,106,"TOUCH + DRAG",C_UILINE,1);
+  if(!results.body.rear)gfx_text_c(buf_bot,42,106,"SELECT BELLY",C_UILINE,C_UIBG,1);
+  for(int i=MX_RC_TURN;i<=MX_RC_MENU;i++){
+    MxResultRect r=mx_result_button(i,256);
+    button(buf_bot,r.x,r.y,r.w,r.h,mx_result_button_label(i,world.state==MX_WIN));
+  }
+}
+static int result_hold_buttons(int keys){
+  return ((keys&KEY_L)?MX_RC_L:0)|((keys&KEY_R)?MX_RC_R:0)|((keys&KEY_SELECT)?MX_RC_A:0);
+}
+static int result_input(int down,int held,int up,const touchPosition *t){
+  int action=(down&KEY_TOUCH)?mx_result_button_at(t->px,t->py,256):MX_RC_NO_ACTION;
+  if(down&KEY_B || action==MX_RC_MENU)return MX_RC_MENU;
+  if(down&(KEY_START|KEY_A) || action==MX_RC_CONTINUE)return MX_RC_CONTINUE;
+  if(down&KEY_X || action==MX_RC_TURN){mx_result_controls_turn(&results);return MX_RC_NO_ACTION;}
+  if(up&KEY_TOUCH)mx_result_body_release(&results.body,MX_RC_STYLUS);
+  int dx=!!(held&KEY_RIGHT)-!!(held&KEY_LEFT);
+  int dy=!!(held&KEY_DOWN)-!!(held&KEY_UP);
+  mx_result_pad(&results,result_hold_buttons(down),result_hold_buttons(held),dx*576,dy*576);
+  if(held&KEY_TOUCH){
+    MxResultIndexedPose pose=result_pose();
+    MxRbPoint dest=spr_man_result_point(&pose,t->px,t->py);
+    if(down&KEY_TOUCH)
+      mx_result_body_begin(&results.body,spr_man_result_pick(&results.body,&pose,t->px,t->py),MX_RC_STYLUS,dest);
+    mx_result_body_drag(&results.body,MX_RC_STYLUS,dest);
+  }
+  return MX_RC_NO_ACTION;
+}
+
 static void load_level(int l){
+  mx_result_controls_reset(&results);
   mx_load(&world, l); mx_meta_level_start(&stats, &world); valve_equipped=0; apply_options(); was_aim = 0;
 #if MX_DS_FACADE_CACHE
   fac_dirty=1;
@@ -2087,7 +2138,7 @@ int main(void){
     if(!opt_open && app == ST_TITLE){ if((up & KEY_L) && !combo_held) debug_on = !debug_on; }      /* on the title L and R act on release, so a held L+R+SELECT never trips the profiler or the outfit cycle first */
     /* On-foot L already means give up this walk and return to the sling.
        It must not also change the debug overlay (or saved view preference). */
-    else if(!opt_open && (down & KEY_L) &&
+    else if(!opt_open && world.state==MX_PLAY && (down & KEY_L) &&
             !(app == ST_PLAY && world.state == MX_PLAY && world.man.mode == MAN_WALK))
       debug_on = !debug_on;
 
@@ -2160,8 +2211,13 @@ int main(void){
         music_set(0);
       }
     } else if(world.state != MX_PLAY){
-      if(down & KEY_B){ app = ST_TITLE; sel_level = world.level; load_level(sel_level); }
-      else if((down & (KEY_START | KEY_A)) || ((down & KEY_TOUCH) && end_t > 30)){
+      int action=result_input(down,held,up,&t);
+      if(action!=MX_RC_NO_ACTION){
+        mx_result_controls_reset(&results);
+        if(held&(KEY_L|KEY_R|KEY_SELECT))combo_held=1;
+      }
+      if(action==MX_RC_MENU){ app = ST_TITLE; sel_level = world.level; load_level(sel_level); }
+      else if(action==MX_RC_CONTINUE){
         int next = world.state == MX_WIN ? mx_campaign_next(&stats,world.level) : world.level;
         int ce = (world.state == MX_WIN && next == MX_CH2_START) ? 1 : (world.state == MX_WIN && next == MX_CH3_START) ? 2 : 0;   /* the closing cutscene of the chapter just finished */
         if(ce && !(end_seen & (1 << ce))){ end_seen |= 1 << ce; intro_level = next; app = ST_INTRO; intro_start_end(ce); apply_outfit(0); }
@@ -2372,6 +2428,8 @@ int main(void){
     if(!(held & (KEY_L | KEY_R | KEY_SELECT))) combo_held = 0;
     if(cheat_t > 0) cheat_t--;
 
+    if(app==ST_PLAY && world.state!=MX_PLAY)mx_result_body_tick(&results.body);
+
     /* ---------------- camera ---------------- */
     real tx = RI(88), ty = RI(38), rate = R(0.10);
     const MxMan *m = &world.man;
@@ -2413,7 +2471,7 @@ int main(void){
       /* Previously the expensive second renderer ran at 60 Hz by default.
          Keep full-rate pointer/drag feedback, but share the CPU frame budget
          with physics when the lower screen is only an overview. */
-      int quiet_bottom=app==ST_PLAY && !dragging && !pad_used &&
+      int quiet_bottom=app==ST_PLAY && world.state==MX_PLAY && !dragging && !pad_used &&
                         !((held|down|up)&KEY_TOUCH) &&
                         !(down&(KEY_X|KEY_A|KEY_START|KEY_SELECT|KEY_R));
       int bottom_half_rate=MX_DS_BOTTOM30 && opt.profile!=1 && quiet_bottom && (frame&1);
@@ -2422,20 +2480,14 @@ int main(void){
       bot_dirty=!(bottom_half_rate || bottom_overload_rate ||
                   (lite && (frame&1) && quiet_bottom));
       if(bot_dirty && !opt_open){  /* Options replaces the complete lower screen. */
-      if(world.man.mode == MAN_AIM && world.state == MX_PLAY){
+      if(world.state!=MX_PLAY)draw_result_bottom();
+      else if(world.man.mode == MAN_AIM){
         bot = (View){ buf_bot, 4, 0, 56 };
         bot.cx += sx; bot.cy += sy;
         bottom_aim(&bot);
       } else {
         bot.cx += sx; bot.cy += sy;
         bottom_overview(&bot);
-        if(world.state != MX_PLAY && end_t > 30 && (frame & 32)){
-          const char *prompt = "TOUCH / START = TRY AGAIN";
-          if(world.state == MX_WIN)
-            prompt = mx_is_contract(world.level) && mx_campaign_next(&stats, world.level) < 0
-              ? "TOUCH / START = CONTRACTS" : "TOUCH / START = NEXT LEVEL";
-          gfx_text_c(buf_bot, 128, 6, prompt, C_WHITE, C_BLACK, 1);
-        }
       }
       }
       if(app == ST_PAUSE){

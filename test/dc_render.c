@@ -11,7 +11,21 @@ void pvr_poly_cxt_txr(pvr_poly_cxt_t*c,int l,int fmt,int w,int h,pvr_ptr_t p,int
 void pvr_poly_compile(pvr_poly_hdr_t*h,pvr_poly_cxt_t*c){memset(h,0,sizeof *h);h->tex=c->txr.tex;h->fmt=c->txr.fmt;h->w=c->txr.w;h->h=c->txr.h;h->ptr=c->txr.ptr;}
 pvr_ptr_t pvr_mem_malloc(size_t n){return malloc(n);} void pvr_mem_free(pvr_ptr_t p){free(p);} void pvr_txr_load(const void*s,pvr_ptr_t d,uint32 n){memcpy(d,s,n);}
 void pvr_wait_ready(void){} void pvr_scene_begin(void){} void pvr_list_begin(int l){(void)l;} void pvr_list_finish(void){} void pvr_scene_finish(void){}
-maple_device_t *maple_enum_type(int a,int b){(void)a;(void)b;return 0;} void *maple_dev_status(maple_device_t*d){(void)d;return 0;}
+#ifdef MX_RESULT_TEST
+static cont_state_t probe_pad;
+static int result_maple_step(void);
+static void dc_check_vertex(const pvr_vertex_t *p);
+#endif
+maple_device_t *maple_enum_type(int a,int b){(void)a;(void)b;
+#ifdef MX_RESULT_TEST
+  static maple_device_t device;
+  if(b==MAPLE_FUNC_CONTROLLER && getenv("DC_RESULT_PROBE") && result_maple_step())return &device;
+#endif
+  return 0;} void *maple_dev_status(maple_device_t*d){(void)d;
+#ifdef MX_RESULT_TEST
+  if(getenv("DC_RESULT_PROBE"))return &probe_pad;
+#endif
+  return 0;}
 /* texel fetch, bilinear: returns 0..255 argb components */
 static void texel(const unsigned short*t,int fmt,int w,int h,int x,int y,float*o){
   if(x<0)x=0; if(y<0)y=0; if(x>=w)x=w-1; if(y>=h)y=h-1; unsigned v=t[y*w+x];
@@ -37,6 +51,9 @@ static void tri(const pvr_vertex_t*A,const pvr_vertex_t*B,const pvr_vertex_t*C){
     blend(x,y,cr,cg,cb,ca); } }
 int pvr_prim(void*p,int n){
   if(n==sizeof(pvr_poly_hdr_t)){ curh=*(pvr_poly_hdr_t*)p; return 0; }
+#ifdef MX_RESULT_TEST
+  if(getenv("DC_RESULT_PROBE"))dc_check_vertex(p);
+#endif
   q[nq++]=*(pvr_vertex_t*)p;
   if(nq==4){ nq=0;                                       /* a strip a,b,c,d = triangles abc and bcd (the PVR does the same) */
     if(!curh.tex && q[0].y==q[1].y && q[2].y==q[3].y && q[0].x==q[2].x && q[1].x==q[3].x && q[0].argb==q[2].argb){   /* flat axis-aligned rectangles: pixel-touch rule so thin rows do not vanish */
@@ -44,6 +61,20 @@ int pvr_prim(void*p,int n){
       for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){ if(x<0||y<0||x>=640||y>=480)continue; blend(x,y,(c>>16)&255,(c>>8)&255,c&255,a); }
     } else { tri(&q[0],&q[1],&q[2]); tri(&q[1],&q[3],&q[2]); } }
   return 0; }
+#ifdef MX_RESULT_TEST
+/* The VMU is physically absent in this Maple scenario. Exercise the
+   production VMU adapter and its failure notice in the actual loop. */
+#define __sh__ 1
+#include <fcntl.h>
+typedef int file_t;
+#define FILEHND_INVALID (-1)
+static file_t fs_open(const char *path,int mode){(void)path;(void)mode;return FILEHND_INVALID;}
+static int fs_total(file_t f){(void)f;return -1;}
+static int fs_close(file_t f){(void)f;return -1;}
+static int fs_read(file_t f,void *p,int n){(void)f;(void)p;(void)n;return -1;}
+static int fs_write(file_t f,const void *p,int n){(void)f;(void)p;(void)n;return -1;}
+static int fs_unlink(const char *path){(void)path;return -1;}
+#endif
 int stub_snd_plays;
 #define main dc_main_unused
 #include "../dreamcast/main.c"
@@ -501,7 +532,129 @@ static int dc_native_particle_reset_probe(void){
   return failed;
 }
 #endif
+#ifdef MX_RESULT_TEST
+static int dc_probe_frame,dc_probe_case,probe_quads;
+static unsigned char dc_neutral[sizeof fb];
+static void dc_expect(int pass,const char *what){
+  if(!pass){fprintf(stderr,"FAIL DC case %d frame %d: %s\n",dc_probe_case,dc_probe_frame,what);exit(1);}
+}
+static void dc_check_vertex(const pvr_vertex_t *p){
+  if(p->z!=Z_END+1 || p->x<15 || p->x>239 ||
+     (curh.ptr!=tx_man && curh.ptr!=tx_wman))return;
+  int fr=(results.body.rear?MSF_BACK_C:MSF_FLEX_A)+(man_fur?MSF_NBASE:0);
+  const short *f=mx_dc_frame(fr,dc_atlas_cel);
+  float u=p->u*DCT_MAN_W-f[0],v=p->v*DCT_MAN_H-f[1];
+  dc_expect(curh.ptr==(man_fur?tx_wman:tx_man),"worn character uses its own atlas");
+  dc_expect(u>=.499f && v>=.499f && u<=f[2]-.499f && v<=f[3]-.499f,"bilinear taps confined to active frame");
+  probe_quads+=p->flags==PVR_CMD_VERTEX_EOL;
+}
+static void dc_changed(int mask){
+  const short *f=mx_dc_frame((results.body.rear?MSF_BACK_C:MSF_FLEX_A)+(man_fur?MSF_NBASE:0),dc_atlas_cel);
+  float scale=f[12]/360.0f*DCM_SCALE*3.3f;
+  int counts[MX_RB_COUNT]={0};
+  /* The opaque panel isolates these pixels from the animated scenery. */
+  for(int y=119;y<362;y++)for(int x=16;x<237;x++){
+    int at=3*(y*640+x);
+    if(!memcmp(fb+at,dc_neutral+at,3))continue;
+    float u=(x+.5f-126)/scale,v=(y+.5f-234)/scale;
+    int r=-1;
+    if(results.body.rear && v>4 && v<16 && fabsf(u)>1 && fabsf(u)<13)
+      r=u<0?MX_RB_CHEEK_L:MX_RB_CHEEK_R;
+    if(!results.body.rear && v>0 && v<10 && fabsf(u)<7)r=MX_RB_BELLY;
+    if(!results.body.rear && v>-10 && v< -1 && fabsf(u)>7 && fabsf(u)<16)
+      r=u<0?MX_RB_PIT_L:MX_RB_PIT_R;
+    dc_expect(r>=0 && (mask&(1<<r)),"pixel changed outside held support");
+    counts[r]++;
+  }
+  for(int i=0;i<MX_RB_COUNT;i++)if(mask&(1<<i))dc_expect(counts[i]>20,"local HD clothing/contour pixels changed");
+}
+static void dc_capture(const char *pose){
+  const char *dir=getenv("MX_RESULT_SHOTS");if(!dir)return;
+  char path[512];snprintf(path,sizeof path,"%s/dc-%d-%d-%s.ppm",dir,cel_active,outfit_sel,pose);dump(path);
+}
+static int result_maple_step(void){
+  static int held_target;
+  int f=dc_probe_frame++;
+  probe_pad=(cont_state_t){0};
+  if(!f){
+    in_intro=0;on_title=0;load_level(0);
+    for(int i=0;i<MX_STORY_LEVELS;i++)stats.stars[i]=1;
+    console_opt.art_style=dc_probe_case/3;outfit_sel=(int[]){0,11,12}[dc_probe_case%3];
+    recolor_man(outfit_sel);
+    world.state=(dc_probe_case&1)?MX_WIN:MX_LOSE;
+    world.score=731;dc_save_status=-1;
+  }else if(f==1){
+    dc_expect(dc_atlas_cel==(dc_probe_case/3 && MX_CEL_DC_AVAILABLE),"active HD frame and atlases follow art selection");
+    dc_expect(probe_quads>0,"result actually draws checked front-frame UVs");
+    int notice=0;for(int y=339;y<359;y++)for(int x=340;x<535;x++){
+      unsigned char *p=fb+3*(y*640+x);notice+=p[0]>180 && p[0]>p[1]*1.5f && p[0]>p[2]*1.5f;
+    }
+    dc_expect(notice>30,"VMU write failure visible");
+    dc_capture("front");memcpy(dc_neutral,fb,sizeof fb);
+    probe_pad.buttons=CONT_A;probe_pad.joyy=110;
+  }else if(f<=4){
+    probe_pad.buttons=CONT_A;probe_pad.joyy=110;
+  }else if(f==5){
+    dc_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"A holds front belly");
+    dc_changed(1<<MX_RB_BELLY);probe_pad.buttons=CONT_X;
+  }else if(f==6){
+    dc_expect(results.body.rear && !results.body.moving && !results.body.warped,"X turns and clears belly");
+    dc_capture("rear");memcpy(dc_neutral,fb,sizeof fb);
+    probe_pad.ltrig=255;probe_pad.rtrig=255;probe_pad.joyx=-127;
+  }else if(f<=10){
+    probe_pad.ltrig=255;probe_pad.rtrig=255;probe_pad.joyx=-127;
+  }else if(f==11){
+    dc_expect(part_high_water==0,"result stick does not generate gameplay sweat or consume RNG");
+    dc_expect(results.body.region[MX_RB_CHEEK_L].x<0 && results.body.region[MX_RB_CHEEK_R].x>0,"opposing analog pulls");
+    dc_changed((1<<MX_RB_CHEEK_L)|(1<<MX_RB_CHEEK_R));dc_capture("pulled");
+    held_target=results.body.region[MX_RB_CHEEK_R].tx;
+    probe_pad.rtrig=255;probe_pad.joyx=-127;
+  }else if(f==12){
+    dc_expect(results.body.region[MX_RB_CHEEK_R].tx==held_target,"releasing L preserves opposing right pull");
+    dc_expect(!results.body.region[MX_RB_CHEEK_L].owner && results.body.region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT,"left trigger releases alone");
+    return 0; /* Real loop gets a missing Maple device for one frame. */
+  }else if(f==13){
+    dc_expect(!results.body.region[MX_RB_CHEEK_R].owner && !results.body.region[MX_RB_CHEEK_R].tx,"disconnect releases remaining owner");
+    probe_pad.buttons=CONT_X;
+  }else if(f==14){
+    dc_expect(!results.body.rear && world.score==731 && !world.pw_sel,"back to stable front with score and power intact");
+    memcpy(dc_neutral,fb,sizeof fb);
+    probe_pad.rtrig=255;probe_pad.ltrig=255;probe_pad.buttons=CONT_DPAD_RIGHT;
+  }else if(f<=18){
+    probe_pad.rtrig=255;probe_pad.ltrig=255;probe_pad.buttons=CONT_DPAD_RIGHT;
+  }else if(f==19){
+    dc_changed((1<<MX_RB_PIT_L)|(1<<MX_RB_PIT_R));
+    probe_pad.buttons=CONT_START|CONT_A|CONT_X|CONT_DPAD_RIGHT;
+  }else if(f==20){
+    dc_expect(!on_title && world.state==MX_PLAY && world.level==(dc_probe_case&1) &&
+              !results.body.moving && !results.body.warped && !world.pw_sel &&
+              world.man.mode==MAN_AIM,"START retry/advance clears owner without launch or power");
+    world.state=MX_LOSE;
+  }else if(f==21){
+    probe_pad.buttons=CONT_START|CONT_B|CONT_A|CONT_X;probe_pad.ltrig=255;
+  }else if(f==22){
+    dc_expect(on_title && !results.body.moving && !results.body.warped && !opt_open,"B wins over START/A/X");
+    on_title=0;load_level(MX_CH2_START-1);world.state=MX_WIN;end_seen=0;
+  }else if(f==23){
+    probe_pad.buttons=CONT_A;
+  }else if(f==24){
+    dc_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"pre-cutscene hold");
+    probe_pad.buttons=CONT_START|CONT_X;
+  }else if(f==25){
+    dc_expect(in_intro && intro_level==MX_CH2_START && !results.body.moving &&
+              !results.body.warped,"chapter closer clears holding state");
+    printf("DC result HD pixels, UVs, triggers, disconnect, navigation passed (art=%d outfit=%d)\n",dc_probe_case/3,outfit_sel);
+    if(++dc_probe_case==6)exit(0);
+    dc_probe_frame=0;
+  }
+  probe_quads=0;
+  return 1;
+}
+#endif
 int main(void){
+#ifdef MX_RESULT_TEST
+  if(getenv("DC_RESULT_PROBE"))return dc_main_unused(0,0);
+#endif
 #ifdef MX_NATIVE_POLISH_WORK
   if(getenv("DC_NATIVE_PARTICLE_RESET_PROBE"))return dc_native_particle_reset_probe();
 #endif

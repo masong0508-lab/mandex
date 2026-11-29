@@ -34,6 +34,7 @@
 #include "mx.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
+#include "mx_result_controls.h"
 #include "mx_fps_meter.h"
 #include "mx_meta.h"
 #include "mx_trial_nav.h"
@@ -51,6 +52,7 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 #define OY  150.0f
 #define DT  (1.0f / 60.0f)
 
+static MxResultControls results;
 static MxWorld world;
 static int dc_valve_equipped; /* selected explicitly; hidden during ordinary shots */
 
@@ -478,6 +480,66 @@ static void draw_frame(int fr, float cx, float cy, int face, float z, const Jig 
     vtx(px[j + 1][i], py[j + 1][i], z, u0, v1, light[j+1][i], 0);
     vtx(px[j + 1][i + 1], py[j + 1][i + 1], z, u1, v1, light[j+1][i+1], 1);
   }
+}
+
+/* Geometry stays in the active HD frame. Coordinates at the outer edge
+   stop at the centers of its first/last texels, including bilinear taps.
+   The mesh is subdivided only inside a spring's anatomical support. */
+typedef struct { const short *f; float px_per_q8,screen_scale,x0,x1,y0,y1; } ResultMesh;
+enum { DC_RESULT_X=126, DC_RESULT_Y=234 };
+static void result_vertex(const ResultMesh *mesh,float x,float y,int warp,int end){
+  const short *f=mesh->f;
+  float u=f[4]+x*mesh->px_per_q8,v=f[5]+y*mesh->px_per_q8;
+  float dx=0,dy=0;
+  if(warp){
+    MxRbPoint p={(int)x,(int)y},d=mx_result_body_destination(&results.body,p);
+    dx=d.x-p.x;dy=d.y-p.y;
+  }
+  int light=255-(int)(3*u/f[2]+10*v/f[3]);
+  vtx(DC_RESULT_X+(x+dx)*mesh->screen_scale,DC_RESULT_Y+(y+dy)*mesh->screen_scale,
+      Z_END+1,(f[0]+u)/DCT_MAN_W,(f[1]+v)/DCT_MAN_H,argb(light,light-1,light-3,255),end);
+}
+static void result_quad(const ResultMesh *mesh,float l,float r,float t,float b,int warp){
+  result_vertex(mesh,l,t,warp,0);result_vertex(mesh,r,t,warp,0);
+  result_vertex(mesh,l,b,warp,0);result_vertex(mesh,r,b,warp,1);
+}
+static void result_patch(const ResultMesh *mesh,int region,int l,int cx,int r,int t,int cy,int b){
+  if(!(results.body.warped&(1u<<region))){
+    result_quad(mesh,l*256,r*256,t*256,b*256,0);return;
+  }
+  int xs[]={l*256,(l+cx)*128,cx*256,(cx+r)*128,r*256};
+  int ys[]={t*256,(t+cy)*128,cy*256,(cy+b)*128,b*256};
+  for(int j=0;j<4;j++)for(int i=0;i<4;i++)
+    result_quad(mesh,xs[i],xs[i+1],ys[j],ys[j+1],1);
+}
+static void draw_result_actor(void){
+  int fr=results.body.rear?MSF_BACK_C:MSF_FLEX_A;
+  if(man_fur && tx_wman)fr+=MSF_NBASE;
+  const short *f=mx_dc_frame(fr,dc_atlas_cel);
+  float k=f[12]/(360.0f*256);
+  ResultMesh m={f,k,k*DCM_SCALE*3.3f,(0.5f-f[4])/k,(f[2]-0.5f-f[4])/k,
+                                     (0.5f-f[5])/k,(f[3]-0.5f-f[5])/k};
+  int rear=results.body.rear;
+  int a=rear?13:16, mid=rear?1:7, top=(rear?4:-10)*256,bottom=(rear?16:-1)*256;
+  soft_oval(DC_RESULT_X,338,57,8,Z_END+0.5f,argb(5,7,14,215));
+  use(fr>=MSF_NBASE?&hdr_wman:&hdr_man);
+  result_quad(&m,m.x0,m.x1,m.y0,top,0);
+  result_quad(&m,m.x0,-a*256,top,bottom,0);
+  result_quad(&m,-mid*256,mid*256,top,bottom,0);
+  result_quad(&m,a*256,m.x1,top,bottom,0);
+  if(rear){
+    result_patch(&m,MX_RB_CHEEK_L,-13,-5,-1,4,10,16);
+    result_patch(&m,MX_RB_CHEEK_R,1,5,13,4,10,16);
+  }else{
+    result_patch(&m,MX_RB_PIT_L,-16,-10,-7,-10,-6,-1);
+    result_patch(&m,MX_RB_PIT_R,7,10,16,-10,-6,-1);
+    result_quad(&m,m.x0,m.x1,bottom,0,0);
+    result_quad(&m,m.x0,-7*256,0,10*256,0);
+    result_patch(&m,MX_RB_BELLY,-7,0,7,0,4,10);
+    result_quad(&m,7*256,m.x1,0,10*256,0);
+    bottom=10*256;
+  }
+  result_quad(&m,m.x0,m.x1,bottom,m.y1,0);
 }
 
 /* the towel of the man whose centre is at cx,cy (core/cloth.c): pass 0 = the part behind him, 1 = the part in front.  The sprites are drawn at
@@ -1212,39 +1274,49 @@ static void draw_all(void){
   if(world.state != MX_PLAY){
     quad(0, 0, 640, 480, Z_END, argb(8, 10, 20, 184));
     int win=world.state==MX_WIN,missed_peak=mx_objective_missed_summit(&world);
-    man_zoom = 1.9f;
+    quad(14,94,225,274,Z_END+0.2f,argb(20,27,46,255));
+    draw_result_actor();
+    text(results.body.rear?"BACK   X: TURN":"FRONT   X: TURN",126,116,18,argb(255,210,63,255),1,Z_END+2);
+    text("TRIGGERS: HOLD SIDES",126,389,16,WHITE,1,Z_END+2);
+    text("STICK / PAD: PULL",126,412,16,WHITE,1,Z_END+2);
+    if(!results.body.rear)text("HOLD A: BELLY",126,435,16,WHITE,1,Z_END+2);
+    /* Keep the end dance and loss reaction separate from the contact pose. */
+    man_zoom=1.25f;
     if(win){
-      man_with_towel(&tow_win[0], mi_dance_frame(fcount), 110, 330 - fabsf(sinf(fcount * 0.116f)) * 14, 1, Z_END + 1, 0);
-      man_with_towel(&tow_win[1], mi_dance_frame(fcount + 14), 530, 330 - fabsf(sinf(fcount * 0.116f + 1.3f)) * 14, -1, Z_END + 1, 0);
-    } else {
-      draw_frame(MSF_SAD, 110, 330, 1, Z_END + 1, 0);
-      for(int sd = -1; sd <= 1; sd += 2) for(int k = 0; k < 2; k++){
-        float f = fmodf(fcount / 66.0f + k * 0.5f + (sd > 0 ? 0.17f : 0), 1.0f);
-        puff(110 + sd * 22.0f, 284 + f * 60, 4.5f, Z_END + 2, argb(127, 212, 255, (int)(230 * (1 - f))));
+      man_with_towel(&tow_win[0],mi_dance_frame(fcount),320,122-fabsf(sinf(fcount*.116f))*8,1,Z_END+1,0);
+      man_with_towel(&tow_win[1],mi_dance_frame(fcount+14),550,122-fabsf(sinf(fcount*.116f+1.3f))*8,-1,Z_END+1,0);
+    }else{
+      draw_frame(MSF_SAD,438,122,1,Z_END+1,0);
+      for(int sd=-1;sd<=1;sd+=2)for(int k=0;k<2;k++){
+        float t=fmodf(fcount/66.0f+k*.5f+(sd>0?.17f:0),1.0f);
+        puff(438+sd*15,93+t*39,3,Z_END+2,argb(127,212,255,(int)(230*(1-t))));
       }
     }
+    man_zoom=1.0f;
     const char *result=win?(world.level==MX_MOUNTAIN_LEVEL?"SUMMIT CONQUERED!":"EVICTION COMPLETE!"):
       missed_peak?"SUMMIT NOT REACHED":"THE LANDLORDS LIVE...";
-    text(result,320,190,46,win?argb(125,255,90,255):argb(255,106,106,255),1,Z_END+2);
-    if(win){ int st = world.men >= 2 ? 3 : world.men >= 1 ? 2 : 1;
-      for(int i = 0; i < 3; i++) atl(320 - 105 + i * 70 - 31, 215, 62, 62, &DCA_STARS[i < st ? 0 : 4], Z_END + 2, WHITE); }
-    man_zoom = 1.0f;
-    text("B: RETURN TO TITLE",320,435,21,WHITE,1,Z_END+2);
-    snprintf(buf, sizeof buf, "SCORE  %d", world.score);
-    text(buf, 320, 330, 34, WHITE, 1, Z_END + 2);
-    if(win&&world.level==MX_CH4_GATE&&mx_ch4_unlocked(&stats))text("CHAPTER 4 - SECRET CITY OPEN!",320,357,19,argb(125,255,90,255),1,Z_END+2);
-    else if(missed_peak)text("REACH FLAG ON FOOT",320,357,19,argb(255,210,63,255),1,Z_END+2);
-    const char *prompt = "PRESS START: TRY AGAIN";
-    if(win){
-      prompt = "PRESS START: NEXT LEVEL";
-      if(world.level == MX_NUM_LEVELS - 1) prompt = "THE END - THANKS FOR PLAYING!";
-      else if(mx_is_contract(world.level) && mx_campaign_next(&stats, world.level) < 0) prompt = "PRESS START: CONTRACTS";
-    }
-    if(((fcount >> 5) & 1) == 0 || fcount > 0) text(prompt, 320, 390, 24, argb(255, 210, 63, 120 + (int)(120 * (0.5f + 0.5f * sinf(fcount * 0.1f)))), 1, Z_END + 2);
+    float size=fminf(32,32*380/text_w(result,32));
+    text(result,438,199,size,win?argb(125,255,90,255):argb(255,106,106,255),1,Z_END+2);
+    if(win){int st=mx_stars_for(&world);
+      for(int i=0;i<3;i++)atl(354+i*58,214,50,50,&DCA_STARS[i<st?0:4],Z_END+2,WHITE);}
+    snprintf(buf,sizeof buf,"SCORE  %d",world.score);
+    text(buf,438,307,32,WHITE,1,Z_END+2);
+    if(win&&world.level==MX_CH4_GATE&&mx_ch4_unlocked(&stats))text("CHAPTER 4 - SECRET CITY OPEN!",438,334,17,argb(125,255,90,255),1,Z_END+2);
+    else if(missed_peak)text("REACH FLAG ON FOOT",438,334,17,argb(255,210,63,255),1,Z_END+2);
+#if defined(__sh__) && !defined(MX_DC_NO_VMU)
+    if(dc_save_status<0)text("VMU WRITE FAILED",438,358,17,argb(255,106,106,255),1,Z_END+2);
+#endif
+    const char *prompt="START: TRY AGAIN";
+    if(win)prompt=world.level==MX_NUM_LEVELS-1?"THE END - THANKS FOR PLAYING!":
+      mx_is_contract(world.level)&&mx_campaign_next(&stats,world.level)<0?"START: CONTRACTS":"START: NEXT LEVEL";
+    text(prompt,438,391,21,argb(255,210,63,255),1,Z_END+2);
+    text("B: RETURN TO TITLE",438,431,20,WHITE,1,Z_END+2);
   }
 }
 
-static void load_level(int n){ parry_toast_t=parry_toast_bonus=0; bank_toast_t = survivor_toast_t = collapse_toast_t = tnt_toast_t = 0; mx_load(&world, n); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); dc_valve_equipped=0; world.valve_ok=0; reset_particles(); hint_t = 420; }
+static void load_level(int n){
+  mx_result_controls_reset(&results);
+  parry_toast_t=parry_toast_bonus=0; bank_toast_t = survivor_toast_t = collapse_toast_t = tnt_toast_t = 0; mx_load(&world, n); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); dc_valve_equipped=0; world.valve_ok=0; reset_particles(); hint_t = 420; }
 
 static void draw_intro(void){
   intro_draw(ic_top, ic_bot); ic_upload(tx_ic_top, ic_top); ic_upload(tx_ic_bot, ic_bot);
@@ -1283,6 +1355,7 @@ static void gfx_init(void){
    intact. Re-upload it ONLY when returning to the menu (not every frame),
    and recompile the header to point to the new VRAM allocation. */
 static void dc_return_to_title(int selected_level){
+  mx_result_controls_reset(&results);
   if(selected_level < 0 || selected_level >= MX_TOTAL_LEVELS) selected_level=0;
   on_title=1;paused=0;in_intro=0;title_lv=selected_level;title_t=0;
   /* Restore the authored schematic even when returning to the same job. */
@@ -1293,6 +1366,7 @@ static void dc_return_to_title(int selected_level){
   }
 }
 static void dc_advance_after_end(void){
+  mx_result_controls_reset(&results);
   const int next=world.state==MX_WIN?mx_campaign_next(&stats,world.level):world.level;
   /* Final chapter must return to a real title, never load level #61. */
   if(next < 0){ dc_return_to_title(mx_is_contract(world.level)?world.level:0);return; }
@@ -1357,8 +1431,12 @@ int main(int argc, char **argv){
     music_update(mus_pref && !on_title && !in_intro && !paused && world.state == MX_PLAY);
     maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
     cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
+    const int result_input_frame=!on_title && !in_intro && world.state!=MX_PLAY;
     if(st){
       uint32 pressed = st->buttons & ~prev; prev = st->buttons;
+      int triggers=(st->ltrig>128?MX_RC_L:0)|(st->rtrig>128?MX_RC_R:0);
+      int trig_down=triggers&~prev_trig;
+      prev_trig=triggers;
       if(in_intro){                                       /* a cutscene: A / B / START moves on (START skips), then the level that started it */
         int dn = ((pressed & CONT_A) ? 1 : 0) | ((pressed & CONT_B) ? 2 : 0) | ((pressed & CONT_START) ? 8 : 0);
         if(intro_tick(dn, 0, 0)){
@@ -1375,8 +1453,8 @@ int main(int argc, char **argv){
           pressed&=~(CONT_A|CONT_START);
         }else if(pressed & (CONT_DPAD_UP | CONT_DPAD_DOWN))title_lv=mx_visible_district_step(&stats,title_lv,(pressed&CONT_DPAD_DOWN)?1:-1);
         else if(pressed & (CONT_DPAD_RIGHT | CONT_DPAD_LEFT)) title_lv = mx_visible_level_step(&stats,title_lv,(pressed&CONT_DPAD_RIGHT)?1:-1);
-        { int tl = (st->ltrig > 128 && !(prev_trig & 1)), tr = (st->rtrig > 128 && !(prev_trig & 2)); prev_trig = (st->ltrig > 128) | ((st->rtrig > 128) << 1);
-        if(tl || tr){
+        { int tr=trig_down&MX_RC_R;
+        if(trig_down){
           for(int k = 1; k <= MX_NUM_OUTFITS; k++){ int n = (outfit_sel + (tr ? k : MX_NUM_OUTFITS - k)) % MX_NUM_OUTFITS; if(mx_outfit_unlocked(&stats, n)){ outfit_sel = n; break; } }
           recolor_man(outfit_sel);
           dc_save_sync();
@@ -1388,7 +1466,18 @@ int main(int argc, char **argv){
           else if(title_lv == MX_CH3_START && !wolf_seen && tx_ic_top && tx_ic_bot){ wolf_seen = 1; intro_level = title_lv; in_intro = 1; intro_start_wolf(); }
           else load_level(title_lv); }
       } else if(world.state != MX_PLAY){
-        dc_end_input(pressed);
+        if(pressed&(CONT_B|CONT_START))dc_end_input(pressed);
+        else if(pressed&CONT_X)mx_result_controls_turn(&results);
+        else{
+          int dx=abs(st->joyx)>20?st->joyx*576/127:0;
+          int dy=abs(st->joyy)>20?st->joyy*576/127:0;
+          if(st->buttons&(CONT_DPAD_LEFT|CONT_DPAD_RIGHT))
+            dx=(!!(st->buttons&CONT_DPAD_RIGHT)-!!(st->buttons&CONT_DPAD_LEFT))*576;
+          if(st->buttons&(CONT_DPAD_UP|CONT_DPAD_DOWN))
+            dy=(!!(st->buttons&CONT_DPAD_DOWN)-!!(st->buttons&CONT_DPAD_UP))*576;
+          mx_result_pad(&results,trig_down|((pressed&CONT_A)?MX_RC_A:0),
+                        triggers|((st->buttons&CONT_A)?MX_RC_A:0),dx,dy);
+        }
       } else if(paused){
         /* Only one action can fire per press; LEFT is the reliable
            back-to-title path missing from the original Dreamcast port. */
@@ -1440,6 +1529,12 @@ int main(int argc, char **argv){
       }
     }else{
       /* Controller removal/replug must not retain the last pressed edge. */
+      if((prev || prev_trig) && !on_title && !in_intro && world.state!=MX_PLAY){
+        results.pair_direction=0;
+        mx_result_body_release(&results.body,MX_RC_LEFT);
+        mx_result_body_release(&results.body,MX_RC_RIGHT);
+        mx_result_body_release(&results.body,MX_RC_BELLY);
+      }
       prev=0;prev_trig=0;
     }
     if(on_title){ title_t++; }
@@ -1458,10 +1553,11 @@ int main(int argc, char **argv){
       if(survivor_toast_t > 0) survivor_toast_t--;
       {
         int calm = st && world.state == MX_PLAY && world.man.mode == MAN_AIM && world.banner <= 0 && !st->buttons && abs(st->joyx) < 30 && abs(st->joyy) < 30;
-        int strain = st && world.man.mode == MAN_AIM && (abs(st->joyx) > 90 || abs(st->joyy) > 90);
+        int strain = st && !result_input_frame && world.state==MX_PLAY && world.man.mode == MAN_AIM && (abs(st->joyx) > 90 || abs(st->joyy) > 90);
         fx_step(calm, strain);
       }
     }
+    if(!on_title && !in_intro && world.state!=MX_PLAY)mx_result_body_tick(&results.body);
     pvr_wait_ready();
     unsigned long long dc_draw_begin=timer_ms_gettime64();
     pvr_scene_begin();
@@ -1469,7 +1565,8 @@ int main(int argc, char **argv){
     cur_hdr = 0;
     if(in_intro){ draw_intro();
     } else if(opt_open)draw_options(); else if(on_title) draw_title(); else { draw_all(); if(paused){ text("PAUSED", 320, 200, 64, WHITE, 1, Z_HUD); text("START RESUME   Y RESTART   B MUSIC", 320, 270, 24, WHITE, 1, Z_HUD); text("DPAD LEFT: TITLE MENU", 320, 344, 22, WHITE, 1, Z_HUD); { char pb[48]; snprintf(pb, sizeof pb, "X: OPTIONS / FIGHT %s", nofight ? "OFF" : "ON"); text(pb, 320, 310, 20, WHITE, 1, Z_HUD); } } }
-    if(console_opt.monitor || (!opt_open&&st&&st->ltrig>128&&st->rtrig>128)){
+    if(console_opt.monitor || (!opt_open && !result_input_frame && (on_title || world.state==MX_PLAY) &&
+                               st && st->ltrig>128 && st->rtrig>128)){
       char stats_line[76];
       snprintf(stats_line,sizeof stats_line,"FPS %d.%d SIM %d.%d DRAW %uMS PEAK %u",
                (int)dc_fps.render_x10/10,(int)dc_fps.render_x10%10,

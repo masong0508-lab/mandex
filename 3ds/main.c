@@ -19,6 +19,7 @@
 #include "mx.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
+#include "mx_result_controls.h"
 #include "mx_fps_meter.h"
 #include "intro.h"
 #include "sfx.h"
@@ -36,6 +37,7 @@ static int opt_open, was_aim;
 #include "mx_cel_atlas.h"                                /* the same pixel-art man as the DS and Dreamcast ports (generated from the web game) */
 #include "manidle.h"                                /* his idle gags, victory dance */
 
+static MxResultControls results;
 static MxWorld world;
 enum { ST_TITLE, ST_PLAY, ST_PAUSE, ST_INTRO };
 static float g_dim = 1.0f;                      /* 1 = normal; <1 draws the dark back layer that gives blocks thickness in 3D */
@@ -1637,6 +1639,12 @@ static void draw_end(void){
     else if(mx_is_contract(world.level) && mx_campaign_next(&stats, world.level) < 0) prompt = "A = CONTRACTS";
   }
   textc(&top, 200, 162, prompt, 2, RGB(255, 210, 63));
+#if defined(__3DS__) && !MX_N3DS_NO_SAVE
+  if(n3_save_status<0){
+    rect(&top,90,178,220,20,RGB(15,18,30));
+    textc(&top,200,184,"SD SAVE FAILED - CHECK CARD",2,RGB(255,90,90));
+  }
+#endif
   if(win){                                                                   /* two dancers, one on each side of the panel (the 32-beat loop in art/manidle.h) */
     int bob = (int)(fabsf(sinf(frame * .116f)) * 8);
     blit_frame(&top, mi_dance_frame(frame), 52, 150 - bob, 3, 1);
@@ -1660,7 +1668,82 @@ static int pause3_touch_at(int x,int y){
       return i;
   return -1;
 }
+enum { RESULT_X=160, RESULT_Y=112, RESULT_SCALE=4 };
+static int result_frame_id(void){return results.body.rear?MSF_BACK_C:MSF_FLEX_A;}
+static const MsFrame *result_frame(void){
+  return mx_man_frame(result_frame_id()+(man_fur?MSF_NBASE:0),cel_active);
+}
+static MxRbPoint result_point(int x,int y){
+  return (MxRbPoint){(x-RESULT_X)*(256/RESULT_SCALE),(y-RESULT_Y)*(256/RESULT_SCALE)};
+}
+/* Both the active painter and picker resolve this exact atlas texel. */
+static int result_texel(const MsFrame *f,MxRbPoint source,int *sx,int *sy){
+  int u=source.x+256*f->ax,v=source.y+256*f->ay;
+  if((unsigned)u>=(unsigned)f->w*256 || (unsigned)v>=(unsigned)f->h*256)return 0;
+  *sx=u>>8;*sy=v>>8;
+  return f->px[*sy*f->w+*sx];
+}
+static MxRbRegion result_pick(int x,int y){
+  if((unsigned)x>=320 || (unsigned)y>=240)return MX_RB_NONE;
+  MxRbPoint src=mx_result_body_source(&results.body,result_point(x,y));
+  int sx,sy;
+  return result_texel(result_frame(),src,&sx,&sy)?mx_result_body_region(&results.body,src):MX_RB_NONE;
+}
+static void draw_result_bottom(void){
+  const MsFrame *f=result_frame();
+  rect(&bot,0,0,320,240,RGB(20,27,46));
+  oval(&bot,RESULT_X,209,43,3,RGB(9,13,23));
+  if(!mx_result_body_active(&results.body))
+    blit_frame(&bot,result_frame_id(),RESULT_X,RESULT_Y,4*RESULT_SCALE,1);
+  else{
+    int x0=RESULT_X-f->ax*RESULT_SCALE,y0=RESULT_Y-f->ay*RESULT_SCALE;
+    for(int x=x0;x<x0+f->w*RESULT_SCALE;x++){
+      if((unsigned)x>=(unsigned)bot.w)continue;
+      for(int y=y0;y<y0+f->h*RESULT_SCALE;y++){
+        if((unsigned)y>=(unsigned)bot.h)continue;
+        MxRbPoint src=mx_result_body_source(&results.body,result_point(x,y));
+        int sx,sy,c=result_texel(f,src,&sx,&sy);
+        if(c)px(&bot,x,y,man_surface_color(f,sx,sy,1,c));
+      }
+    }
+  }
+  text(&bot,6,74,"L/R",1,RGB(255,210,63));
+  text(&bot,6,86,"HOLD SIDES",1,RGB(255,255,255));
+  text(&bot,258,74,"PAD",1,RGB(255,210,63));
+  text(&bot,258,86,"PULL",1,RGB(255,255,255));
+  text(&bot,258,132,"TOUCH + DRAG",1,RGB(180,195,212));
+  if(!results.body.rear)text(&bot,6,132,"SELECT BELLY",1,RGB(180,195,212));
+  for(int i=MX_RC_TURN;i<=MX_RC_MENU;i++){
+    MxResultRect r=mx_result_button(i,320);
+    rect(&bot,r.x,r.y,r.w,r.h,RGB(200,210,234));
+    rect(&bot,r.x+1,r.y+1,r.w-2,r.h-2,RGB(29,39,67));
+    textc(&bot,r.x+r.w/2,r.y+8,mx_result_button_label(i,world.state==MX_WIN),1,RGB(255,255,255));
+  }
+}
+
+static int result_hold_buttons(u32 keys){
+  return ((keys&KEY_L)?MX_RC_L:0)|((keys&KEY_R)?MX_RC_R:0)|((keys&KEY_SELECT)?MX_RC_A:0);
+}
+static int result_input(u32 down,u32 held,u32 up,const touchPosition *t){
+  int action=(down&KEY_TOUCH)?mx_result_button_at(t->px,t->py,320):MX_RC_NO_ACTION;
+  if(down&KEY_B || action==MX_RC_MENU)return MX_RC_MENU;
+  if(down&(KEY_START|KEY_A) || action==MX_RC_CONTINUE)return MX_RC_CONTINUE;
+  if(down&KEY_X || action==MX_RC_TURN){mx_result_controls_turn(&results);return MX_RC_NO_ACTION;}
+  if(up&KEY_TOUCH)mx_result_body_release(&results.body,MX_RC_STYLUS);
+  int dx=!!(held&(KEY_DRIGHT|KEY_CPAD_RIGHT))-!!(held&(KEY_DLEFT|KEY_CPAD_LEFT));
+  int dy=!!(held&(KEY_DDOWN|KEY_CPAD_DOWN))-!!(held&(KEY_DUP|KEY_CPAD_UP));
+  mx_result_pad(&results,result_hold_buttons(down),result_hold_buttons(held),dx*576,dy*576);
+  if(held&KEY_TOUCH){
+    MxRbPoint dest=result_point(t->px,t->py);
+    if(down&KEY_TOUCH)
+      mx_result_body_begin(&results.body,result_pick(t->px,t->py),MX_RC_STYLUS,dest);
+    mx_result_body_drag(&results.body,MX_RC_STYLUS,dest);
+  }
+  return MX_RC_NO_ACTION;
+}
+
 static void load_level(int l){
+  mx_result_controls_reset(&results);
   mx_load(&world, l); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); valve_equipped=0; world.valve_ok=0;
   memset(parts, 0, sizeof parts); part_high_water=0; memset(pops, 0, sizeof pops); mi_reset(&mi);
 #if MX_N3DS_PARTICLE_HINT
@@ -1734,6 +1817,7 @@ int main(void){
     hidScanInput();
     u32 down = hidKeysDown(), held = hidKeysHeld(), up = hidKeysUp();
     touchPosition t; hidTouchRead(&t);
+    const int result_input_frame=app==ST_PLAY && world.state!=MX_PLAY;
     frame++;
 
     if(app == ST_INTRO){                      /* the cutscene: its own tiny loop, then on to the level that started it */
@@ -1801,7 +1885,7 @@ int main(void){
          In pause use Y as well; on the title it controls landlord AI. */
       if((down & KEY_Y) && world.state==MX_PLAY &&
          m->mode!=MAN_WALK){mus_pref=!mus_pref;console_opt.music_off=!mus_pref;}
-      if((down&KEY_X)&&m->mode==MAN_AIM){
+      if((down&KEY_X) && world.state==MX_PLAY && m->mode==MAN_AIM){
         int nx=world.pw_sel;
         for(int k=0;k<PW_COUNT;k++){nx=(nx+1)%PW_COUNT;if(nx==PW_NONE||world.pw_left[nx]>0)break;}
         if(nx==PW_NONE&&world.pw_sel)mx_select_power(&world,world.pw_sel);
@@ -1810,9 +1894,11 @@ int main(void){
           world.valve_ok=0;mx_select_power(&world,nx);
         }
       }
-      if((down & KEY_B) && world.state != MX_PLAY){ app = ST_TITLE; sel = world.level; load_level(sel); }       /* B on the end screen = back to the title */
-      if(world.state != MX_PLAY){
-        if(down & (KEY_A | KEY_START | KEY_TOUCH)){
+      if(world.state!=MX_PLAY){
+        int action=result_input(down,held,up,&t);
+        if(action!=MX_RC_NO_ACTION)mx_result_controls_reset(&results);
+        if(action==MX_RC_MENU){app=ST_TITLE;sel=world.level;load_level(sel);}
+        else if(action==MX_RC_CONTINUE){
           int next = world.state == MX_WIN ? mx_campaign_next(&stats,world.level) : world.level;
           int ce = (world.state == MX_WIN && next == MX_CH2_START) ? 1 : (world.state == MX_WIN && next == MX_CH3_START) ? 2 : 0;   /* the closing cutscene of the chapter just finished */
           if(ce && !(end_seen & (1 << ce))){ end_seen |= 1 << ce; sel = next; intro_level = next; app = ST_INTRO; intro_start_end(ce); }
@@ -1903,6 +1989,8 @@ int main(void){
       was_state = world.state;
     }
 
+    if(app==ST_PLAY && world.state!=MX_PLAY)mx_result_body_tick(&results.body);
+
     /* ---- draw ---- */
     unsigned long long n3_draw_begin=osGetTime();
     bot.fb = gfxGetFramebuffer(GFX_BOTTOM, GFX_LEFT, NULL, NULL); bot.w = 320; bot.h = 240;
@@ -1951,7 +2039,8 @@ int main(void){
       }
     }
     /* An unobtrusive diagnostic in *both* eyes only while L+R is held. */
-    if(console_opt.monitor || (!opt_open&&(held&(KEY_L|KEY_R))==(KEY_L|KEY_R))){
+    if(console_opt.monitor || (!opt_open && !result_input_frame && world.state==MX_PLAY &&
+                               (held&(KEY_L|KEY_R))==(KEY_L|KEY_R))){
       char stats_line[48];
       snprintf(stats_line,sizeof stats_line,"FPS %d.%d SIM %d.%d",
         (int)n3_fps.render_x10/10,(int)n3_fps.render_x10%10,
@@ -1967,7 +2056,8 @@ int main(void){
     /* Options fills the screen. The Contracts card and title footer
        together cover it, so neither menu needs a lower world pass. */
     const int contract_card_open = app == ST_TITLE && mx_is_contract(sel);
-    if(!opt_open && !contract_card_open)draw_world(&vb);
+    if(app==ST_PLAY && world.state!=MX_PLAY)draw_result_bottom();
+    else if(!opt_open && !contract_card_open)draw_world(&vb);
     if(app == ST_PLAY && world.man.mode == MAN_WALK && world.state == MX_PLAY){
       const int lift=mx_walk_lift_ready(&world);
       for(int i = 0; i < 6; i++){
@@ -1991,7 +2081,7 @@ int main(void){
         textc(&bot,x+w/2,207,PAUSE3_BTNS[i].name,2,RGB(255,255,255));
       }
     }
-    if(app == ST_PLAY){
+    if(app == ST_PLAY && world.state==MX_PLAY){
       if(world.man.mode == MAN_AIM && world.state == MX_PLAY){
         MxToolFeedback cue=mx_tool_feedback(&world);
         textc(&bot, 200, 12, mx_tool_status_label(cue.phase), 2,
