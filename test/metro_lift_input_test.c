@@ -103,6 +103,15 @@ static void deliberate_boarding(void) {
   CHECK(tick(1, 1, 1) == -1 && w.man.x < RI(31) && !w.man.gr &&
         w.man.vy < 0 && !w.man.stomp,
         "simultaneous Jump takes precedence over boarding");
+  int jump_preserved = 1;
+  for (int frame = 0; frame < 4; ++frame)
+    if (tick(0, 1, 1) >= 0 || w.man.vy >= 0 || w.man.stomp) jump_preserved = 0;
+  CHECK(jump_preserved, "holding Jump and Slam keeps the jump rising");
+  CHECK(tick(0, 0, 1) == -1 && w.man.vy < 0 && !w.man.stomp,
+        "releasing only Jump does not rearm the competing Slam press");
+  tick(0, 0, 0);
+  CHECK(tick(0, 0, 1) == -1 && w.man.stomp && w.man.vy >= RI(90),
+        "a released and repressed Slam still attacks during the jump");
 
   start_walk(0, 29);
   CHECK(tick(0, 0, 1) == 0, "first fresh press boards before cooldown test");
@@ -143,6 +152,12 @@ static void blocked_exit(void) {
   CHECK(tick(0, 0, 1) == -1 && w.man.x == RI(29) &&
         w.man.tubeCd > 0 && !w.tubes[0].pulse,
         "a blocked exit preserves the walker and applies the short retry delay");
+  w.man.x = RI(16);
+  w.man.y = RI(35);
+  w.man.vx = w.man.vy = 0;
+  w.man.gr = 0;
+  CHECK(tick(0, 0, 1) == -1 && w.man.stomp && w.man.vy >= RI(90),
+        "a blocked ride leaves the held press available for an ordinary airborne Slam");
   start_walk(0, 29);
   for (int y = 30; y <= 40; ++y)
     for (int x = 45; x <= 49; ++x) set_cell(&w, x, y, MX_STEEL);

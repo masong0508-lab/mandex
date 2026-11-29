@@ -2119,7 +2119,7 @@ static int walk_rescue(MxWorld *w){
     if(walk_place(w,RI(8+8*x),RI(MX_ROWS)-WHH-R(.25)-RI(y*6)))return 1;
   return 0;
 }
-enum { WALK_STOMP_RELEASED, WALK_STOMP_HELD, WALK_STOMP_USED_FOR_LIFT };
+enum { WALK_STOMP_RELEASED, WALK_STOMP_HELD, WALK_STOMP_CONSUMED };
 static int metro_lift_stage(const MxWorld *w){
   return w->level==MX_MOUNTAIN_LEVEL&&w->district>=0&&w->district<MX_METRO_STAGES;
 }
@@ -2271,11 +2271,12 @@ static void walk_slam(MxWorld *w){
 }
 static int walk_step(MxWorld *w, real dt){
   MxMan *m = &w->man;
-  /* Capture the grounded edge before movement. Only a successful ride
-     consumes it through release, so other presses retain normal Slam. */
+  /* Capture the grounded edge before movement. A simultaneous Jump
+     consumes the competing press through release to protect its ascent. */
   const int lift_press = m->in_stomp && m->stomp_latch == WALK_STOMP_RELEASED && mx_walk_lift_ready(w);
   if(!m->in_stomp)m->stomp_latch=WALK_STOMP_RELEASED;
-  else if(m->stomp_latch==WALK_STOMP_RELEASED)m->stomp_latch=WALK_STOMP_HELD;
+  else if(m->stomp_latch==WALK_STOMP_RELEASED)
+    m->stomp_latch=lift_press&&m->in_jump ? WALK_STOMP_CONSUMED : WALK_STOMP_HELD;
   m->wt -= dt;
   if(m->wt <= 0){ walk_end(w); return 0; }
   if(wblocked(w, m->x, m->y)){                         /* rubble fell on him: pop him out */
@@ -2328,7 +2329,7 @@ static int walk_step(MxWorld *w, real dt){
   /* A held stomp must not reverse a fresh pad launch on the next tick.
      The existing cooldown protects ascent only; a ceiling or expiry gives
      the player stomp control again immediately. */
-  if(m->in_stomp && m->stomp_latch!=WALK_STOMP_USED_FOR_LIFT && !(lift_press&&m->in_jump) &&
+  if(m->in_stomp && m->stomp_latch!=WALK_STOMP_CONSUMED &&
      !m->gr && !m->stomp && !(m->padCd > 0 && m->vy < 0)){
     m->stomp=1; m->jump_hold=0; m->ledge_grace=0;m->jump_buffer=0;
     if(m->vy < RI(90)) m->vy=RI(90);
@@ -3291,7 +3292,7 @@ void mx_update(MxWorld *w, real dt){
     const int lift_press=walk_step(w,dt);
     /* Tick cooldown in the ordinary transfer path even without a press. */
     if(!metro_lift_stage(w)||m->tubeCd>0||(lift_press&&m->gr)){
-      if(walk_tube_step(w,dt)&&lift_press)m->stomp_latch=WALK_STOMP_USED_FOR_LIFT;
+      if(walk_tube_step(w,dt)&&lift_press)m->stomp_latch=WALK_STOMP_CONSUMED;
     }
   } else if(m->mode == MAN_WAIT){
     int nch = busy_count(w);

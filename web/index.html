@@ -1817,12 +1817,12 @@ function walkPunch(){const m=man,cx=m.x+m.face*17,cy=m.y-3,run=m.vx*m.face>100,b
 function walkSlam(){const m=man,cx=m.x,cy=m.y+WHH+4,beforeCases=cases.length;let d=0;for(const[hw,dm]of[[14,34],[26,18]])d+=walkHit(cx,cy+4,hw,10,dm);
   m.stomp=false;shake=Math.max(shake,9);ring(cx,cy,70,'#fff');ring(cx,cy,45,'#ffd23f');dust(cx,cy,10,14);SFX.boom&&SFX.crunch(1);wobKick(Math.floor(cx/V),Math.floor(cy/V),6,0,.9);if(cases.length===beforeCases)popText(cx,cy-34,'BELLY SLAM!','#ff8a3a',24);return d}
 function walkStep(dt){const m=man;
-  // Sample the press before walking. A successful ride owns it until release.
-  const DN=KEYS.KeyS||KEYS.ArrowDown||KEYS.TS;
+  // Keep a competing lift press from cutting the winning Jump's ascent.
+  const UP=KEYS.KeyW||KEYS.ArrowUp||KEYS.Space||KEYS.TJ,DN=KEYS.KeyS||KEYS.ArrowDown||KEYS.TS;
   const liftPress=DN&&m.stompLatch==='released'&&walkLiftReady(m);
   if(m.stompLatch!==undefined){
     if(!DN)m.stompLatch='released';
-    else if(m.stompLatch==='released')m.stompLatch='held';
+    else if(m.stompLatch==='released')m.stompLatch=liftPress&&UP?'consumed':'held';
   }
   m.landFx=Math.max(0,(m.landFx||0)-dt);
   m.wt-=dt;if(m.wt<=0){popText(m.x,m.y-40,'TIME!','#ff6b6b',26);walkQuit();return}
@@ -1832,7 +1832,7 @@ function walkStep(dt){const m=man;
   // Record the real start AFTER rubble recovery; moving the player out of
   // intersecting debris is not a walking stride.
   const strideStartX=m.x;
-  const L=KEYS.KeyA||KEYS.ArrowLeft||KEYS.TL,R=KEYS.KeyD||KEYS.ArrowRight||KEYS.TR,UP=KEYS.KeyW||KEYS.ArrowUp||KEYS.Space||KEYS.TJ,PU=KEYS.KeyX||KEYS.KeyZ||KEYS.KeyJ||KEYS.KeyK||KEYS.Enter||KEYS.TP;
+  const L=KEYS.KeyA||KEYS.ArrowLeft||KEYS.TL,R=KEYS.KeyD||KEYS.ArrowRight||KEYS.TR,PU=KEYS.KeyX||KEYS.KeyZ||KEYS.KeyJ||KEYS.KeyK||KEYS.Enter||KEYS.TP;
   const ax=(R?1:0)-(L?1:0);
   // Countersteering retraces the current rear turn instead of snapping to
   // the other side. Gameplay/punch facing still responds on this tick.
@@ -1859,7 +1859,7 @@ function walkStep(dt){const m=man;
   }
   // Holding stomp through a pad landing cannot cancel its upward launch.
   // A ceiling or the existing pad cooldown restores ordinary stomp control.
-  if(DN&&m.stompLatch!=='used-for-lift'&&!(liftPress&&UP)&&!m.gr&&!m.stomp&&!(m.padCd>0&&m.vy<0)){m.stomp=true;m.jumpHold=0;m.ledgeGrace=0;m.jumpBuffer=0;m.vy=Math.max(m.vy,720);SFX.whoosh()}
+  if(DN&&m.stompLatch!=='consumed'&&!m.gr&&!m.stomp&&!(m.padCd>0&&m.vy<0)){m.stomp=true;m.jumpHold=0;m.ledgeGrace=0;m.jumpBuffer=0;m.vy=Math.max(m.vy,720);SFX.whoosh()}
   const stompLanding=m.stomp; // walkSlam clears the pose before pad detection
   const dx=m.vx*dt,nx=Math.max(1,Math.ceil(Math.abs(dx)/2));
   for(let i=0;i<nx;i++){const sx=dx/nx;
@@ -2661,7 +2661,7 @@ function update(dt){
   if(man.mode==='walk'){
     const liftPress=walkStep(dt);
     if(!metroLiftStage()||man.tubeCd>0||(liftPress&&man.gr)){
-      if(walkTubeStep(man,dt)&&liftPress)man.stompLatch='used-for-lift';
+      if(walkTubeStep(man,dt)&&liftPress)man.stompLatch='consumed';
     }
   }
   if(man.burped&&man.bel>0)man.bel=Math.max(0,man.bel-dt*1.2);

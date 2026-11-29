@@ -74,6 +74,13 @@ def exercise(browser, out_dir, width, height, style):
         assert held['mode'] == 'walk' and held['vy'] < 0 and not held['stomp'] and held['y'] < 38, held
         assert not has_lift_prompt(held), held
 
+    def check_jump(jump):
+        assert jump['mode'] == 'walk' and jump['x'] == 29 and jump['y'] < 56, jump
+        assert jump['vy'] < 0 and not jump['stomp'] and not jump['cooldown'], jump
+
+    def check_air_stomp(stomp):
+        assert stomp['mode'] == 'walk' and stomp['stomp'] and stomp['vy'] >= 720, stomp
+
     page.keyboard.down('ArrowRight')
     pavement = step(60)
     page.keyboard.down('Space')
@@ -91,6 +98,18 @@ def exercise(browser, out_dir, width, height, style):
     page.keyboard.up('ArrowDown')
     check_ride(prompt, ride, held)
 
+    page.evaluate('metroLift.start(29)')
+    page.keyboard.down('Space')
+    page.keyboard.down('ArrowDown')
+    check_jump(step(5))
+    page.keyboard.up('Space')
+    check_jump(step(1))
+    page.keyboard.up('ArrowDown')
+    step(1)
+    page.keyboard.down('ArrowDown')
+    check_air_stomp(step(1))
+    page.keyboard.up('ArrowDown')
+
     page.evaluate('metroLift.start(16)')
     touch('touchStart', 'TR')
     pavement = step(60)
@@ -105,6 +124,15 @@ def exercise(browser, out_dir, width, height, style):
     ride, held = step(1), step(2)
     touch('touchEnd')
     check_ride(prompt, ride, held)
+
+    page.evaluate('metroLift.start(29)')
+    touch('touchStart', 'TJ', 'TS')
+    check_jump(step(5))
+    touch('touchEnd')
+    step(1)
+    touch('touchStart', 'TS')
+    check_air_stomp(step(1))
+    touch('touchEnd')
     assert not errors, errors
     page.close()
 

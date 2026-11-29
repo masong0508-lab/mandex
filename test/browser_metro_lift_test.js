@@ -103,6 +103,15 @@ sim = start(0, 29);
 check(sim.step({Space: true, KeyS: true}) < 0 && sim.m.x === 29 * V && !sim.m.gr &&
   sim.m.vy < 0 && !sim.m.stomp,
   'simultaneous Jump takes precedence over boarding');
+let jumpPreserved = true;
+for (let frame = 0; frame < 4; ++frame)
+  if (sim.step({Space: true, KeyS: true}) >= 0 || sim.m.vy >= 0 || sim.m.stomp) jumpPreserved = false;
+check(jumpPreserved, 'holding Jump and Stomp keeps the jump rising');
+check(sim.step({KeyS: true}) < 0 && sim.m.vy < 0 && !sim.m.stomp,
+  'releasing only Jump does not rearm the competing Stomp press');
+sim.step();
+check(sim.step({KeyS: true}) < 0 && sim.m.stomp && sim.m.vy >= 720,
+  'a released and repressed Stomp still attacks during the jump');
 
 sim = start(0, 29);
 check(sim.step({TS: true}) === 0, 'touch Stomp boards before cooldown test');
@@ -134,6 +143,11 @@ for (const overlap of [false, true]) {
     selected < 0 && sim.m.x === 29 * V && sim.m.tubeCd > 0),
   overlap ? 'the next clear lift remains eligible when the first exit is blocked' :
     'an obstructed lift preserves position and delays another attempt');
+  if (!overlap) {
+    Object.assign(sim.m, {x: 16 * V, y: 35 * V, vx: 0, vy: 0, gr: false});
+    check(sim.step({KeyS: true}) < 0 && sim.m.stomp && sim.m.vy >= 720,
+      'a blocked ride leaves the held press available for an ordinary airborne Stomp');
+  }
 }
 
 for (const [sector, destY] of [[7, 8], [17, 6]]) {
