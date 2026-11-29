@@ -100,6 +100,16 @@ def exercise(browser, out_dir, width, height, style):
 
     page.evaluate('metroLift.start(29)')
     page.keyboard.down('Space')
+    check_jump(step(5))
+    landed = step(55)
+    assert has_lift_prompt(landed), landed
+    page.keyboard.down('ArrowDown')
+    check_ride(landed, step(1), step(2))
+    page.keyboard.up('ArrowDown')
+    page.keyboard.up('Space')
+
+    page.evaluate('metroLift.start(29)')
+    page.keyboard.down('Space')
     page.keyboard.down('ArrowDown')
     check_jump(step(5))
     page.keyboard.up('Space')
@@ -124,6 +134,15 @@ def exercise(browser, out_dir, width, height, style):
     ride, held = step(1), step(2)
     touch('touchEnd')
     check_ride(prompt, ride, held)
+
+    page.evaluate('metroLift.start(29)')
+    touch('touchStart', 'TJ')
+    check_jump(step(5))
+    landed = step(55)
+    assert has_lift_prompt(landed), landed
+    touch('touchStart', 'TJ', 'TS')
+    check_ride(landed, step(1), step(2))
+    touch('touchEnd')
 
     page.evaluate('metroLift.start(29)')
     touch('touchStart', 'TJ', 'TS')

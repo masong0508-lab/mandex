@@ -63,12 +63,18 @@ for level in 0 12 40; do
 done
 
 cmp "$work/n3-output-0" "$work/n3-output-1"
-count=0
-for reference in "$work"/n3-shot-0_*.ppm; do
-  cmp "$reference" "$work/n3-shot-1_${reference#*n3-shot-0_}"
-  ((count+=1))
+expected=({title0,aim0,win,win_m2,win_m1,win_m0,title1}_{top,topR,bot}.ppm)
+for mode in 0 1; do
+  captures=("$work"/n3-shot-"$mode"_*.ppm)
+  if (( ${#captures[@]} != ${#expected[@]} )); then
+    printf '3DS mode %d produced %d PPMs, expected %d\n' "$mode" "${#captures[@]}" "${#expected[@]}" >&2
+    exit 1
+  fi
 done
-printf '3DS full stereo + bottom: %d matching rendered images\n' "$count"
+for capture in "${expected[@]}"; do
+  cmp "$work/n3-shot-0_$capture" "$work/n3-shot-1_$capture"
+done
+printf '3DS full stereo + bottom: %d matching rendered images\n' "${#expected[@]}"
 
 if [[ ${1:-} == --bench ]]; then
   for trial in 1 2 3 4 5 6; do

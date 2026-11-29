@@ -2271,12 +2271,11 @@ static void walk_slam(MxWorld *w){
 }
 static int walk_step(MxWorld *w, real dt){
   MxMan *m = &w->man;
-  /* Capture the grounded edge before movement. A simultaneous Jump
-     consumes the competing press through release to protect its ascent. */
+  /* Capture the grounded lift press before movement changes mouth readiness. */
   const int lift_press = m->in_stomp && m->stomp_latch == WALK_STOMP_RELEASED && mx_walk_lift_ready(w);
   if(!m->in_stomp)m->stomp_latch=WALK_STOMP_RELEASED;
   else if(m->stomp_latch==WALK_STOMP_RELEASED)
-    m->stomp_latch=lift_press&&m->in_jump ? WALK_STOMP_CONSUMED : WALK_STOMP_HELD;
+    m->stomp_latch=WALK_STOMP_HELD;
   m->wt -= dt;
   if(m->wt <= 0){ walk_end(w); return 0; }
   if(wblocked(w, m->x, m->y)){                         /* rubble fell on him: pop him out */
@@ -2313,6 +2312,8 @@ static int walk_step(MxWorld *w, real dt){
   m->jump_latched=m->in_jump;
   if(m->gr) m->ledge_grace=R(0.1);
   if(m->jump_buffer>0 && (m->gr || m->ledge_grace > 0) && !m->stomp){
+    /* An accepted jump owns the competing press through release. */
+    if(lift_press)m->stomp_latch=WALK_STOMP_CONSUMED;
     m->vy=R(-43.125); m->gr=0; m->ledge_grace=0; m->jump_hold=R(0.16);m->jump_buffer=0;
   }
   else if(m->jump_buffer>0)m->jump_buffer=rclamp(m->jump_buffer-dt,0,R(.12));
@@ -2399,7 +2400,7 @@ static int walk_step(MxWorld *w, real dt){
     real dx = t->x - m->x, dy = t->y - m->y, lim = WHH + R(0.875) - R(0.5);
     if(t->alive && rmul(dx, dx) + rmul(dy, dy) < rmul(lim, lim)) kill_target(w, t);
   }
-  return lift_press&&!m->in_jump;
+  return lift_press && m->stomp_latch == WALK_STOMP_HELD;
 }
 
 /* A last-second escape from a genuinely collapsed room is uncommon, not

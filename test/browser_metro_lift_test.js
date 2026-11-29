@@ -114,6 +114,27 @@ check(sim.step({KeyS: true}) < 0 && sim.m.stomp && sim.m.vy >= 720,
   'a released and repressed Stomp still attacks during the jump');
 
 sim = start(0, 29);
+check(sim.step({Space: true}) < 0 && !sim.m.gr && sim.m.vy < 0, 'Jump alone leaves the lift mouth');
+for (let frame = 0; frame < 90 && !sim.m.gr; ++frame) sim.step({Space: true});
+check(sim.liftReady(), 'holding Jump through landing restores the LIFT prompt');
+check(sim.step({Space: true, KeyS: true}) === 0 && sim.m.x === 47 * V && sim.m.y === 38 * V,
+  'a new Stomp after landing boards while the spent Jump stays held');
+check(sim.step({Space: true, KeyS: true}) < 0 && sim.m.vy < 0 && !sim.m.stomp, 'the later ride keeps its ascent');
+
+sim = start(0, 29);
+for (let frame = 0; frame < 12; ++frame) sim.step({Space: true});
+// Release the first jump and tap Jump again just before touching down.
+for (let frame = 0; frame < 90 && (sim.m.vy <= 0 || sim.m.y < 54.5 * V); ++frame) sim.step();
+sim.step({Space: true});
+for (let frame = 0; frame < 8 && !sim.m.gr; ++frame) sim.step();
+check(sim.liftReady() && !sim.m.jumpLatched && sim.m.jumpBuffer > 0,
+  'a released Jump tap remains buffered at the lift on landing');
+check(sim.step({KeyS: true}) < 0 && sim.m.x === 29 * V && sim.m.vy < 0 && !sim.m.stomp,
+  'the accepted buffered jump wins a fresh Stomp at the lift');
+check(sim.step({KeyS: true}) < 0 && sim.m.vy < 0 && !sim.m.stomp,
+  'holding Stomp preserves the buffered jump ascent');
+
+sim = start(0, 29);
 check(sim.step({TS: true}) === 0, 'touch Stomp boards before cooldown test');
 Object.assign(sim.m, {x: 53 * V, y: 57.5 * V, vx: 0, vy: 0, gr: true});
 let repeatedRide = false;

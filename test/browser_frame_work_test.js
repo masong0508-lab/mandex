@@ -294,10 +294,12 @@ function cloudTest() {
       if (s.allOut) for (const c of clouds) c.y = s.y - 500;
       drawn.length = 0;
       ctx.globalAlpha = .41;
+      ctx.fillStyle = '#284161';
       paintBackground();
       const wanted = s.allOut ? [] : s.camera ? ['left-edge','center','right-edge'] : clouds.map(c=>c.id);
       assert.deepEqual(drawn, wanted, 'cloud painter selection and order with camera ' + s.camera);
       if (s.allOut) assert.equal(ctx.globalAlpha, cel ? .41 : 1, 'keep post-painter opacity before compositing the skyline');
+      if (s.allOut && !cel) assert.equal(ctx.fillStyle, '#fff', 'all-culled Classic clouds leave the skyline painter white');
       rows.push(drawn.length);
     }
     drawCloud = savedCloudPainter;

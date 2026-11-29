@@ -1817,12 +1817,12 @@ function walkPunch(){const m=man,cx=m.x+m.face*17,cy=m.y-3,run=m.vx*m.face>100,b
 function walkSlam(){const m=man,cx=m.x,cy=m.y+WHH+4,beforeCases=cases.length;let d=0;for(const[hw,dm]of[[14,34],[26,18]])d+=walkHit(cx,cy+4,hw,10,dm);
   m.stomp=false;shake=Math.max(shake,9);ring(cx,cy,70,'#fff');ring(cx,cy,45,'#ffd23f');dust(cx,cy,10,14);SFX.boom&&SFX.crunch(1);wobKick(Math.floor(cx/V),Math.floor(cy/V),6,0,.9);if(cases.length===beforeCases)popText(cx,cy-34,'BELLY SLAM!','#ff8a3a',24);return d}
 function walkStep(dt){const m=man;
-  // Keep a competing lift press from cutting the winning Jump's ascent.
+  // Capture the grounded lift press before movement changes mouth readiness.
   const UP=KEYS.KeyW||KEYS.ArrowUp||KEYS.Space||KEYS.TJ,DN=KEYS.KeyS||KEYS.ArrowDown||KEYS.TS;
   const liftPress=DN&&m.stompLatch==='released'&&walkLiftReady(m);
   if(m.stompLatch!==undefined){
     if(!DN)m.stompLatch='released';
-    else if(m.stompLatch==='released')m.stompLatch=liftPress&&UP?'consumed':'held';
+    else if(m.stompLatch==='released')m.stompLatch='held';
   }
   m.landFx=Math.max(0,(m.landFx||0)-dt);
   m.wt-=dt;if(m.wt<=0){popText(m.x,m.y-40,'TIME!','#ff6b6b',26);walkQuit();return}
@@ -1846,6 +1846,8 @@ function walkStep(dt){const m=man;
   m.jumpLatched=!!UP;
   if(m.gr)m.ledgeGrace=.1;
   if(m.jumpBuffer>0&&(m.gr||m.ledgeGrace>0)&&!m.stomp){
+    // An accepted jump owns the competing press through release.
+    if(liftPress)m.stompLatch='consumed';
     m.vy=-345;m.gr=false;m.ledgeGrace=0;m.jumpHold=.16;m.jumpBuffer=0;
     SFX.pop();dust(m.x,m.y+WHH,4,8);
   }
@@ -1886,7 +1888,7 @@ function walkStep(dt){const m=man;
   if(m.gr&&!(m.padCd>0)){const by=Math.floor((m.y+WHH+2)/V);for(const o of[-4,0,4]){const bx=Math.floor((m.x+o)/V);if(inb(bx,by)&&grid[idx(bx,by)]===RUBBER){m.vy=stompLanding?-540:-470;m.gr=false;m.stomp=false;m.padCd=.3;m.ledgeGrace=0;m.jumpHold=0;m.jumpBuffer=0;SFX.boing();popText(m.x,m.y-34,stompLanding?'BOOST!':'BOING!','#ff7eb0',26);ring(m.x,m.y+WHH,40,'#ff9ec8');dust(m.x,m.y+WHH,5,8);break}}}
   if(m.gr&&Math.abs(m.vx)>60&&((time*9)|0)%2===0&&rnd()<.25)dust(m.x,m.y+WHH,1,6);
   for(const t of targets)if(t.alive){const dx=t.x-m.x,dy=t.y-m.y,r=WHH+t.r-4;if(Math.abs(dx)<r&&Math.abs(dy)<r&&dx*dx+dy*dy<r*r)killTarget(t)}   // bump into a landlord and he is done for
-  return liftPress&&!UP;
+  return liftPress&&m.stompLatch==='held';
 }
 /* Match the console sprite turnaround: side -> rear -> opposite side.
  * No new canvas allocations or second character pass; the full 3D body,

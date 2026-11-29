@@ -144,6 +144,29 @@ static void deliberate_boarding(void) {
   CHECK(tick(0, 0, 1) == -1 && w.man.mode != MAN_WALK, "an expired walker cannot board");
 }
 
+static void landing_inputs(void) {
+  start_walk(0, 29);
+  CHECK(tick(0, 1, 0) == -1 && !w.man.gr && w.man.vy < 0, "Jump alone leaves the lift mouth");
+  for (int frame = 0; frame < 90 && !w.man.gr; ++frame) tick(0, 1, 0);
+  CHECK(mx_walk_lift_ready(&w), "holding Jump through landing restores the LIFT prompt");
+  CHECK(tick(0, 1, 1) == 0 && w.man.x == RI(47) && w.man.y == RI(38),
+        "a new Slam after landing boards while the spent Jump stays held");
+  CHECK(tick(0, 1, 1) == -1 && w.man.vy < 0 && !w.man.stomp, "the later ride keeps its ascent");
+
+  start_walk(0, 29);
+  for (int frame = 0; frame < 12; ++frame) tick(0, 1, 0);
+  /* Release the first jump and tap Jump again just before touching down. */
+  for (int frame = 0; frame < 90 && (w.man.vy <= 0 || w.man.y < R(54.5)); ++frame) tick(0, 0, 0);
+  tick(0, 1, 0);
+  for (int frame = 0; frame < 8 && !w.man.gr; ++frame) tick(0, 0, 0);
+  CHECK(mx_walk_lift_ready(&w) && !w.man.in_jump && w.man.jump_buffer > 0,
+        "a released Jump tap remains buffered at the lift on landing");
+  CHECK(tick(0, 0, 1) == -1 && w.man.x == RI(29) && w.man.vy < 0 && !w.man.stomp,
+        "the accepted buffered jump wins a fresh Slam at the lift");
+  CHECK(tick(0, 0, 1) == -1 && w.man.vy < 0 && !w.man.stomp,
+        "holding Slam preserves the buffered jump ascent");
+}
+
 static void blocked_exit(void) {
   start_walk(0, 29);
   /* Saturate all five placement probes for the first exit. */
@@ -191,6 +214,7 @@ int main(void) {
   lift_readiness();
   for (int sector = 0; sector < 7; ++sector) doorway(sector);
   deliberate_boarding();
+  landing_inputs();
   blocked_exit();
   automatic_routes();
   if (failures) {
