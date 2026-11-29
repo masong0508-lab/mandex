@@ -13,7 +13,7 @@ static void fill(MxStats *s){
   mx_meta_init(s);
   s->kills = 101; s->cells = 2222; s->booms = 33; s->maxChain = 6; s->shots = 144; s->flops = 5; s->wins = 17; s->oneShots = 2; s->bestScore = 61234; s->inflated = 8; s->pops = 3;
   for(int i = 0; i < 4; i++) s->pw[i] = 10 + i;
-  for(int i = 0; i < MX_NUM_LEVELS; i++){ s->stars[i] = (uint8_t)(i % 4); s->best[i] = (uint32_t)(i * 1000 + 7); }
+  for(int i = 0; i < MX_TOTAL_LEVELS; i++){ s->stars[i] = (uint8_t)(i % 4); s->best[i] = (uint32_t)(i * 1000 + 7); }
   s->ach = 0x1A5A5A5u & ((1u << MX_NUM_ACH) - 1u);
   s->unlock_all = 1; s->lv_booms = 7; s->lv_shots = 8; s->seen_st_inflated = 9; s->seen_st_pops = 10; for(int i = 0; i < 4; i++) s->seen_pw[i] = 11 + i;
 }
@@ -21,7 +21,7 @@ static int same_saved(const MxStats *a, const MxStats *b){
   if(a->kills != b->kills || a->cells != b->cells || a->booms != b->booms || a->maxChain != b->maxChain || a->shots != b->shots || a->flops != b->flops) return 0;
   if(a->wins != b->wins || a->oneShots != b->oneShots || a->bestScore != b->bestScore || a->inflated != b->inflated || a->pops != b->pops || a->ach != b->ach) return 0;
   for(int i = 0; i < 4; i++) if(a->pw[i] != b->pw[i]) return 0;
-  for(int i = 0; i < MX_NUM_LEVELS; i++) if(a->stars[i] != b->stars[i] || a->best[i] != b->best[i]) return 0;
+  for(int i = 0; i < MX_TOTAL_LEVELS; i++) if(a->stars[i] != b->stars[i] || a->best[i] != b->best[i]) return 0;
   return 1;
 }
 static void w32(uint8_t *p, uint32_t v){ p[0] = (uint8_t)v; p[1] = (uint8_t)(v >> 8); p[2] = (uint8_t)(v >> 16); p[3] = (uint8_t)(v >> 24); }
@@ -45,14 +45,14 @@ int main(void){
   fill(&S);
   CHECK(mx_meta_pack(&S, 5, buf, MX_SAVE_MAX - 1) == 0, "pack into a too-small buffer returns 0");
   int n = mx_meta_pack(&S, 5, buf, (int)sizeof buf);
-  CHECK(n == MX_SAVE_MAX && n == 78 + 5 * MX_NUM_LEVELS, "the levels pack to 76 + 5 per level bytes (version 3: two options bytes)");
+  CHECK(n == MX_SAVE_MAX && n == 78 + 5 * MX_TOTAL_LEVELS, "the levels pack to 76 + 5 per level bytes (version 3: two options bytes)");
 
   /* the documented layout, byte by byte */
-  CHECK(memcmp(buf, "MXS1", 4) == 0 && buf[4] == 4 && (buf[5]+256*buf[6]) == MX_NUM_LEVELS, "header: magic, version 3, level count");
+  CHECK(memcmp(buf, "MXS1", 4) == 0 && buf[4] == 4 && (buf[5]+256*buf[6]) == MX_TOTAL_LEVELS, "header: magic, version 3, level count");
   CHECK(buf[7] == (101 & 255) && buf[8] == 0 && buf[9] == 0 && buf[10] == 0, "first counter (kills) is little-endian at offset 6");
   CHECK(buf[7 + 4 * 8] == (61234 & 255) && buf[8 + 4 * 8] == ((61234 >> 8) & 255) && buf[9 + 4 * 8] == 0, "bestScore is the 9th counter");
   CHECK(buf[51] == 10 && buf[67] == S.stars[0] && buf[67 + 3] == S.stars[3], "pw[] at 50, stars[] at 66");
-  CHECK(buf[67 + MX_NUM_LEVELS + 4] == 5, "outfit index byte follows stars and ach");
+  CHECK(buf[67 + MX_TOTAL_LEVELS + 4] == 5, "outfit index byte follows stars and ach");
   CHECK(buf[n - 6] == (0 | (MX_TOOL_NONE << 1)), "options byte (default: collapse off, air valve) sits just before the CRC");
   { uint32_t crc = mx_crc32(buf, n - 4); CHECK(buf[n - 4] == (uint8_t)crc && buf[n - 1] == (uint8_t)(crc >> 24), "CRC is the last four bytes, little-endian"); }
 
@@ -93,7 +93,7 @@ int main(void){
   }
 
   /* values that pass the CRC but make no sense are clamped, not trusted */
-  { uint8_t b2[MX_SAVE_MAX]; memcpy(b2, buf, n); b2[67 + MX_NUM_LEVELS + 4] = 200; b2[67] = 9; w32(b2 + 67 + MX_NUM_LEVELS, 0xFFFFFFFFu); w32(b2 + 7, 0xFFFFFFF0u); reseal(b2, n);
+  { uint8_t b2[MX_SAVE_MAX]; memcpy(b2, buf, n); b2[67 + MX_TOTAL_LEVELS + 4] = 200; b2[67] = 9; w32(b2 + 67 + MX_TOTAL_LEVELS, 0xFFFFFFFFu); w32(b2 + 7, 0xFFFFFFF0u); reseal(b2, n);
     mx_meta_init(&T); int ok = mx_meta_unpack(&T, &of, b2, n);
     CHECK(ok && of == 0, "an outfit index this build does not have becomes 0");
     CHECK(T.stars[0] == 3, "stars above 3 clamp to 3");
@@ -106,21 +106,21 @@ int main(void){
   { uint8_t c[MX_SAVE_MAX + 32]; int cn = craft(c, 240); mx_meta_init(&T);
     CHECK(cn == 75+5*240 && mx_meta_unpack(&T, &of, c, cn) == 1, "the independent writer's version 1 blob with current level count is accepted (layout agrees with the documentation)");
     CHECK(T.kills == 1000 && T.pops == 1010 && T.pw[3] == 23 && T.ach == 0x15 && of == 2 && T.stars[0] == 1 && T.stars[1] == 2 && T.stars[2] == 3 && T.best[19] == 519, "...and every field lands where the layout says"); }
-  { uint8_t c[MX_SAVE_MAX + 32]; int cn = craft(c, 5); mx_meta_init(&T); for(int i = 0; i < MX_NUM_LEVELS; i++){ T.stars[i] = 3; T.best[i] = 99; }
+  { uint8_t c[MX_SAVE_MAX + 32]; int cn = craft(c, 5); mx_meta_init(&T); for(int i = 0; i < MX_TOTAL_LEVELS; i++){ T.stars[i] = 3; T.best[i] = 99; }
     CHECK(mx_meta_unpack(&T, &of, c, cn) == 1 && T.stars[4] == 2 && T.best[4] == 504 && T.stars[5] == 0 && T.best[5] == 0 && T.best[19] == 0, "a save from a 5-level build loads: the new levels read as not played"); }
   { uint8_t c[MX_SAVE_MAX]; int cn=craft(c,660); mx_meta_init(&T);
     CHECK(mx_meta_unpack(&T,&of,c,cn)==1&&T.best[659]==1159&&T.best[660]==0&&T.stars[1098]==0,"660-level progress migrates into 1110-level catalog");
     for(int i=1100;i<1110;i++)T.stars[i]=3;
     int stars=0; CHECK(mx_trial_size(1109)==10&&mx_trial_cleared(&T,1109,&stars)==10&&stars==30,"partial last district summary"); }
-  { uint8_t c[MX_SAVE_MAX + 32]; int cn = craft(c, MX_NUM_LEVELS + 5); mx_meta_init(&T);
-    CHECK(cn <= (int)sizeof c && mx_meta_unpack(&T, &of, c, cn) == 1 && T.best[MX_NUM_LEVELS - 1] == 500u + MX_NUM_LEVELS - 1 && of == 2, "a save from a build with five additional levels loads: the extra levels are dropped"); }
+  { uint8_t c[MX_SAVE_MAX + 32]; int cn = craft(c, MX_TOTAL_LEVELS + 5); mx_meta_init(&T);
+    CHECK(cn <= (int)sizeof c && mx_meta_unpack(&T, &of, c, cn) == 1 && T.best[MX_TOTAL_LEVELS - 1] == 500u + MX_TOTAL_LEVELS - 1 && of == 2, "a save from a build with five additional levels loads: the extra levels are dropped"); }
 
   /* best score now lives in the core */
   { MxStats B; mx_meta_init(&B); memset(&W, 0, sizeof W); W.level = 3; W.men = 2; W.score = 500; mx_meta_win(&B, &W);
     CHECK(B.best[3] == 500 && B.best[2] == 0 && B.best[4] == 0, "a win records the score as that level's best");
     W.score = 300; mx_meta_win(&B, &W); CHECK(B.best[3] == 500, "a lower score does not replace it");
     W.score = 900; mx_meta_win(&B, &W); CHECK(B.best[3] == 900 && B.bestScore == 900, "a higher one does");
-    W.level = MX_NUM_LEVELS; W.score = 5; mx_meta_win(&B, &W); CHECK(B.best[3] == 900, "an out-of-range level is ignored, not written"); }
+    W.level = MX_TOTAL_LEVELS; W.score = 5; mx_meta_win(&B, &W); CHECK(B.best[3] == 900, "an out-of-range level is ignored, not written"); }
 
   /* ---- options (port 13): saved in version 2, version 1 blobs still load with the defaults ---- */
   { MxOptions d; mx_options_default(&d); CHECK(d.collapse == 0 && d.tool == MX_TOOL_NONE, "default options: collapse off, no gadget selected"); }
@@ -136,7 +136,7 @@ int main(void){
     { MxOptions bad = { 5, 200 }; uint8_t bb[MX_SAVE_MAX]; MxOptions r2 = { 0, 0 }; int nn = mx_meta_pack_opt(&A, 0, &bad, bb, (int)sizeof bb);
       CHECK(mx_meta_unpack_opt(&B, &of2, &r2, bb, nn) == 1 && r2.collapse == 1 && r2.tool == MX_TOOL_NONE, "an out-of-range tool packs as NONE, any non-zero collapse as on"); }
     { uint8_t bb[MX_SAVE_MAX]; memcpy(bb, b, n1); bb[n1 - 6] = 0xFF; reseal(bb, n1); MxOptions r2 = { 0, 0 };
-      CHECK(mx_meta_unpack_opt(&B, &of2, &r2, bb, n1) == 1 && r2.collapse == 1 && r2.tool == MX_TOOL_NONE, "an options byte with an invalid tool loads as NONE, never trusted"); }
+      CHECK(mx_meta_unpack_opt(&B, &of2, &r2, bb, n1) == 1 && r2.collapse == 1 && r2.tool == 7 && mx_tool_power(r2.tool) == 6, "all three tool bits select Breaker; reserved flag does not alter the ID"); }
     { MxOptions sent = { 1, MX_TOOL_BEANS }; uint8_t bb[MX_SAVE_MAX]; memcpy(bb, b, n1); bb[0] ^= 1; MxStats X; fill(&X);
       CHECK(mx_meta_unpack_opt(&X, &of2, &sent, bb, n1) == 0 && sent.collapse == 1 && sent.tool == MX_TOOL_BEANS, "a failed unpack leaves the options untouched"); }
     CHECK(mx_meta_unpack_opt(&B, &of2, 0, b, n1) == 1, "options pointer may be NULL");

@@ -1,0 +1,78 @@
+{
+  "format": "PCM WAV 16-bit mono",
+  "original": true,
+  "tracks": [
+    {
+      "id": "permit-panic",
+      "title": "Permit Panic",
+      "bytes": 1176044,
+      "sha256": "0154789d0fcfb2d70434e244bdac3692cebd956dd23eb0c617829adbf29cba7a",
+      "durationSeconds": 26.666666666666668,
+      "bpm": 144,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.15537508468580108
+    },
+    {
+      "id": "concrete-shuffle",
+      "title": "Concrete Shuffle",
+      "bytes": 1323044,
+      "sha256": "3aae2656e8f81a1480d81a970d21d7ffe028a4a2e6c91eeeaee35bb97bdb36d5",
+      "durationSeconds": 30,
+      "bpm": 128,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.1507121871234756
+    },
+    {
+      "id": "final-notice-funk",
+      "title": "Final Notice Funk",
+      "bytes": 1058444,
+      "sha256": "5b2c11b7ff0e540ee1e553e00ab022578eb558333f7c249faea5e6eef9b61925",
+      "durationSeconds": 24,
+      "bpm": 160,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.1671456132070503
+    },
+    {
+      "id": "overtime-drive",
+      "title": "Overtime Drive",
+      "bytes": 1245220,
+      "sha256": "e4007e45404fd843a41fe30a58d7d5c6026bce766e482ca8ae7662b84023a6cb",
+      "durationSeconds": 28.235283446712018,
+      "bpm": 136,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.15723884461715257
+    },
+    {
+      "id": "night-shift-shuffle",
+      "title": "Night Shift Shuffle",
+      "bytes": 1459906,
+      "sha256": "edaeb5fa056e32e9082677f6bc1d7fd4d2b2d5b781250cf19bda681c58286c1f",
+      "durationSeconds": 33.10344671201814,
+      "bpm": 116,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.14067527334503838
+    },
+    {
+      "id": "crown-finale",
+      "title": "Crown Finale",
+      "bytes": 1114150,
+      "sha256": "a8af9ec36b2ff843c0cba723a629b8dc532646810505c71187dd1285e9611ab7",
+      "durationSeconds": 25.263174603174605,
+      "bpm": 152,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.158586631604117
+    }
+  ]
+}

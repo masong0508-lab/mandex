@@ -103,6 +103,7 @@ const env={
 };
 const trialHelpers=extract('function drawDistrictDirectory(', 'function goMenu()');
 const perfHelpers=extract('const WEB_PROFILES=', 'function chip(');
+env.uiText=()=>{}; // text bounds are exercised on real Canvas by browser_recovery_text.js
 const methods=new Function('env','with(env){'+perfHelpers+trialHelpers+mobile+
   'return {menu:drawMobileMenu,select:drawMobileSelect,ach:drawMobileAchievements,'+
   'outfit:drawMobileOutfits,options:drawMobileOptions}};')(env);

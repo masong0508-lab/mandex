@@ -1,5 +1,5 @@
 /* Mandex meta layer shared by the DS, 3DS and Dreamcast front-ends: session stats, achievements, outfits.
-   (The HTML game keeps these in localStorage; the consoles have no save, so progress lasts for the session.)
+   The browser keeps these in localStorage. Native ports share the MXS1 save payload.
    Level creator is HTML only. */
 #ifndef MX_META_H
 #define MX_META_H
@@ -8,10 +8,10 @@
 
 typedef struct {
   int kills, cells, booms, maxChain, shots, flops, wins, oneShots, bestScore, inflated, pops, pw[4];
-  uint8_t stars[MX_NUM_LEVELS];     /* best stars per level, 0 = not beaten */
+  uint8_t stars[MX_TOTAL_LEVELS];     /* best stars per level, 0 = not beaten */
   int unlock_all;                   /* cheat, session only: every level open (never saved) */
   uint32_t ach;                     /* bit i = achievement i unlocked */
-  uint32_t best[MX_NUM_LEVELS];     /* best score per level, 0 = not played; updated by mx_meta_win (the front-ends no longer keep their own) */
+  uint32_t best[MX_TOTAL_LEVELS];     /* best score per level, 0 = not played; updated by mx_meta_win (the front-ends no longer keep their own) */
   /* per-level, reset by mx_meta_level_start */
   int lv_booms, lv_shots;
   int seen_st_inflated, seen_st_pops, seen_pw[4];   /* last values read from the world */
@@ -48,7 +48,7 @@ void mx_outfit_shades(int i, uint8_t out[6][3]);
 int mx_outfit_skin(int i, uint8_t out[4][3]);      /* returns 1 when the outfit is furry */
 
 /* ---- options (port 13): kept by each front-end, saved in the blob (version 2).  Default = collapse off / no gadget. The air valve must be armed in the gameplay toolbar. ---- */
-enum { MX_TOOL_NONE, MX_TOOL_VALVE, MX_TOOL_BEANS, MX_TOOL_TOWEL, MX_TOOL_SPLAT, MX_TOOL_TURBO, MX_TOOL_QUAKE, MX_NUM_TOOLS };   /* new tool IDs appended, preserving all save index meanings; fits bits 1-3 */
+enum { MX_TOOL_NONE, MX_TOOL_VALVE, MX_TOOL_BEANS, MX_TOOL_TOWEL, MX_TOOL_SPLAT, MX_TOOL_TURBO, MX_TOOL_QUAKE, MX_TOOL_BREAKER, MX_NUM_TOOLS };   /* new tool IDs appended, preserving all save index meanings; fits bits 1-3 */
 typedef struct { uint8_t collapse, tool, nofight, profile, eco, shake, no_guide, music_off, sfx_off, monitor, art_style; } MxOptions;   /* collapse: collapsible buildings; tool: the start tool (MX_TOOL_*); nofight: 1 = landlords just stand there (default 0: they fight back) */
 void mx_options_default(MxOptions *o);
 int mx_art_unlocked(const MxStats *s);
@@ -61,7 +61,7 @@ static inline void mx_art_color(uint8_t rgb[3]){
   int c[3]={r+light+7-shadow,g+light/2-4-shadow,b+shadow/2-7-light/2};
   for(int k=0;k<3;k++)rgb[k]=(uint8_t)(c[k]<0?0:c[k]>255?255:c[k]);
 }
-const char *mx_tool_name(int tool);                      /* "NONE", "AIR VALVE", "BEANS", "TOWEL", "SPLAT", "TURBO", "QUAKE" */
+const char *mx_tool_name(int tool);                      /* "NONE", "AIR VALVE", "BEANS", "TOWEL", "SPLAT", "TURBO", "QUAKE", "BREAKER" */
 int mx_tool_power(int tool);                             /* the PW_* a start tool pre-arms before every launch, or PW_NONE (none / air valve) */
 
 /* ---- save blob (port 5): identical bytes from the float and fixed builds, no struct memcpy, no malloc ----
@@ -87,17 +87,23 @@ int mx_tool_power(int tool);                             /* the PW_* a start too
 static inline int mx_ch4_available(void){return MX_NUM_LEVELS>=1110;}
 static inline int mx_ch4_unlocked(const MxStats *s){return mx_ch4_available()&&s->stars[MX_CH4_GATE]>0;}
 static inline int mx_level_visible(const MxStats *s,int level){
+  if(mx_is_contract(level))return 1;
   if(level<0||level>=MX_NUM_LEVELS)return 0;
   return !mx_ch4_available()||level<MX_CH4_FIRST||mx_ch4_unlocked(s)||
     (level==MX_CH4_GATE&&s->stars[MX_CH4_PREREQ]>0);
 }
 static inline int mx_campaign_next(const MxStats *s,int level){
+  if(level<0||level>=MX_TOTAL_LEVELS)return -1;
+  if(mx_is_contract(level)){
+    int id=level-MX_CONTRACT_START;
+    return id==15||id==23||(id>=24&&id%4==3)?-1:level+1;
+  }
   if(mx_ch4_available()&&level==MX_CH4_GATE&&mx_ch4_unlocked(s)){
     for(int i=MX_CH4_FIRST;i<MX_CH4_GATE;i++)if(!s->stars[i])return i;
   }
   if(mx_ch4_unlocked(s)&&level==MX_CH4_GATE-1)return MX_CH4_GATE+1; /* qualifier is already cleared */
   for(int i=level+1;i<MX_NUM_LEVELS;i++)if(mx_level_visible(s,i))return i;
-  return MX_NUM_LEVELS;
+  return -1;
 }
 
 /* District summary for the native title selectors; derived, never serialized. */
@@ -115,7 +121,10 @@ static inline int mx_trial_cleared(const MxStats *s,int level,int *stars){
   if(stars)*stars=total;
   return clear;
 }
-#define MX_SAVE_MAX (67 + MX_NUM_LEVELS + 4 + 1 + 4 * MX_NUM_LEVELS + 2 + 4)
+#define MX_SAVE_MAX (67 + MX_TOTAL_LEVELS + 4 + 1 + 4 * MX_TOTAL_LEVELS + 2 + 4)
+#if MX_SAVE_MAX > 8192
+#error "Save payload must fit the 8 KiB Nintendo DS cartridge EEPROM"
+#endif
 uint32_t mx_crc32(const uint8_t *p, int n);
 /* returns the number of bytes written, or 0 if cap is too small */
 int mx_meta_pack(const MxStats *s, int outfit, uint8_t *out, int cap);                                  /* = mx_meta_pack_opt with the default options */

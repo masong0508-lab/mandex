@@ -177,7 +177,9 @@ int main(void){
     }
     if(i>=MX_TRIAL_COUNT)continue; /* private sectors are only reached through the finale */
     mx_load(&W,MX_TRIAL_START+i);
-    int src=mx_stage_source(MX_TRIAL_START+i,0)-MX_TRIAL_START;
+    /* The finale entrance is the first private Metro map in the packed
+       fixture. Its source ID is now beyond the public contract range. */
+    int src=MX_TRIAL_START+i==MX_MOUNTAIN_LEVEL?1050:mx_stage_source(MX_TRIAL_START+i,0)-MX_TRIAL_START;
     const MxTrialLevel *first=&MX_TRIALS[src];
     CHECK(W.level==MX_TRIAL_START+i&&W.men==first->men&&W.ntargets==first->target_n);
     CHECK(digest()==expected[src]); /* no spawn collapse or misplaced supports */
@@ -198,7 +200,7 @@ int main(void){
   CHECK(mx_trial_district_step(0,1)==MX_TRIAL_START);
   CHECK(mx_trial_district_step(MX_TRIAL_START,1)==MX_TRIAL_START+20);
   CHECK(mx_trial_district_step(MX_NUM_LEVELS-1,1)==0);
-  CHECK(MX_NUM_LEVELS==1110&&MX_SAVE_MAX==5628&&MX_JOURNAL_DISK_BYTES==6144);
+  CHECK(MX_NUM_LEVELS==1110&&MX_SAVE_MAX==6108&&MX_JOURNAL_DISK_BYTES==6144);
   S.stars[MX_CH4_PREREQ]=1;S.stars[MX_CH4_GATE]=1;
   CHECK(mx_ch4_unlocked(&S)&&mx_level_unlocked(&S,MX_NUM_LEVELS-1));
   S.stars[59]=2;S.best[59]=12345;S.stars[659]=3;S.best[659]=67890;
@@ -252,7 +254,7 @@ int main(void){
     CHECK(W.level==i&&W.district==d&&W.state==MX_PLAY);
     int src=mx_stage_source(i,d);
     CHECK(src==(d<MX_METRO_STAGES?MX_METRO_START+d:MX_MOUNTAIN_START+d-MX_METRO_STAGES));
-    CHECK(digest()==expected[src-MX_TRIAL_START]);
+    CHECK(digest()==expected[d<MX_METRO_STAGES?1050+d:src-MX_TRIAL_START]);
     for(int n=0;n<W.ntargets;n++)W.targets[n].alive=0;
     if(d==MX_MOUNTAIN_STAGES-1){
       CHECK(mx_summit_needed(&W));

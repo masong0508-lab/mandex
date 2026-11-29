@@ -5,7 +5,7 @@ function checkLandscape(html){
  const pa=html.indexOf('const mobilePage='),pb=html.indexOf('function layoutTick()',pa);
  const p=html.indexOf('function mobilePager('),q=html.indexOf('function mobileTab(',p);
  assert(a>=0&&b>a&&pa>=0&&pb>pa&&p>=0&&q>p);
- const env={W:960,H:540,ctx:{measureText:s=>({width:String(s).length*9}),fillRect(){}},txt(){},selTab:1,trialDistrict:0,trialDirectoryPage:0,TRIAL_START:60,CH1:20,CH2:40,
+ const env={W:960,H:540,ctx:{measureText:s=>({width:String(s).length*9}),fillRect(){}},txt(){},uiText(){},selTab:1,trialDistrict:0,trialDirectoryPage:0,TRIAL_START:60,CH1:20,CH2:40,
   LEVELS:Array.from({length:1110},(_,i)=>({name:'Stage '+i})),TRIAL_DISTRICTS:Array.from({length:53},(_,i)=>'District '+i),
   PD:{stars:{},custom:Array.from({length:25},(_,i)=>({n:'Custom '+i}))},WEB_UI:{page:{select:0}},
   actions:[],tiles:[],buttons:[],goMenu(){},startStory(i){env.actions.push(['story',i])},

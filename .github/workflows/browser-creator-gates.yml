@@ -7,6 +7,10 @@ on:
       - "web/**"
       - "test/browser_*.js"
       - "test/browser_*.py"
+      - "test/contract_music_test.js"
+      - "test/run_recovery_portrait_tests.sh"
+      - "test/run_recovery_presentation_tests.sh"
+      - "tools/render_contract_music.js"
       - ".github/workflows/browser-creator-gates.yml"
   push:
     branches: [main]
@@ -14,6 +18,10 @@ on:
       - "web/**"
       - "test/browser_*.js"
       - "test/browser_*.py"
+      - "test/contract_music_test.js"
+      - "test/run_recovery_portrait_tests.sh"
+      - "test/run_recovery_presentation_tests.sh"
+      - "tools/render_contract_music.js"
       - ".github/workflows/browser-creator-gates.yml"
   workflow_dispatch:
 
@@ -29,6 +37,10 @@ jobs:
       - uses: actions/checkout@v7
       - name: Node version
         run: node --version
+      - name: Generate and verify the optional contract soundtrack
+        run: |
+          node tools/render_contract_music.js
+          node test/contract_music_test.js web/audio
       - name: Canonical MX1 codes, UTF-8 names and malicious import rejection
         run: node test/browser_creator_codec_test.js
       - name: Portrait and landscape navigation, editor, world coordinates
@@ -73,6 +85,8 @@ jobs:
         run: node test/browser_rubble_draw_test.js
       - name: Shattered debris stops contacting during its solver step
         run: node test/browser_dead_rubble_test.js
+      - name: Recovered result clips, particle randomness and distant sleeper parity
+        run: sh test/run_recovery_presentation_tests.sh
 
   canvas:
     runs-on: ubuntu-latest
@@ -92,10 +106,16 @@ jobs:
         run: python3 test/browser_input_smoke.py --out-dir out/browser-canvas/input
       - name: Exercise live gadget selection, pause and stock consumption
         run: python3 test/browser_tool_picker_live.py --out-dir out/browser-canvas/tools
+      - name: Exercise portrait inspection, flight actions and walking confirmation
+        run: sh test/run_recovery_portrait_tests.sh --browser --out-dir out/browser-canvas/portrait
+      - name: Load every recovered contract and use both preflight selectors
+        run: python3 test/browser_contracts_live.py
       - name: Render Golden Cels character poses and verify Classic restoration
         run: python3 test/browser_cel_character_live.py --out-dir out/browser-canvas/character
       - name: Real three-stage circuits, HQ rewards and walking transit
         run: python3 test/browser_relay_circuit_test.py --out-dir out/browser-canvas/relays
+      - name: Recovered presentation, fixed-tick continuity and both art styles
+        run: sh test/run_recovery_presentation_tests.sh --browser --output out/browser-canvas/presentation
       - uses: actions/upload-artifact@v7
         if: always()
         with:

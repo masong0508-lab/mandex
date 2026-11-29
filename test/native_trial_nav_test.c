@@ -56,12 +56,12 @@ int main(void){
         CHECK(mx_trial_next_unfinished(&s,first+count-1)==first);
         for(int k=0;k<count;k++)s.stars[first+k]=1;
     }
-    CHECK(mx_trial_next_unfinished(&s,-1)==-1&&mx_trial_next_unfinished(&s,MX_NUM_LEVELS)==-1&&mx_trial_next_unfinished(&s,0)==-1);
+    CHECK(mx_trial_next_unfinished(&s,-1)==-1&&mx_trial_next_unfinished(&s,MX_TOTAL_LEVELS)==-1&&mx_trial_next_unfinished(&s,0)==-1);
     CHECK(mx_campaign_next(&s,MX_CH4_GATE)==MX_CH4_GATE+1);
     CHECK(mx_campaign_next(&s,MX_CH4_GATE-1)==MX_CH4_GATE+1);
     s.stars[MX_TRIAL_START+2]=0;s.stars[MX_NUM_LEVELS-1]=0;
     CHECK(mx_trial_next_unfinished(&s,MX_NUM_LEVELS-3)==MX_NUM_LEVELS-1);
-    CHECK(mx_trial_next_unfinished(&s,MX_NUM_LEVELS)==MX_TRIAL_START+2);
+    CHECK(mx_trial_next_unfinished(&s,MX_TOTAL_LEVELS)==MX_TRIAL_START+2);
     CHECK(mx_trial_next_unfinished(&s,0)==MX_TRIAL_START+2);
     printf("TRIAL_NAV_PASS cases=%d all_clear=1 wrap=1 read_only=1 secret_chapter=1\n",cases);
     return 0;

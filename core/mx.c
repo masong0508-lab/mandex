@@ -900,6 +900,7 @@ static inline unsigned support_border(int x,int y){
 }
 static MX_HOT void support_pass(MxWorld *w){
   w->need_support = 0;
+  w->retry_cd = 0;
   memset(w->hb, 255, sizeof w->hb);
   unsigned head = 0, tail = 0;
   const unsigned QM = 8191;
@@ -925,19 +926,19 @@ static MX_HOT void support_pass(MxWorld *w){
   for(int i = 0; i < MX_ROWS * MX_COLS; i++){
     if(!w->grid[i] || w->grid[i] == MX_SAND || w->hb[i] != 255 || w->vis[i]) continue;
     MxChunk *ch = chunk_slot(w);
-    if(!ch) w->retry_cd = 20;            /* no free body right now: stay standing, but look again in a third of a second (a slab must not hang in the air for good) */
+    /* All remaining islands need a slot too. Wait for cleanup or the
+       normal timeout instead of flooding components we cannot detach. */
+    if(!ch){ w->need_support = 0; w->retry_cd = 20; return; }
     int sp = 0, n = 0, oversized = 0;
     w->stack[sp++] = (uint16_t)i; w->vis[i] = 1;
     while(sp){
       int a = w->stack[--sp], x = a % MX_COLS, y = a / MX_COLS;
       /* Detach the first contiguous 512 voxels; let the rest fall on
          later support passes instead of leaving a giant wall hanging. */
-      if(ch){
-        if(n < MX_CHUNK_CELLS){
-          MxCell *c = &ch->cells[n++];
-          c->lx = RI(x); c->ly = RI(y); c->m = w->grid[a]; c->h = w->hp[a]; c->dead = 0;
-        } else oversized = 1;
-      }
+      if(n < MX_CHUNK_CELLS){
+        MxCell *c = &ch->cells[n++];
+        c->lx = RI(x); c->ly = RI(y); c->m = w->grid[a]; c->h = w->hp[a]; c->dead = 0;
+      } else oversized = 1;
       const unsigned blocked=support_border(x,y)|w->brk[a];
       for(int d = 0; d < 4; d++){
         if(blocked&(1u<<d))continue;
@@ -945,7 +946,6 @@ static MX_HOT void support_pass(MxWorld *w){
         if(w->grid[j] && w->grid[j]!=MX_SAND && w->hb[j]==255 && !w->vis[j]){w->vis[j]=1;w->stack[sp++]=(uint16_t)j;}
       }
     }
-    if(!ch) continue;                   /* no slot: retry when a sleeper settles */
     if(oversized) w->need_support = 1;  /* unsupported remainder falls next pass */
     /* The existing visited byte already marks the whole disconnected
        region as 1. Temporarily mark the selected <=512 cells as 2 so the
@@ -1253,6 +1253,26 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
   }
 }
 
+/* The last contact pass can translate the centre after computing world
+   coordinates. All live cells share that shift, including sleeping bodies. */
+static void sync_chunk_poses(MxWorld *w){
+  for(int c=0; c<MX_MAX_CHUNKS; c++){
+    MxChunk *ch = &w->chunks[c];
+    if(!ch->active) continue;
+    int k=0;
+    while(k<ch->count && ch->cells[k].dead) k++;
+    if(k==ch->count) continue;
+    const MxCell *first = &ch->cells[k];
+    real dx = ch->x + rmul(ch->cs,first->lx) - rmul(ch->sn,first->ly) - first->wx;
+    real dy = ch->y + rmul(ch->sn,first->lx) + rmul(ch->cs,first->ly) - first->wy;
+    if(!dx && !dy) continue;
+    for(; k<ch->count; k++){
+      MxCell *a = &ch->cells[k];
+      if(!a->dead){ a->wx += dx; a->wy += dy; }
+    }
+  }
+}
+
 static const int8_t OFFS[9][2] = {{0,0},{0,-1},{-1,0},{1,0},{0,-2},{-1,-1},{1,-1},{-2,0},{2,0}};
 static void settle(MxWorld *w, MxChunk *ch, int keep_upright){
   real ang = keep_upright ? 0 : ch->ang, half = R(1.5708);
@@ -1504,6 +1524,7 @@ static void bounce_rubber(MxWorld *w){
 static MX_HOT void man_plow(MxWorld *w){
   bounce_rubber(w);
   MxMan *m = &w->man;
+  const real cost_per_hp = m->pwr == PW_BREAKER ? rmul(KCOST, R(0.65)) : KCOST;
   real mass = rmul(m->dive ? R(2.6) : RI(1), RI(1) + rmul(m->inf, R(1.5)));
   real s2 = rmul(m->vx, m->vx) + rmul(m->vy, m->vy);
   real E = rmul(R(0.5), rmul(mass, s2)), E0 = E;
@@ -1526,13 +1547,13 @@ static MX_HOT void man_plow(MxWorld *w){
   for(int k = 0; k < n; k++){
     int i = IDX(list[k].x, list[k].y);
     if(!w->grid[i]) continue;
-    real cost = rmul(w->hp[i], KCOST);
+    real cost = rmul(w->hp[i], cost_per_hp);
     if(E >= cost){
       E -= cost;
       real h = kill(w, list[k].x, list[k].y, m->vx, m->vy);
       for(int d = 0; d < 4; d++) damage_cell(w, list[k].x + DX[d], list[k].y + DY[d], rmul(h, R(0.18)));
     } else {
-      w->hp[i] -= rdiv(E, KCOST); E = 0; break;
+      w->hp[i] -= rdiv(E, cost_per_hp); E = 0; break;
     }
   }
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
@@ -1553,12 +1574,12 @@ static MX_HOT void man_plow(MxWorld *w){
       if(rabs(ddx)>=MAN_R+RC||rabs(ddy)>=MAN_R+RC)continue;
       if(rmul(ddx, ddx) + rmul(ddy, ddy) >= lim) continue;
       touched = 1; hit = 1; ax += a->wx; ay += a->wy; cnt++;
-      real cost = rmul(a->h, KCOST);
+      real cost = rmul(a->h, cost_per_hp);
       if(E >= cost){ E -= cost;
         if(a->m==MX_TNT)destroy_moving_tnt(w,a);
         else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,rmul(m->vx,R(0.25)),rmul(m->vy,R(0.25)));}
       }
-      else { a->h -= rdiv(E, KCOST); E = 0; }
+      else { a->h -= rdiv(E, cost_per_hp); E = 0; }
     }
     if(hit && ch->hitCd <= 0){
       ch->hitCd = R(0.12);
@@ -2555,6 +2576,30 @@ static void pad(MxWorld *w, int x, int y, int ww){
 }
 
 #include "trial_levels.h"
+#include "contract_levels.h"
+const char *mx_contract_brief(int level){return mx_is_contract(level)?MX_CONTRACTS[level-MX_CONTRACT_START].brief:"";}
+int mx_contract_power(int level){return mx_is_contract(level)?MX_CONTRACTS[level-MX_CONTRACT_START].power:0;}
+/* Only the selected contract touches the world. Tube coordinates are unsigned
+   little-endian quarter-cells; all other arguments are whole cells. */
+static real contract_quarter(const uint8_t *p){return RI(p[0]+256*p[1])/4;}
+static void build_contract(MxWorld *w,int id){
+  static const uint8_t kinds[]={LK_NONE,LK_WALKER,LK_THROWER,LK_BAT,LK_SHIELD,LK_SPRINTER,LK_BOSS,LK_HEALER};
+  const MxContract *c=&MX_CONTRACTS[id];
+  const uint8_t *p=MX_CONTRACT_OPS+c->start,*end=MX_CONTRACT_OPS+c->end;
+  while(p<end){
+    switch(*p++){
+      case 1: house_ex(w,p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7],p[8],p[9],p[10],p[11]);p+=12;break;
+      case 2: rect_fill(w,p[0],p[1],p[2],p[3],p[4]);p+=5;break;
+      case 3: tnt(w,p[0],p[1]);p+=2;break;
+      case 4: tgtr(w,p[0],p[1],kinds[p[2]],p[3]);p+=4;break;
+      case 5: pad(w,p[0],p[1],p[2]);p+=3;break;
+      case 6: tube(w,contract_quarter(p),contract_quarter(p+2),contract_quarter(p+4),contract_quarter(p+6));p+=8;break;
+      case 7: mound(w,p[0],p[1],p[2]);p+=3;break;
+      default:return;
+    }
+  }
+  w->walk=c->walk;
+}
 static const char *NAMES[MX_TRIAL_START] = {
   "Suburban Eviction", "Duplex Dilemma", "Tower Block Tussle", "Castle Foreclosure", "Corporate Takeover",
   "Bouncy Castle", "Sandcastle Shakedown",
@@ -2568,10 +2613,11 @@ static const char *NAMES[MX_TRIAL_START] = {
   "Tail Spin", "Lunar Lease", "Pelt Place", "The Long Howl", "Scratch Post Towers", "Fur Ball Plaza", "Silver Bullet Row", "Midnight Eviction", "Pack Leader Penthouse", "Alpha Landlord"};
 static const int MEN[MX_TRIAL_START] = {5, 5, 6, 6, 7, 6, 7,  5, 7, 6, 6, 7, 6, 8, 8, 8, 7, 7, 6, 10,  6, 6, 4, 6, 6, 6, 6,  6, 6, 8, 8, 6, 7, 8, 6, 8,  6, 4, 7,  10,  5, 5, 5, 5, 5,  6, 6, 6, 6, 6,  7, 7, 7, 7, 7,  9, 9, 9, 9, 9};
 const char *mx_level_name(int l){
+  if(mx_is_contract(l))return MX_CONTRACTS[l-MX_CONTRACT_START].name;
   if(l<0 || l>=MX_NUM_LEVELS)return "Unknown Level";
   return l<MX_TRIAL_START?NAMES[l]:MX_TRIALS[l-MX_TRIAL_START].name;
 }
-static int level_men(int l){return l<MX_TRIAL_START?MEN[l]:MX_TRIALS[l-MX_TRIAL_START].men;}
+static int level_men(int l){if(mx_is_contract(l))return MX_CONTRACTS[l-MX_CONTRACT_START].men;return l<MX_TRIAL_START?MEN[l]:MX_TRIALS[mx_trial_source_index(l)].men;}
 /* Compact ROM-only guidance; each hint fits a 256-pixel DS banner. */
 const char *mx_level_tactic(int l){
   static const char *const early[MX_CH3_START]={
@@ -2624,6 +2670,7 @@ const char *mx_level_tactic(int l){
     "NIGHT ALLEY: SHATTER THE SIGNAL", "NIGHT ALLEY: BANK OFF THE RUBBER",
     "NIGHT ALLEY: DUMP THE SANDBAGS", "NIGHT ALLEY: CRACK THE GLASS ROOF"
   };
+  if(mx_is_contract(l))return MX_CONTRACTS[l-MX_CONTRACT_START].tip;
   if(l<0 || l>=MX_NUM_LEVELS)return "EVICT EVERY LANDLORD";
   if(l>=MX_TRIAL_START)return MX_TRIALS[l-MX_TRIAL_START].tip;
   if(l<MX_CH3_START)return early[l];
@@ -2758,7 +2805,8 @@ static void build_trial(MxWorld *w,int index){
   w->walk=t->walk;
 }
 static void build(MxWorld *w, int l){
-  if(l>=MX_TRIAL_START){build_trial(w,mx_stage_source(l,w->district)-MX_TRIAL_START);return;}
+  if(mx_is_contract(l)){build_contract(w,l-MX_CONTRACT_START);return;}
+  if(l>=MX_TRIAL_START){build_trial(w,mx_trial_source_index(mx_stage_source(l,w->district)));return;}
   if(l >= MX_CH3_START){ build_ch3(w, l - MX_CH3_START); return; }
   const int W_ = MX_WOOD, B = MX_BRICK, S = MX_STONE, ST = MX_STEEL, RU = MX_RUBBER;
   switch(l){
@@ -3028,7 +3076,7 @@ static void load_level(MxWorld *w, int level, int district){
   w->dz_lo = MX_ROWS * MX_COLS; w->dz_hi = -1;
   w->bh_lo = 0; w->bh_hi = MX_ROWS + 3;               /* bhead starts zeroed, not -1: the first step clears all of it */
   w->valve_ok = keep_valve; w->collapse = keep_collapse;
-  level = level < 0 ? 0 : level % MX_NUM_LEVELS;
+  if(level < 0 || level >= MX_TOTAL_LEVELS) level = 0;
   w->substeps = first ? SUBSTEPS : keep_sub;
   w->wob_enabled = first ? 1 : keep_wob;
   w->level = level; w->district = district; w->state = MX_PLAY; w->men = level_men(mx_stage_source(level,district)); w->banner = R(2.4);
@@ -3047,7 +3095,8 @@ static void load_level(MxWorld *w, int level, int district){
       }
     }
   }
-  w->pw_left[PW_BEANS] = w->pw_left[PW_TOWEL] = w->pw_left[PW_SPLAT] = w->pw_left[PW_TURBO] = w->pw_left[PW_QUAKE] = 1;
+  w->pw_left[PW_BEANS] = w->pw_left[PW_TOWEL] = w->pw_left[PW_SPLAT] = w->pw_left[PW_TURBO] = w->pw_left[PW_QUAKE] = w->pw_left[PW_BREAKER] = 1;
+  if(mx_contract_power(level))w->pw_left[mx_contract_power(level)]=2;
   w->sand_on = 1;
   /* anything that wouldn't hold at spawn is welded in place, so levels never collapse on load */
   support_pass(w);
@@ -3072,9 +3121,9 @@ static void hq_next_district(MxWorld *w){
   ev(w, EV_DISTRICT, 0, 0, d, RI(mx_stage_bonus(level)), 0);
 }
 
-const char *mx_stage_name(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return w->level==MX_MOUNTAIN_LEVEL?MX_TRIALS[l-MX_TRIAL_START].name:mx_level_name(w->level);}
+const char *mx_stage_name(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return w->level==MX_MOUNTAIN_LEVEL?MX_TRIALS[mx_trial_source_index(l)].name:mx_level_name(w->level);}
 int mx_metro_tower_height(const MxWorld *w){return w->level==MX_MOUNTAIN_LEVEL&&w->district>=0&&w->district<MX_METRO_STAGES?MX_METRO_TOWER_FEET[w->district][2]:0;}
-const char *mx_stage_tactic(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return l>=MX_METRO_START&&l<MX_METRO_START+MX_METRO_STAGES?MX_TRIALS[l-MX_TRIAL_START].tip:mx_level_tactic(l);}
+const char *mx_stage_tactic(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return l>=MX_METRO_START&&l<MX_METRO_START+MX_METRO_STAGES?MX_TRIALS[mx_trial_source_index(l)].tip:mx_level_tactic(l);}
 void mx_set_wobble_budget(MxWorld *w, int cells){ w->wob_budget = cells < 0 ? 0 : cells; if(!cells) w->wob_shift = 0; }
 void mx_set_substeps(MxWorld *w, int n){ w->substeps = n < 2 ? 2 : n > 4 ? 4 : n; }
 void mx_shot_point(const MxSlingShot *shot, real t, real *ox, real *oy){
@@ -3237,9 +3286,17 @@ void mx_update(MxWorld *w, real dt){
 #endif
     step_chunks(w, sdt);
   }
+  sync_chunk_poses(w);
   update_moving_tnt(w);
   process_expl(w); /* collisions can light TNT AFTER the initial explosion pass */
   clean_chunks(w, dt);
+  if(w->retry_cd > 0){
+    for(int c=0; c<MX_MAX_CHUNKS; c++) if(!w->chunks[c].active){
+      w->retry_cd = 0;
+      w->need_support = 1; /* reuse the next budgeted support pass */
+      break;
+    }
+  }
   MX_PH_MARK(3);
   if(w->wob_on){
     MX_WOB_MARK(0);

@@ -5,12 +5,15 @@ function animationRegression(html,assert,section){
  const near=(a,b,msg)=>assert(Math.abs(a-b)<1e-7,msg+': '+a+' vs '+b);
  if(!section||section==='dive'){
   const boot=new Function(`
-    let man={mode:'fly',vx:-400,vy:-120,ang:-.35,spin:0,face:-1,dive:false,inf:.6,bel:.1};
+    let man={mode:'fly',vx:-400,vy:-120,ang:-.35,spin:0,face:-1,dive:false,inf:.6,bel:.1,infVisual:.7};
     let time=0,shake=0,INF=0,JIG=null,painted=0;
     const SFX={pop(){}},ring=()=>{},bgrow=x=>x,stom=m=>m.inf+m.bel;
     const jigSquash=()=>{},jigOpts=()=>null,ragOpts=()=>{};
     const ctx={save(){},restore(){},translate(){},rotate(){},scale(){}};
     const drawBall=()=>{painted=INF},drawSide=()=>{};
+    const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+    ${cut('const INFLATE_VISUAL_MAX=', 'function updateToolActing(')}
+    ${cut('function divePaintScale(', 'function ragHit(')}
     ${cut('function flightFaceFor(','function tubeStep(')}
     ${cut('function dive(){','function solidAt(')}
     ${cut('function renderMan(){','const LORD_NEW=true;')}
@@ -49,14 +52,14 @@ function animationRegression(html,assert,section){
   m.recoilSX=1200;boot.clock(10.05);near(boot.point(m,true).x,128,'old district recoil cannot leak into new sling');
  }
  if(!section||section==='rag'){
-  const start=html.indexOf('function ragXf(');
-  const api=new Function(html.slice(start,html.indexOf('function ragHit(',start))+'return {xf:ragXf,w:rW,l:rL};')();
+  const start=html.indexOf('function jigSquashAmount(');
+  const api=new Function(html.slice(start,html.indexOf('function ragHit(',start))+'return {xf:ragXf,w:rW,l:rL,length:ragBoneLength};')();
   for(const face of [-1,1]){
    const m={mode:'fly',face,ang:.42,x:100,y:210};const x=api.xf(m);
    near(x.a,m.ang*face,'rag pose follows mirrored pitch');near(x.sx,.64*face,'rag pose follows mirrored horizontal scale');
    const p=api.w(x,m,-23,17),q=api.l(x,m,...p);near(q[0],-23,'rag inverse X');near(q[1],17,'rag inverse Y');
   }
-  assert(html.includes('Math.abs(X.sx)+Math.abs(X.sy)'),'mirrored rag bone lengths stay positive');
+  near(api.length(api.xf({mode:'fly',face:-1,ang:.42}),3,4),3.2,'mirrored bone length');
  }
  if(!section||section==='landlord'){
   assert(html.includes('function lordAttackPose('),'continuous landlord attack pose exists');

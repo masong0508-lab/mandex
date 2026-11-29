@@ -9,10 +9,10 @@ name: ROMs
 on:
   push:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   pull_request:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   workflow_dispatch:
 
 # Only the newest commit should occupy heavy build/emulator resources.
@@ -40,6 +40,7 @@ jobs:
               "/tmp/$probe"
             done
           done
+          python3 test/archive_save_test.py
           node test/browser_walk_jump_forgiveness_test.js
           node test/browser_creator_codec_test.js
 
@@ -206,19 +207,54 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          cp tools/convert_archive_save.py docs/NATIVE-ARCHIVE-SAVES.md pack/
           cp web/index.html pack/mandex.html
+          node tools/render_contract_music.js pack/audio
+          node test/contract_music_test.js pack/audio
           cd pack && ls -la && ls -la 3ds
           printf 'MANDEX ALL-PORT BUILDS (commit %s, hardware FPS not verified)\n\nPLAYABLE FILES:\n  mandex.nds             Nintendo DS: DraStic / melonDS / DeSmuME / flashcart\n  mandex_nosound.nds     Nintendo DS: same game with sound disabled\n  mandex.cdi             Dreamcast disc image: Flycast / redream\n  3ds/mandex.3dsx        Nintendo 3DS homebrew launcher (not a .3ds cartridge ROM)\n  mandex.html            Browser: open directly as a local standalone web page\n\nDEVELOPER / DIAGNOSTIC FILES:\n  mandex.elf             Dreamcast developer loader\n  3ds/mandex.elf         3DS developer binary\n  stage0_red_crt.nds     Early-boot diagnostic ROM\n  stage1_red.nds         Early-boot diagnostic ROM\n  stage2_green.nds       Early-boot diagnostic ROM\n  stage4_yellow.nds      Early-boot diagnostic ROM\n\nConsole binaries are automated builds, not guaranteed hardware-validated.\n' "${{ github.sha }}" > README.txt
-          files=(mandex.nds mandex_nosound.nds stage0_red_crt.nds stage1_red.nds stage2_green.nds stage4_yellow.nds mandex.cdi mandex.elf 3ds/mandex.3dsx 3ds/mandex.elf mandex.html README.txt)
+          cat >> README.txt <<'TXT'
+
+          RECOVERED CONTRACTS:
+            The existing 1,110 campaign levels remain, with 96 additional contracts.
+            DS / 3DS: press SELECT on the title selector to switch catalogs.
+            Dreamcast: hold B and press D-pad RIGHT on the title selector.
+            Browser: open the Contracts tab in level selection.
+
+          ORIGINAL SOUNDTRACK:
+            Extract the complete ZIP. Keep the audio folder beside mandex.html.
+            Audio options include CONTRACT MUSIC: Original / Synth.
+            The HTML also works by itself using the built-in synthesized fallback.
+
+          SAVE UPGRADE:
+            Existing campaign saves migrate forward without moving earned records.
+            New native saves include the extra contract records; older binaries
+            may not read the expanded save. Keep a copy before returning to an old build.
+            Known native PR 58 or PR 59 saves: back up your DS cartridge save or
+            both 3DS / VMU slots before the first save in the new build.
+            See NATIVE-ARCHIVE-SAVES.md and use convert_archive_save.py with
+            an explicit --source pr58 or --source pr59 to create a separate save.
+            Browser JSON: choose Import PR 58 Save in Contracts for a known
+            PR 58 export. PR 59 browser contract stars migrate automatically.
+          TXT
+          files=(mandex.nds mandex_nosound.nds stage0_red_crt.nds stage1_red.nds stage2_green.nds stage4_yellow.nds mandex.cdi mandex.elf 3ds/mandex.3dsx 3ds/mandex.elf mandex.html audio/*.wav audio/manifest.json convert_archive_save.py NATIVE-ARCHIVE-SAVES.md README.txt)
           for f in "${files[@]}"; do test -s "$f"; done
           sha256sum "${files[@]}" > SHA256SUMS
           sha256sum -c SHA256SUMS
+          sha256sum mandex.html audio/*.wav audio/manifest.json > WEB-SHA256SUMS
+          sha256sum -c WEB-SHA256SUMS
           zip -9 ../mandex-roms.zip "${files[@]}" SHA256SUMS
           unzip -tq ../mandex-roms.zip
       - uses: actions/upload-artifact@v7
         with: { name: mandex-roms, path: mandex-roms.zip, if-no-files-found: error }
       - uses: actions/upload-artifact@v7
-        with: { name: mandex-web, path: pack/mandex.html, if-no-files-found: error }
+        with:
+          name: mandex-web
+          path: |
+            pack/mandex.html
+            pack/audio
+            pack/WEB-SHA256SUMS
+          if-no-files-found: error
 
   n3ds:
     needs: cel-runtime

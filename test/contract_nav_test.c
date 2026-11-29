@@ -1,0 +1,41 @@
+#include "mx_trial_nav.h"
+#include <stdio.h>
+
+#define CHECK(x) do { if(!(x)){fprintf(stderr,"Contract navigation, line %d: %s\n",__LINE__,#x);return 1;} } while(0)
+
+int main(void){
+  MxStats s;
+  mx_meta_init(&s);
+  CHECK(mx_contract_toggle(0)==1110);
+  CHECK(mx_contract_toggle(1205)==0);
+
+  int selected=1110;
+  for(int i=1110;i<1206;i++){
+    CHECK(selected==i);
+    CHECK(mx_level_visible(&s,selected));
+    CHECK(mx_visible_level_step(&s,selected,-1)==(i==1110?1205:i-1));
+    selected=mx_visible_level_step(&s,selected,1);
+  }
+  CHECK(selected==1110);
+
+  for(int g=0;g<20;g++){
+    int first=g==0?1110:g==1?1126:1134+(g-2)*4;
+    int end=g==0?1126:g==1?1134:first+4;
+    CHECK(selected==first);
+    CHECK(mx_trial_next_unfinished(&s,selected)==first);
+    CHECK(mx_campaign_next(&s,end-1)==-1);
+    if(g)CHECK(mx_visible_district_step(&s,selected,-1)==(g==1?1110:g==2?1126:first-4));
+    selected=mx_visible_district_step(&s,selected,1);
+  }
+  CHECK(selected==1110);
+  CHECK(mx_visible_district_step(&s,1110,-1)==1202);
+
+  s.stars[1110]=3;
+  CHECK(mx_trial_next_unfinished(&s,1110)==1111);
+  CHECK(mx_campaign_next(&s,1110)==1111);
+  CHECK(!mx_level_unlocked(&s,1113));
+  s.stars[1112]=1;
+  CHECK(mx_level_unlocked(&s,1113));
+  puts("CONTRACT_NATIVE_NAV_PASS 96 jobs, 20 groups and independent completion routes");
+  return 0;
+}

@@ -4,7 +4,7 @@ const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
 function between(a,b){const i=html.indexOf(a),j=html.indexOf(b,i+a.length);assert(i>=0&&j>i,'missing '+a);return html.slice(i,j)}
 const factory=new Function('portrait','height','remaining',`
   let W=portrait?540:960,H=height,men=remaining,state='play',man={mode:'walk',wt:48.2,x:100,y:200};
-  const KEYS={},TID={},WALK_T=45,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),isPortrait=()=>portrait;
+  const KEYS={},TID={},WEB_UI={},WALK_T=45,clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),isPortrait=()=>portrait;
   const drawn=[],actions=[],labels=[];
   let pops=0;const SFX={pop(){pops++}},goo=()=>{};
   const ctx={fillRect(){},fill(){},stroke(){}};
@@ -26,7 +26,14 @@ for(const [p,h] of [[true,720],[true,960],[true,1240],[false,540]])for(const men
  assert(t.labels.some(b=>b.s==='49s'),'actual seconds including earned bonus shown');
  const left=t.buttons()[0];t.down(left.x+5,left.y+5,1);assert(t.keys.TL);
  t.down(q.x+4,q.y+4,1);assert.strictEqual(t.man.mode,'walk');
- q.fn();assert.strictEqual(t.man.mode,'done');assert.strictEqual(t.pops(),1);
+ q.fn();
+ if(p){
+  assert.strictEqual(t.man.mode,'walk','portrait first tap arms exit');
+  t.paint();const confirm=t.actions.find(b=>b.s==='CONFIRM');
+  assert(confirm,'portrait presents a confirmation');
+  confirm.fn();
+ }
+ assert.strictEqual(t.man.mode,'done');assert.strictEqual(t.pops(),1);
  assert(!t.keys.TL&&Object.keys(t.ids).length===0,'finish clears held virtual inputs');
  q.fn();assert.strictEqual(t.pops(),1,'stale/repeated quit action harmless');
 }

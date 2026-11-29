@@ -13,6 +13,13 @@ run_filtered() (
   sed '/^ok:/d' "$log" || exit $?
   exit "$rc"
 )
+echo "--- Recovered physics, tool, portrait, contracts, presentation and DS shock-ring behavior ---"
+sh run_recovery_physics_tests.sh
+sh run_recovery_tool_tests.sh
+sh run_recovery_portrait_tests.sh
+sh run_recovery_contract_tests.sh
+sh run_recovery_presentation_tests.sh
+sh run_ds_shock_tests.sh
 echo "--- Canonical face, hair and side-profile bake consistency (web and all console atlases) ---"
 python3 character_turnaround_test.py
 echo "--- checked-in 142-frame atlas keeps consistent front/profile/rear hair lighting ---"
@@ -442,7 +449,7 @@ echo "--- DS pause touchscreen: RESUME/RESTART/MENU are working, disjoint, thumb
 PAUSE_TOUCH_TEST=1 run_filtered ./ds_render /tmp/ds_pause_touch 50 0
 echo "--- DS pause safety: START cancels a live stylus pull without firing, music resumes, new grab works ---"
 PAUSE_DRAG_TEST=1 run_filtered ./ds_render /tmp/ds_pause_drag 70 0
-echo "--- DS six-slot touchscreen toolbar: valve opt-in, normal aiming, TURBO/QUAKE selection ---"
+echo "--- DS touchscreen toolbar: valve opt-in, normal aiming, TURBO/QUAKE/BREAKER selection ---"
 TOOLBAR_TEST=1 run_filtered ./ds_render /tmp/dstool 60 0
 echo "--- DS title cheat: L+R+SELECT unlocks every level for the session, in any key order ---"
 CHEAT_TEST=1 run_filtered ./ds_render /tmp/dscheat 400 0

@@ -1,0 +1,189 @@
+"""Navigate all contracts using actual Canvas pointer handlers in both layouts."""
+import json
+import os
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = [
+    json.loads(line)
+    for line in (ROOT / "test/fixtures/contracts_web.ndjson").read_text().splitlines()
+]
+
+
+def button(page, label):
+    return page.evaluate(
+        """label => {
+            layoutTick();
+            const original = btn, originalText = txt, originalUiText = uiText;
+            let point;
+            function locate(x, y) {
+                const r = cv.getBoundingClientRect();
+                point = [r.x + x * r.width / W, r.y + y * r.height / H];
+            }
+            btn = (x, y, w, h, text, fn, options) => {
+                if (text === label) locate(x + w / 2, y + h / 2);
+                original(x, y, w, h, text, fn, options);
+            };
+            txt = (text, x, y, ...args) => {
+                if (text === label) locate(x, y - 4);
+                originalText(text, x, y, ...args);
+            };
+            uiText = (text, x, y, w, h, ...args) => {
+                const result = originalUiText(text, x, y, w, h, ...args);
+                if (text === label) locate(x + w / 2, y + h / 2);
+                return result;
+            };
+            try { draw() } finally {
+                btn = original; txt = originalText; uiText = originalUiText;
+            }
+            return point;
+        }""",
+        label,
+    )
+
+
+def click(page, label):
+    point = button(page, label)
+    assert point is not None, (label, page.evaluate("[state, W, H]"))
+    if page.evaluate("isPortrait()"):
+        page.touchscreen.tap(*point)
+    else:
+        page.mouse.click(*point)
+
+
+def find_page(page, label):
+    while button(page, label) is None:
+        current = page.evaluate("contractPage")
+        if button(page, "PAGE >") is None:
+            raise AssertionError(f"Missing contract card {label!r} on page {current + 1}")
+        click(page, "PAGE >")
+        if page.evaluate("contractPage") <= current:
+            raise AssertionError(f"Missing contract card {label!r} through page {current + 1}")
+
+
+def verify_play(page, index, fixture):
+    actual = page.evaluate(
+        """() => {
+            const kinds = ['', 'walker', 'thrower', 'bat', 'shield', 'sprinter', 'boss', 'healer'];
+            return {
+                level, state, name: CL.name, men, walk: !!CL.walk,
+                targets: targets.map(t => [kinds.indexOf(t.kind), t.range / V, t.hp, t.hpMax, t.armor]),
+                stock: Object.entries(pw.left).every(([key, v]) => v === (key === CL.bonusPower ? 2 : 1))
+            };
+        }"""
+    )
+    assert actual == dict(
+        level=1110 + index,
+        state="play",
+        name=fixture["name"],
+        men=fixture["men"],
+        walk=fixture["walk"],
+        targets=[t[2:] for t in fixture["targets"]],
+        stock=True,
+    ), (fixture["name"], actual)
+
+
+def verify_raw_layouts(page):
+    assert page.evaluate("""() => {
+        const catalog = new Map();
+        function raw(layout) {
+            COLS = layout.cols || 120;
+            grid = new Uint8Array(COLS * ROWS);
+            hp = new Float32Array(grid.length);
+            anch = new Uint8Array(grid.length);
+            targets = []; interiors = []; pads = []; tubes = [];
+            layout.build();
+            let hash = 2166136261;
+            for (const m of grid) hash = Math.imul(hash ^ m, 16777619) >>> 0;
+            return hash;
+        }
+        function check(hash, name) {
+            for (const [id, cells] of catalog.get(hash) || []) {
+                if (grid.length === cells.length && grid.every((m, i) => m === cells[i]))
+                    throw new Error(name + ' duplicates contract ID ' + id);
+            }
+        }
+        for (let i = 0; i < CONTRACTS.length; i++) {
+            const hash = raw(CONTRACTS[i]), id = 1110 + i;
+            check(hash, 'Contract ID ' + id);
+            if (!catalog.has(hash)) catalog.set(hash, []);
+            catalog.get(hash).push([id, grid]);
+        }
+        LEVELS.forEach((layout, i) => check(raw(layout), 'Campaign ID ' + i));
+        TRIAL_META.forEach((_, i) => check(raw(trialLayout(i)), 'Packed Trial index ' + i));
+        return LEVELS.length === 1110 && TRIAL_META.length === 1057;
+    }""")
+
+
+def navigate(page):
+    page.add_init_script("window.requestAnimationFrame=()=>0; localStorage.clear()")
+    page.goto((ROOT / "web/index.html").as_uri())
+    page.evaluate("layoutTick()")
+    page.locator("canvas").first.click()
+    assert page.evaluate("state === 'menu'")
+    click(page, "OPTIONS")
+    click(page, "AUDIO")
+    click(page, "CONTRACT MUSIC")
+    assert page.evaluate("""() => {
+        const o = JSON.parse(localStorage.getItem(SAVE_KEY)).opt;
+        return o.contractMusic === false && !o.musicOff && !o.sfxOff && optVol() === 1;
+    }""")
+    click(page, "CONTRACT MUSIC")
+    assert page.evaluate("OPT().contractMusic === true")
+    click(page, "< MENU")
+    click(page, "PLAY")
+    click(page, "CONTRACTS")
+    groups = [
+        ("Demolition Contracts", 0, 16),
+        ("Overtime Contracts", 16, 24),
+        *((FIXTURES[i]["name"].split(" / ")[0], i, i + 4) for i in range(24, 96, 4)),
+    ]
+    assert page.evaluate("Array.from({length:24}, (_, i) => i).filter(contractUnlocked)") == [0, 1, 2, 16]
+    assert page.evaluate("Array.from({length:72}, (_, i) => i + 24).every(contractUnlocked)")
+    for name, first, end in groups:
+        find_page(page, name)
+        click(page, name)
+        if first == 0:
+            click(page, FIXTURES[3]["name"])
+            assert page.evaluate("state === 'select' && contractReview === -1")
+        for i in range(first, end):
+            fixture = FIXTURES[i]
+            label = fixture["name"].split(" / ")[-1]
+            find_page(page, label)
+            click(page, label)
+            if i < 24:
+                assert page.evaluate("contractReview === " + str(i) + " && !!contractPlan")
+                click(page, "START MISSION")
+            verify_play(page, i, fixture)
+            # Use the production win hook to unlock successive authored jobs.
+            # Leave the last one to the completion routing assertion below.
+            if i != 95:
+                page.evaluate("onWin()")
+                page.keyboard.press("Escape")
+        if end != 96:
+            click(page, "< CONTRACT DISTRICTS")
+    assert page.evaluate("""() => {
+        PD.stars={60:3,1110:2}; PD.best={}; PD.contracts={0:1,71:3,72:3,1:4};
+        pdSave(); pdLoad();
+        if (PD.stars[60]!==3||PD.stars[1110]!==2||PD.stars[1134]!==1||PD.stars[1205]!==3||PD.stars[1135]) return false;
+        if (PD.stars[1111]||PD.contracts) return false;
+        importPr58Progress({stars:{60:1,61:2},best:{61:998}});
+        if (PD.stars[1110]!==2||PD.stars[1111]!==2||PD.best[1111]!==998||PD.stars[60]!==3) return false;
+        score=8791; men=2; state='win'; onWin(); nextAfterWin();
+        return state==='select'&&PD.best[1205]===8791&&PD.stars[1205]===3&&LEVELS.length===1110;
+    }""")
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.getenv("CHROMIUM"))
+    for width, height in [(960, 540), (390, 844)]:
+        page = browser.new_page(viewport={"width": width, "height": height}, has_touch=True)
+        navigate(page)
+        if width == 960:
+            verify_raw_layouts(page)
+        page.close()
+    browser.close()
+
+print("CONTRACT_BROWSER_LIVE_PASS 192 public loads by pointer and touch, preflight and completion")

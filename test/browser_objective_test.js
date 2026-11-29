@@ -46,18 +46,18 @@ assert.strictEqual(edge(80,80,30,240,138,56).dir,0,
   'unusable tiny viewport does not draw edge cue');
 assert(web.includes('drawHUD();drawObjectiveEdge();drawToasts(frameDt)'),
   'draw the cue in screen coordinates above the action but below toasts');
-assert(web.includes('const top=W<700?138:76;'),
-  'reserve portrait combo/mission HUD and desktop top bar');
 assert(web.includes('if(o.phase!==\'last\'||!o.target)return null;'),
   'non-navigation objective phases produce no locator');
 const drawStart=web.indexOf('function drawObjectiveEdge()');
 const drawEnd=web.indexOf('// Shared UX semantics',drawStart);
 assert(drawStart>=0&&drawEnd>drawStart,'actual edge renderer exists');
-const paintCue=new Function('targets','men','state','man','required','CAM','W','H',`
-  const V=8,drawn=[],summitNeeded=()=>required,targetOffset=t=>[t.ox||0,t.oy||0];
+const insets=web.slice(web.indexOf('const portraitHUDTop='),web.indexOf('function camTick('));
+const paintCue=new Function('targets','men','state','man','required','CAM','W','H','combo','tntLiveFuses',`
+  const V=8,drawn=[],isPortrait=()=>W<700,summitNeeded=()=>required,targetOffset=t=>[t.ox||0,t.oy||0];
   const ctx={fillRect(x,y,w,h){drawn.push(['rect',x,y,w,h,this.fillStyle])}};
   const txt=(...v)=>drawn.push(['text',...v]);
   ${impl}
+  ${insets}
   ${web.slice(drawStart,drawEnd)}
   const o=objectiveSnapshot(),p=objectiveLocator(o);
   drawObjectiveEdge();
@@ -75,6 +75,18 @@ for(const args of [[[],1,'play',walk,false],[[],0,'play',{mode:'none',x:-999},tr
 const last=paintCue([{alive:true,x:800,y:300,ox:2,oy:-4}],1,'play',walk,true,{on:false},540,960);
 assert.strictEqual(last.phase,'last');assert.deepStrictEqual(last.point,{x:802,y:296});
 assert(last.drawn.some(x=>x[0]==='text'&&x[1]==='LAST >'),'landlord objective retains priority and wobble offset');
+for(const [mode,inspect,bottom] of [['aim',false,160],['aim',true,112],['fly',false,112],['walk',false,174]]){
+  const o=paintCue([{alive:true,x:270,y:940}],1,'play',{mode,x:100,y:300},false,{on:false,inspect},540,960);
+  const label=o.drawn.find(x=>x[0]==='text');
+  assert(label&&label[1]==='LAST DOWN'&&label[3]===960-bottom-10,'last target stays above '+mode+' controls');
+}
+for(const [combo,fuses,top] of [[0,0,138],[2,0,138],[0,1,138],[2,1,152]]){
+  const o=paintCue([{alive:true,x:270,y:80}],1,'play',walk,false,{on:false},540,960,combo,fuses);
+  const label=o.drawn.find(x=>x[0]==='text');
+  assert(label&&label[1]==='LAST UP'&&label[3]===top+20,'last target stays clear of header alerts');
+}
+const desktopCue=paintCue([{alive:true,x:480,y:530}],1,'play',walk,false,{on:false},960,540);
+assert(desktopCue.drawn.some(x=>x[0]==='text'&&x[1]==='LAST DOWN'&&x[3]===474),'landscape retains its original edge inset');
 const losePeak=paintCue([],0,'lose',{mode:'none',x:-999},true,{on:false},540,960);
 assert.strictEqual(losePeak.missedPeak,true,'missed summit is distinguished from surviving landlords');
 assert.strictEqual(losePeak.drawn.length,0,'no compass on loss screen');
@@ -103,7 +115,7 @@ const walkBegin=web.indexOf('const WALK_BUTTONS=');
 const walkEnd=web.indexOf('function manStep(',walkBegin);
 assert(walkBegin>=0&&walkEnd>walkBegin,'production walking HUD block exists');
 const paintWalkHUD=new Function('W','H','portrait',`
-  const KEYS={},man={mode:'walk',wt:22.5},state='play',WALK_T=45,men=3;
+  const KEYS={},WEB_UI={},man={mode:'walk',wt:22.5},state='play',WALK_T=45,men=3;
   const btn=()=>{};
   const clamp=(v,a,b)=>Math.max(a,Math.min(b,v)),isPortrait=()=>portrait;
   const fills=[],buttons=[],texts=[];

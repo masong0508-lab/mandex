@@ -15,6 +15,7 @@ assert(a>=0&&b>a,'missing production optimized rubble renderer');
 const live=src.slice(a,b);
 const program=`
 const V=8;
+${src.slice(src.indexOf('let sceneAlpha='),src.indexOf('function draw(){',src.indexOf('let sceneAlpha=')))}
 let W=960,H=640,CAM={x:285,y:95,z:1.8},camOn=true,shake=0,shakeOption=1;
 let shakeX=0,shakeY=0;
 const shakeScale=()=>shakeOption;
@@ -118,9 +119,16 @@ for(const [x,y,z] of [[285,95,1.8],[0,-120,1],[1800,65,.55]]){
 shake=16;camOn=false;const full=check('unzoomed play');
 if(full.base!==full.drawn)
   throw Error('full-world rendering must remain untouched');
+// A long body rotating through a viewport edge. Both endpoint cell centres
+// are offscreen, while the interpolated cell is fully visible.
+camOn=true;CAM={x:300,y:100,z:1.8};shake=0;shakeX=shakeY=0;
+const crossing={x:260,y:160,ang:0,rad:108,cells:[{m:1,h:80,lx:0,ly:-100,wx:260,wy:260}]};
+chunks=[crossing];rememberPose(crossing,0);crossing.ang=Math.PI;sceneAlpha=.5;
+ctx.reset();optimized();assert.deepEqual(visible,['1/0/0:360.00:160.00']);
+assert.strictEqual(crossing.cells[0].wx,260);assert.strictEqual(crossing.cells[0].wy,260);
 'web rubble camera culling: '+zoom.base+' reference calls -> '+zoom.drawn+
   ' with zoom / '+shaken.drawn+' during shake; '+cases+' edge/layout/shake cases PASSED';
 `;
-const result=vm.runInNewContext(program,{});
+const result=vm.runInNewContext(program,{assert});
 assert(result.includes('PASSED'),result);
 console.log(result);

@@ -36,7 +36,7 @@ for(const z of [.55,1,1.8])for(const shake of [0,16,64])for(const [w,h] of [[540
     checks+=8;
   }
 }
-const projectile=new Function('cases','ctx',cut('function worldVisualVisible(','// =====================================================================\n//  DRAW')+';return drawCases;');
+const projectile=new Function('cases','ctx',cut('let sceneAlpha=', 'function draw(){')+cut('function worldVisualVisible(','// =====================================================================\n//  DRAW')+';return drawCases;');
 const cases=[{x:10,y:50,rot:.3},{x:114,y:50,rot:.8},{x:114.001,y:50,rot:1.1},{x:-30,y:200,rot:2}];
 const drawn=[],ctx=new Proxy({translate(x,y){drawn.push([x,y])}},{get(t,k){return k in t?t[k]:()=>{}},set(t,k,v){t[k]=v;return true}});
 const paint=projectile(cases,ctx);

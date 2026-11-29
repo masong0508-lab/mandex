@@ -52,7 +52,9 @@ jobs:
           const a=h.indexOf('<script>'),b=h.indexOf('</script>',a);
           if(a<0||b<a)throw Error('main game script not found');
           new Function(h.slice(a+8,b));
-          for(const x of ['function thongFront','function thongBack','function pwTurbo','function pwQuake',"id:'turbo'","id:'quake'","OPT().tool='none'"])
+          for(const x of ['function thongFront','function thongBack','function pwTurbo','function pwQuake',"id:'turbo'","id:'quake'","id:'breaker'"])
             if(!h.includes(x))throw Error('missing tool/body element '+x);
           console.log('PASS: browser script parses and includes new tool/body features');
           JS
+          node test/browser_breaker_test.js
+          node test/browser_tool_picker_test.js
