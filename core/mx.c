@@ -2119,18 +2119,32 @@ static int walk_rescue(MxWorld *w){
     if(walk_place(w,RI(8+8*x),RI(MX_ROWS)-WHH-R(.25)-RI(y*6)))return 1;
   return 0;
 }
+enum { WALK_STOMP_RELEASED, WALK_STOMP_HELD, WALK_STOMP_USED_FOR_LIFT };
+static int metro_lift_stage(const MxWorld *w){
+  return w->level==MX_MOUNTAIN_LEVEL&&w->district>=0&&w->district<MX_METRO_STAGES;
+}
+static int walk_at_tube(const MxMan *m,const MxTube *tube){
+  real dx=m->x-tube->ax,dy=m->y-tube->ay;
+  return rabs(dx)<=MX_TUBE_R&&rabs(dy)<=MX_TUBE_R&&rmul(dx,dx)+rmul(dy,dy)<=rmul(MX_TUBE_R,MX_TUBE_R);
+}
+int mx_walk_lift_ready(const MxWorld *w){
+  const MxMan *m=&w->man;
+  if(!metro_lift_stage(w)||w->state!=MX_PLAY||m->mode!=MAN_WALK||!m->gr||
+     m->wt<=0||m->walk_jam>0||m->tubeCd>0)return 0;
+  for(int i=0;i<w->ntubes;i++)if(walk_at_tube(m,&w->tubes[i]))return 1;
+  return 0;
+}
 /* On-foot tube transfer shares the physical mouths with flight, but
    preserves the walking life and tests the larger body at the exit.
    Blocked exits do not spend time or teleport into a solid wall. */
-static void walk_tube_step(MxWorld *w,real dt){
+static int walk_tube_step(MxWorld *w,real dt){
   MxMan *m=&w->man;
-  if(m->mode!=MAN_WALK||!w->ntubes||m->walk_jam>0)return;
-  if(m->tubeCd>0){m->tubeCd=rclamp(m->tubeCd-dt,0,RI(1));return;}
+  if(m->mode!=MAN_WALK||!w->ntubes||m->walk_jam>0)return 0;
+  if(m->tubeCd>0){m->tubeCd=rclamp(m->tubeCd-dt,0,RI(1));return 0;}
   int blocked_exit=0;
   for(int i=0;i<w->ntubes;i++){
     MxTube *tb=&w->tubes[i];
-    real dx=m->x-tb->ax,dy=m->y-tb->ay;
-    if(rabs(dx)>MX_TUBE_R||rabs(dy)>MX_TUBE_R||rmul(dx,dx)+rmul(dy,dy)>rmul(MX_TUBE_R,MX_TUBE_R))continue;
+    if(!walk_at_tube(m,tb))continue;
     const real sx=m->walk_safe_x,sy=m->walk_safe_y;const int safe=m->walk_safe;
     int ok=0;for(int k=0;k<=4;k++)if(walk_place(w,tb->bx,tb->by-RI(k))){ok=1;break;}
     if(!ok){blocked_exit=1;continue;}
@@ -2138,10 +2152,11 @@ static void walk_tube_step(MxWorld *w,real dt){
     m->vx=rclamp(tb->vx,R(-22),R(22));m->vy=R(-18.75);m->face=m->vx<0?-1:1;
     m->tubeT=0;m->tubeCd=R(.85);tb->pulse=R(.45);
     if(w->shake<R(3))w->shake=R(3);
-    ev(w,EV_TUBE,tb->ax,tb->ay,i,tb->bx,tb->by);return;
+    ev(w,EV_TUBE,tb->ax,tb->ay,i,tb->bx,tb->by);return 1;
   }
   /* Throttle retries only when every reachable exit was blocked. */
   if(blocked_exit)m->tubeCd=R(.20);
+  return 0;
 }
 /* Recovery is exceptional, but a thick tower may require all 800
    probes. Compute each direction only on its first ring; retain the
@@ -2167,6 +2182,7 @@ static void enter_walk(MxWorld *w){
   if(m->face != -1) m->face = 1;
   m->mode = MAN_WALK; m->walked = 1; m->turn_ticks=0; m->vx = m->vy = 0; m->gr = 0; m->wt = RI(MX_WALK_T); m->parry_time_used=0; m->charge_punch=0; m->pT = m->pCd = m->gait = 0; m->stomp = 0; m->ledge_grace=m->jump_hold=m->jump_buffer=0;m->jump_latched=m->walk_safe=0;m->walk_jam=0;
   m->in_ax = 0; m->in_jump = m->in_punch = m->in_stomp = 0;
+  m->stomp_latch = WALK_STOMP_RELEASED;
   m->x=rclamp(m->x,WHW+R(.25),RI(MX_COLS)-WHW-R(.25));m->y=rclamp(m->y,WHH,RI(MX_ROWS)-WHH);
   int ok = !wblocked(w, m->x, m->y);
   for(int u = 1; u <= 110 && !ok; u++) if(m->y-PX(u)>=WHH&&!wblocked(w,m->x,m->y-PX(u))){m->y-=PX(u);ok=1;}
@@ -2253,10 +2269,15 @@ static void walk_slam(MxWorld *w){
   ev(w, EV_SLAM, cx, cy, 0, d, RI(parried));
   wob_kick(w, rfloor(cx), rfloor(cy), 6, 0, R(0.9));
 }
-static void walk_step(MxWorld *w, real dt){
+static int walk_step(MxWorld *w, real dt){
   MxMan *m = &w->man;
+  /* Capture the grounded edge before movement. Only a successful ride
+     consumes it through release, so other presses retain normal Slam. */
+  const int lift_press = m->in_stomp && m->stomp_latch == WALK_STOMP_RELEASED && mx_walk_lift_ready(w);
+  if(!m->in_stomp)m->stomp_latch=WALK_STOMP_RELEASED;
+  else if(m->stomp_latch==WALK_STOMP_RELEASED)m->stomp_latch=WALK_STOMP_HELD;
   m->wt -= dt;
-  if(m->wt <= 0){ walk_end(w); return; }
+  if(m->wt <= 0){ walk_end(w); return 0; }
   if(wblocked(w, m->x, m->y)){                         /* rubble fell on him: pop him out */
     int f = 0;
     for(int u = 2; u <= 80 && !f; u += 2) for(int k = 0; k < 3 && !f; k++){
@@ -2267,7 +2288,7 @@ static void walk_step(MxWorld *w, real dt){
     if(!f){
       m->walk_jam+=dt;
       if(m->walk_jam>=R(.25)&&walk_rescue(w)){ev(w,EV_WALK,m->x,m->y,1,0,0);}
-      else return; /* no input or punch through solid rubble while wedged */
+      else return 0; /* no input or punch through solid rubble while wedged */
     }
   }
   m->walk_jam=0;
@@ -2307,7 +2328,8 @@ static void walk_step(MxWorld *w, real dt){
   /* A held stomp must not reverse a fresh pad launch on the next tick.
      The existing cooldown protects ascent only; a ceiling or expiry gives
      the player stomp control again immediately. */
-  if(m->in_stomp && !m->gr && !m->stomp && !(m->padCd > 0 && m->vy < 0)){
+  if(m->in_stomp && m->stomp_latch!=WALK_STOMP_USED_FOR_LIFT && !(lift_press&&m->in_jump) &&
+     !m->gr && !m->stomp && !(m->padCd > 0 && m->vy < 0)){
     m->stomp=1; m->jump_hold=0; m->ledge_grace=0;m->jump_buffer=0;
     if(m->vy < RI(90)) m->vy=RI(90);
   }
@@ -2376,6 +2398,7 @@ static void walk_step(MxWorld *w, real dt){
     real dx = t->x - m->x, dy = t->y - m->y, lim = WHH + R(0.875) - R(0.5);
     if(t->alive && rmul(dx, dx) + rmul(dy, dy) < rmul(lim, lim)) kill_target(w, t);
   }
+  return lift_press&&!m->in_jump;
 }
 
 /* A last-second escape from a genuinely collapsed room is uncommon, not
@@ -3265,7 +3288,11 @@ void mx_update(MxWorld *w, real dt){
     }
     if(m->t > R(2.6)){ ev(w, EV_POP, m->x, m->y, 0, 0, 0); end_run(w); }
   } else if(m->mode == MAN_WALK){
-    walk_step(w, dt);walk_tube_step(w,dt);
+    const int lift_press=walk_step(w,dt);
+    /* Tick cooldown in the ordinary transfer path even without a press. */
+    if(!metro_lift_stage(w)||m->tubeCd>0||(lift_press&&m->gr)){
+      if(walk_tube_step(w,dt)&&lift_press)m->stomp_latch=WALK_STOMP_USED_FOR_LIFT;
+    }
   } else if(m->mode == MAN_WAIT){
     int nch = busy_count(w);
     w->waitT += dt;

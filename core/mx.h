@@ -212,7 +212,7 @@ typedef struct {
   real gait;            /* cosmetic ground distance, modulo 4 cells; no renderer memory or save data */
   int8_t in_ax; uint8_t in_jump, in_punch, in_stomp;
   real tubeT, tubeCd;  /* just posted out of a tube: gravity is 10 % for tubeT seconds, no second tube for tubeCd seconds */
-  uint8_t dive;
+  uint8_t dive, stomp_latch; /* transient walking input, never serialized */
   /* air valve (an unlockable, tucked into the far lower-left corner, clear of every pull-back): w->valve_ok must be set, then
      mx_valve_seat() puts him on it (vlv=1, seated=1) and he inflates; dragging him off (mx_set_pull) fires from the sling as usual.
      inf 0..1: belly size.  At 1 he bursts and the shot is lost.  rad = collision radius, grows with inf. */
@@ -478,6 +478,7 @@ void mx_drag(MxWorld *w, real dx, real dy);
 int  mx_valve_seat(MxWorld *w);
 /* Walk levels (w->walk): while man.mode == MAN_WALK the front-end calls this every frame: ax = -1/0/1, the rest are held buttons (jump, punch, stomp), then mx_walk_quit() gives up. */
 void mx_walk_input(MxWorld *w, int ax, int jump, int punch, int stomp);
+int mx_walk_lift_ready(const MxWorld *w);      /* contextual Metro lift action at a grounded mouth */
 void mx_walk_quit(MxWorld *w);
 void mx_set_fight(MxWorld *w, int on);          /* landlords fight back (default on) */
 #define MX_BAT_BREAK R(70)                       /* a bat landlord only swats shots slower than this (cells/s) */                /* put him on the valve. 0 if locked or not aiming */

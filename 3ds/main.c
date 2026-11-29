@@ -1909,8 +1909,15 @@ int main(void){
     vb.cy = world.man.mode == MAN_WALK ? fminf(fmaxf(RTOF(world.man.y) - 26.0f, 0.0f), 11.0f) : 0.0f;
     draw_world(&vb);
     if(app == ST_PLAY && world.man.mode == MAN_WALK && world.state == MX_PLAY){
-      for(int i = 0; i < 6; i++){ int on = (held & KEY_TOUCH) && walk_btn_at(t.px, t.py) == i; rect(&bot, WB[i].x, 196, WB[i].w, 40, RGB(255, 255, 255)); rect(&bot, WB[i].x + 1, 197, WB[i].w - 2, 38, on ? RGB(60, 80, 140) : RGB(26, 32, 56)); textc(&bot, WB[i].x + WB[i].w / 2, 212, WB[i].s, 1, RGB(255, 255, 255)); }
-      textc(&bot, 160, 8, "PAD MOVE  A JUMP  B PUNCH  X SLAM  L QUIT", 1, RGB(255, 255, 255));
+      const int lift=mx_walk_lift_ready(&world);
+      for(int i = 0; i < 6; i++){
+        int on = (held & KEY_TOUCH) && walk_btn_at(t.px, t.py) == i;
+        const char *label = lift&&i==4 ? "LIFT" : WB[i].s;
+        rect(&bot, WB[i].x, 196, WB[i].w, 40, RGB(255, 255, 255));
+        rect(&bot, WB[i].x + 1, 197, WB[i].w - 2, 38, on ? RGB(60, 80, 140) : RGB(26, 32, 56));
+        textc(&bot, WB[i].x + WB[i].w / 2, 212, label, 1, RGB(255, 255, 255));
+      }
+      textc(&bot, 160, 8, lift ? "PAD MOVE  A JUMP  B PUNCH  X LIFT  L QUIT" : "PAD MOVE  A JUMP  B PUNCH  X SLAM  L QUIT", 1, RGB(255, 255, 255));
     }
     if(app == ST_PAUSE){
       /* Draw the actual touchscreen controls on top of the frozen world;

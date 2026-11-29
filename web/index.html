@@ -1733,23 +1733,33 @@ function wBlocked(x,y){
 function walkClear(x,y){return x>=WHW+2&&x<=WW-WHW-2&&y>=WHH&&y<=ROWS*V-WHH&&!wBlocked(x,y)}
 function walkPlace(m,x,y){if(!walkClear(x,y))return false;m.x=x;m.y=y;m.vx=m.vy=0;m.gr=false;m.stomp=false;m.ledgeGrace=m.jumpHold=m.jumpBuffer=m.walkJam=0;m.walkSafe=true;m.safeX=x;m.safeY=y;return true}
 function walkRescue(m){if(m.walkSafe&&walkPlace(m,m.safeX,m.safeY))return true;const origin=typeof SX==='number'?SX:128;for(let y=0;y<3;y++)for(let x=-1;x<=1;x++)if(walkPlace(m,origin+x*64,ROWS*V-WHH-2-y*48))return true;return false}
+function metroLiftStage(){return level===1109&&CL.relayPhase>=0&&CL.relayPhase<7}
+function walkAtTube(m,tb){
+  const dx=m.x-tb.ax,dy=m.y-tb.ay;
+  return Math.abs(dx)<=tb.r&&Math.abs(dy)<=tb.r&&dx*dx+dy*dy<=tb.r*tb.r;
+}
+function walkLiftReady(m){
+  if(!metroLiftStage()||state!=='play'||m.mode!=='walk'||!m.gr||m.wt<=0||m.walkJam>0||m.tubeCd>0)return false;
+  for(const tb of tubes)if(walkAtTube(m,tb))return true;
+  return false;
+}
 function walkTubeStep(m,dt){
-  if(m.mode!=='walk'||!tubes.length||m.walkJam>0)return;
-  if(m.tubeCd>0){m.tubeCd=Math.max(0,m.tubeCd-dt);return}
+  if(m.mode!=='walk'||!tubes.length||m.walkJam>0)return false;
+  if(m.tubeCd>0){m.tubeCd=Math.max(0,m.tubeCd-dt);return false}
   let blockedExit=false;
   for(const tb of tubes){
-    const dx=m.x-tb.ax,dy=m.y-tb.ay;
-    if(Math.abs(dx)>tb.r||Math.abs(dy)>tb.r||dx*dx+dy*dy>tb.r*tb.r)continue;
+    if(!walkAtTube(m,tb))continue;
     const safe=m.walkSafe,sx=m.safeX,sy=m.safeY;
     let ok=false;for(let k=0;k<=4;k++)if(walkPlace(m,tb.bx,tb.by-k*V)){ok=true;break}
     if(!ok){blockedExit=true;continue}
     m.walkSafe=safe;m.safeX=sx;m.safeY=sy;
     m.vx=clamp(Math.cos(tb.ang)*tb.sp,-176,176);m.vy=-150;m.face=m.vx<0?-1:1;
     m.tubeT=0;m.tubeCd=.85;tb.pulseAt=time;
-    ring(tb.ax,tb.ay,50,tb.col);ring(tb.bx,tb.by,50,tb.col);SFX.whoosh();popText(m.x,m.y-30,'TUBE TRANSFER!',tb.col,22);shake=Math.max(shake,3);return;
+    ring(tb.ax,tb.ay,50,tb.col);ring(tb.bx,tb.by,50,tb.col);SFX.whoosh();popText(m.x,m.y-30,'TUBE TRANSFER!',tb.col,22);shake=Math.max(shake,3);return true;
   }
   // Throttle retries only when no reachable lift had a clear exit.
   if(blockedExit)m.tubeCd=.20;
+  return false;
 }
 // Only entered after the local vertical search fails. Cache each
 // direction on its first use; preserve the exact first-clear position.
@@ -1762,6 +1772,7 @@ function walkRadialEscape(m){
   return false;
 }
 function enterWalk(){const m=man;m.face=m.vx<0?-1:1;m.mode='walk';m.walked=true;m.turn=0;m.gait=0;m.vx=m.vy=0;m.landFx=0;m.landPower=0;m.gr=false;m.wt=WALK_T;m.parryTimeUsed=0;m.pT=0;m.chargePunch=false;m.pCd=0;m.stomp=false;m.ledgeGrace=0;m.jumpHold=0;m.jumpBuffer=0;m.jumpLatched=false;m.walkSafe=false;m.walkJam=0;m.R=14;m.pwr=m.pwr;
+  if(metroLiftStage())m.stompLatch='released';
   m.x=clamp(m.x,WHW+2,WW-WHW-2);m.y=clamp(m.y,WHH,ROWS*V-WHH);
   let ok=!wBlocked(m.x,m.y);for(let u=1;u<=110&&!ok;u++){if(m.y-u>=WHH&&!wBlocked(m.x,m.y-u)){m.y-=u;ok=true}}
   if(!ok)ok=walkRadialEscape(m);
@@ -1806,6 +1817,13 @@ function walkPunch(){const m=man,cx=m.x+m.face*17,cy=m.y-3,run=m.vx*m.face>100,b
 function walkSlam(){const m=man,cx=m.x,cy=m.y+WHH+4,beforeCases=cases.length;let d=0;for(const[hw,dm]of[[14,34],[26,18]])d+=walkHit(cx,cy+4,hw,10,dm);
   m.stomp=false;shake=Math.max(shake,9);ring(cx,cy,70,'#fff');ring(cx,cy,45,'#ffd23f');dust(cx,cy,10,14);SFX.boom&&SFX.crunch(1);wobKick(Math.floor(cx/V),Math.floor(cy/V),6,0,.9);if(cases.length===beforeCases)popText(cx,cy-34,'BELLY SLAM!','#ff8a3a',24);return d}
 function walkStep(dt){const m=man;
+  // Sample the press before walking. A successful ride owns it until release.
+  const DN=KEYS.KeyS||KEYS.ArrowDown||KEYS.TS;
+  const liftPress=DN&&m.stompLatch==='released'&&walkLiftReady(m);
+  if(m.stompLatch!==undefined){
+    if(!DN)m.stompLatch='released';
+    else if(m.stompLatch==='released')m.stompLatch='held';
+  }
   m.landFx=Math.max(0,(m.landFx||0)-dt);
   m.wt-=dt;if(m.wt<=0){popText(m.x,m.y-40,'TIME!','#ff6b6b',26);walkQuit();return}
   if(wBlocked(m.x,m.y)){let f=false;for(let u=2;u<=80&&!f;u+=2)for(const sg of[0,-1,1])if(walkClear(m.x+sg*u,m.y-u)){m.x+=sg*u;m.y-=u;f=true;break}
@@ -1814,7 +1832,7 @@ function walkStep(dt){const m=man;
   // Record the real start AFTER rubble recovery; moving the player out of
   // intersecting debris is not a walking stride.
   const strideStartX=m.x;
-  const L=KEYS.KeyA||KEYS.ArrowLeft||KEYS.TL,R=KEYS.KeyD||KEYS.ArrowRight||KEYS.TR,UP=KEYS.KeyW||KEYS.ArrowUp||KEYS.Space||KEYS.TJ,DN=KEYS.KeyS||KEYS.ArrowDown||KEYS.TS,PU=KEYS.KeyX||KEYS.KeyZ||KEYS.KeyJ||KEYS.KeyK||KEYS.Enter||KEYS.TP;
+  const L=KEYS.KeyA||KEYS.ArrowLeft||KEYS.TL,R=KEYS.KeyD||KEYS.ArrowRight||KEYS.TR,UP=KEYS.KeyW||KEYS.ArrowUp||KEYS.Space||KEYS.TJ,PU=KEYS.KeyX||KEYS.KeyZ||KEYS.KeyJ||KEYS.KeyK||KEYS.Enter||KEYS.TP;
   const ax=(R?1:0)-(L?1:0);
   // Countersteering retraces the current rear turn instead of snapping to
   // the other side. Gameplay/punch facing still responds on this tick.
@@ -1841,7 +1859,7 @@ function walkStep(dt){const m=man;
   }
   // Holding stomp through a pad landing cannot cancel its upward launch.
   // A ceiling or the existing pad cooldown restores ordinary stomp control.
-  if(DN&&!m.gr&&!m.stomp&&!(m.padCd>0&&m.vy<0)){m.stomp=true;m.jumpHold=0;m.ledgeGrace=0;m.jumpBuffer=0;m.vy=Math.max(m.vy,720);SFX.whoosh()}
+  if(DN&&m.stompLatch!=='used-for-lift'&&!(liftPress&&UP)&&!m.gr&&!m.stomp&&!(m.padCd>0&&m.vy<0)){m.stomp=true;m.jumpHold=0;m.ledgeGrace=0;m.jumpBuffer=0;m.vy=Math.max(m.vy,720);SFX.whoosh()}
   const stompLanding=m.stomp; // walkSlam clears the pose before pad detection
   const dx=m.vx*dt,nx=Math.max(1,Math.ceil(Math.abs(dx)/2));
   for(let i=0;i<nx;i++){const sx=dx/nx;
@@ -1867,7 +1885,9 @@ function walkStep(dt){const m=man;
   if(m.padCd>0)m.padCd-=dt;
   if(m.gr&&!(m.padCd>0)){const by=Math.floor((m.y+WHH+2)/V);for(const o of[-4,0,4]){const bx=Math.floor((m.x+o)/V);if(inb(bx,by)&&grid[idx(bx,by)]===RUBBER){m.vy=stompLanding?-540:-470;m.gr=false;m.stomp=false;m.padCd=.3;m.ledgeGrace=0;m.jumpHold=0;m.jumpBuffer=0;SFX.boing();popText(m.x,m.y-34,stompLanding?'BOOST!':'BOING!','#ff7eb0',26);ring(m.x,m.y+WHH,40,'#ff9ec8');dust(m.x,m.y+WHH,5,8);break}}}
   if(m.gr&&Math.abs(m.vx)>60&&((time*9)|0)%2===0&&rnd()<.25)dust(m.x,m.y+WHH,1,6);
-  for(const t of targets)if(t.alive){const dx=t.x-m.x,dy=t.y-m.y,r=WHH+t.r-4;if(Math.abs(dx)<r&&Math.abs(dy)<r&&dx*dx+dy*dy<r*r)killTarget(t)}}   // bump into a landlord and he is done for
+  for(const t of targets)if(t.alive){const dx=t.x-m.x,dy=t.y-m.y,r=WHH+t.r-4;if(Math.abs(dx)<r&&Math.abs(dy)<r&&dx*dx+dy*dy<r*r)killTarget(t)}   // bump into a landlord and he is done for
+  return liftPress&&!UP;
+}
 /* Match the console sprite turnaround: side -> rear -> opposite side.
  * No new canvas allocations or second character pass; the full 3D body,
  * face, hair and outfit stay connected as it rotates. */
@@ -2029,12 +2049,12 @@ function walkBtns(){
 function drawWalkHUD(){const m=man;if(state!=='play'||m.mode!=='walk')return;
   // Keep portrait walking feedback with its controls, below the mission
   // and streak HUD. The top bar used to paint over the timer and hint.
-  const portrait=isPortrait(),barY=portrait?H-153:40;
+  const portrait=isPortrait(),barY=portrait?H-153:40,lift=m.stompLatch!==undefined&&walkLiftReady(m);
   const k=clamp(m.wt/WALK_T,0,1);ctx.fillStyle='rgba(0,0,0,.6)';ctx.fillRect(W/2-80,barY,160,9);ctx.fillStyle=k>.3?'#7dff5a':'#ff4a4a';ctx.fillRect(W/2-79,barY+1,158*k,7);
   txt(Math.max(0,Math.ceil(m.wt))+'s',W/2+88,barY+9,13,k>.3?'#fff':'#ff8a8a','left');
-  if(!portrait)txt('A/D MOVE  W JUMP  X PUNCH  S STOMP  G GIVE UP',W/2,66,12,'#fff','center');
-  else txt('HOLD LEFT / RIGHT  ·  JUMP  ·  PUNCH  ·  STOMP',W/2,H-120,13,'#fff','center');
-  for(const b of walkBtns()){ctx.globalAlpha=KEYS[b.k]?.85:.45;rrect(b.x,b.y,b.w,b.h,10);ctx.fillStyle='#1a2038';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1;txt(b.t,b.x+b.w/2,b.y+b.h/2+5,b.t.length>2?12:20,'#fff','center')}
+  if(!portrait)txt(lift?'A/D MOVE  W JUMP  X PUNCH  S LIFT  G GIVE UP':'A/D MOVE  W JUMP  X PUNCH  S STOMP  G GIVE UP',W/2,66,12,'#fff','center');
+  else txt(lift?'HOLD LEFT / RIGHT  ·  JUMP  ·  PUNCH  ·  LIFT':'HOLD LEFT / RIGHT  ·  JUMP  ·  PUNCH  ·  STOMP',W/2,H-120,13,'#fff','center');
+  for(const b of walkBtns()){const label=lift&&b.k==='TS'?'LIFT':b.t;ctx.globalAlpha=KEYS[b.k]?.85:.45;rrect(b.x,b.y,b.w,b.h,10);ctx.fillStyle='#1a2038';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=2;ctx.stroke();ctx.globalAlpha=1;txt(label,b.x+b.w/2,b.y+b.h/2+5,label.length>2?12:20,'#fff','center')}
   // A deliberate tap, never a held/slide-to movement input. This is the
   // mobile equivalent of G / console GIVE UP, with the final life labeled.
   const label=men>0?'NEXT MAN':'END RUN';
@@ -2638,7 +2658,12 @@ function update(dt){
       if(fxAdmissionCount()<1200)admitParticle({k:3,x:m.x+(rnd()-.5)*24,y:m.y+10,vx:0,vy:20,l:.9,l0:.9,s:3},true)}
     for(const t of targets)if(t.alive&&Math.hypot(t.x-m.x,t.y-m.y)<m.R+t.r+6)killTarget(t);
     m.a=m.t>2?Math.max(0,1-(m.t-2)/.6):1;if(m.t>2.6){goo(m.x,m.y,20,240);SFX.pop();m.mode='done'}}
-  if(man.mode==='walk'){walkStep(dt);walkTubeStep(man,dt);}
+  if(man.mode==='walk'){
+    const liftPress=walkStep(dt);
+    if(!metroLiftStage()||man.tubeCd>0||(liftPress&&man.gr)){
+      if(walkTubeStep(man,dt)&&liftPress)man.stompLatch='used-for-lift';
+    }
+  }
   if(man.burped&&man.bel>0)man.bel=Math.max(0,man.bel-dt*1.2);
   if(man.rearT>0)man.rearT=man.mode==='fly'?Math.max(0,man.rearT-dt):0;
   updateToolActing(man,dt);

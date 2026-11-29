@@ -1151,7 +1151,8 @@ static void draw_all(void){
     char clock[24];snprintf(clock,sizeof clock,"TIME %ds",mx_walk_seconds_left(m));
     text(clock,238,51,12,k>30?WHITE:argb(255,100,100,255),2,Z_HUD+.1f);
     if(parry_toast_t>0)text(parry_toast_bonus?"PARRY +150 / +1S":"PARRY +150",320,443,15,argb(255,210,63,255),1,Z_HUD+.1f);
-    text("A JUMP   B PUNCH   X SLAM   L GIVE UP", 320, 466, 14, argb(255, 255, 255, 205), 1, Z_HUD);
+    const char *help=mx_walk_lift_ready(&world) ? "A JUMP   B PUNCH   X LIFT   L GIVE UP" : "A JUMP   B PUNCH   X SLAM   L GIVE UP";
+    text(help, 320, 466, 14, argb(255, 255, 255, 205), 1, Z_HUD);
   }
   const char *action=mx_flight_action(&world);
   if(*action){

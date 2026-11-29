@@ -1407,6 +1407,7 @@ static void button(u8 *b, int x, int y, int w, int h, const char *s){
    3x5 font is four pixels per character, so this 59-character line stays
    within 256 pixels, including the outline, at the native DS scale. */
 #define DS_WALK_HELP "PAD MOVE A/UP JUMP B/Y PUNCH X/DOWN SLAM L EXIT START PAUSE"
+#define DS_LIFT_HELP "PAD MOVE A/UP JUMP B/Y PUNCH X/DOWN LIFT L EXIT START PAUSE"
 /* walk levels: the touch screen shows these buttons while he is on foot (the stylus can only press one; the d-pad and A/B/Y/X play the same moves) */
 static const struct { int x, w; const char *s; } WB[6] = { { 4, 22, "<" }, { 28, 22, ">" }, { 58, 44, "JUMP" }, { 104, 50, "PUNCH" }, { 156, 44, "SLAM" }, { 204, 48, "GIVE UP" } };
 static int walk_btn_at(const touchPosition *t){ for(int i = 0; i < 6; i++) if(hit(t, WB[i].x, 168, WB[i].w, 20)) return i; return -1; }
@@ -1498,7 +1499,7 @@ static void top_hud(u8 *b){
     gfx_rect(b, 4, 36, 82, 7, C_UIBG); gfx_rect(b, 5, 37, 80, 5, C_DARK); gfx_rect(b, 5, 37, k * 80 / 100, 5, k > 30 ? C_GOO : C_RED);
     gfx_text_o(b,90,36,"TIME",C_WHITE,C_BLACK,1);
     gfx_text_o(b,110,36,gfx_int(mx_walk_seconds_left(&world.man)),k>30?C_WHITE:C_RED,C_BLACK,1);
-    gfx_text_c(b, 128, 183, DS_WALK_HELP, C_WHITE, C_BLACK, 1);
+    gfx_text_c(b, 128, 183, mx_walk_lift_ready(&world) ? DS_LIFT_HELP : DS_WALK_HELP, C_WHITE, C_BLACK, 1);
   }
   toast_tick();
   if(toast_t >= 0){                                                             /* achievement popup: drops in, gold frame, star badge, time bar */
@@ -1560,7 +1561,8 @@ static void bottom_overview(View *v){
   draw_popups(v, 1);
   gfx_rect(v->buf, 0, 164, 256, 28, C_UIBG); gfx_rect(v->buf, 0, 164, 256, 1, C_UILINE);
   if(world.man.mode == MAN_WALK){
-    for(int i = 0; i < 6; i++) button(v->buf, WB[i].x, 168, WB[i].w, 20, WB[i].s);
+    const int lift=mx_walk_lift_ready(&world);
+    for(int i = 0; i < 6; i++) button(v->buf, WB[i].x, 168, WB[i].w, 20, lift&&i==4 ? "LIFT" : WB[i].s);
   } else {
   draw_men_icons(v->buf, 12, 177, 0);
   draw_hats(v->buf, 100, 178);
