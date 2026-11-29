@@ -2745,7 +2745,12 @@ static void build_trial(MxWorld *w,int index){
   p=MX_TRIAL_DATA+t->room_off;
   for(int i=0;i<t->room_n;i++,p+=5)room(w,p[0],p[1],p[2],p[3],p[4]);
   p=MX_TRIAL_DATA+t->target_off;
-  for(int i=0;i<t->target_n;i++,p+=4)tgtr(w,p[0],p[1],p[2],p[3]);
+  for(int i=0;i<t->target_n;i++,p+=4){
+    /* MXTRIAL1 uses 6=healer and 7=boss, opposite to the native LK_* enum.
+       Translate before construction so starting HP and AI agree with web. */
+    int kind=p[2]==6?LK_HEALER:p[2]==7?LK_BOSS:p[2];
+    tgtr(w,p[0],p[1],kind,p[3]);
+  }
   p=MX_TRIAL_DATA+t->pad_off;
   for(int i=0;i<t->pad_n;i++,p+=3)pad(w,p[0],p[1],p[2]);
   p=MX_TRIAL_DATA+t->tube_off;

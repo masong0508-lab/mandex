@@ -20,6 +20,7 @@ const a=html.indexOf('// BEGIN MANDEX TRIAL DATA'),b=html.indexOf('// END MANDEX
 assert(a>=0&&b>a);
 assert.strictEqual(fs.readFileSync(path.join(root,'content/trials/metro-finale.json'),'utf8'),out.city);
 const build=new Function('LEVELS','rect','tgt','interiors','pads','tube','V',html.slice(a,b)+'\nreturn trialLayout;');
+const targetKinds=['','walker','thrower','bat','shield','sprinter','healer','boss'];
 for(let i=0;i<levels.length;i++){
  const l=levels[i],grid=new Uint8Array(7200),targets=[],rooms=[],p=[],pipes=[],list=Array(60).fill(null);
  const rect=(x,y,w,h,m)=>{for(let j=y;j<y+h;j++)grid.fill(m,j*120+x,j*120+x+w)};
@@ -29,6 +30,7 @@ for(let i=0;i<levels.length;i++){
  q.build();
  assert.strictEqual(Array.from(grid).join(''),l.rows.join(''),'browser grid '+i);
  assert.strictEqual(targets.length,l.targets.length,'browser targets '+i);
+ assert.deepStrictEqual(targets,l.targets.map(([x,y,kind,range])=>[x,y,targetKinds[kind],range]),'browser target semantics '+i);
  assert.strictEqual(rooms.length,l.rooms.length,'browser rooms '+i);
  assert.strictEqual(p.length,l.pads.length,'browser pads '+i);
  assert.strictEqual(pipes.length,l.tubes.length,'browser tubes '+i);

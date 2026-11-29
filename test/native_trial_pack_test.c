@@ -147,12 +147,27 @@ static uint32_t digest(void){
 }
 #define CHECK(c) do{if(!(c)){fprintf(stderr,"FAIL trial %d at line %d: %s\n",i,__LINE__,#c);return 1;}}while(0)
 int main(void){
+  /* MXTRIAL1's authored kinds are independent of the native LK_* order. */
+  static const uint8_t kinds[]={LK_NONE,LK_WALKER,LK_THROWER,LK_BAT,LK_SHIELD,LK_SPRINTER,LK_HEALER,LK_BOSS};
+  static const uint8_t hp[]={1,1,1,1,2,1,1,3};
+  int target_checks=0;
   init_tables();init_mats();
   for(int i=0;i<MX_TRIAL_COUNT+MX_METRO_STAGES;i++){
     const MxTrialLevel *t=&MX_TRIALS[i];
     memset(&W,0,sizeof W);build_trial(&W,i);
     CHECK(digest()==expected[i]);
     CHECK(W.ntargets==t->target_n&&W.nrooms==t->room_n&&W.npads==t->pad_n&&W.ntubes==t->tube_n&&W.walk==t->walk);
+    for(int n=0;n<W.ntargets;n++){
+      const uint8_t *p=MX_TRIAL_DATA+t->target_off+4*n;
+      const MxTarget *target=&W.targets[n];
+      CHECK(p[2]<sizeof kinds/sizeof kinds[0]);
+      CHECK(target->kind==kinds[p[2]]);
+      CHECK(target->hp==hp[p[2]]&&target->hpmax==hp[p[2]]);
+      CHECK(target->armor==(p[2]==4)&&target->alive);
+      CHECK(target->x==RI(p[0])+R(0.5)&&target->y==RI(p[1])-R(0.875));
+      CHECK(target->hx==target->x&&target->range==RI(p[3]));
+      target_checks++;
+    }
     if(i>=540&&i<600){
       CHECK(W.ntubes>0); MxTube *lift=&W.tubes[W.ntubes-1];
       CHECK(lift->by<lift->ay);W.man.mode=MAN_WALK;
@@ -172,7 +187,13 @@ int main(void){
     for(int frame=0;frame<30;frame++)mx_update(&W,R(1.0/60.0));
     CHECK(mx_targets_alive(&W)==first->target_n);
   }
-  int i=0; MxStats S,T;mx_meta_init(&S);
+  /* Exercise public loading too: Delivery Court 1's healer and Night Court
+     4's lone boss must keep their authored identities and health. */
+  int i=180;mx_load(&W,i);
+  CHECK(W.targets[1].kind==LK_HEALER&&W.targets[1].hp==1&&W.targets[1].hpmax==1);
+  i=203;mx_load(&W,i);
+  CHECK(W.targets[0].kind==LK_BOSS&&W.targets[0].hp==3&&W.targets[0].hpmax==3);
+  i=0; MxStats S,T;mx_meta_init(&S);
   CHECK(mx_level_unlocked(&S,MX_TRIAL_START)&&!mx_level_unlocked(&S,MX_NUM_LEVELS-1));
   CHECK(mx_trial_district_step(0,1)==MX_TRIAL_START);
   CHECK(mx_trial_district_step(MX_TRIAL_START,1)==MX_TRIAL_START+20);
@@ -243,6 +264,6 @@ int main(void){
     if(d<MX_MOUNTAIN_STAGES-1)CHECK(W.state==MX_PLAY&&W.district==d+1&&W.score==12345+3000*(d+1)&&W.men==6*(d+1));
     else CHECK(W.state==MX_WIN);
   }
-  printf("NATIVE_TRIAL_PACK_PASS levels=%d raw=%d command_bytes=%zu\n",MX_TRIAL_COUNT,MX_TRIAL_COUNT*MX_ROWS*MX_COLS,sizeof MX_TRIAL_DATA);
+  printf("NATIVE_TRIAL_PACK_PASS levels=%d targets=%d raw=%d command_bytes=%zu\n",MX_TRIAL_COUNT,target_checks,MX_TRIAL_COUNT*MX_ROWS*MX_COLS,sizeof MX_TRIAL_DATA);
   return 0;
 }
