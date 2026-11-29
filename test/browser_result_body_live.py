@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Real Chromium touch ownership, visible paint changes, viewports and navigation."""
 import argparse
+from contextlib import contextmanager
+import json
 import os
 from pathlib import Path
 
@@ -16,7 +18,15 @@ FIXTURE = """() => {
     return {x:r.left+x/W*r.width,y:r.top+y/H*r.height};
   };
   const local=(x,y)=>point(b.x+x*b.scale,b.y+y*b.scale);
-  let reference=null;
+  let reference=null,sequence=0,expected=null;
+  const events=[];
+  for(const kind of ['pointerdown','pointermove','pointerup','pointercancel','gotpointercapture','lostpointercapture']){
+    cv.addEventListener(kind,e=>{
+      events.push({sequence:++sequence,kind,id:e.pointerId,x:e.clientX,y:e.clientY,
+        primary:e.isPrimary,captured:cv.hasPointerCapture(e.pointerId)});
+      if(events.length>40)events.shift();
+    });
+  }
   window.probe={
     start([mode,style,outfit]){
       load(1);PD.unlockAll=true;for(let i=0;i<CH1;i++)PD.stars[i]=1;
@@ -49,6 +59,22 @@ FIXTURE = """() => {
       return changed;
     },
     local,
+    expectMove([region,x,y]){
+      const id=reg[region].owner;
+      if(id===null)throw Error('no pointer owns '+region);
+      return expected={sequence,region,id,x,y};
+    },
+    sawMove(q){return events.some(e=>e.sequence>q.sequence&&e.kind==='pointermove'&&
+      e.id===q.id&&Math.abs(e.x-q.x)<=1&&Math.abs(e.y-q.y)<=1)},
+    diagnostics(){
+      const regions=Object.fromEntries(Object.entries(reg).map(([key,r])=>[key,{
+        owner:r.owner,captured:r.owner!==null&&cv.hasPointerCapture(r.owner),visible:r.visible,
+        center:[r.cx,r.cy],grab:[r.grabX,r.grabY],target:[r.tx,r.ty],displacement:[r.dx,r.dy]
+      }]));
+      return {state,rear:b.rear,frozen:b.frozen,elapsed:b.elapsed,scale:b.scale,
+        viewport:[W,H],expected,events,regions,changedCheekPixels:reference&&b.rear?
+          [this.changes([5,23,26,39]),this.changes([-22,24,-6,36])]:null};
+    },
     button(name){const a=labels.get(name);if(!a)throw Error('missing '+name);return point(a.x+a.w/2,a.y+a.h/2)},
     owners(){return Object.fromEntries(Object.entries(reg).map(([id,r])=>[id,r.owner]))},
     layout(){const boxes=Array.from(labels.values()),r=cv.getBoundingClientRect();
@@ -62,6 +88,33 @@ FIXTURE = """() => {
     }
   };
 }"""
+
+def move_held(page, cdp, region, point):
+    expected = page.evaluate('q=>probe.expectMove(q)', [region, point['x'], point['y']])
+    cdp.send('Input.dispatchTouchEvent', {'type':'touchMove', 'touchPoints':[point]})
+    # A nonblocking move can be acknowledged before Chromium dispatches its PointerEvent.
+    # Use interval polling because this fixture freezes requestAnimationFrame.
+    page.wait_for_function('q=>probe.sawMove(q)', arg=expected, polling=10, timeout=2500)
+
+
+@contextmanager
+def capture_failure(page, case):
+    try:
+        yield
+    except Exception as error:
+        details = {'case':case.name, 'error':repr(error)}
+        try:
+            details['probe'] = page.evaluate('probe.diagnostics()')
+        except Exception as diagnostic_error:
+            details['probeError'] = str(diagnostic_error)
+        try:
+            page.screenshot(path=case.with_name(case.name+'-failure.png'))
+        except Exception as screenshot_error:
+            details['screenshotError'] = str(screenshot_error)
+        print('RESULT_BODY_FAILURE', json.dumps(details), flush=True)
+        case.with_name(case.name+'-failure.json').write_text(json.dumps(details, indent=2)+'\n')
+        raise
+
 
 def play(page, cdp, mode, style, outfit, capture, short=False):
     run = page.evaluate
@@ -100,7 +153,7 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
         run('probe.remember()')
         touch('touchStart',point(1,x,y))
         assert owners()[key] is not None, ('missed painted contact',key,style)
-        touch('touchMove',point(1,x+9,y+8));tick()
+        move_held(page,cdp,key,point(1,x+9,y+8));tick()
         assert count([x-9,y-7,x+9,y+7])>12,(key,'unchanged pixels')
         pinned()
         touch('touchEnd');tick(150)
@@ -121,10 +174,11 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
     touch('touchStart',a);touch('touchStart',b)
     held=owners()
     assert held['cheekL'] is not None and held['cheekR'] is not None and held['cheekL']!=held['cheekR']
-    a=point(1,20,39);touch('touchMove',a);tick(110)
+    a=point(1,20,39);move_held(page,cdp,'cheekL',a);tick(110)
     assert count([5,23,26,39])>20 and count([-22,24,-6,36])==0,'first drag changed both cheeks'
     pinned()
-    b=point(2,-21,18);touch('touchMove',b);tick(100)
+    b=point(2,-21,18);move_held(page,cdp,'cheekR',b);tick(100)
+    assert owners()==held,'two-cheek ownership changed during drag'
     assert count([-22,24,-6,36])>20,'second cheek has no independent visible response'
     pinned();snap('two-cheeks')
     # CDP sends the changing contact ID. Other fingers remain on the surface.
@@ -134,7 +188,7 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
     assert count([6,24,22,36])==0 and count([-22,24,-6,36])>20,'partial release changed the held side'
     next_name='NEXT >' if mode=='win' else 'RETRY'
     # Releasing the captured body finger on the button must not activate it.
-    b=button(2,next_name);touch('touchMove',b);touch('touchEnd')
+    b=button(2,next_name);move_held(page,cdp,'cheekR',b);touch('touchEnd')
     assert run('state')==mode
     tick(150);assert count([-22,24,-6,36])==0
     # A *fresh*, independent touch can still navigate with a body finger down.
@@ -157,10 +211,13 @@ def settled_workman(page, cdp, style):
     page.evaluate('args=>probe.start(args)', ['win',style,'workman'])
     page.evaluate('probe.panel();probe.remember()')
     for dx,dy in [(15,12),(-15,-12)]:
-        for kind,x,y in [('touchStart',0,2),('touchMove',dx,2+dy)]:
-            p=dict(id=1,**page.evaluate('p=>probe.local(...p)', [x,y]))
-            cdp.send('Input.dispatchTouchEvent', {'type':kind,'touchPoints':[p]})
-            assert page.evaluate('probe.owners().belly') is not None
+        start=dict(id=1,**page.evaluate('p=>probe.local(...p)', [0,2]))
+        cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[start]})
+        owner=page.evaluate('probe.owners().belly')
+        assert owner is not None
+        target=dict(id=1,**page.evaluate('p=>probe.local(...p)', [dx,2+dy]))
+        move_held(page,cdp,'belly',target)
+        assert page.evaluate('probe.owners().belly')==owner
         page.evaluate('probe.tick(90)')
         assert page.evaluate("probe.changes([-26,-6,26,12],'stripe')")>20, ('lower vest',style,dx,dy)
         for rect in [[-22,-33,-8,-25],[8,-33,22,-25]]:
@@ -200,14 +257,12 @@ def closing_dance(page, cdp, style, outfit):
         }''')
         assert page.evaluate('probe.changes([-60,-80,60,65])')==0, ('neutral dance pose',style,outfit,t)
         page.evaluate('probe.panel()')
-        def touch(kind, dx=0, dy=0):
-            points=[] if kind=='touchEnd' else [dict(id=1,**page.evaluate(
-                'p=>probe.local(...p)', [x+dx,-1+dy]))]
-            cdp.send('Input.dispatchTouchEvent', {'type':kind,'touchPoints':points})
+        def point(dx=0, dy=0):
+            return dict(id=1,**page.evaluate('p=>probe.local(...p)', [x+dx,-1+dy]))
         for dx, dy in [(12,6),(-8,-13)]:
-            touch('touchStart')
+            cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[point()]})
             assert page.evaluate('probe.owners().belly') is not None, ('dance grab',style,outfit,t)
-            touch('touchMove',dx,dy)
+            move_held(page,cdp,'belly',point(dx,dy))
             page.evaluate('time+=1;probe.tick(90)')
             assert abs(page.evaluate('RESULT_BODY.elapsed')-t)<.001
             assert page.evaluate('probe.changes([-15,-11,19,13])')>20
@@ -218,7 +273,7 @@ def closing_dance(page, cdp, style, outfit):
             for rect in anchors:
                 changed=page.evaluate('r=>probe.changes(r)',rect)
                 assert changed==0, ('dance anchor',style,outfit,t,dx,dy,rect,changed)
-            touch('touchEnd')
+            cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
             page.evaluate('probe.tick(150)')
             assert page.evaluate('probe.changes([-15,-11,19,13])')==0, ('dance did not settle',style,outfit,t)
 
@@ -240,12 +295,18 @@ def main():
             for style in (['classic','golden-cels'] if width>=390 and width!=568 else ['classic']):
                 for mode in ['win','lose']:
                     outfit='wolf' if mode=='lose' else 'classic'
-                    play(page,cdp,mode,style,outfit,args.out_dir/f'{width}x{height}-{style}-{mode}',width in (320,568))
+                    case=args.out_dir/f'{width}x{height}-{style}-{mode}'
+                    with capture_failure(page,case):
+                        play(page,cdp,mode,style,outfit,case,width in (320,568))
                 if width==960:
-                    settled_workman(page,cdp,style)
-                    occluded_underarm(page,cdp,style)
+                    case=args.out_dir/f'{width}x{height}-{style}'
+                    with capture_failure(page,case.with_name(case.name+'-settled-workman')):
+                        settled_workman(page,cdp,style)
+                    with capture_failure(page,case.with_name(case.name+'-occluded-underarm')):
+                        occluded_underarm(page,cdp,style)
                     for outfit in ['classic','workman']:
-                        closing_dance(page,cdp,style,outfit)
+                        with capture_failure(page,case.with_name(case.name+'-closing-dance-'+outfit)):
+                            closing_dance(page,cdp,style,outfit)
             page.close()
         browser.close()
     print('RESULT_BODY_LIVE_PASS viewports=4 styles=2 outcomes=2 independent_cheeks=1 anchors=3')
