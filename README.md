@@ -14,9 +14,9 @@ One game, four builds: a browser version with its own JS physics, and three cons
 | Nintendo 3DS | `3ds/` (devkitARM + libctru, float, software rendering) | CI builds 3DSX with sprite art and NDSP synthesis; new SD journaling needs console/emulator validation |
 | Sega Dreamcast | `dreamcast/` (KallistiOS, float) | CI builds experimental CDI and ELF with audio; new VMU journaling needs emulator/hardware verification |
 
-`core/mx.c` is the shared C game core for the three consoles (a 120x60 voxel grid, rigid chunks, a wobble lattice with
-8 block kinds and 60 levels (20 story levels, 20 chapter 2 levels, then 20 chapter 3 levels; same layouts and mechanics as the web game); `core/mx_meta.c` holds the stars, achievements and outfits rules), `art/` holds the generated pixel art and the idle-gag player, `tools/` the sprite generator,
-`test/` the host tests.  See [PORTING.md](PORTING.md) for the full status, design notes and what is not verified.
+The four builds share a campaign of **1,110 numbered levels**. The first 60 cover the three original story chapters. The trial districts include Secret City and the 18-sector finale. The November 29 inventory identifies additional playable contracts, music and gadgets from older pull requests. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
+
+`core/mx.c` implements the console simulation with a 120×60 voxel grid, rigid chunks, a wobble lattice and eight block materials. `core/mx_meta.c` holds the star, achievement and outfit rules. Generated pixel art lives in `art/`, the sprite generator in `tools/` and host regressions in `test/`. [Porting notes](PORTING.md)
 
 See [November 20 cross-port development waves](docs/IMPROVEMENT_WAVES_2026-11-20.md)
 for the current performance-sensitive improvements and the major features still
