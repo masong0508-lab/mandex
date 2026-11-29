@@ -9,10 +9,10 @@ name: ROMs
 on:
   push:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   pull_request:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   workflow_dispatch:
 
 # Only the newest commit should occupy heavy build/emulator resources.
@@ -65,6 +65,10 @@ jobs:
           gcc -std=c99 -O1 -Wall -Iart test/native_atlas_selection_test.c -o /tmp/atlas
           /tmp/atlas
           git diff --exit-code -- art/manspr.h art/dcart.h docs/man_sprites.png docs/dc_art_sheet.png
+      - name: Verify browser cloud pixels and Metro inputs before packaging
+        run: |
+          python3 test/browser_cloud_cull_test.py
+          python3 test/browser_metro_lift_live.py --out-dir "$RUNNER_TEMP/mandex-rom-browser-metro"
       - name: Exercise live style switching on the three production native renderers
         run: |
           set -euo pipefail

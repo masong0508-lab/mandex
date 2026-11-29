@@ -5,25 +5,32 @@ import argparse
 import json
 import os
 from pathlib import Path
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 INIT = """
-let cloudSeed, cloudRngCalls;
-function resetCloudRng(seed) { cloudSeed = seed; cloudRngCalls = 0; }
-resetCloudRng(0x34d9a);
-Math.random = () => {
-  cloudRngCalls++;
-  cloudSeed = (Math.imul(cloudSeed, 1664525) + 1013904223) >>> 0;
-  return cloudSeed / 4294967296;
-};
-window.requestAnimationFrame = () => 0;
-window.setInterval = () => 0;
-window.setTimeout = () => 0;
-try { localStorage.clear(); } catch (_) {}
+(() => {
+  let seed = 0x34d9a, calls = 0;
+  window.__cloudCullRng = {
+    reset(value) { seed = value >>> 0; calls = 0; },
+    calls() { return calls; }
+  };
+  Math.random = () => {
+    calls++;
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  window.requestAnimationFrame = () => 0;
+  window.setInterval = () => 0;
+  window.setTimeout = () => 0;
+  try { localStorage.clear(); } catch (_) {}
+})();
 """
 
 HARNESS = """
 (() => {
+  const rng = window.__cloudCullRng;
+  if(!rng)throw Error('Cloud RNG init script did not export its page API');
   const source = draw.toString();
   const call = 'drawSceneClouds(camOn);';
   if(source.split(call).length!==2)throw Error('Expected one production cloud dispatch');
@@ -43,7 +50,7 @@ HARNESS = """
       :null};
   }
   function setup(s,cel){
-    resetCloudRng(0x34d9a);
+    rng.reset(0x34d9a);
     PD.opt={collapse:true,shake:1,tool:'none',artStyle:cel?'golden-cels':'classic'};
     PD.st=ST0();PD.ach={};PD.best={};
     time=0;shake=0;freeze=0;slow=0;flash=0;
@@ -84,11 +91,11 @@ HARNESS = """
       toasts.length=0;
       cv.width=Math.round(W*s.scale);cv.height=Math.round(H*s.scale);
       ctx.globalAlpha=s.alpha;
-      resetCloudRng(0x6715c2);
+      rng.reset(0x6715c2);
       submissions=[];
       painter();
       return {bytes:ctx.getImageData(0,0,cv.width,cv.height).data,
-              submissions,rngCalls:cloudRngCalls};
+              submissions,rngCalls:rng.calls()};
     }
     let reference,actual;
     if(cel){actual=frame(draw);reference=frame(baseline)}
@@ -145,11 +152,58 @@ CASES = [
          on=True, z=1.8, x=1800.375, y=90.125, scale=.6, drift=0, shake=16, alpha=.41, fixture="all-out"),
 ]
 
+NODE_SCOPE_CHECK = r"""
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const {init, harness, cases} = JSON.parse(fs.readFileSync(0, 'utf8'));
+const noop = () => {};
+const gradient = () => ({addColorStop: noop});
+function canvas() {
+  const ctx = new Proxy({
+    createLinearGradient: gradient,
+    createRadialGradient: gradient,
+    getTransform: () => ({a:1, b:0, c:0, d:1, e:0, f:0}),
+    measureText: text => ({width:String(text).length * 8}),
+    getImageData: () => ({data:[]})
+  }, {get: (target, key) => target[key] ?? noop});
+  return {width:960, height:540, style:{}, getContext:() => ctx, addEventListener:noop};
+}
+const page = vm.createContext({
+  addEventListener:noop, performance, structuredClone,
+  document:{addEventListener:noop, getElementById:canvas, createElement:canvas},
+  Path2D:function() { return new Proxy({}, {get:() => noop}); }
+});
+page.window = page;
+const game = fs.readFileSync(process.argv[1], 'utf8').match(/<script>([\s\S]*?)<\/script>/)[1];
+// Model an init script with private bindings, the game's classic script
+// globals, and later Playwright evaluations in the same page realm.
+vm.runInContext('new Function(' + JSON.stringify(init) + ')()', page);
+vm.runInContext(game, page);
+const evaluate = source => vm.runInContext('(0,eval)(' + JSON.stringify(source) + ')', page);
+evaluate(harness);
+let checked = 0;
+for (const cel of [false, true]) for (const fixture of cases) {
+  const sample = evaluate('window.compareCloudFrames(' + JSON.stringify(fixture) + ',' + cel + ')');
+  assert(sample.rngCalls > 0, 'page evaluation must see the active RNG counter');
+  checked++;
+}
+console.log('BROWSER_CLOUD_SCOPE_PASS fixtures=' + checked + ' (Canvas scope check only)');
+"""
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--chromium", default=os.environ.get("CHROMIUM_EXECUTABLE"))
+    parser.add_argument("--check-scope", action="store_true",
+                        help="check page init and evaluation scope with Node")
     args = parser.parse_args()
+    if args.check_scope:
+        raise SystemExit(subprocess.run(
+            ["node", "-e", NODE_SCOPE_CHECK, str(ROOT / "web/index.html")],
+            input=json.dumps({"init": INIT, "harness": HARNESS, "cases": CASES}),
+            text=True,
+        ).returncode)
     try:
         from playwright.sync_api import Error, sync_playwright
     except ImportError as exc:
@@ -173,7 +227,7 @@ def main():
         for cel in (False, True):
             for case in CASES:
                 samples.append(page.evaluate(
-                    "([s,cel]) => compareCloudFrames(s,cel)", [case, cel]
+                    "([s,cel]) => window.compareCloudFrames(s,cel)", [case, cel]
                 ))
         browser.close()
     assert not errors, errors

@@ -13,6 +13,7 @@ for flag in "$@"; do
 done
 
 node browser_frame_work_test.js "${node_flags[@]}"
+python3 browser_cloud_cull_test.py --check-scope
 if [[ "$require_live" == 1 ]]; then
   python3 browser_cloud_cull_test.py
 else
