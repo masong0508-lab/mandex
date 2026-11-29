@@ -209,9 +209,11 @@ static inline MxRbRegion mx_result_body_region(const MxResultBody *body, MxRbPoi
     hit = mx_rb_ellipse(x - 10*256, y + 6*256, 4, 4);
   else
     hit = mx_rb_ellipse(x - 5*256, y - 10*256, 4, 4);
-  /* An accepted point must move by at least one Q8 unit on a full pull.
-     This excludes both pinned surfaces and edges rounded to zero. */
-  if (hit && mx_rb_weight(region, source) * mx_rb_displacement_cap(region) >= 4096)
+  /* A saturated pull has an axis with at least half the L1 cap, even
+     after truncating the two components. Require one Q8 unit on that
+     axis so an accepted point moves for every saturated direction. */
+  int min_full_axis = mx_rb_displacement_cap(region) / 2;
+  if (hit && mx_rb_weight(region, source) * min_full_axis >= 4096)
     return region;
   return MX_RB_NONE;
 }

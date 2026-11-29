@@ -83,17 +83,19 @@ static void poke_and_pickup(void) {
 }
 
 static void accepted_front_contacts_move(void) {
-  MxResultBody neutral, pulls[3];
+  MxResultBody neutral, pulls[2][3];
   mx_result_body_reset(&neutral);
   const MxRbPoint anchors[] = {PIX(0, 1), PIX(-10, -6), PIX(10, -6)};
   for (int region = MX_RB_BELLY; region <= MX_RB_PIT_R; region++) {
-    MxResultBody *drag = &pulls[region];
-    mx_result_body_reset(drag);
     MxRbPoint grab = anchors[region];
     CHECK(mx_result_body_region(&neutral, grab) == (MxRbRegion)region);
-    CHECK(mx_result_body_begin(drag, region, 1, grab));
-    CHECK(mx_result_body_drag(drag, 1, (MxRbPoint){grab.x+20*256,grab.y}));
-    settle(drag);
+    for (int diagonal = 0; diagonal <= 1; diagonal++) {
+      MxResultBody *drag = &pulls[diagonal][region];
+      mx_result_body_reset(drag);
+      CHECK(mx_result_body_begin(drag, region, 1, grab));
+      CHECK(mx_result_body_drag(drag, 1, (MxRbPoint){grab.x+20*256,grab.y+diagonal*20*256}));
+      settle(drag);
+    }
   }
 
   /* These points are near the contact ovals but on pinned chest or arm art. */
@@ -107,7 +109,8 @@ static void accepted_front_contacts_move(void) {
       MxRbPoint p = {x, y};
       MxRbRegion r = mx_result_body_region(&neutral, p);
       if (r == MX_RB_NONE) continue;
-      CHECK(mx_result_body_source(&pulls[r], p).x < p.x);
+      CHECK(mx_result_body_source(&pulls[0][r], p).x < p.x);
+      CHECK(!equal(mx_result_body_source(&pulls[1][r], p), p));
     }
   }
 }
