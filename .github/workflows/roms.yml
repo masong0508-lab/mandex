@@ -9,10 +9,10 @@ name: ROMs
 on:
   push:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   pull_request:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   workflow_dispatch:
 
 # Only the newest commit should occupy heavy build/emulator resources.
@@ -69,6 +69,12 @@ jobs:
         run: |
           python3 test/browser_cloud_cull_test.py
           python3 test/browser_metro_lift_live.py --out-dir "$RUNNER_TEMP/mandex-rom-browser-metro"
+          sh test/run_browser_result_body_tests.sh --browser --out-dir "$RUNNER_TEMP/mandex-rom-result-body"
+      - name: Verify native results and rendering with generated Golden Cels atlases
+        run: |
+          sh test/run_native_polish_tests.sh
+          sh test/run_result_body_tests.sh
+          sh test/run_native_result_body_tests.sh
       - name: Exercise live style switching on the three production native renderers
         run: |
           set -euo pipefail
@@ -229,6 +235,19 @@ jobs:
             Extract the complete ZIP. Keep the audio folder beside mandex.html.
             Audio options include CONTRACT MUSIC: Original / Synth.
             The HTML also works by itself using the built-in synthesized fallback.
+
+          RESULTS BODY CONTROLS:
+            Mandex stays planted while his belly, underarms and cheeks react.
+            Browser: tap or drag the body; TURN exposes the other side.
+            Two fingers can pull the two cheeks independently and release separately.
+            Use the explicit results buttons or R / N / Escape for navigation.
+            DS / 3DS: stylus, L / R side holds, SELECT belly, X turn, D-pad pull.
+            The 3DS Circle Pad also pulls. Hold both rear sides to draw them apart.
+            Dreamcast: triggers for sides, A belly, X turn, D-pad or stick pull.
+            Native: START continues or retries; B returns to the menu.
+            DS / 3DS also accept A to proceed. Their touchscreens have one contact.
+            Browser PROGRESS NOT SAVED stays visible until saving succeeds.
+            SAVE AGAIN retries existing progress without awarding the win again.
 
           CITY LIFTS IN LEVEL 1110:
             In the seven city sectors, walk past a lift to reach the ground floor.

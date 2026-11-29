@@ -36,6 +36,14 @@ See [November 20 cross-port development waves](docs/IMPROVEMENT_WAVES_2026-11-20
 for the current performance-sensitive improvements and the major features still
 outstanding.  Passing CI/host tests does not imply 30 FPS on original hardware.
 
+## November 29: anchored results interaction and clearer replay feedback
+
+On victory and game-over screens, Mandex stays planted while you poke and pull his belly, underarms or individual cheeks. **Turn** switches between front and rear views. The browser accepts independent simultaneous touches on both cheeks; releasing one finger leaves the other grab intact. Body contacts and results buttons have separate input handling, so a drag across a button does not continue the game.
+
+The results layout gives the actor more room and keeps explicit progression, retry and menu controls available. Browser save failures remain visible as **PROGRESS NOT SAVED**, with **SAVE AGAIN** to retry the current progress. Native results show their existing save-failure or unavailable status beside the result information. DS and 3DS combine the stylus with independent shoulder holds; Dreamcast uses its triggers. [Results body controls](docs/RESULT_BODY_CONTROLS.md).
+
+Native rendering uses a smaller 3DS tile cache, includes standing tiles displaced across the camera edge, and skips world drawing under fully opaque menus. DS record labels distinguish a new best from a tied or lower replay; Dreamcast retries clear particles from the previous attempt. [Native rendering and replay checks](docs/NATIVE_POLISH_2026-11-29.md).
+
 ## November 29: less rendering work and deliberate Metro lifts
 
 In the seven city sectors of **level 1110**, walking past a lift now leaves the ground-floor route accessible. Stand near a lift mouth and press the existing Slam/Stomp action to ride: **X or Down** on DS, 3DS and Dreamcast; **S or Down** in the browser. The existing touch action shows **LIFT** when boarding is available. Release the action before another ride. Jump takes priority when both actions are pressed together. Mountain routes and airborne tubes retain their automatic boarding. [Metro lift controls and checks](docs/METRO_LIFT_CONTROLS_2026-11-29.md).

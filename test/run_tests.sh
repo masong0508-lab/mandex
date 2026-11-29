@@ -24,6 +24,11 @@ echo "--- Native background pixels, browser frame work and deliberate Metro lift
 bash run_background_tests.sh
 bash run_browser_frame_work_tests.sh
 bash run_metro_lift_tests.sh
+echo "--- Native tile/camera/replay polish and anchored result-body interaction ---"
+sh run_native_polish_tests.sh
+sh run_result_body_tests.sh
+sh run_native_result_body_tests.sh
+sh run_browser_result_body_tests.sh
 echo "--- Canonical face, hair and side-profile bake consistency (web and all console atlases) ---"
 python3 character_turnaround_test.py
 echo "--- checked-in 142-frame atlas keeps consistent front/profile/rear hair lighting ---"

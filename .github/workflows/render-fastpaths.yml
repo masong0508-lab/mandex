@@ -12,6 +12,9 @@ on:
       - "web/index.html"
       - "test/n3ds_render.c"
       - "test/dc_render.c"
+      - "test/ds_render.c"
+      - "test/*result_body*"
+      - "test/run_native_polish_tests.sh"
       - "core/**"
       - ".github/workflows/render-fastpaths.yml"
   workflow_dispatch:
@@ -27,6 +30,11 @@ jobs:
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v7
+      - name: Native tile and visible-edge correctness, result ownership and actual frontends
+        run: |
+          sh test/run_native_polish_tests.sh
+          sh test/run_result_body_tests.sh
+          sh test/run_native_result_body_tests.sh
       - name: Check the browser game JavaScript parses
         run: |
           python3 - <<'PY'
