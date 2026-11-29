@@ -68,6 +68,69 @@ void cpuStartTiming(int t){(void)t;} u32 cpuEndTiming(void){ return g_ticks; }
 #include "../ds/source/main.c"
 #undef main
 
+#ifdef MX_NATIVE_POLISH_WORK
+static void ds_native_menu_step(void){
+  static int step,failed;
+  static u8 pixels[sizeof buf_bot];
+  switch(step++){
+  case 0:
+    app=ST_PLAY;load_level(0);world.banner=0;g_keys=KEY_START;
+    break;
+  case 1:
+    if(app!=ST_PAUSE)failed=1;
+    break;
+  case 2:
+    ds_bottom_world_draws=0;g_keys=KEY_X;
+    break;
+  case 3:
+    memcpy(pixels,buf_bot,sizeof pixels);
+    memset(buf_bot,0x9a,sizeof buf_bot);options_bottom(buf_bot);
+    printf("DS_MENU_WORK pause_options_world_draws=%u compared_bytes=%zu\n",ds_bottom_world_draws,sizeof pixels);
+    if(!opt_open || memcmp(pixels,buf_bot,sizeof pixels) || ds_bottom_world_draws){
+      fputs("FAIL: DS pause Options must match every lower pixel and skip its covered world\n",stderr);failed=1;
+    }
+    ds_bottom_world_draws=0;g_keys=KEY_B;
+    break;
+  case 4:
+    if(opt_open || app!=ST_PAUSE || ds_bottom_world_draws!=1){
+      fputs("FAIL: DS returns to the frozen world when Options closes\n",stderr);failed=1;
+    }
+    exit(failed);
+  }
+}
+static int ds_record_label_pixels(void){
+  int lit=0;
+  for(int y=150;y<157;y++)for(int x=100;x<156;x++)lit+=buf_top[y*256+x]==C_PINK;
+  return lit;
+}
+static void ds_native_record_step(void){
+  static const struct { int previous,score,shows; } cases[]={
+    {0,100,1}, {100,200,1}, {200,200,0}, {200,100,0}
+  };
+  static int step,failed;
+  const int scenario=step/4,phase=step++%4;
+  int prior=cases[scenario].previous,score=cases[scenario].score,shows=cases[scenario].shows;
+  if(phase==0){
+    app=ST_PLAY;load_level(0);
+    stats.best[0]=prior;world.state=MX_WIN;world.score=score;
+  }else if(phase==1){
+    if(stats.best[0]!=(unsigned)(score>prior?score:prior)){
+      fputs("FAIL: DS win transition did not record the expected best\n",stderr);failed=1;
+    }
+    end_t=61;frame=(frame&~31)+15;
+  }else{
+    const int pixels=ds_record_label_pixels();
+    printf("DS_RECORD_LABEL previous=%d at_win=%d latest_score=%d pink_pixels=%d\n",
+           prior,score,world.score,pixels);
+    if((pixels>20)!=shows){
+      fputs("FAIL: DS NEW BEST label must come from a strict win-time snapshot\n",stderr);failed=1;
+    }
+    if(phase==2)world.score=shows?700:300; /* A late score changes the display only. */
+    else if(scenario==3)exit(failed);
+  }
+}
+#endif
+
 #ifdef MX_DS_PROFILE_HOST
 /* Actual host CPU microseconds, never DS clock cycles or hardware FPS.
    These functions instrument the shared game loop but are built out of ROMs. */
@@ -198,6 +261,10 @@ static void summary(void){
 void swiWaitForVBlank(void){
   vf++;
   g_keys = 0; /* default: nothing held; script sets below */
+#ifdef MX_NATIVE_POLISH_WORK
+  if(getenv("DS_NATIVE_MENU_PROBE")){ds_native_menu_step();return;}
+  if(getenv("DS_NATIVE_RECORD_PROBE")){ds_native_record_step();return;}
+#endif
 #ifdef MX_DS_PROFILE_HOST
   if(getenv("DS_PERF_BENCH")){
     /* Optional screenshot taps for art review only: the normal timed host
@@ -1190,7 +1257,51 @@ static int ring_angle_probe(void){
   printf("DS_RING_ANGLE_PASS exact_angles=%u\n",checks);
   return 0;
 }
+#ifdef MX_NATIVE_POLISH_WORK
+static void ds_full_standing_grid(const View *v){
+  for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
+    int i=y*MX_COLS+x,m=world.grid[i];
+    if(!m)continue;
+    const int pos_x=x*v->ppc-v->cx+((world.ox[i]*v->ppc)>>12);
+    const int pos_y=y*v->ppc-v->cy+((world.oy[i]*v->ppc)>>12);
+    gfx_tile(v,m,0,(x^y)&1,pos_x,pos_y);
+  }
+}
+static int ds_wobble_edge_probe(void){
+  enum {W=256,H=192, GUARD=32, BYTES=W*H+2*GUARD};
+  static u8 expected[BYTES],actual[BYTES];
+  int visible=0,matches=0;
+  gfx_init();memset(&world,0,sizeof world);world.wob_on=1;
+  const int x=60,y=30,i=y*MX_COLS+x;
+  world.grid[i]=MX_WOOD;world.hp[i]=R(mx_material_hp(MX_WOOD));
+  MAXHP[MX_WOOD]=mx_material_hp(MX_WOOD);
+#if MX_DS_DAMAGE_THRESH
+  HP_33[MX_WOOD]=MAXHP[MX_WOOD]/3;HP_67[MX_WOOD]=2*MAXHP[MX_WOOD]/3;
+#endif
+  for(int p=2;p<=4;p+=2)for(int sub=1;sub<p;sub++)for(int edge=0;edge<4;edge++){
+    const int sx[]={-3*p-sub,W+3*p-sub,30,30};
+    const int sy[]={30,30,-3*p-sub,H+3*p-sub};
+    View v={actual+GUARD,p,x*p-sx[edge],y*p-sy[edge]};
+    world.ox[i]=edge==0?R(3):edge==1?R(-3):0;
+    world.oy[i]=edge==2?R(3):edge==3?R(-3):0;
+    memset(expected,0x75,sizeof expected);memset(actual,0x75,sizeof actual);
+    draw_voxels(&v);
+    v.buf=expected+GUARD;ds_full_standing_grid(&v);
+    int lit=0;
+    for(int b=GUARD;b<BYTES-GUARD;b++)lit+=expected[b]!=0x75;
+    if(!lit || memcmp(expected,actual,sizeof expected)){
+      fprintf(stderr,"FAIL: DS wobble edge=%d zoom=%d fractional_pixels=%d visible=%d\n",edge,p,sub,lit);
+    }else matches++;
+    visible+=lit;
+  }
+  printf("DS_WOBBLE_EDGES matched=%d/16 reference_pixels=%d\n",matches,visible);
+  return matches!=16;
+}
+#endif
 int main(int argc, char **argv){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(getenv("DS_NATIVE_WOBBLE_PROBE"))return ds_wobble_edge_probe();
+#endif
   if(getenv("DS_RING_ANGLE_PROBE"))return ring_angle_probe();
   if(getenv("DS_CEL_PROBE"))return ds_cel_probe();
   if(getenv("DS_OBJECTIVE_PROBE"))return ds_objective_probe();

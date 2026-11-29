@@ -86,7 +86,7 @@ extern void ds_perf_mark(int stage);
 #endif
 static int intro_seen, wolf_seen, intro_level, end_seen;   /* wolf_seen: the chapter 3 wolfman cutscene, once per power-on too */
 static int intro_seen_unused;               /* the opening cutscene (ds/source/intro.c) plays once per power-on, the first time level 1 is started from the title */
-static int disp_score, cells0 = 1, end_t, was_state;      /* best scores live in stats.best[] (core, saved by port 5) */
+static int disp_score, cells0 = 1, end_t, was_state, new_best;
 static MxStats stats;                 /* achievements / outfits / best scores; loaded from the cartridge backup chip at boot, written by save_sync() */
 static int ach_open, ach_page;       /* achievements list shown on the title's bottom screen */
 static int combo_held, cheat_t;      /* L+R+SELECT on the title = unlock every level for this session: latch (set while the three are held) and the on-screen message timer */
@@ -906,8 +906,11 @@ static void draw_street_dressing(const View *v){
 #endif
 static void draw_voxels(const View *v){
   int ppc = v->ppc, wob = world.wob_on;
-  int x0 = v->cx > 0 ? v->cx / ppc : 0, x1 = (v->cx + 256) / ppc + 1; if(x1 > MX_COLS) x1 = MX_COLS;
-  int y0 = v->cy > 0 ? v->cy / ppc : 0, y1 = (v->cy + 192) / ppc + 1; if(y1 > MX_ROWS) y1 = MX_ROWS;
+  const int margin = wob ? MX_WOB_MAX_OFFSET_CELLS : 0;
+  int x0 = v->cx / ppc - margin, x1 = (v->cx + 256) / ppc + 1 + margin;
+  int y0 = v->cy / ppc - margin, y1 = (v->cy + 192) / ppc + 1 + margin;
+  if(x0 < 0)x0 = 0; if(x1 > MX_COLS)x1 = MX_COLS;
+  if(y0 < 0)y0 = 0; if(y1 > MX_ROWS)y1 = MX_ROWS;
   for(int y = y0; y < y1; y++){
     const uint8_t *row = &world.grid[y * MX_COLS];
     int py = y * ppc - v->cy;
@@ -1340,7 +1343,13 @@ extern void ds_perf_layer(int stage);
 #else
 #define DS_LAYER(v,stage) ((void)0)
 #endif
+#ifdef MX_NATIVE_POLISH_WORK
+static unsigned ds_bottom_world_draws;
+#endif
 static void draw_world(const View *v, int parallax){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(v->buf==buf_bot)ds_bottom_world_draws++;
+#endif
   DS_LAYER(v,0);
   gfx_bg_before_ground(v, parallax);
   DS_LAYER(v,1);
@@ -1552,7 +1561,7 @@ static void end_panel(u8 *b){
   } else if(!win){
     gfx_text_c(b,128,144,missed_peak?"REACH FLAG ON FOOT":"DAMAGE IS NEVER ENOUGH",C_UILINE,C_UIBG,1);
   }
-  if(win && (int)stats.best[world.level] >= world.score && end_t > 60 && (frame & 16)) gfx_text_c(b, 128, 150, "NEW BEST!", C_PINK, C_BLACK, 1);
+  if(win && new_best && end_t > 60 && (frame & 16)) gfx_text_c(b, 128, 150, "NEW BEST!", C_PINK, C_BLACK, 1);
 }
 
 /* the 2 px/cell overview + HUD strip on the touch screen */
@@ -1708,6 +1717,7 @@ static void load_level(int l){
   mx_set_substeps(&world, world.substeps > MX_DS_MAX_SUBSTEPS ? MX_DS_MAX_SUBSTEPS : world.substeps);
   mx_set_wobble_budget(&world, wob_budget);
   cells0 = mx_cells_left(&world); disp_score = 0; end_t = 0; was_state = MX_PLAY; dragging = 0; pad_used = 0;
+  new_best = 0;
   memset(parts, 0, sizeof parts); part_high_water = 0; memset(pops, 0, sizeof pops);
 #if MX_DS_PARTICLE_HINT
   part_free_hint = 0;
@@ -2339,8 +2349,16 @@ int main(void){
       for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0);
       update_parts();
       if(world.state != MX_PLAY){
-        if(was_state == MX_PLAY){ end_t = 0; if(world.state == MX_WIN){ mx_meta_win(&stats, &world); for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0); } }
-        if(was_state == MX_PLAY) save_sync();                      /* win or lose: the one moment a short stall is harmless */
+        if(was_state == MX_PLAY){
+          end_t = 0;
+          if(world.state == MX_WIN){
+            new_best = world.score > 0 && (uint32_t)world.score > stats.best[world.level];
+            mx_meta_win(&stats, &world);
+            for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); }
+            outfit_scan(0);
+          }
+          save_sync();                                            /* win or lose: the one moment a short stall is harmless */
+        }
         end_t++;
       }
       was_state = world.state;
@@ -2403,7 +2421,7 @@ int main(void){
                                quiet_bottom && (frame&3);
       bot_dirty=!(bottom_half_rate || bottom_overload_rate ||
                   (lite && (frame&1) && quiet_bottom));
-      if(bot_dirty){       /* keep stylus aiming at 60Hz; throttle only noninteractive bottom redraws */
+      if(bot_dirty && !opt_open){  /* Options replaces the complete lower screen. */
       if(world.man.mode == MAN_AIM && world.state == MX_PLAY){
         bot = (View){ buf_bot, 4, 0, 56 };
         bot.cx += sx; bot.cy += sy;
@@ -2428,10 +2446,12 @@ int main(void){
         gfx_text_c(buf_top, 128, 110, "B MENU  X OPTIONS", C_WHITE, C_UIBG, 1);
         /* Touchscreen equivalents; the paused game beneath stays visible.
            No additional framebuffer and no per-play-frame drawing. */
-        panel(buf_bot, 3, 134, 250, 58);
-        gfx_text_c(buf_bot, 128, 142, "PAUSED - CHOOSE AN ACTION", C_GOLD, C_UIBG, 1);
-        for(int k=0;k<3;k++)
-          button(buf_bot,PAUSE_BTNS[k].x,162,PAUSE_BTNS[k].w,27,PAUSE_BTNS[k].label);
+        if(!opt_open){
+          panel(buf_bot, 3, 134, 250, 58);
+          gfx_text_c(buf_bot, 128, 142, "PAUSED - CHOOSE AN ACTION", C_GOLD, C_UIBG, 1);
+          for(int k=0;k<3;k++)
+            button(buf_bot,PAUSE_BTNS[k].x,162,PAUSE_BTNS[k].w,27,PAUSE_BTNS[k].label);
+        }
       }
     }
     if(opt_open && app==ST_PAUSE)options_bottom(buf_bot);

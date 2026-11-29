@@ -426,7 +426,7 @@ static void shockwave(MxWorld *w, real px, real py, real rad, real power){
 #define LEANK     R(0.06)       /* outward accel per cell of sideways offset per cell of height */
 #define HOMEK     R(6)          /* weak pull back to the rest position: sheared-off slabs ease home, nothing stays skewed */
 #define WOB_VMAX  R(45)
-#define WOB_OMAX  R(3)
+#define WOB_OMAX  R(MX_WOB_MAX_OFFSET_CELLS)
 #ifndef MX_WOB_JOINT_EARLY_REJECT
 #define MX_WOB_JOINT_EARLY_REJECT 1
 #endif

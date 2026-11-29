@@ -16,6 +16,9 @@
 static u8 fb_top[2][400 * 240 * 3], fb_bot[320 * 240 * 3];
 static float g_slider; static int g_keys, g_prev, g_dn, g_up;
 static touchPosition g_touch;
+#ifdef MX_NATIVE_POLISH_WORK
+static int n3_native_menu_probe(void);
+#endif
 void osSetSpeedupEnable(bool b){ (void)b; } void gfxInitDefault(void){} void gfxSetDoubleBuffering(gfxScreen_t s, bool b){ (void)s; (void)b; } void gfxSet3D(bool b){ (void)b; }
 void gfxFlushBuffers(void){} void gfxSwapBuffers(void){} void gspWaitForVBlank(void){} void gfxExit(void){}
 u8 *gfxGetFramebuffer(gfxScreen_t s, gfx3dSide_t e, u16 *w, u16 *h){ (void)w; (void)h; return s == GFX_BOTTOM ? fb_bot : fb_top[e == GFX_RIGHT]; }
@@ -51,6 +54,9 @@ static int stars_lit(int eye){ int n = 0; for(int i = 0; i < 3; i++){ int g = 0;
 
 /* the scripted player lives in aptMainLoop(): the real loop calls it once per frame, after drawing, so the framebuffers hold the frame just drawn */
 bool aptMainLoop(void){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(getenv("N3DS_NATIVE_MENU_PROBE"))return n3_native_menu_probe();
+#endif
   static int ph, t, hold, shot; static const int HOLD[] = { 17, 19, 15, 21, 13, 23, 18, 20 };
   int eyes = g_slider > .03f ? 2 : 1;
   t++; g_keys = 0;
@@ -104,16 +110,15 @@ static unsigned n3_hash(const u8 *p, size_t n){
    Exercise every tile/material/damage/alpha combination at all clip edges,
    with guard bytes around a small column-major framebuffer. */
 static void n3_tile_reference(Scr *s,int sx,int sy,int p,int m,int v,int d,int dm){
-  int slot=p==4?1:0;
-  const u32 *tc=tcol[slot][m][v][d];
-  const u8 *ta=talp[slot][m][v][d];
+  const TileBgr *tc=p==4?tiles4[m][v][d].bgr:tiles3[m][v][d].bgr;
+  const u8 *ta=p==4?tiles4[m][v][d].alpha:tiles3[m][v][d].alpha;
   for(int i=0;i<p;i++){
     int X=sx+i;if((unsigned)X>=(unsigned)s->w)continue;
     for(int j=0;j<p;j++){
       int Y=sy+j;if((unsigned)Y>=(unsigned)s->h)continue;
-      int a=ta[j*8+i];if(!a)continue;
-      u32 c=tc[j*8+i];
-      int r=((c>>16)&255)*dm>>8,g=((c>>8)&255)*dm>>8,b=(c&255)*dm>>8;
+      int a=ta[j*p+i];if(!a)continue;
+      TileBgr c=tc[j*p+i];
+      int r=c.r*dm>>8,g=c.g*dm>>8,b=c.b*dm>>8;
       u8 *q=s->fb+((X*s->h)+(s->h-1-Y))*3;
       if(a>=250){q[0]=(u8)(b>255?255:b);q[1]=(u8)(g>255?255:g);q[2]=(u8)(r>255?255:r);}
       else{q[0]=(u8)((q[0]*(255-a)+b*a)/255);q[1]=(u8)((q[1]*(255-a)+g*a)/255);q[2]=(u8)((q[2]*(255-a)+r*a)/255);}
@@ -135,26 +140,48 @@ static int n3_tile_clip_probe(void){
   enum{W=32,H=24,GUARD=32,BYTES=W*H*3+GUARD*2};
   unsigned char expected[BYTES],actual[BYTES];
   Scr ref={expected+GUARD,W,H},opt={actual+GUARD,W,H};
-  static const int brightness[]={0,1,127,179,256,300};
+  u8 golden_wood[2][4*4*3];
+  static const int brightness[]={0,1,92,115,127,179,204,256,300};
   unsigned cases=0;unsigned digest=2166136261u;
-  for(int p=3;p<=4;p++){
-    tile_build(p);
-    const int xs[]={-p-1,-p,1-p,-1,0,1,13,W-p-1,W-p,W-p+1,W-1,W,W+1};
-    const int ys[]={-p-1,-p,1-p,-1,0,1,9,H-p-1,H-p,H-p+1,H-1,H,H+1};
-    for(int m=1;m<MX_NMAT;m++)for(int v=0;v<4;v++)for(int d=0;d<3;d++)
-    for(unsigned b=0;b<sizeof brightness/sizeof *brightness;b++)
-    for(unsigned x=0;x<sizeof xs/sizeof *xs;x++)for(unsigned y=0;y<sizeof ys/sizeof *ys;y++){
-      memset(expected,37,sizeof expected);memset(actual,37,sizeof actual);
-      n3_tile_reference(&ref,xs[x],ys[y],p,m,v,d,brightness[b]);
-      draw_tile(&opt,xs[x],ys[y],p,m,v,d,brightness[b]);
-      if(memcmp(expected,actual,sizeof expected)){
-        fprintf(stderr,"FAIL: 3DS tile clip p=%d material=%d variant=%d damage=%d dim=%d x=%d y=%d\n",
-                p,m,v,d,brightness[b],xs[x],ys[y]);return 1;
+  mx_meta_init(&stats);mx_options_default(&console_opt);
+  for(int k=0;k<MX_STORY_LEVELS;k++)stats.stars[k]=1;
+  apply_outfit(0);tile_ready=0;
+  mx_opt_open(&opt_menu);mx_opt_page(&opt_menu,MX_OPT_AUDIO);mx_opt_pick(&opt_menu,2);
+  for(int style=0;style<2;style++){
+    if(style)opt_change(0);
+    for(int p=3;p<=4;p++){
+      tile_build(p);
+      u8 wood[4*4*3];
+      Scr sample={wood,p,p};
+      memset(wood,37,sizeof wood);
+      draw_tile(&sample,0,0,p,MX_WOOD,0,0,256);
+      if(!style){
+        for(int i=0;i<3*p*p;i+=3){
+          uint8_t rgb[]={wood[i+2],wood[i+1],wood[i]};
+          mx_art_color(rgb);
+          golden_wood[p-3][i]=rgb[2];golden_wood[p-3][i+1]=rgb[1];golden_wood[p-3][i+2]=rgb[0];
+        }
+      }else if(!cel_active || memcmp(wood,golden_wood[p-3],3*p*p)){
+        fprintf(stderr,"FAIL: 3DS Options art switch did not rebuild the %dx%d tile colors\n",p,p);
+        return 1;
       }
-      digest=(digest^n3_hash(actual,sizeof actual))*16777619u;cases++;
+      const int xs[]={-p-1,-p,1-p,-1,0,1,13,W-p-1,W-p,W-p+1,W-1,W,W+1};
+      const int ys[]={-p-1,-p,1-p,-1,0,1,9,H-p-1,H-p,H-p+1,H-1,H,H+1};
+      for(int m=1;m<MX_NMAT;m++)for(int v=0;v<4;v++)for(int d=0;d<3;d++)
+      for(unsigned b=0;b<sizeof brightness/sizeof *brightness;b++)
+      for(unsigned x=0;x<sizeof xs/sizeof *xs;x++)for(unsigned y=0;y<sizeof ys/sizeof *ys;y++){
+        memset(expected,37,sizeof expected);memset(actual,37,sizeof actual);
+        n3_tile_reference(&ref,xs[x],ys[y],p,m,v,d,brightness[b]);
+        draw_tile(&opt,xs[x],ys[y],p,m,v,d,brightness[b]);
+        if(memcmp(expected,actual,sizeof expected)){
+          fprintf(stderr,"FAIL: 3DS tile clip style=%d p=%d material=%d variant=%d damage=%d dim=%d x=%d y=%d\n",
+                  style,p,m,v,d,brightness[b],xs[x],ys[y]);return 1;
+        }
+        digest=(digest^n3_hash(actual,sizeof actual))*16777619u;cases++;
+      }
     }
   }
-  printf("N3_TILE_CLIP_PASS cases=%u materials=8 variants=4 damage=3 brightness=6 sizes=2 guards=1 hash=%08x\n",cases,digest);
+  printf("N3_TILE_CLIP_PASS cases=%u materials=8 variants=4 damage=3 brightness=9 sizes=2 styles=2 guards=1 hash=%08x\n",cases,digest);
   if(getenv("N3DS_TILE_CLIP_BENCH")){
     Scr r={fb_top[0],400,240},o={fb_top[1],400,240};
     for(int round=0;round<6;round++){
@@ -170,6 +197,165 @@ static int n3_tile_clip_probe(void){
   }
   return 0;
 }
+#ifdef MX_NATIVE_POLISH_WORK
+static void n3_reset_tile_work(void){
+  memset(n3_tile_cached_texels,0,sizeof n3_tile_cached_texels);
+  n3_tile_scaled_texels=0;
+}
+static unsigned n3_cached_texel_total(void){
+  unsigned total=0;
+  for(int tone=0;tone<N3_TILE_TONES;tone++)total+=n3_tile_cached_texels[tone];
+  return total;
+}
+static int n3_tile_work_probe(void){
+  Scr s={fb_top[0],400,240};
+  static const int tones[]={256,204,115,92,0,1,127,179,300};
+  tile_build(4);
+  n3_reset_tile_work();
+  for(unsigned k=0;k<sizeof tones/sizeof *tones;k++)
+    draw_tile(&s,10,10,4,MX_WOOD,0,0,tones[k]);
+  const size_t bytes=sizeof tiles3+sizeof tiles4;
+  printf("N3_TILE_WORK payload=%zu cached_texels=%u scaled_texels=%u channel_scales=%u\n",
+         bytes,n3_cached_texel_total(),n3_tile_scaled_texels,3*n3_tile_scaled_texels);
+  if(bytes>35100 || n3_cached_texel_total()!=64 || n3_tile_scaled_texels!=80){
+    fputs("FAIL: 3DS production tones require a packed cache without per-texel scaling\n",stderr);return 1;
+  }
+  return 0;
+}
+static int n3_native_menu_probe(void){
+  static int step;
+  static u8 pixels[sizeof fb_bot];
+  g_keys=0;
+  switch(step++){
+  case 0:
+    g_keys=KEY_SELECT;
+    break;
+  case 1:
+    memcpy(pixels,fb_bot,sizeof pixels);
+    CHECK(app==ST_TITLE && mx_is_contract(sel),"3DS SELECT opens the Contracts card");
+    memset(fb_bot,0x9a,sizeof fb_bot);contract_card(sel);
+    rect(&bot,0,204,320,36,RGB(20,27,46));
+    textc(&bot,160,218,"X / TAP: OPTIONS",2,RGB(255,210,63));
+    CHECK(!memcmp(pixels,fb_bot,sizeof pixels),"3DS Contracts card and footer match every lower pixel");
+    printf("N3_MENU_WORK contracts_world_draws=%u hash=%08x\n",n3_bottom_world_draws,n3_hash(pixels,sizeof pixels));
+    CHECK(n3_bottom_world_draws==0,"3DS Contracts does not draw a covered lower world");
+    n3_bottom_world_draws=0;g_keys=KEY_X;
+    break;
+  case 2:
+    memcpy(pixels,fb_bot,sizeof pixels);
+    CHECK(opt_open,"3DS X opens Options over Contracts");
+    memset(fb_bot,0x37,sizeof fb_bot);draw_options();
+    CHECK(!memcmp(pixels,fb_bot,sizeof pixels),"3DS Options matches every lower pixel");
+    printf("N3_MENU_WORK options_world_draws=%u hash=%08x\n",n3_bottom_world_draws,n3_hash(pixels,sizeof pixels));
+    CHECK(n3_bottom_world_draws==0,"3DS Options does not draw a covered lower world");
+    g_keys=KEY_B;n3_bottom_world_draws=0;
+    break;
+  case 3:
+    CHECK(!opt_open && mx_is_contract(sel),"3DS B returns to the Contracts card");
+    CHECK(n3_bottom_world_draws==0,"3DS restored Contracts still skips the covered lower world");
+    return 0;
+  }
+  return 1;
+}
+static void n3_full_standing_grid(const View *v){
+  tile_build(v->ppc);
+  for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
+    int i=y*MX_COLS+x,m=world.grid[i];
+    if(!m)continue;
+    float fx=x+world.ox[i],fy=y+world.oy[i];
+    n3_tile_reference(v->s,VX(v,fx),VY(v,fy),v->ppc,m,
+                      ((x*374761393u+y*668265263u)>>13)&3,0,256);
+  }
+}
+static int n3_wobble_edge_probe(void){
+  enum {W=400,H=240, GUARD=32, BYTES=W*H*3+2*GUARD};
+  static u8 expected[BYTES],actual[BYTES];
+  int visible=0,matches=0;
+  memset(&world,0,sizeof world);
+  g_dim=1.0f;world.wob_on=1;
+  const int x=60,y=30,i=y*MX_COLS+x;
+  world.grid[i]=MX_WOOD;world.hp[i]=R(mx_material_hp(MX_WOOD));
+  const float fractions[]={0.25f,0.5f,0.75f};
+  for(int p=3;p<=4;p++)for(int k=0;k<3;k++)for(int edge=0;edge<4;edge++){
+    const int sx[]={-3*p-1,W+3*p-1,30,30};
+    const int sy[]={30,30,-3*p-1,H+3*p-1};
+    Scr scr={actual+GUARD,W,H},ref={expected+GUARD,W,H};
+    View v={&scr,p,0,0,x+fractions[k],y+fractions[k]};
+    v.ox=sx[edge]-VX(&v,x);v.oy=sy[edge]-VY(&v,y);
+    world.ox[i]=edge==0?R(3):edge==1?R(-3):0;
+    world.oy[i]=edge==2?R(3):edge==3?R(-3):0;
+    memset(expected,0x75,sizeof expected);memset(actual,0x75,sizeof actual);
+    draw_cells(&v);
+    v.s=&ref;n3_full_standing_grid(&v);
+    int lit=0;
+    for(int b=GUARD;b<BYTES-GUARD;b+=3)
+      lit+=expected[b]!=0x75||expected[b+1]!=0x75||expected[b+2]!=0x75;
+    if(!lit || memcmp(expected,actual,sizeof expected)){
+      fprintf(stderr,"FAIL: 3DS wobble edge=%d zoom=%d fraction=%.2f visible=%d\n",edge,p,fractions[k],lit);
+    }else matches++;
+    visible+=lit;
+  }
+  printf("N3_WOBBLE_EDGES matched=%d/24 reference_pixels=%d\n",matches,visible);
+  return matches!=24;
+}
+enum { SCENE_GUARD=32, SCENE_TOP=400*240*3, SCENE_BOT=320*240*3 };
+typedef struct {
+  u8 eyes[2][SCENE_TOP+2*SCENE_GUARD];
+  u8 lower[SCENE_BOT+2*SCENE_GUARD];
+} N3TileScene;
+static void n3_capture_tile_scene(N3TileScene *scene){
+  memset(scene,0x75,sizeof *scene);
+  for(int eye=0;eye<2;eye++){
+    top=(Scr){scene->eyes[eye]+SCENE_GUARD,400,240};
+    View v={&top,3,30,34,5.25f,3.5f};
+    draw_world_3d(&v,eye?1:-1,1.0f);
+  }
+  bot=(Scr){scene->lower+SCENE_GUARD,320,240};
+  View v={&bot,4,0,0,11.75f,4.5f};draw_world(&v);
+}
+static int n3_tile_scene_probe(void){
+  static N3TileScene actual,expected;
+  gfx_init();mx_meta_init(&stats);mx_options_default(&console_opt);load_level(0);
+  for(int i=0;i<MX_STORY_LEVELS;i++)stats.stars[i]=1;
+  apply_outfit(0);tile_ready=0;
+  mx_opt_open(&opt_menu);mx_opt_page(&opt_menu,MX_OPT_AUDIO);mx_opt_pick(&opt_menu,2);
+  /* Inject every material, including intact and cracked glass, across all three views. */
+  for(int y=18;y<26;y++)for(int x=31;x<49;x++){
+    const int i=y*MX_COLS+x,m=1+(x+y)%8;
+    world.grid[i]=m;world.hp[i]=R(mx_material_hp(m)/((x%3)+1));world.brk[i]=(uint8_t)(y&1);
+  }
+  for(int style=0;style<3;style++){
+    if(style)opt_change(0);
+    if(cel_active!=(style&1)){fputs("FAIL: 3DS scene art switch\n",stderr);return 1;}
+    n3_reset_tile_work();
+    n3_capture_tile_scene(&actual);
+    n3_tile_draw_override=n3_tile_reference;
+    n3_capture_tile_scene(&expected);
+    n3_tile_draw_override=NULL;
+    if(memcmp(&actual,&expected,sizeof actual)){
+      fputs("FAIL: 3DS stereo or lower scene differs from the old tile rasterizer\n",stderr);return 1;
+    }
+    for(int i=0;i<SCENE_GUARD;i++)
+      if(actual.eyes[0][i]!=0x75 || actual.eyes[1][i]!=0x75 || actual.lower[i]!=0x75 ||
+         actual.eyes[0][SCENE_TOP+SCENE_GUARD+i]!=0x75 || actual.eyes[1][SCENE_TOP+SCENE_GUARD+i]!=0x75 ||
+         actual.lower[SCENE_BOT+SCENE_GUARD+i]!=0x75){
+        fputs("FAIL: 3DS scene guard bytes\n",stderr);return 1;
+      }
+    printf("N3_TILE_SCENE style=%d left=%08x right=%08x bottom=%08x\n",style,
+           n3_hash(actual.eyes[0]+SCENE_GUARD,SCENE_TOP),n3_hash(actual.eyes[1]+SCENE_GUARD,SCENE_TOP),
+           n3_hash(actual.lower+SCENE_GUARD,SCENE_BOT));
+    printf("N3_TILE_SCENE_WORK cached_texels=%u scaled_texels=%u tones=%u/%u/%u/%u\n",
+           n3_cached_texel_total(),n3_tile_scaled_texels,n3_tile_cached_texels[0],
+           n3_tile_cached_texels[1],n3_tile_cached_texels[2],n3_tile_cached_texels[3]);
+    for(int tone=0;tone<N3_TILE_TONES;tone++){
+      if(!n3_tile_cached_texels[tone] || n3_tile_scaled_texels){
+        fputs("FAIL: 3DS production scene must use all four cached tones\n",stderr);return 1;
+      }
+    }
+  }
+  return 0;
+}
+#endif
 static int n3_fastpath_probe(void){
   static u8 indices[256*192];
   gfx_init();
@@ -558,9 +744,9 @@ static int n3_cel_probe(void){
   for(int i=0;i<MSF_COUNT;i++)
     if(mx_man_frame(i,cel_active)!=&MC_FRAMES[i]){puts("FAIL 3DS live alternate geometry");return 1;}
 #endif
-  u32 painted=tcol[1][MX_WOOD][0][0][0];
+  TileBgr painted=tiles4[MX_WOOD][0][0].bgr[0];
   console_opt.art_style=0;apply_outfit(0);tile_ready=0;tile_build(4);
-  if(cel_active||memcmp(classic,man_pal,sizeof classic)||painted==tcol[1][MX_WOOD][0][0][0]){puts("FAIL 3DS cel tile or classic palette restoration");return 1;}
+  if(cel_active||memcmp(classic,man_pal,sizeof classic)||!memcmp(&painted,tiles4[MX_WOOD][0][0].bgr,sizeof painted)){puts("FAIL 3DS cel tile or classic palette restoration");return 1;}
 #if MX_CEL_INDEXED_AVAILABLE
   if(mx_man_frame(MSF_IDLE_A,cel_active)!=&MS_FRAMES[MSF_IDLE_A]){puts("FAIL 3DS classic geometry");return 1;}
   puts("N3_LIVE_CEL_ATLAS_PASS");
@@ -568,6 +754,11 @@ static int n3_cel_probe(void){
   puts("N3_GOLDEN_CELS_PASS locked, character, tiles, restoration");return 0;
 }
 int main(int argc, char **argv){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(getenv("N3DS_NATIVE_TILE_WORK_PROBE"))return n3_tile_work_probe();
+  if(getenv("N3DS_NATIVE_TILE_SCENE_PROBE"))return n3_tile_scene_probe();
+  if(getenv("N3DS_NATIVE_WOBBLE_PROBE"))return n3_wobble_edge_probe();
+#endif
   if(getenv("N3DS_CEL_PROBE"))return n3_cel_probe();
   if(getenv("N3DS_PRESSURE_PROBE"))return n3_pressure_probe();
   if(getenv("N3DS_TILE_CLIP_PROBE"))return n3_tile_clip_probe();

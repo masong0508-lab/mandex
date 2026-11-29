@@ -53,6 +53,7 @@ real ratan2(real y, real x);                 /* radians, about 0.005 rad accurat
 /* --------------------------------------------------------------- sizes */
 #define MX_COLS          120
 #define MX_ROWS          60
+#define MX_WOB_MAX_OFFSET_CELLS 3  /* maximum standing-cell displacement along either axis */
 #ifndef MX_MAX_CHUNKS                    /* rigid bodies at once.  ~12 KB each: the DS keeps 16; with collapsible buildings the 3DS and Dreamcast can afford more (-DMX_MAX_CHUNKS=48) */
 #define MX_MAX_CHUNKS    16
 #endif

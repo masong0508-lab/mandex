@@ -261,6 +261,13 @@ static int part_high_water;
    each flying spark or collapse chip. */
 static int part_free_hint;
 #endif
+static void reset_particles(void){
+  memset(parts,0,sizeof parts);
+  part_high_water=0;
+#if MX_DC_PARTICLE_HINT
+  part_free_hint=0;
+#endif
+}
 static float frand(void){ return (float)rand() / (float)RAND_MAX; }
 static void spawn_k(int kind, float x, float y, float vx, float vy, float life, uint32 c){      /* x,y in cells, vx,vy in px/s */
 #if MX_DC_PARTICLE_HINT
@@ -401,10 +408,7 @@ static void handle_events(void){
     case EV_SURVIVOR: survivor_toast_t=120;
       for(int k=0;k<6;k++)spawn(e->x,e->y,k&1?argb(255,210,63,255):argb(190,180,160,255),230);
       break;
-    case EV_DISTRICT: parry_toast_t=0;was_aim=0;dc_valve_equipped=0;world.valve_ok=0;memset(parts,0,sizeof parts);part_high_water=0;
-#if MX_DC_PARTICLE_HINT
-      part_free_hint=0;
-#endif
+    case EV_DISTRICT: parry_toast_t=0;was_aim=0;dc_valve_equipped=0;world.valve_ok=0;reset_particles();
       break;
     case EV_HEAL:  for(int k = 0; k < 8; k++) spawn(e->x, e->y, argb(255, 255, 255, 255), 520); break;
     case EV_BONK:  for(int k = 0; k < 16; k++) spawn(e->x, e->y, k & 1 ? argb(255, 210, 63, 255) : argb(255, 255, 255, 255), e->m == 2 ? 580 : 520); if(e->m==2){parry_toast_t=72;parry_toast_bonus=e->a>0;} break;
@@ -1240,7 +1244,7 @@ static void draw_all(void){
   }
 }
 
-static void load_level(int n){ parry_toast_t=parry_toast_bonus=0; bank_toast_t = survivor_toast_t = collapse_toast_t = tnt_toast_t = 0; mx_load(&world, n); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); dc_valve_equipped=0; world.valve_ok=0; hint_t = 420; }
+static void load_level(int n){ parry_toast_t=parry_toast_bonus=0; bank_toast_t = survivor_toast_t = collapse_toast_t = tnt_toast_t = 0; mx_load(&world, n); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); dc_valve_equipped=0; world.valve_ok=0; reset_particles(); hint_t = 420; }
 
 static void draw_intro(void){
   intro_draw(ic_top, ic_bot); ic_upload(tx_ic_top, ic_top); ic_upload(tx_ic_bot, ic_bot);

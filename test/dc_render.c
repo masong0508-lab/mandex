@@ -471,7 +471,40 @@ static int dc_pressure_probe(void){
          ink,maxx-minx+1,maxy-miny+1,grey);
   return 0;
 }
+#ifdef MX_NATIVE_POLISH_WORK
+static int dc_native_particle_reset_probe(void){
+  static const Part empty[sizeof parts/sizeof *parts];
+  const uint32 ink=0xffffffffu;
+  int failed=0;
+  mx_meta_init(&stats);mx_options_default(&console_opt);load_level(0);
+  for(int district=0;district<=1;district++){
+    for(int k=0;k<9;k++)spawn_k(PK_BIT,32+k,18,1,0,.8f,ink);
+    toast_id=4;toast_t=70;toast_nq=1;toast_q[0]=5;
+    if(district){
+      world.nev=1;world.ev[0]=(MxEvent){.type=EV_DISTRICT};handle_events();
+    }else{
+      world.state=MX_LOSE;dc_end_input(CONT_START);
+    }
+    int cleared=!memcmp(parts,empty,sizeof parts) && part_high_water==0;
+#if MX_DC_PARTICLE_HINT
+    cleared=cleared && part_free_hint==0;
+#endif
+    spawn_k(PK_GLINT,31,21,1,0,.8f,ink);
+    int reused=part_high_water==1 && parts[0].life==.8f && parts[0].kind==PK_GLINT;
+    int toast=toast_id==4 && toast_t==70 && toast_nq==1 && toast_q[0]==5;
+    printf("DC_PARTICLE_RESET transition=%s cleared=%d slot_zero=%d achievement_toast=%d\n",
+           district?"district":"retry",cleared,reused,toast);
+    if(!cleared || !reused || !toast){
+      fputs("FAIL: Dreamcast transition must clear particles and allow immediate slot-zero reuse\n",stderr);failed=1;
+    }
+  }
+  return failed;
+}
+#endif
 int main(void){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(getenv("DC_NATIVE_PARTICLE_RESET_PROBE"))return dc_native_particle_reset_probe();
+#endif
   if(getenv("DC_DAMAGE_FASTPATH_PROBE"))return dc_damage_fastpath_probe();
   if(getenv("DC_FASTPATH_PROBE"))return dc_fastpath_probe();
   gfx_init();

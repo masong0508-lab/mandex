@@ -819,17 +819,27 @@ static void draw_shadow(const View *v,int cx,int cy_ground,int w){
   rect(v->s,cx-w/3,cy_ground+2,w*2/3,1,RGB(47,64,48));
 }
 
-/* ---- the web's 8x8 voxel sprites (paintCell), ported: built once per zoom level, box-filtered down to ppc x ppc, drawn per voxel */
-/* Two fixed zooms (top=3, bottom=4 px/cell): each texture is generated ONCE.
-   Previously switching screens rebuilt all 8x8 materials two or three times
-   every frame, including for stereo eyes. ~35 KB extra 3DS BSS, zero heap. */
-static u32 tcol[2][MX_NMAT][4][3][64]; static u8 talp[2][MX_NMAT][4][3][64];
+/* The 8x8 paintCell patterns are box-filtered once per zoom and art style.
+   Each packed texel uses one alpha byte and three BGR bytes per tone. */
+enum { N3_TILE_TONES = 4 };
+static const int tile_brightness[N3_TILE_TONES] = {256, 204, 115, 92};
+typedef struct { u8 b, g, r; } TileBgr;
+typedef struct { TileBgr bgr[N3_TILE_TONES * 9]; u8 alpha[9]; } Tile3;
+typedef struct { TileBgr bgr[N3_TILE_TONES * 16]; u8 alpha[16]; } Tile4;
+static Tile3 tiles3[MX_NMAT][4][3];
+static Tile4 tiles4[MX_NMAT][4][3];
 static unsigned tile_ready;
+#ifdef MX_NATIVE_POLISH_WORK
+static unsigned n3_tile_scaled_texels, n3_tile_cached_texels[N3_TILE_TONES];
+static void (*n3_tile_draw_override)(Scr *, int, int, int, int, int, int, int);
+#endif
 static void tile_build(int p){
   int slot = p == 4 ? 1 : 0;
   if(tile_ready & (1u << slot)) return;
   static const int VO[4] = {0, -9, 7, -4};
   for(int m = 1; m < MX_NMAT; m++) for(int v = 0; v < 4; v++) for(int d = 0; d < 3; d++){
+    TileBgr *bgr = slot ? tiles4[m][v][d].bgr : tiles3[m][v][d].bgr;
+    u8 *alpha = slot ? tiles4[m][v][d].alpha : tiles3[m][v][d].alpha;
     float T[64][4]; memset(T, 0, sizeof T);
     const uint8_t *bc = mx_material_rgb(m); int o = VO[v];
 #define CL(x) ((x) < 0 ? 0 : (x) > 255 ? 255 : (x))
@@ -861,7 +871,13 @@ static void tile_build(int p){
       float al = sa / sw, r = sa > 0 ? sr / sa : 0, g2 = sa > 0 ? sg / sa : 0, b2 = sa > 0 ? sb / sa : 0;
       uint8_t ink[3]={(uint8_t)r,(uint8_t)g2,(uint8_t)b2};
       if(cel_active)mx_art_color(ink);
-      tcol[slot][m][v][d][j * 8 + i] = RGB(ink[0],ink[1],ink[2]); talp[slot][m][v][d][j * 8 + i] = (u8)(al * 255 + .5f); }
+      const int pos = j * p + i;
+      alpha[pos] = (u8)(al * 255 + .5f);
+      for(int tone = 0; tone < N3_TILE_TONES; tone++){
+        const int dm = tile_brightness[tone];
+        bgr[tone * p * p + pos] = (TileBgr){ink[2] * dm >> 8, ink[1] * dm >> 8, ink[0] * dm >> 8};
+      }
+    }
   }
   tile_ready |= 1u << slot;
 }
@@ -873,13 +889,27 @@ static void tile_build(int p){
 #endif
 /* one voxel: dm = brightness in 1/256ths (damage tint, dim), per-pixel alpha for glass */
 static void draw_tile(Scr *s, int sx, int sy, int p, int m, int v, int d, int dm){
-  int slot = p == 4 ? 1 : 0;
-  const u32 *tc = tcol[slot][m][v][d]; const u8 *ta = talp[slot][m][v][d];
+#ifdef MX_NATIVE_POLISH_WORK
+  if(n3_tile_draw_override){n3_tile_draw_override(s,sx,sy,p,m,v,d,dm);return;}
+#endif
 #if MX_N3DS_TILE_CLIP_RANGES
   if(sx >= s->w || sy >= s->h || sx <= -p || sy <= -p) return;
   const int i0 = sx < 0 ? -sx : 0, j0 = sy < 0 ? -sy : 0;
   const int i1 = sx + p > s->w ? s->w - sx : p;
   const int j1 = sy + p > s->h ? s->h - sy : p;
+#endif
+  int tone;
+  switch(dm){
+    case 256: tone = 0; break;
+    case 204: tone = 1; break;
+    case 115: tone = 2; break;
+    case 92: tone = 3; break;
+    default: tone = -1; break;
+  }
+  const TileBgr *bgr = p == 4 ? tiles4[m][v][d].bgr : tiles3[m][v][d].bgr;
+  const u8 *alpha = p == 4 ? tiles4[m][v][d].alpha : tiles3[m][v][d].alpha;
+  if(tone > 0)bgr += tone * p * p;
+#if MX_N3DS_TILE_CLIP_RANGES
   for(int i = i0; i < i1; i++){
     u8 *q = s->fb + (((sx + i) * s->h) + (s->h - sy - j1)) * 3;
     for(int j = j1 - 1; j >= j0; j--, q += 3){
@@ -890,9 +920,25 @@ static void draw_tile(Scr *s, int sx, int sy, int p, int m, int v, int d, int dm
       int Y = sy + j; if((unsigned)Y >= (unsigned)s->h) continue;
       u8 *q = s->fb + ((X * s->h) + (s->h - 1 - Y)) * 3;
 #endif
-      int a = ta[j * 8 + i]; if(!a) continue;
-      u32 c = tc[j * 8 + i]; int r = ((c >> 16) & 255) * dm >> 8, g = ((c >> 8) & 255) * dm >> 8, b = (c & 255) * dm >> 8;
-      if(a >= 250){ q[0] = (u8)(b > 255 ? 255 : b); q[1] = (u8)(g > 255 ? 255 : g); q[2] = (u8)(r > 255 ? 255 : r); }
+      const int pos = j * p + i, a = alpha[pos];
+      if(!a) continue;
+      const TileBgr c = bgr[pos];
+      int b = c.b, g = c.g, r = c.r;
+      if(tone < 0){
+#ifdef MX_NATIVE_POLISH_WORK
+        n3_tile_scaled_texels++;
+#endif
+        b = b * dm >> 8; g = g * dm >> 8; r = r * dm >> 8;
+        if(a >= 250){
+          if(b > 255)b = 255;
+          if(g > 255)g = 255;
+          if(r > 255)r = 255;
+        }
+      }
+#ifdef MX_NATIVE_POLISH_WORK
+      else n3_tile_cached_texels[tone]++;
+#endif
+      if(a >= 250){ q[0] = (u8)b; q[1] = (u8)g; q[2] = (u8)r; }
       else { q[0] = (u8)((q[0] * (255 - a) + b * a) / 255); q[1] = (u8)((q[1] * (255 - a) + g * a) / 255); q[2] = (u8)((q[2] * (255 - a) + r * a) / 255); }
     }
   }
@@ -930,10 +976,11 @@ static void draw_cells(const View *v){
   static float minv[MX_NMAT]; static int mready;
   if(!mready){ for(int m = 1; m < MX_NMAT; m++) minv[m] = 1.0f / (float)mx_material_hp(m); mready = 1; }
   const int sw = v->s->w, sh = v->s->h;
-  int x0=(int)floorf(v->cx-v->ox/(float)p)-2;
-  int x1=(int)ceilf(v->cx+(sw-v->ox)/(float)p)+2;
-  int y0=(int)floorf(v->cy-v->oy/(float)p)-2;
-  int y1=(int)ceilf(v->cy+(sh-v->oy)/(float)p)+2;
+  const int margin = world.wob_on ? MX_WOB_MAX_OFFSET_CELLS : 2;
+  int x0=(int)floorf(v->cx-v->ox/(float)p)-margin;
+  int x1=(int)ceilf(v->cx+(sw-v->ox)/(float)p)+margin;
+  int y0=(int)floorf(v->cy-v->oy/(float)p)-margin;
+  int y1=(int)ceilf(v->cy+(sh-v->oy)/(float)p)+margin;
   if(x0<0)x0=0; if(x1>MX_COLS)x1=MX_COLS;
   if(y0<0)y0=0; if(y1>MX_ROWS)y1=MX_ROWS;
   for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++){
@@ -1406,7 +1453,13 @@ static void draw_summit_flag(const View *v){
   if(world.level!=MX_MOUNTAIN_LEVEL||world.district!=MX_MOUNTAIN_STAGES-1)return;
   int x=VX(v,105),y=VY(v,9);rect(v->s,x,y-20,2,20,RGB(235,242,255));rect(v->s,x+2,y-20,15,8,world.summit_reached?RGB(125,255,90):RGB(255,210,63));
 }
+#ifdef MX_NATIVE_POLISH_WORK
+static unsigned n3_bottom_world_draws;
+#endif
 static void draw_world(const View *v){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(v->s==&bot)n3_bottom_world_draws++;
+#endif
   draw_sky(v); draw_street_dressing(v); draw_rooms(v); draw_facades(v); draw_cells(v); draw_roof_trim(v); draw_summit_flag(v); draw_landlords(v); draw_tubes(v); draw_pads(v); draw_cases(v); draw_sling(v); draw_valve(v); draw_aim(v);
   /* Bottom touch-screen camera: ground the sprite on the ledge he is
      standing on, including elevated debris, not only street level. */
@@ -1907,7 +1960,10 @@ int main(void){
     }
     vb.cx = world.man.mode == MAN_WALK ? fminf(fmaxf(RTOF(world.man.x) - 40.0f, 0.0f), 40.0f) : -24.0f;        /* on foot the touch screen follows him, above the buttons */
     vb.cy = world.man.mode == MAN_WALK ? fminf(fmaxf(RTOF(world.man.y) - 26.0f, 0.0f), 11.0f) : 0.0f;
-    draw_world(&vb);
+    /* Options fills the screen. The Contracts card and title footer
+       together cover it, so neither menu needs a lower world pass. */
+    const int contract_card_open = app == ST_TITLE && mx_is_contract(sel);
+    if(!opt_open && !contract_card_open)draw_world(&vb);
     if(app == ST_PLAY && world.man.mode == MAN_WALK && world.state == MX_PLAY){
       const int lift=mx_walk_lift_ready(&world);
       for(int i = 0; i < 6; i++){
@@ -1919,7 +1975,7 @@ int main(void){
       }
       textc(&bot, 160, 8, lift ? "PAD MOVE  A JUMP  B PUNCH  X LIFT  L QUIT" : "PAD MOVE  A JUMP  B PUNCH  X SLAM  L QUIT", 1, RGB(255, 255, 255));
     }
-    if(app == ST_PAUSE){
+    if(app == ST_PAUSE && !opt_open){
       /* Draw the actual touchscreen controls on top of the frozen world;
          all hit rectangles match the painted 96x50 px buttons exactly. */
       rect(&bot,0,159,320,81,RGB(15,18,30));
@@ -1973,8 +2029,8 @@ int main(void){
         char prompt[24]="TAP = ";
         textc(&bot,160,12,strncat(prompt,action,sizeof prompt-sizeof "TAP = "),2,RGB(255,255,255));
       }
-    } else if(app == ST_TITLE){
-      if(mx_is_contract(sel))contract_card(sel);else {
+    } else if(app == ST_TITLE && !opt_open){
+      if(contract_card_open)contract_card(sel);else {
       textc(&bot,160,12,"TOUCH TO START",2,RGB(255,255,255));
       rect(&bot,32,42,256,36,RGB(20,27,46));rect(&bot,32,42,256,2,RGB(255,210,63));
       textc(&bot,160,55,"B / TAP: NEXT UNCLEARED TRIAL",1,RGB(255,255,255));
