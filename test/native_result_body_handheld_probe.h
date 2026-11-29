@@ -128,39 +128,50 @@ static void result_probe_step(void){
   }else if(f==92){
     result_expect(results.body.region[MX_RB_CHEEK_R].tx==held_target,"releasing left preserves the opposing right pull");
     result_expect(!results.body.region[MX_RB_CHEEK_L].owner && results.body.region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT,"independent release");
-    g_keys=KEY_R;result_touch(PROBE_W/6,PROBE_H-10); /* fresh TURN while right holds */
+    g_keys=KEY_R|PROBE_PULL;result_grab(-5,10);
   }else if(f==93){
+    result_expect(results.body.region[MX_RB_CHEEK_L].owner==MX_RC_STYLUS,"stylus captures the released left cheek");
+    g_keys=KEY_L|KEY_R|PROBE_PULL;result_grab(-5,10);
+  }else if(f==94){
+    result_expect(results.body.region[MX_RB_CHEEK_L].owner==MX_RC_STYLUS &&
+                  results.body.region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT,"denied shoulder leaves both owners intact");
+    result_expect(held_target>0 && results.body.region[MX_RB_CHEEK_R].tx==held_target,
+                  "denied left shoulder preserves the opposing right pull");
+    g_keys=KEY_R|PROBE_PULL;
+  }else if(f==95){
+    g_keys=KEY_R;result_touch(PROBE_W/6,PROBE_H-10); /* fresh TURN while right holds */
+  }else if(f==96){
     result_expect(!results.body.rear && !results.body.warped,"fresh TURN clears right hold");
     g_keys=KEY_SELECT|PROBE_PULL;
-  }else if(f==94){
+  }else if(f==97){
     result_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"SELECT front belly");
     result_expect(world.score==731 && PROBE_WORLD_DRAWS==0,"result score and covered world");
     if(probe_case%3==0)result_touch(PROBE_W/2,PROBE_H-10); /* fresh Continue/Retry */
     else g_keys=(probe_case%3==1?KEY_A:KEY_START)|KEY_X|PROBE_PULL;
-  }else if(f==95){
+  }else if(f==98){
     result_expect(app==ST_PLAY && world.state==MX_PLAY && world.level==(probe_case&1) &&
                   !results.body.moving && !results.body.warped && !pad_used && !dragging &&
                   !world.pw_sel,"fresh Continue/Retry loads and clears ownership");
     world.state=MX_LOSE;was_state=MX_LOSE;
     result_grab(-10,-6);
-  }else if(f==96){
+  }else if(f==99){
     g_keys=KEY_B|KEY_START|KEY_A|KEY_R|KEY_L|KEY_X|PROBE_PULL;
-  }else if(f==97){
+  }else if(f==100){
     result_expect(app==ST_TITLE && world.state==MX_PLAY && !results.body.moving &&
                   !dragging && !pad_used && !world.pw_sel,"B wins without same-frame gameplay inputs");
-  }else if(f==98){
+  }else if(f==101){
     result_expect(probe_shortcuts_clear(),"shoulder release on title is quiet");
     app=ST_PLAY;world.state=MX_LOSE;was_state=MX_LOSE;
     result_touch(5*PROBE_W/6,PROBE_H-10);
-  }else if(f==99){
+  }else if(f==102){
     result_expect(app==ST_TITLE,"fresh Menu button returns to title");
     /* Continue directly into an unseen chapter closer as a part is held. */
     app=ST_PLAY;load_level(MX_CH2_START-1);world.state=MX_WIN;was_state=MX_WIN;
     end_seen=0;g_keys=KEY_SELECT;
-  }else if(f==100){
+  }else if(f==103){
     result_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"pre-cutscene hold");
     g_keys=KEY_START|KEY_X|KEY_L;
-  }else if(f==101){
+  }else if(f==104){
     result_expect(app==ST_INTRO && intro_level==MX_CH2_START &&
                   !results.body.moving && !results.body.warped,"chapter closer clears result hold and consumes other inputs");
     printf("%s result pixels, capture, two owners, navigation passed (art=%d outfit=%d)\n",

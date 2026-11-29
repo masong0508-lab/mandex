@@ -48,8 +48,10 @@ static inline void mx_result_pad(MxResultControls *controls,int down,int held,in
     MxRbRegion region=i==2?MX_RB_BELLY:(MxRbRegion)((body->rear?MX_RB_CHEEK_L:MX_RB_PIT_L)+i);
     if(!(held&bit)){
       if(body->region[region].owner==owner)mx_result_body_release(body,owner);
+    }else if(down&bit){
+      int captured=mx_result_body_begin(body,region,owner,zero);
+      if(captured && bit!=MX_RC_A)controls->pair_direction=0;
     }
-    else if(down&bit)mx_result_body_begin(body,region,owner,zero);
   }
   int both=body->rear && body->region[MX_RB_CHEEK_L].owner==MX_RC_LEFT &&
                          body->region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT;
@@ -58,8 +60,7 @@ static inline void mx_result_pad(MxResultControls *controls,int down,int held,in
      grab always gets unrestricted directional movement. */
   int direction=(dx>0)-(dx<0);
   if(both)controls->pair_direction=direction;
-  else if(direction!=controls->pair_direction || !(held&(MX_RC_L|MX_RC_R)) ||
-          (down&(MX_RC_L|MX_RC_R)))controls->pair_direction=0;
+  else if(direction!=controls->pair_direction || !(held&(MX_RC_L|MX_RC_R)))controls->pair_direction=0;
   for(int i=0;i<3;i++){
     if(!(held&(1<<i)))continue;
     int x=dx,y=dy;
