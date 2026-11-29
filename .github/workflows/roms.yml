@@ -226,6 +226,14 @@ jobs:
             Audio options include CONTRACT MUSIC: Original / Synth.
             The HTML also works by itself using the built-in synthesized fallback.
 
+          CITY LIFTS IN LEVEL 1110:
+            In the seven city sectors, walk past a lift to reach the ground floor.
+            To ride, stand near its mouth and press the contextual LIFT action:
+            DS / 3DS / Dreamcast: X or Down; DS / 3DS also use the Slam touch button.
+            Browser: S or Down, or the Stomp touch button.
+            Release the control before another ride. Jump still clears door sills.
+            Airborne tubes and mountain routes keep their automatic boarding.
+
           SAVE UPGRADE:
             Existing campaign saves migrate forward without moving earned records.
             New native saves include the extra contract records; older binaries

@@ -35,10 +35,10 @@
 
 **Interfaces:** Keep `draw_sky(const View *)` and `gfx_bg(...)` call semantics. Add a narrowly named clipped background entry point to `gfx.h` if needed; only `draw_world` may use it before the opaque ground fill. No dependency on the browser/lift task.
 
-- [ ] Write guarded reference comparisons for complete sky bases at 320/400 widths, day/night/cel/altitude, odd/even/offscreen horizons; test combined DS background+ground for all parallax phases and representative zoom/shake bounds. Capture the baseline work counts before implementation; use a deterministic work-reduction assertion or test-only instrumentation, not a flaky speed threshold.
-- [ ] Implement one temporary 720-byte 3DS column with original color expressions and soil overwrite, preserving clipping and later layers. Limit DS copying to sky rows only at the paired background/ground call; retain full-copy API behavior elsewhere.
-- [ ] Run the focused runner, representative actual DS two-screen and 3DS stereo/bottom render parity, and repeated paired host measurements. Record command/output and any limitations. The controller runs the full combined suite once.
-- [ ] Self-review and write `task-1-report.md` in this plan's SDD workspace. Do not stage or commit shared checkout files; notify the controller, who will commit this task's owned paths serially for independent review.
+- [x] Write guarded reference comparisons for complete sky bases at 320/400 widths, day/night/cel/altitude, odd/even/offscreen horizons; test combined DS background+ground for all parallax phases and representative zoom/shake bounds. Capture the baseline work counts before implementation; use a deterministic work-reduction assertion or test-only instrumentation, not a flaky speed threshold.
+- [x] Implement one temporary 720-byte 3DS column with original color expressions and soil overwrite, preserving clipping and later layers. Limit DS copying to sky rows only at the paired background/ground call; retain full-copy API behavior elsewhere.
+- [x] Run the focused runner, representative actual DS two-screen and 3DS stereo/bottom render parity, and repeated paired host measurements. Record command/output and any limitations. The controller runs the full combined suite once.
+- [x] Self-review and write `task-1-report.md` in this plan's SDD workspace. Do not stage or commit shared checkout files; notify the controller, who will commit this task's owned paths serially for independent review.
 
 ### Task 2: Browser structural and cloud frame work
 
@@ -46,11 +46,11 @@
 
 **Interfaces:** Preserve `wobStep(dt)` and `draw()`. A pure cloud visibility helper may be added; it must consume actual painted bounds and the existing pre-shake viewport. Do not change walking/tube code or HUD labels.
 
-- [ ] Build an independent baseline oracle from the current function before edits. Compare complete Float32 offset/velocity arrays, fracture masks, support/quiet flags and event/RNG sequence over authored and adversarial 120/360-column scenes. Capture baseline neighbor-dispatch work and paired complete-function time; assert reduced work independently of timing.
-- [ ] Unroll right/left/down/up force accumulation without regrouping arithmetic, changing clamps, or increasing scratch state. Remove only obsolete neighbor scratch storage.
-- [ ] Add complete Canvas RGBA reference comparisons for clouds at fractional viewport boundaries, 120/360 worlds, portrait/landscape zoom/pan, camera off, time drift, and both art styles. Apply conservative culling before calling the unmodified cloud painter, in the pre-shake coordinate space and original order.
-- [ ] Run focused tests, affected existing wobble/collapse/browser tests and paired host measurements; report exact parity and any launch/environment issues. The controller runs the full combined suite once.
-- [ ] Self-review and write `task-2-report.md`; leave files unstaged for the controller's serial commit and independent review.
+- [x] Build an independent baseline oracle from the current function before edits. Compare complete Float32 offset/velocity arrays, fracture masks, support/quiet flags and event/RNG sequence over authored and adversarial 120/360-column scenes. Capture baseline neighbor-dispatch work and paired complete-function time; assert reduced work independently of timing.
+- [x] Unroll right/left/down/up force accumulation without regrouping arithmetic, changing clamps, or increasing scratch state. Remove only obsolete neighbor scratch storage.
+- [x] Add complete Canvas RGBA reference comparisons for clouds at fractional viewport boundaries, 120/360 worlds, portrait/landscape zoom/pan, camera off, time drift, and both art styles. Apply conservative culling before calling the unmodified cloud painter, in the pre-shake coordinate space and original order.
+- [x] Run focused tests, affected existing wobble/collapse/browser tests and paired host measurements; report exact parity and any launch/environment issues. The controller runs the full combined suite once.
+- [x] Self-review and write `task-2-report.md`; leave files unstaged for the controller's serial commit and independent review.
 
 ### Task 3: Deliberate Metro lifts and contextual controls
 
@@ -60,11 +60,11 @@
 
 **Interfaces:** Keep `mx_walk_input` and frontend input bindings unchanged. Add `int mx_walk_lift_ready(const MxWorld *w)` and browser `walkLiftReady(m)` if needed for a pure read-only contextual HUD query; readiness means eligible active grounded walker, Metro sector, no jam/cooldown, within an existing mouth. The transfer still checks actual exit clearance. The implementer chooses the internal fresh-press parameter/helper while preserving external APIs.
 
-- [ ] Reproduce the seven authored Metro street-lift interceptions with production input/update in native float/fixed and browser. Add failing Right/Jump doorway access, fresh grounded press, simultaneous Jump priority, and held-press/no-immediate-stomp cases before implementation.
-- [ ] Add a transient released/held/ride-consumed latch reset per walking life/load/reset. Capture a fresh grounded press before movement, board after walking only if still grounded and in range, and consume that press only upon success. Continue cooldown advancement without input. An unrelated fresh airborne press still stomps. No changes to flight or non-Metro tube behavior.
-- [ ] Use existing Slam/Stomp bindings and HUD/button geometry for a contextual `LIFT` label or short `SLAM TO RIDE` / `STOMP TO RIDE` prompt on all four ports. Do not let rendering mutate the latch. Preserve stock, clock, safe-return position, blocked exit search, transfer effects and mountain/Summit routes.
-- [ ] Verify held input past cooldown, release/repress, blocked exits and first-clear fallback, cooldown release, expired life, reset, independent air attacks, all seven city sectors, both mountain controls, and ordinary flight tubes. Add real Chromium keyboard/touch checks in portrait and landscape with both art styles, including the ground doorway and ride prompt.
-- [ ] Run focused native/browser suites and applicable existing lift/relay/campaign/objective tests. Self-review, report red/green evidence in `task-3-report.md`, and leave owned changes unstaged for controller commit and independent review.
+- [x] Reproduce the seven authored Metro street-lift interceptions with production input/update in native float/fixed and browser. Add failing Right/Jump doorway access, fresh grounded press, simultaneous Jump priority, and held-press/no-immediate-stomp cases before implementation.
+- [x] Add a transient released/held/ride-consumed latch reset per walking life/load/reset. Capture a fresh grounded press before movement, board after walking only if still grounded and in range, and consume that press only upon success. Continue cooldown advancement without input. An unrelated fresh airborne press still stomps. No changes to flight or non-Metro tube behavior.
+- [x] Use existing Slam/Stomp bindings and HUD/button geometry for a contextual `LIFT` label or short `SLAM TO RIDE` / `STOMP TO RIDE` prompt on all four ports. Do not let rendering mutate the latch. Preserve stock, clock, safe-return position, blocked exit search, transfer effects and mountain/Summit routes.
+- [x] Verify held input past cooldown, release/repress, blocked exits and first-clear fallback, cooldown release, expired life, reset, independent air attacks, all seven city sectors, both mountain controls, and ordinary flight tubes. Add real Chromium keyboard/touch checks in portrait and landscape with both art styles, including the ground doorway and ride prompt.
+- [x] Run focused native/browser suites and applicable existing lift/relay/campaign/objective tests. Self-review, report red/green evidence in `task-3-report.md`, and leave owned changes unstaged for controller commit and independent review.
 
 ### Task 4: Combined verification, main publication and package
 

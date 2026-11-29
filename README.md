@@ -36,6 +36,14 @@ See [November 20 cross-port development waves](docs/IMPROVEMENT_WAVES_2026-11-20
 for the current performance-sensitive improvements and the major features still
 outstanding.  Passing CI/host tests does not imply 30 FPS on original hardware.
 
+## November 29: less rendering work and deliberate Metro lifts
+
+In the seven city sectors of **level 1110**, walking past a lift now leaves the ground-floor route accessible. Stand near a lift mouth and press the existing Slam/Stomp action to ride: **X or Down** on DS, 3DS and Dreamcast; **S or Down** in the browser. The existing touch action shows **LIFT** when boarding is available. Release the action before another ride. Jump takes priority when both actions are pressed together. Mountain routes and airborne tubes retain their automatic boarding. [Metro lift controls and checks](docs/METRO_LIFT_CONTROLS_2026-11-29.md).
+
+The 3DS paints the same sky and soil through one temporary 720-byte column, then copies it in framebuffer order. The DS skips backdrop rows immediately covered by opaque ground. The browser preserves its spring arithmetic order while removing neighbor scratch work, and skips clouds fully outside a conservative camera bound. Authored levels, art, soundtrack and save encoding are unchanged.
+
+Guarded native comparisons and browser state comparisons check parity independently of timing. Host measurements showed lower costs for these workloads; they do not establish console or browser FPS on real devices. [Native pixel and timing evidence](docs/NATIVE_BACKGROUND_PASS_2026-11-29.md) · [Browser state and frame-work evidence](docs/BROWSER_FRAME_WORK_2026-11-29.md).
+
 ## November 23: corrected walking animation and frame allocations
 
 The browser now advances its foot cycle from actual grounded travel, matching the four-cell console stride instead of absolute world coordinates. Turns and jumps no longer create false steps, and the 3D walking pose reuses a single scratch object. Left-facing flights, dives and tube exits now use the same mirrored pitch and orientation rules as the console ports. [Animation parity and tests](docs/WALK_GAIT_ANIMATION_CORRECTIONS_2026-11-23.md).

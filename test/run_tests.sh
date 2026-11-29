@@ -20,6 +20,10 @@ sh run_recovery_portrait_tests.sh
 sh run_recovery_contract_tests.sh
 sh run_recovery_presentation_tests.sh
 sh run_ds_shock_tests.sh
+echo "--- Native background pixels, browser frame work and deliberate Metro lifts ---"
+bash run_background_tests.sh
+bash run_browser_frame_work_tests.sh
+bash run_metro_lift_tests.sh
 echo "--- Canonical face, hair and side-profile bake consistency (web and all console atlases) ---"
 python3 character_turnaround_test.py
 echo "--- checked-in 142-frame atlas keeps consistent front/profile/rear hair lighting ---"
