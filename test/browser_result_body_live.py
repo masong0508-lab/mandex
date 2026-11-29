@@ -28,7 +28,9 @@ FIXTURE = """() => {
     });
   }
   window.probe={
+    resetDiagnostics(){reference=null;expected=null;events.length=0},
     start([mode,style,outfit]){
+      this.resetDiagnostics();
       load(1);PD.unlockAll=true;for(let i=0;i<CH1;i++)PD.stars[i]=1;
       OPT().artStyle=style;OPT().renderScale=1;refreshArt();
       outfitCur=outfitById(outfit);applyOutfit(outfitCur,time);
@@ -159,6 +161,7 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
         touch('touchEnd');tick(150)
         assert count([x-9,y-7,x+9,y+7])==0,(key,'failed to settle')
     miss(point(1,0,29.5))  # front of the shorts
+    run('probe.resetDiagnostics()')
     tap(button(1,'TURN'));run('probe.panel();probe.layout()')
     snap('rear')
     miss(point(1,0,29.5))  # visible cleft
