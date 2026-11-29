@@ -82,6 +82,36 @@ static void poke_and_pickup(void) {
   CHECK(!mx_result_body_active(&body));
 }
 
+static void accepted_front_contacts_move(void) {
+  MxResultBody neutral, pulls[3];
+  mx_result_body_reset(&neutral);
+  const MxRbPoint anchors[] = {PIX(0, 1), PIX(-10, -6), PIX(10, -6)};
+  for (int region = MX_RB_BELLY; region <= MX_RB_PIT_R; region++) {
+    MxResultBody *drag = &pulls[region];
+    mx_result_body_reset(drag);
+    MxRbPoint grab = anchors[region];
+    CHECK(mx_result_body_region(&neutral, grab) == (MxRbRegion)region);
+    CHECK(mx_result_body_begin(drag, region, 1, grab));
+    CHECK(mx_result_body_drag(drag, 1, (MxRbPoint){grab.x+20*256,grab.y}));
+    settle(drag);
+  }
+
+  /* These points are near the contact ovals but on pinned chest or arm art. */
+  CHECK(mx_result_body_region(&neutral, PIX(-3, -3)) == MX_RB_NONE);
+  CHECK(mx_result_body_region(&neutral, PIX(0, 0)) == MX_RB_NONE);
+  CHECK(mx_result_body_region(&neutral, PIX(-7, -8)) == MX_RB_NONE);
+  CHECK(mx_result_body_region(&neutral, PIX(7, -8)) == MX_RB_NONE);
+
+  for (int y = -11*256; y <= 10*256; y += 16) {
+    for (int x = -16*256; x <= 16*256; x += 16) {
+      MxRbPoint p = {x, y};
+      MxRbRegion r = mx_result_body_region(&neutral, p);
+      if (r == MX_RB_NONE) continue;
+      CHECK(mx_result_body_source(&pulls[r], p).x < p.x);
+    }
+  }
+}
+
 static void fixed_anchors_and_bounded_fields(void) {
   MxResultBody body;
   mx_result_body_reset(&body);
@@ -137,7 +167,8 @@ static void fixed_anchors_and_bounded_fields(void) {
 int main(void) {
   independent_contacts();
   poke_and_pickup();
+  accepted_front_contacts_move();
   fixed_anchors_and_bounded_fields();
-  puts("result body ownership, poke, exact settling and fixed-point sampling passed");
+  puts("result body ownership, poke, contact support, exact settling and fixed-point sampling passed");
   return 0;
 }

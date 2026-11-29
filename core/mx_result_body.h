@@ -67,10 +67,14 @@ static inline int mx_result_body_begin(MxResultBody *body, MxRbRegion region,
   return 1;
 }
 
+static inline int mx_rb_displacement_cap(int region) {
+  /* The inverse field's largest gradient is below 1.54/radius, with
+     radius >= 3 for pits and >= 4 elsewhere. Limit the L1 displacement. */
+  return region == MX_RB_PIT_L || region == MX_RB_PIT_R ? 448 : 576;
+}
+
 static inline int mx_rb_limit(int region, int *x, int *y) {
-  /* Limit the L1 displacement. The inverse field's largest gradient is
-     less than 1.54/radius, with radius >= 3 for pits and >= 4 elsewhere. */
-  int limit = region == MX_RB_PIT_L || region == MX_RB_PIT_R ? 448 : 576;
+  int limit = mx_rb_displacement_cap(region);
   int size = mx_rb_abs(*x) + mx_rb_abs(*y);
   if (size <= limit) return 0;
   *x = (*x * limit) / size;
@@ -138,32 +142,6 @@ static inline int mx_result_body_active(const MxResultBody *body) {
   return body->warped != 0;
 }
 
-/* Hit ellipses in the source pose. The renderer must also reject transparent
-   source pixels. The rear center band and everything outside these surfaces
-   are noninteractive. */
-static inline int mx_rb_ellipse(int x, int y, int rx, int ry) {
-  x = mx_rb_abs(x);
-  y = mx_rb_abs(y);
-  if (x >= rx * 256 || y >= ry * 256) return 0;
-  int n = x * ry, m = y * rx, r = rx * ry * 256;
-  return n*n + m*m < r*r;
-}
-
-static inline MxRbRegion mx_result_body_region(const MxResultBody *body, MxRbPoint source) {
-  if (source.x <= -16*256 || source.x >= 16*256 ||
-      source.y <= -11*256 || source.y >= 16*256) return MX_RB_NONE;
-  int x = mx_rb_abs(source.x), y = source.y;
-  if (body->rear) {
-    if (x > 256 && mx_rb_ellipse(x - 5*256, y - 10*256, 4, 4))
-      return source.x < 0 ? MX_RB_CHEEK_L : MX_RB_CHEEK_R;
-  } else {
-    if (mx_rb_ellipse(x, y - 256, 6, 5)) return MX_RB_BELLY;
-    if (mx_rb_ellipse(x - 10*256, y + 6*256, 4, 4))
-      return source.x < 0 ? MX_RB_PIT_L : MX_RB_PIT_R;
-  }
-  return MX_RB_NONE;
-}
-
 /* The compact supports are disjoint. Rear supports stop one texel short of
    the center, belly starts below the root, arms stop before the face/hands,
    and both poses pin the feet. The supports fit within both sprite atlases. */
@@ -210,6 +188,32 @@ static inline int mx_rb_weight(MxRbRegion region, MxRbPoint p) {
     wy = mx_rb_segment(mx_rb_abs(p.y - 10*256) * 16 / 6);
   }
   return wx * wy >> 12;
+}
+
+/* Hit ellipses in the source pose. Renderers also check source opacity. */
+static inline int mx_rb_ellipse(int x, int y, int rx, int ry) {
+  x = mx_rb_abs(x);
+  y = mx_rb_abs(y);
+  if (x >= rx * 256 || y >= ry * 256) return 0;
+  int n = x * ry, m = y * rx, r = rx * ry * 256;
+  return n*n + m*m < r*r;
+}
+
+static inline MxRbRegion mx_result_body_region(const MxResultBody *body, MxRbPoint source) {
+  MxRbRegion region = mx_rb_field(body, source);
+  if (region == MX_RB_NONE) return MX_RB_NONE;
+  int x = mx_rb_abs(source.x), y = source.y, hit;
+  if (region == MX_RB_BELLY)
+    hit = mx_rb_ellipse(x, y - 256, 6, 5);
+  else if (region == MX_RB_PIT_L || region == MX_RB_PIT_R)
+    hit = mx_rb_ellipse(x - 10*256, y + 6*256, 4, 4);
+  else
+    hit = mx_rb_ellipse(x - 5*256, y - 10*256, 4, 4);
+  /* An accepted point must move by at least one Q8 unit on a full pull.
+     This excludes both pinned surfaces and edges rounded to zero. */
+  if (hit && mx_rb_weight(region, source) * mx_rb_displacement_cap(region) >= 4096)
+    return region;
+  return MX_RB_NONE;
 }
 
 /* Shared inverse for nearest-neighbor drawing and opacity-aware picking. */

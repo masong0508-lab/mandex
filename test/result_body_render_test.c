@@ -38,6 +38,42 @@ static void neutral_matches_legacy(MxResultBody *body, const MxResultIndexedPose
   CHECK(!memcmp(idle, legacy, sizeof idle));
 }
 
+static void picked_front_pixels_move(int art, int fur) {
+  MxResultBody neutral, pulls[3];
+  mx_result_body_reset(&neutral);
+  const MxResultIndexedPose pose = {MSF_FLEX_A, art, fur, 127, 95, 12};
+  const MxRbPoint anchors[] = {{0, 256}, {-10*256, -6*256}, {10*256, -6*256}};
+  paint(idle, &neutral, &pose);
+  for (int i = MX_RB_BELLY; i <= MX_RB_PIT_R; i++) {
+    MxResultBody *drag = &pulls[i];
+    MxRbPoint grab = anchors[i];
+    mx_result_body_reset(drag);
+    CHECK(mx_result_body_begin(drag, i, 1, grab));
+    CHECK(mx_result_body_drag(drag, 1, (MxRbPoint){grab.x+20*256,grab.y}));
+    for (int f = 0; f < 60; f++) mx_result_body_tick(drag);
+  }
+  expect_region(&neutral, &pose, -3, -3, MX_RB_NONE);
+  expect_region(&neutral, &pose, -7, -8, MX_RB_NONE);
+  expect_region(&neutral, &pose, 7, -8, MX_RB_NONE);
+  if (art == 0) {
+    CHECK(idle[GUARD+(pose.y-9)*W+pose.x-9] != CLEAR);
+    CHECK(idle[GUARD+(pose.y-24)*W+pose.x-21] != CLEAR);
+    CHECK(idle[GUARD+(pose.y-24)*W+pose.x+21] != CLEAR);
+  }
+  int hits[3] = {0};
+  for (int y = 0; y < H; y++) {
+    for (int x = 0; x < W; x++) {
+      MxRbRegion r = spr_man_result_pick(&neutral, &pose, x, y);
+      if (r == MX_RB_NONE) continue;
+      CHECK(idle[GUARD+y*W+x] != CLEAR);
+      MxRbPoint p = spr_man_result_point(&pose, x, y);
+      CHECK(mx_result_body_source(&pulls[r], p).x < p.x);
+      hits[r]++;
+    }
+  }
+  CHECK(hits[MX_RB_BELLY] && hits[MX_RB_PIT_L] && hits[MX_RB_PIT_R]);
+}
+
 static void pick_actual_pixels(int art, int fur) {
   MxResultBody body;
   mx_result_body_reset(&body);
@@ -176,6 +212,7 @@ static void opposing_pixels(int art, int fur) {
 int main(void) {
   for (int art = 0; art <= MX_CEL_INDEXED_AVAILABLE; art++) {
     for (int fur = 0; fur <= 1; fur++) {
+      picked_front_pixels_move(art, fur);
       pick_actual_pixels(art, fur);
       opposing_pixels(art, fur);
     }
