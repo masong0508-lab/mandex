@@ -1290,22 +1290,46 @@ const WOB_MIN_JOINT=MAT.slice(1).reduce((min,m)=>Math.min(min,m.ymax*.70),Infini
 // Reuse it for integration and fracture checks; no per-tick heap arrays.
 // A world resize is the only time this scratch storage changes capacity.
 let WOB_ACTIVE=new Uint32Array(0);
-const WOB_NEIGHBORS=[0,0,0,0];
 function wobStep(dt){
   for(let m=1;m<MAT.length;m++)FD[m]=Math.max(0,1-MAT[m].damp*dt);
   if(WOB_ACTIVE.length!==grid.length)WOB_ACTIVE=new Uint32Array(grid.length);
-  const NB=WOB_NEIGHBORS;let occupied=0;
+  let occupied=0;
   for(let y=0;y<ROWS-1;y++){const lean=LEANK*(ROWS-1-y);
     for(let x=0;x<COLS;x++){const i=y*COLS+x,m=grid[i];if(!m)continue;
       WOB_ACTIVE[occupied++]=i;
-      const bk=brk[i],Ki=MAT[m].K;let ax=0,ay=0;
-      NB[0]=x+1<COLS?i+1:-1;NB[1]=x>0?i-1:-1;NB[2]=i+COLS;NB[3]=y>0?i-COLS:-1;
-      for(let d=0;d<4;d++){const j=NB[d];if(j<0||((bk>>d)&1))continue;const mj=grid[j];if(!mj)continue;
-        const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
-        ax+=K*clamp(ox[j]-ox[i],-2,2);ay+=K*clamp(oy[j]-oy[i],-2,2)}
+      const bk=brk[i],Ki=MAT[m].K,xi=ox[i],yi=oy[i];let ax=0,ay=0;
+      // Sum right, left, down, up in the original floating-point order.
+      if(x+1<COLS&&!(bk&1)){
+        const j=i+1,mj=grid[j];
+        if(mj){
+          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
+        }
+      }
+      if(x>0&&!(bk&2)){
+        const j=i-1,mj=grid[j];
+        if(mj){
+          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
+        }
+      }
+      if(!(bk&4)){
+        const j=i+COLS,mj=grid[j];
+        if(mj){
+          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
+        }
+      }
+      if(y>0&&!(bk&8)){
+        const j=i-COLS,mj=grid[j];
+        if(mj){
+          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
+        }
+      }
       const a=INVD[m],f=FD[m];
-      ovx[i]=clamp((ovx[i]+(ax*a+(lean-HOMEK)*ox[i])*dt)*f,-WOB_VMAX,WOB_VMAX);
-      ovy[i]=clamp((ovy[i]+(ay*a-HOMEK*oy[i])*dt)*f,-WOB_VMAX,WOB_VMAX)}}
+      ovx[i]=clamp((ovx[i]+(ax*a+(lean-HOMEK)*xi)*dt)*f,-WOB_VMAX,WOB_VMAX);
+      ovy[i]=clamp((ovy[i]+(ay*a-HOMEK*yi)*dt)*f,-WOB_VMAX,WOB_VMAX)}}
   let maxv=0,maxo=0;
   for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k];
     ox[i]=clamp(ox[i]+ovx[i]*dt,-WOB_OMAX,WOB_OMAX);oy[i]=clamp(oy[i]+ovy[i]*dt,-WOB_OMAX,WOB_OMAX);
@@ -4704,6 +4728,20 @@ function drawCloud(c){if(typeof CEL_ACTIVE!=='undefined'&&CEL_ACTIVE){
   ctx.quadraticCurveTo(r*.3,r*.42,-r*1.7,5);ctx.fill();
   ctx.fillStyle='rgba(126,91,120,.16)';ctx.beginPath();ctx.ellipse(r*.08,5,r*1.25,r*.16,0,0,7);ctx.fill();ctx.restore();return;
 }ctx.globalAlpha=.9;ctx.fillStyle='#fff';const r=34*c.s;ctx.beginPath();ctx.arc(c.x,c.y,r,0,7);ctx.arc(c.x+r*.9,c.y+6,r*.75,0,7);ctx.arc(c.x-r*.9,c.y+9,r*.65,0,7);ctx.arc(c.x+r*.2,c.y-r*.4,r*.7,0,7);ctx.fill();ctx.globalAlpha=1}
+function drawSceneClouds(camOn){
+  if(!camOn){for(const c of clouds)drawCloud(c);return}
+  const x0=CAM.x,x1=x0+W/CAM.z,y0=CAM.y,y1=y0+H/CAM.z;
+  let painted=false;
+  for(const c of clouds){
+    // Both cloud styles stay inside twice the base radius plus a pad
+    // for vertical offsets and antialiasing, before the world shake.
+    const r=2*34*c.s+10;
+    if(worldVisualVisible(c.x,c.y,r,x0,x1,y0,y1)){drawCloud(c);painted=true}
+  }
+  if(!painted&&!CEL_ACTIVE&&clouds.length){
+    ctx.fillStyle='#fff';ctx.globalAlpha=1;
+  }
+}
 // The band stays attached to the posts and returns from the release pose.
 const SLING_BAND_POINT={x:0,y:0};
 function slingBandPoint(m,back){
@@ -5105,7 +5143,7 @@ function draw(){
   if(camOn){ctx.fillStyle='#3d8fe8';ctx.fillRect(0,0,W,H);ctx.save();ctx.scale(CAM.z,CAM.z);ctx.translate(-CAM.x,-CAM.y)}
   if(camOn&&CAM.y<0){ctx.drawImage(bgA,0,0,WW,GY,0,CAM.y,WW,GY-CAM.y);ctx.drawImage(bgA,0,GY,WW,WH-GY,0,GY,WW,WH-GY)}else ctx.drawImage(bgA,0,0);
   if(camOn){const dh=Math.max(0,(CAM.y+H/CAM.z)-WH);if(dh>0){const g=ctx.createLinearGradient(0,WH,0,WH+dh);g.addColorStop(0,'#4d311d');g.addColorStop(1,'#2a1a10');ctx.fillStyle=g;ctx.fillRect(CAM.x-2,WH-1,W/CAM.z+4,dh+2)}}   // portrait: the earth continues below the ground line   // sky stretches up so the sun is never cut off
-  for(const c of clouds)drawCloud(c);ctx.drawImage(bgB,0,0);
+  drawSceneClouds(camOn);ctx.drawImage(bgB,0,0);
   if(state==='cutscene'){if(isPortrait())drawMobileCutscene();else drawCutscene();return}
   if(state==='title'){if(isPortrait())drawMobileTitle();else drawTitle();return}
   if(state==='ending'){drawEnding();drawToasts(frameDt);return}
