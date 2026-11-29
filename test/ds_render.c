@@ -1167,7 +1167,28 @@ static int ds_cel_probe(void){
   if(memcmp(classic,gfx_pal,sizeof classic)){puts("FAIL DS classic art restoration");return 1;}
   puts("DS_GOLDEN_CELS_PASS locked, skin, sky, restoration");return 0;
 }
+/* The uint64_t formula is independent of both the old fixed-point helper
+   and the carry recurrence. Exercise every sample count accepted by draw_parts. */
+static int ring_angle_probe(void){
+  unsigned checks=0;
+  for(int n=8;n<=64;n++){
+    DsRingAngle a=ds_ring_angles(n);
+    for(int k=0;k<n;k++){
+      const real original=rdiv(RI(k)*6283/n,RI(1000));
+      const real reference=(real)((uint64_t)k*4096u*6283u/((unsigned)n*1000u));
+      const real now=ds_ring_next(&a);
+      if(original!=reference || now!=reference){
+        fprintf(stderr,"DS_RING_ANGLE_FAIL n=%d k=%d old=%d reference=%d new=%d\n",
+                n,k,(int)original,(int)reference,(int)now);return 1;
+      }
+      checks++;
+    }
+  }
+  printf("DS_RING_ANGLE_PASS exact_angles=%u\n",checks);
+  return 0;
+}
 int main(int argc, char **argv){
+  if(getenv("DS_RING_ANGLE_PROBE"))return ring_angle_probe();
   if(getenv("DS_CEL_PROBE"))return ds_cel_probe();
   if(getenv("DS_OBJECTIVE_PROBE"))return ds_objective_probe();
   if(getenv("DS_PARTICLE_EDGE_PROBE"))return particle_edge_probe();

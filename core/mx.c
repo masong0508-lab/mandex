@@ -900,6 +900,7 @@ static inline unsigned support_border(int x,int y){
 }
 static MX_HOT void support_pass(MxWorld *w){
   w->need_support = 0;
+  w->retry_cd = 0;
   memset(w->hb, 255, sizeof w->hb);
   unsigned head = 0, tail = 0;
   const unsigned QM = 8191;
@@ -925,19 +926,19 @@ static MX_HOT void support_pass(MxWorld *w){
   for(int i = 0; i < MX_ROWS * MX_COLS; i++){
     if(!w->grid[i] || w->grid[i] == MX_SAND || w->hb[i] != 255 || w->vis[i]) continue;
     MxChunk *ch = chunk_slot(w);
-    if(!ch) w->retry_cd = 20;            /* no free body right now: stay standing, but look again in a third of a second (a slab must not hang in the air for good) */
+    /* All remaining islands need a slot too. Wait for cleanup or the
+       normal timeout instead of flooding components we cannot detach. */
+    if(!ch){ w->need_support = 0; w->retry_cd = 20; return; }
     int sp = 0, n = 0, oversized = 0;
     w->stack[sp++] = (uint16_t)i; w->vis[i] = 1;
     while(sp){
       int a = w->stack[--sp], x = a % MX_COLS, y = a / MX_COLS;
       /* Detach the first contiguous 512 voxels; let the rest fall on
          later support passes instead of leaving a giant wall hanging. */
-      if(ch){
-        if(n < MX_CHUNK_CELLS){
-          MxCell *c = &ch->cells[n++];
-          c->lx = RI(x); c->ly = RI(y); c->m = w->grid[a]; c->h = w->hp[a]; c->dead = 0;
-        } else oversized = 1;
-      }
+      if(n < MX_CHUNK_CELLS){
+        MxCell *c = &ch->cells[n++];
+        c->lx = RI(x); c->ly = RI(y); c->m = w->grid[a]; c->h = w->hp[a]; c->dead = 0;
+      } else oversized = 1;
       const unsigned blocked=support_border(x,y)|w->brk[a];
       for(int d = 0; d < 4; d++){
         if(blocked&(1u<<d))continue;
@@ -945,7 +946,6 @@ static MX_HOT void support_pass(MxWorld *w){
         if(w->grid[j] && w->grid[j]!=MX_SAND && w->hb[j]==255 && !w->vis[j]){w->vis[j]=1;w->stack[sp++]=(uint16_t)j;}
       }
     }
-    if(!ch) continue;                   /* no slot: retry when a sleeper settles */
     if(oversized) w->need_support = 1;  /* unsupported remainder falls next pass */
     /* The existing visited byte already marks the whole disconnected
        region as 1. Temporarily mark the selected <=512 cells as 2 so the
@@ -1250,6 +1250,26 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       ch->x += rmul(ch->cx, s); ch->y += rmul(ch->cy, s);
     }
     ch->age += dt;
+  }
+}
+
+/* The last contact pass can translate the centre after computing world
+   coordinates. All live cells share that shift, including sleeping bodies. */
+static void sync_chunk_poses(MxWorld *w){
+  for(int c=0; c<MX_MAX_CHUNKS; c++){
+    MxChunk *ch = &w->chunks[c];
+    if(!ch->active) continue;
+    int k=0;
+    while(k<ch->count && ch->cells[k].dead) k++;
+    if(k==ch->count) continue;
+    const MxCell *first = &ch->cells[k];
+    real dx = ch->x + rmul(ch->cs,first->lx) - rmul(ch->sn,first->ly) - first->wx;
+    real dy = ch->y + rmul(ch->sn,first->lx) + rmul(ch->cs,first->ly) - first->wy;
+    if(!dx && !dy) continue;
+    for(; k<ch->count; k++){
+      MxCell *a = &ch->cells[k];
+      if(!a->dead){ a->wx += dx; a->wy += dy; }
+    }
   }
 }
 
@@ -3237,9 +3257,17 @@ void mx_update(MxWorld *w, real dt){
 #endif
     step_chunks(w, sdt);
   }
+  sync_chunk_poses(w);
   update_moving_tnt(w);
   process_expl(w); /* collisions can light TNT AFTER the initial explosion pass */
   clean_chunks(w, dt);
+  if(w->retry_cd > 0){
+    for(int c=0; c<MX_MAX_CHUNKS; c++) if(!w->chunks[c].active){
+      w->retry_cd = 0;
+      w->need_support = 1; /* reuse the next budgeted support pass */
+      break;
+    }
+  }
   MX_PH_MARK(3);
   if(w->wob_on){
     MX_WOB_MARK(0);

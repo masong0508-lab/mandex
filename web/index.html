@@ -2443,6 +2443,7 @@ function update(dt){
   if(needSupport)supportPass();
   for(const ch of chunks)if(ch.hasTnt){ch.tntImpact=0;ch.tntHit=null}
   for(let i=0;i<6;i++)stepChunks(dt/6);
+  syncChunkPoses();
   updateMovingTnt();
   processExpl(); // process detonations caused by late rubble contacts this frame
   cleanChunks(dt);
