@@ -86,16 +86,16 @@ int main(int argc,char **argv){
   if(argc==2&&!strcmp(argv[1],"--replay")){
     for(unsigned i=0;i<sizeof regression/sizeof regression[0];i++)play(regression[i][0]-1,regression[i][1],1);
   }else if(argc==1){
-    for(int L=0;L<MX_NUM_LEVELS;L++)for(int seq=0;seq<80;seq++)play(L,seq,0);
+    for(int L=0;L<MX_TOTAL_LEVELS;L++)for(int seq=0;seq<80;seq++)play(L,seq,0);
   }else if(argc==4&&!strcmp(argv[1],"--shard")){
     SweepShard shard;
-    if(!sweep_shard_parse(argv[2],argv[3],MX_NUM_LEVELS,&shard))return 2;
-    for(int L=shard.index;L<MX_NUM_LEVELS;L+=shard.count)
+    if(!sweep_shard_parse(argv[2],argv[3],MX_TOTAL_LEVELS,&shard))return 2;
+    for(int L=shard.index;L<MX_TOTAL_LEVELS;L+=shard.count)
       for(int seq=0;seq<80;seq++)play(L,seq,0);
-    if(runs!=80*((MX_NUM_LEVELS-1-shard.index)/shard.count+1))return 2;
+    if(runs!=80*((MX_TOTAL_LEVELS-1-shard.index)/shard.count+1))return 2;
   }else if(argc==3){
     int l=atoi(argv[1]),seq=atoi(argv[2]);
-    if(l<1||l>MX_NUM_LEVELS||seq<0||seq>=80)return 2;
+    if(l<1||l>MX_TOTAL_LEVELS||seq<0||seq>=80)return 2;
     play(l-1,seq,1);
   }else {fprintf(stderr,"usage: sweep [--replay | level sequence | --shard index count]\n");return 2;}
   printf("runs=%d wins=%d hangs=%d longest=%d frames extended_sessions=%d (most bodies at once %d of %d, most asleep %d)\n",runs,wins,hang,maxf,extended,peak,MX_MAX_CHUNKS,peakrest);

@@ -21,6 +21,7 @@
 #include "mx.h"
 #include "mx_meta.h"
 #include "mx_trial_nav.h"
+#include "mx_contract_card.h"
 #include "mx_options_menu.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
@@ -1907,15 +1908,41 @@ static void options_input(int down,const touchPosition *t){
   else if(down&KEY_RIGHT)opt_change(1);
 }
 
+enum { DS_CONTRACT_ACTION_Y = 155, DS_CONTRACT_ACTION_H = 17 };
+static void contract_rect(void *screen,int x,int y,int w,int h,int mat){
+  int col=mat==MX_CARD_TARGET?C_PINK:mat==MX_CARD_PAD?C_GOO:mat==MX_CARD_TUBE?C_GOLD:MATPAL(mat)+1;
+  gfx_rect(screen,8+x,25+y,w,h,col);
+}
+static void title_contract_card(View *v){
+  u8 *b=v->buf;char line[60];int id=sel_level-MX_CONTRACT_START;
+  gfx_rect(b,0,0,256,192,C_UIBG);
+  gfx_text_c(b,128,3,"CONTRACTS   UP/DOWN GROUP   SELECT BACK",C_UILINE,C_UIBG,1);
+  gfx_text_c(b,128,14,mx_level_name(sel_level),C_GOLD,C_BLACK,1);
+  gfx_text(b,4,14,"<",C_WHITE,1);gfx_text(b,245,14,">",C_WHITE,1);
+  mx_contract_plan(&world,contract_rect,b);
+  gfx_text(b,135,33,id<16?"DEMOLITION":id<24?"OVERTIME":"DISTRICT CONTRACT",C_GOLD,1);
+  gfx_text(b,135,46,mx_level_unlocked(&stats,sel_level)?"OPEN":"LOCKED",C_WHITE,1);
+  if(mx_contract_power(sel_level)){gfx_text(b,135,60,"TWO CHARGES",C_UILINE,1);gfx_text(b,135,70,mx_power_name(mx_contract_power(sel_level)),C_GOO,1);}
+  const char *brief=mx_contract_brief(sel_level);if(!*brief)brief=mx_level_tactic(sel_level);
+  for(int y=90;*brief;y+=10){brief=mx_brief_line(brief,line,55);gfx_text(b,10,y,line,C_WHITE,1);}
+  gfx_text(b,10,141,"STARS",C_UILINE,1);gfx_text(b,41,141,gfx_int(stats.stars[sel_level]),C_GOLD,1);
+  gfx_text(b,75,141,"BEST",C_UILINE,1);gfx_text(b,101,141,gfx_int(stats.best[sel_level]),C_GOLD,1);
+  panel(b,8,DS_CONTRACT_ACTION_Y,112,DS_CONTRACT_ACTION_H);
+  panel(b,124,DS_CONTRACT_ACTION_Y,124,DS_CONTRACT_ACTION_H);
+  gfx_text_c(b,64,DS_CONTRACT_ACTION_Y+6,"A / TAP: START",C_WHITE,C_UIBG,1);
+  gfx_text_c(b,186,DS_CONTRACT_ACTION_Y+6,"B / TAP: NEXT OPEN JOB",C_WHITE,C_UIBG,1);
+  gfx_text_c(b,128,182,"OUTFITS          OPTIONS (X)          ACH",C_UILINE,C_UIBG,1);
+}
 static void title_bottom(View *v){
   if(opt_open){ options_bottom(v->buf); return; }
   if(ach_open){ ach_bottom(v->buf); return; }
   if(out_open){ outfits_bottom(v->buf); return; }
+  if(mx_is_contract(sel_level)){title_contract_card(v);return;}
   draw_world(v, 0);
   panel(v->buf, 8, 6, 240, 38);
   if(sel_level==MX_CH4_GATE&&!mx_ch4_unlocked(&stats))gfx_text_c(v->buf,128,11,"QUALIFYING MISSION",C_UILINE,C_UIBG,1);
   else if(sel_level>=MX_TRIAL_START){int stars=0,count=0,clear=mx_menu_trial_summary(&stats,sel_level,&stars,&count);char b[]="TRIAL 00/00 CLEAR 00/00 STAR 00/00";int d=mx_menu_part_number(&stats,sel_level),groups=mx_menu_part_count(&stats,sel_level),maxstars=count*3;b[6]='0'+d/10;b[7]='0'+d%10;b[9]='0'+groups/10;b[10]='0'+groups%10;b[18]='0'+clear/10;b[19]='0'+clear%10;b[21]='0'+count/10;b[22]='0'+count%10;b[29]='0'+stars/10;b[30]='0'+stars%10;b[32]='0'+maxstars/10;b[33]='0'+maxstars%10;if(sel_level>=MX_CH4_FIRST&&mx_ch4_unlocked(&stats)){char c4[]="CH 4  0/0  CLEAR 00/20";c4[6]='0'+d;c4[8]='0'+groups;c4[17]='0'+clear/10;c4[18]='0'+clear%10;gfx_text_c(v->buf,128,11,c4,C_UILINE,C_UIBG,1);}else gfx_text_c(v->buf,128,11,b,C_UILINE,C_UIBG,1);}
-  else gfx_text_c(v->buf,128,11,"UP/DOWN: TRIAL DISTRICTS",C_UILINE,C_UIBG,1);
+  else gfx_text_c(v->buf,128,11,"UP/DOWN: TRIALS  SELECT: CONTRACTS",C_UILINE,C_UIBG,1);
   const char *nm = mx_level_name(sel_level);
   gfx_text_c(v->buf, 128, 21, nm, C_GOLD, C_BLACK, gfx_text_w(nm,2)>204?1:2);
   gfx_text(v->buf, 14, 20, "<", C_WHITE, 2);
@@ -2081,15 +2108,22 @@ int main(void){
         for(int k = 1; k <= MX_NUM_OUTFITS; k++){ int n = (outfit_sel + k) % MX_NUM_OUTFITS; if(mx_outfit_unlocked(&stats, n)){ outfit_sel = n; break; } }
         apply_outfit(outfit_sel); sfx_play(SFX_CLICK, 64);
       }
-      if(!opt_open&&!ach_open&&!out_open&&((down&KEY_B)||((down&KEY_TOUCH)&&hit(&t,40,64,176,18)))){
+      const int contract=mx_is_contract(sel_level);
+      const int tap_resume=(down&KEY_TOUCH)&&(contract?
+        hit(&t,124,DS_CONTRACT_ACTION_Y,124,DS_CONTRACT_ACTION_H):hit(&t,40,64,176,18));
+      const int tap_start=(down&KEY_TOUCH)&&(contract?
+        hit(&t,8,DS_CONTRACT_ACTION_Y,112,DS_CONTRACT_ACTION_H):t.py>48);
+      if(!opt_open&&!ach_open&&!out_open&&!combo_held&&(down&KEY_SELECT)&&!(held&(KEY_L|KEY_R))){
+        sel_level=mx_contract_toggle(sel_level);load_level(sel_level);down&=~(KEY_TOUCH|KEY_A|KEY_START);
+      }else if(!opt_open&&!ach_open&&!out_open&&((down&KEY_B)||tap_resume)){
         int next=mx_trial_next_unfinished(&stats,sel_level);
         if(next>=0&&next!=sel_level){sel_level=next;load_level(sel_level);}
         sfx_play(SFX_CLICK,next>=0?64:24);
         down&=~(KEY_TOUCH|KEY_A|KEY_START);
       }else if(down & (KEY_UP|KEY_DOWN)){sel_level=mx_visible_district_step(&stats,sel_level,(down&KEY_DOWN)?1:-1);load_level(sel_level);sfx_play(SFX_CLICK,64);}
       else if(ch){ sel_level = mx_visible_level_step(&stats,sel_level,ch); load_level(sel_level); sfx_play(SFX_CLICK, 64); }
-      else if(((down & (KEY_A | KEY_START)) || ((down & KEY_TOUCH) && t.py > 48)) && !mx_level_unlocked(&stats, sel_level)) sfx_play(SFX_CLICK, 24);
-      else if((down & (KEY_A | KEY_START)) || ((down & KEY_TOUCH) && t.py > 48)){
+      else if(((down & (KEY_A | KEY_START)) || tap_start) && !mx_level_unlocked(&stats, sel_level)) sfx_play(SFX_CLICK, 24);
+      else if((down & (KEY_A | KEY_START)) || tap_start){
         save_sync();                                               /* an outfit chosen on the title is kept */
         if(sel_level == 0 && !intro_seen){ intro_seen = 1; app = ST_INTRO; intro_level = 0; intro_start(); apply_outfit(0); sfx_play(SFX_CLICK, 64); }   /* the origin story is told in the classic outfit */
         else if(sel_level == MX_CH3_START && !wolf_seen){ wolf_seen = 1; intro_level = sel_level; app = ST_INTRO; intro_start_wolf(); apply_outfit(0); sfx_play(SFX_CLICK, 64); }
@@ -2119,7 +2153,7 @@ int main(void){
         int next = world.state == MX_WIN ? mx_campaign_next(&stats,world.level) : world.level;
         int ce = (world.state == MX_WIN && next == MX_CH2_START) ? 1 : (world.state == MX_WIN && next == MX_CH3_START) ? 2 : 0;   /* the closing cutscene of the chapter just finished */
         if(ce && !(end_seen & (1 << ce))){ end_seen |= 1 << ce; intro_level = next; app = ST_INTRO; intro_start_end(ce); apply_outfit(0); }
-        else if(next >= MX_NUM_LEVELS){ app = ST_TITLE; sel_level = 0; load_level(0); }
+        else if(next < 0){ app = ST_TITLE; sel_level = mx_is_contract(world.level)?world.level:0; load_level(sel_level); }
         else { load_level(next); music_set(music_pref); }
         sfx_play(SFX_CLICK, 64);
       }

@@ -72,3 +72,6 @@ test/bench_prof
 /test/text_hash
 /test/valve_fixed
 /test/valve_float
+
+# Generated PCM loops, reproduced by tools/render_contract_music.js
+/web/audio/*.wav

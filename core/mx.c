@@ -2576,6 +2576,30 @@ static void pad(MxWorld *w, int x, int y, int ww){
 }
 
 #include "trial_levels.h"
+#include "contract_levels.h"
+const char *mx_contract_brief(int level){return mx_is_contract(level)?MX_CONTRACTS[level-MX_CONTRACT_START].brief:"";}
+int mx_contract_power(int level){return mx_is_contract(level)?MX_CONTRACTS[level-MX_CONTRACT_START].power:0;}
+/* Only the selected contract touches the world. Tube coordinates are unsigned
+   little-endian quarter-cells; all other arguments are whole cells. */
+static real contract_quarter(const uint8_t *p){return RI(p[0]+256*p[1])/4;}
+static void build_contract(MxWorld *w,int id){
+  static const uint8_t kinds[]={LK_NONE,LK_WALKER,LK_THROWER,LK_BAT,LK_SHIELD,LK_SPRINTER,LK_BOSS,LK_HEALER};
+  const MxContract *c=&MX_CONTRACTS[id];
+  const uint8_t *p=MX_CONTRACT_OPS+c->start,*end=MX_CONTRACT_OPS+c->end;
+  while(p<end){
+    switch(*p++){
+      case 1: house_ex(w,p[0],p[1],p[2],p[3],p[4],p[5],p[6],p[7],p[8],p[9],p[10],p[11]);p+=12;break;
+      case 2: rect_fill(w,p[0],p[1],p[2],p[3],p[4]);p+=5;break;
+      case 3: tnt(w,p[0],p[1]);p+=2;break;
+      case 4: tgtr(w,p[0],p[1],kinds[p[2]],p[3]);p+=4;break;
+      case 5: pad(w,p[0],p[1],p[2]);p+=3;break;
+      case 6: tube(w,contract_quarter(p),contract_quarter(p+2),contract_quarter(p+4),contract_quarter(p+6));p+=8;break;
+      case 7: mound(w,p[0],p[1],p[2]);p+=3;break;
+      default:return;
+    }
+  }
+  w->walk=c->walk;
+}
 static const char *NAMES[MX_TRIAL_START] = {
   "Suburban Eviction", "Duplex Dilemma", "Tower Block Tussle", "Castle Foreclosure", "Corporate Takeover",
   "Bouncy Castle", "Sandcastle Shakedown",
@@ -2589,10 +2613,11 @@ static const char *NAMES[MX_TRIAL_START] = {
   "Tail Spin", "Lunar Lease", "Pelt Place", "The Long Howl", "Scratch Post Towers", "Fur Ball Plaza", "Silver Bullet Row", "Midnight Eviction", "Pack Leader Penthouse", "Alpha Landlord"};
 static const int MEN[MX_TRIAL_START] = {5, 5, 6, 6, 7, 6, 7,  5, 7, 6, 6, 7, 6, 8, 8, 8, 7, 7, 6, 10,  6, 6, 4, 6, 6, 6, 6,  6, 6, 8, 8, 6, 7, 8, 6, 8,  6, 4, 7,  10,  5, 5, 5, 5, 5,  6, 6, 6, 6, 6,  7, 7, 7, 7, 7,  9, 9, 9, 9, 9};
 const char *mx_level_name(int l){
+  if(mx_is_contract(l))return MX_CONTRACTS[l-MX_CONTRACT_START].name;
   if(l<0 || l>=MX_NUM_LEVELS)return "Unknown Level";
   return l<MX_TRIAL_START?NAMES[l]:MX_TRIALS[l-MX_TRIAL_START].name;
 }
-static int level_men(int l){return l<MX_TRIAL_START?MEN[l]:MX_TRIALS[l-MX_TRIAL_START].men;}
+static int level_men(int l){if(mx_is_contract(l))return MX_CONTRACTS[l-MX_CONTRACT_START].men;return l<MX_TRIAL_START?MEN[l]:MX_TRIALS[mx_trial_source_index(l)].men;}
 /* Compact ROM-only guidance; each hint fits a 256-pixel DS banner. */
 const char *mx_level_tactic(int l){
   static const char *const early[MX_CH3_START]={
@@ -2645,6 +2670,7 @@ const char *mx_level_tactic(int l){
     "NIGHT ALLEY: SHATTER THE SIGNAL", "NIGHT ALLEY: BANK OFF THE RUBBER",
     "NIGHT ALLEY: DUMP THE SANDBAGS", "NIGHT ALLEY: CRACK THE GLASS ROOF"
   };
+  if(mx_is_contract(l))return MX_CONTRACTS[l-MX_CONTRACT_START].tip;
   if(l<0 || l>=MX_NUM_LEVELS)return "EVICT EVERY LANDLORD";
   if(l>=MX_TRIAL_START)return MX_TRIALS[l-MX_TRIAL_START].tip;
   if(l<MX_CH3_START)return early[l];
@@ -2779,7 +2805,8 @@ static void build_trial(MxWorld *w,int index){
   w->walk=t->walk;
 }
 static void build(MxWorld *w, int l){
-  if(l>=MX_TRIAL_START){build_trial(w,mx_stage_source(l,w->district)-MX_TRIAL_START);return;}
+  if(mx_is_contract(l)){build_contract(w,l-MX_CONTRACT_START);return;}
+  if(l>=MX_TRIAL_START){build_trial(w,mx_trial_source_index(mx_stage_source(l,w->district)));return;}
   if(l >= MX_CH3_START){ build_ch3(w, l - MX_CH3_START); return; }
   const int W_ = MX_WOOD, B = MX_BRICK, S = MX_STONE, ST = MX_STEEL, RU = MX_RUBBER;
   switch(l){
@@ -3049,7 +3076,7 @@ static void load_level(MxWorld *w, int level, int district){
   w->dz_lo = MX_ROWS * MX_COLS; w->dz_hi = -1;
   w->bh_lo = 0; w->bh_hi = MX_ROWS + 3;               /* bhead starts zeroed, not -1: the first step clears all of it */
   w->valve_ok = keep_valve; w->collapse = keep_collapse;
-  level = level < 0 ? 0 : level % MX_NUM_LEVELS;
+  if(level < 0 || level >= MX_TOTAL_LEVELS) level = 0;
   w->substeps = first ? SUBSTEPS : keep_sub;
   w->wob_enabled = first ? 1 : keep_wob;
   w->level = level; w->district = district; w->state = MX_PLAY; w->men = level_men(mx_stage_source(level,district)); w->banner = R(2.4);
@@ -3069,6 +3096,7 @@ static void load_level(MxWorld *w, int level, int district){
     }
   }
   w->pw_left[PW_BEANS] = w->pw_left[PW_TOWEL] = w->pw_left[PW_SPLAT] = w->pw_left[PW_TURBO] = w->pw_left[PW_QUAKE] = w->pw_left[PW_BREAKER] = 1;
+  if(mx_contract_power(level))w->pw_left[mx_contract_power(level)]=2;
   w->sand_on = 1;
   /* anything that wouldn't hold at spawn is welded in place, so levels never collapse on load */
   support_pass(w);
@@ -3093,9 +3121,9 @@ static void hq_next_district(MxWorld *w){
   ev(w, EV_DISTRICT, 0, 0, d, RI(mx_stage_bonus(level)), 0);
 }
 
-const char *mx_stage_name(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return w->level==MX_MOUNTAIN_LEVEL?MX_TRIALS[l-MX_TRIAL_START].name:mx_level_name(w->level);}
+const char *mx_stage_name(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return w->level==MX_MOUNTAIN_LEVEL?MX_TRIALS[mx_trial_source_index(l)].name:mx_level_name(w->level);}
 int mx_metro_tower_height(const MxWorld *w){return w->level==MX_MOUNTAIN_LEVEL&&w->district>=0&&w->district<MX_METRO_STAGES?MX_METRO_TOWER_FEET[w->district][2]:0;}
-const char *mx_stage_tactic(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return l>=MX_METRO_START&&l<MX_METRO_START+MX_METRO_STAGES?MX_TRIALS[l-MX_TRIAL_START].tip:mx_level_tactic(l);}
+const char *mx_stage_tactic(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return l>=MX_METRO_START&&l<MX_METRO_START+MX_METRO_STAGES?MX_TRIALS[mx_trial_source_index(l)].tip:mx_level_tactic(l);}
 void mx_set_wobble_budget(MxWorld *w, int cells){ w->wob_budget = cells < 0 ? 0 : cells; if(!cells) w->wob_shift = 0; }
 void mx_set_substeps(MxWorld *w, int n){ w->substeps = n < 2 ? 2 : n > 4 ? 4 : n; }
 void mx_shot_point(const MxSlingShot *shot, real t, real *ox, real *oy){

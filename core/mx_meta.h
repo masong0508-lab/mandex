@@ -1,5 +1,5 @@
 /* Mandex meta layer shared by the DS, 3DS and Dreamcast front-ends: session stats, achievements, outfits.
-   (The HTML game keeps these in localStorage; the consoles have no save, so progress lasts for the session.)
+   The browser keeps these in localStorage. Native ports share the MXS1 save payload.
    Level creator is HTML only. */
 #ifndef MX_META_H
 #define MX_META_H
@@ -8,10 +8,10 @@
 
 typedef struct {
   int kills, cells, booms, maxChain, shots, flops, wins, oneShots, bestScore, inflated, pops, pw[4];
-  uint8_t stars[MX_NUM_LEVELS];     /* best stars per level, 0 = not beaten */
+  uint8_t stars[MX_TOTAL_LEVELS];     /* best stars per level, 0 = not beaten */
   int unlock_all;                   /* cheat, session only: every level open (never saved) */
   uint32_t ach;                     /* bit i = achievement i unlocked */
-  uint32_t best[MX_NUM_LEVELS];     /* best score per level, 0 = not played; updated by mx_meta_win (the front-ends no longer keep their own) */
+  uint32_t best[MX_TOTAL_LEVELS];     /* best score per level, 0 = not played; updated by mx_meta_win (the front-ends no longer keep their own) */
   /* per-level, reset by mx_meta_level_start */
   int lv_booms, lv_shots;
   int seen_st_inflated, seen_st_pops, seen_pw[4];   /* last values read from the world */
@@ -87,17 +87,23 @@ int mx_tool_power(int tool);                             /* the PW_* a start too
 static inline int mx_ch4_available(void){return MX_NUM_LEVELS>=1110;}
 static inline int mx_ch4_unlocked(const MxStats *s){return mx_ch4_available()&&s->stars[MX_CH4_GATE]>0;}
 static inline int mx_level_visible(const MxStats *s,int level){
+  if(mx_is_contract(level))return 1;
   if(level<0||level>=MX_NUM_LEVELS)return 0;
   return !mx_ch4_available()||level<MX_CH4_FIRST||mx_ch4_unlocked(s)||
     (level==MX_CH4_GATE&&s->stars[MX_CH4_PREREQ]>0);
 }
 static inline int mx_campaign_next(const MxStats *s,int level){
+  if(level<0||level>=MX_TOTAL_LEVELS)return -1;
+  if(mx_is_contract(level)){
+    int id=level-MX_CONTRACT_START;
+    return id==15||id==23||(id>=24&&id%4==3)?-1:level+1;
+  }
   if(mx_ch4_available()&&level==MX_CH4_GATE&&mx_ch4_unlocked(s)){
     for(int i=MX_CH4_FIRST;i<MX_CH4_GATE;i++)if(!s->stars[i])return i;
   }
   if(mx_ch4_unlocked(s)&&level==MX_CH4_GATE-1)return MX_CH4_GATE+1; /* qualifier is already cleared */
   for(int i=level+1;i<MX_NUM_LEVELS;i++)if(mx_level_visible(s,i))return i;
-  return MX_NUM_LEVELS;
+  return -1;
 }
 
 /* District summary for the native title selectors; derived, never serialized. */
@@ -115,7 +121,10 @@ static inline int mx_trial_cleared(const MxStats *s,int level,int *stars){
   if(stars)*stars=total;
   return clear;
 }
-#define MX_SAVE_MAX (67 + MX_NUM_LEVELS + 4 + 1 + 4 * MX_NUM_LEVELS + 2 + 4)
+#define MX_SAVE_MAX (67 + MX_TOTAL_LEVELS + 4 + 1 + 4 * MX_TOTAL_LEVELS + 2 + 4)
+#if MX_SAVE_MAX > 8192
+#error "Save payload must fit the 8 KiB Nintendo DS cartridge EEPROM"
+#endif
 uint32_t mx_crc32(const uint8_t *p, int n);
 /* returns the number of bytes written, or 0 if cap is too small */
 int mx_meta_pack(const MxStats *s, int outfit, uint8_t *out, int cap);                                  /* = mx_meta_pack_opt with the default options */

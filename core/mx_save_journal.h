@@ -43,7 +43,7 @@ static inline int mx_journal_record_size(const uint8_t *src,int available){
      src[8]!='M'||src[9]!='X'||src[10]!='S'||src[11]!='1')return 0;
   const int ver=src[12];if(ver>=4&&available<15)return 0;
   const int nl=src[13]+(ver>=4?(int)src[14]*256:0);
-  if(ver<1||ver>MX_SAVE_VERSION||nl<1||nl>MX_NUM_LEVELS)return 0;
+  if(ver<1||ver>MX_SAVE_VERSION||nl<1||nl>MX_TOTAL_LEVELS)return 0;
   const int n=12+66+(ver>=4)+nl+4+1+4*nl+(ver>=2?1:0)+(ver>=3?1:0)+4;
   return n<=available&&n<=MX_JOURNAL_MAX?n:0;
 }

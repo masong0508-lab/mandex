@@ -13,7 +13,7 @@ def main():
     out=Path(a.out_dir);out.mkdir(parents=True,exist_ok=True)
     html=(Path(__file__).resolve().parents[1]/"web/index.html")
     script=r"""() => {
-      let checks=0,transitions=0,walks=0;
+      let checks=0,transitions=0,finaleTransitions=0,walks=0;
       function ok(v,s){checks++;if(!v)throw Error(s)}
       OPT().fight=false;OPT().collapse=false;
       for(let k=0;k<20;k++){
@@ -88,8 +88,31 @@ def main():
         visit(4,48);visit(5,5);
         ok(startStory(1109)===true&&CL.relayCount===18,'finale available after unlock');
         nextAfterWin();ok(level===1109&&CL.relayPhase===0&&state==='play','next action cannot bypass summit');
+        const firstScore=score;
+        for(let d=0;d<18;d++){
+          const meta=TRIAL_META[d<7?1050+d:1039+d-7];
+          ok(level===1109&&CL.relayPhase===d&&CL.name===meta[0]&&targets.length===meta[7],'finale loads original sector '+d);
+          ok(finaleSource(d)===(d<7?1206+d:1099+d-7),'private Metro source space '+d);
+          if(d===17){
+            ok(summitNeeded(),'last phase requires the summit');
+            man.x=105*V;man.y=6*V;man.mode='fly';summitVisit();
+            ok(summitNeeded(),'flying over the summit does not count');
+            man.mode='walk';summitVisit();
+            ok(!summitNeeded(),'walking reaches the summit');
+          }
+          for(const t of targets)t.alive=false;
+          winT=1.61;update(1/60);
+          if(d<17){
+            finaleTransitions++;
+            ok(state==='play'&&CL.relayPhase===d+1&&score===firstScore+3000*(d+1)&&!PD.stars[1109],
+               'finale advances without awarding a public win '+d);
+          }
+        }
+        ok(state==='win'&&PD.stars[1109]>0,'finale writes its public record');
+        for(let i=1206;i<=1212;i++)ok(!PD.stars[i]&&!PD.best[i],'private Metro never receives progress');
+        nextAfterWin();ok(state==='ending','finale opens the ending');
       } finally {btn=savedBtn;}
-      return {checks,transitions,walkPhases:walks,levels:LEVELS.length}
+      return {checks,transitions,finaleTransitions,walkPhases:walks,levels:LEVELS.length}
     }"""
     results=[]
     with sync_playwright() as p:

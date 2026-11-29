@@ -3,6 +3,17 @@
 #define MX_TRIAL_NAV_H
 #include "mx_meta.h"
 #include <string.h>
+/* Contracts have their own selector. Entering/leaving it never changes
+   which Trials or Secret City districts are accessible. */
+static inline int mx_contract_group(int l){
+    int i=l-MX_CONTRACT_START;
+    return i<16?0:i<24?1:2+(i-24)/4;
+}
+static inline int mx_contract_first(int g){
+    return MX_CONTRACT_START+(g==0?0:g==1?16:24+4*(g-2));
+}
+static inline int mx_contract_count(int g){return g==0?16:g==1?8:4;}
+static inline int mx_contract_toggle(int l){return mx_is_contract(l)?0:MX_CONTRACT_START;}
 static inline int mx_menu_regular_end(void){return mx_ch4_available()?MX_CH4_FIRST:MX_NUM_LEVELS;}
 static inline int mx_menu_regular_groups(void){return (mx_menu_regular_end()-MX_TRIAL_START+MX_TRIAL_DISTRICT_SIZE-1)/MX_TRIAL_DISTRICT_SIZE;}
 static inline int mx_menu_group_count(const MxStats *s){
@@ -19,12 +30,14 @@ static inline int mx_menu_group_first(const MxStats *s,int group){
     return mx_ch4_unlocked(s)?MX_CH4_FIRST+(group-1-mx_menu_regular_groups())*MX_TRIAL_DISTRICT_SIZE:MX_CH4_GATE;
 }
 static inline int mx_visible_district_step(const MxStats *s,int level,int dir){
+    if(mx_is_contract(level))return mx_contract_first((mx_contract_group(level)+(dir>0?1:19))%20);
     const int n=mx_menu_group_count(s),g=mx_menu_group_index(s,level);
     return mx_menu_group_first(s,(g+(dir>0?1:n-1))%n);
 }
 static inline int mx_visible_level_step(const MxStats *s,int level,int dir){
     /* The visible catalogue is contiguous except for the one qualifier.
        Jump directly across the secret interval, even on a held D-pad. */
+    if(mx_is_contract(level))return MX_CONTRACT_START+(level-MX_CONTRACT_START+(dir>0?1:95))%96;
     if(level<0||level>=MX_NUM_LEVELS)level=0;
     const int l=(level+(dir>0?1:MX_NUM_LEVELS-1))%MX_NUM_LEVELS;
     if(!mx_ch4_available()||mx_ch4_unlocked(s)||l<MX_CH4_FIRST)return l;
@@ -56,7 +69,9 @@ static inline int mx_menu_trial_summary(const MxStats *s,int level,int *stars,in
         n=end-first;if(n>MX_TRIAL_DISTRICT_SIZE)n=MX_TRIAL_DISTRICT_SIZE;
         for(int i=first;i<first+n;i++){int v=s->stars[i];if(v>3)v=3;total+=v;clear+=v>0;}
     }
-    if(stars)*stars=total;if(size)*size=n;return clear;
+    if(stars)*stars=total;
+    if(size)*size=n;
+    return clear;
 }
 /* Search only real visible ranges. Standard memchr may use word-sized
    comparisons, and never reads private sectors or mutates the save. */
@@ -66,6 +81,11 @@ static inline int mx_find_uncleared(const MxStats *s,int first,int end){
     return p?(int)(p-s->stars):-1;
 }
 static inline int mx_trial_next_unfinished(const MxStats *s,int level){
+    if(mx_is_contract(level)){
+        int group=mx_contract_group(level),first=mx_contract_first(group);
+        for(int i=first;i<first+mx_contract_count(group);i++)if(!s->stars[i]&&mx_level_unlocked(s,i))return i;
+        return -1;
+    }
     int first=mx_menu_group_first(s,mx_menu_group_index(s,level));
     if(first<MX_TRIAL_START)first=MX_TRIAL_START;
     if(!mx_ch4_available()||mx_ch4_unlocked(s)){

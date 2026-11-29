@@ -26,6 +26,7 @@
 extern u16 gfx_pal[256]; void gfx_init(void);      /* ds/source/gfx.c (built with -DMX_FIXED as its own unit; only the palette is used here) */
 #include "mx_meta.h"
 #include "mx_trial_nav.h"
+#include "mx_contract_card.h"
 #include "mx_options_menu.h"
 static MxOptions console_opt;
 static MxOptMenu opt_menu;
@@ -676,6 +677,29 @@ static void ridge_prepare(void){
     ridge_height[2][j]=(short)(30+sinf(wx*.013f)*18);
   }
   ridge_ready=1;
+}
+enum { N3_CONTRACT_ACTION_Y = 178, N3_CONTRACT_ACTION_H = 24 };
+static void contract_rect(void *screen,int x,int y,int w,int h,int mat){
+  u32 col;
+  if(mat==MX_CARD_TARGET)col=RGB(255,104,140);
+  else if(mat==MX_CARD_PAD)col=RGB(113,242,142);
+  else if(mat==MX_CARD_TUBE)col=RGB(255,200,100);
+  else {const uint8_t *rgb=mx_material_rgb(mat);col=RGB(rgb[0],rgb[1],rgb[2]);}
+  rect(screen,12+x*2,8+y*2,w*2,h*2,col);
+}
+static void contract_card(int level){
+  char line[72];rect(&bot,0,0,320,204,RGB(16,24,40));
+  mx_contract_plan(&world,contract_rect,&bot);
+  const char *brief=mx_contract_brief(level);if(!*brief)brief=mx_level_tactic(level);
+  for(int y=134;*brief;y+=9){brief=mx_brief_line(brief,line,58);text(&bot,10,y,line,1,RGB(232,238,255));}
+  int power=mx_contract_power(level);
+  if(power){snprintf(line,sizeof line,"2x %s",mx_power_name(power));text(&bot,246,28,line,1,RGB(126,255,168));}
+  snprintf(line,sizeof line,"%d STARS",stats.stars[level]);text(&bot,246,42,line,1,RGB(255,210,63));
+  text(&bot,246,56,mx_level_unlocked(&stats,level)?"OPEN":"LOCKED",1,RGB(255,210,63));
+  rect(&bot,12,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
+  rect(&bot,166,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
+  textc(&bot,83,N3_CONTRACT_ACTION_Y+10,"A / TAP: START",1,RGB(255,255,255));
+  textc(&bot,237,N3_CONTRACT_ACTION_Y+10,"B / TAP: NEXT OPEN JOB",1,RGB(255,255,255));
 }
 static void ridge(const View *v, int gy, int dx, int kind, u32 top, u32 bot){
   Scr *s=v->s; float k=v->ppc/8.0f;
@@ -1632,7 +1656,14 @@ int main(void){
     if(opt_open){options_input(down,t.px,t.py);}
     else if((app==ST_TITLE||app==ST_PAUSE)&&((down&KEY_X)||((down&KEY_TOUCH)&&app==ST_TITLE&&t.py>=204))){opt_open=1;mx_opt_open(&opt_menu);}
     else if(app == ST_TITLE){
-      if((down&KEY_B)||((down&KEY_TOUCH)&&t.px>=32&&t.px<288&&t.py>=42&&t.py<78)){
+      const int contract=mx_is_contract(sel);
+      const int card_action=t.py>=N3_CONTRACT_ACTION_Y&&t.py<N3_CONTRACT_ACTION_Y+N3_CONTRACT_ACTION_H;
+      const int tap_resume=(down&KEY_TOUCH)&&(contract?
+        card_action&&t.px>=166&&t.px<308:t.px>=32&&t.px<288&&t.py>=42&&t.py<78);
+      if(contract&&(down&KEY_TOUCH)&&!(card_action&&t.px>=12&&t.px<154)&&!tap_resume)
+        down&=~KEY_TOUCH;
+      if(down&KEY_SELECT){sel=mx_contract_toggle(sel);load_level(sel);down&=~(KEY_TOUCH|KEY_A|KEY_START);}
+      else if((down&KEY_B)||tap_resume){
         int next=mx_trial_next_unfinished(&stats,sel);
         if(next>=0&&next!=sel){sel=next;load_level(sel);}
         down&=~(KEY_TOUCH|KEY_A|KEY_START);
@@ -1641,7 +1672,7 @@ int main(void){
       else if(down & KEY_LEFT){ sel = mx_visible_level_step(&stats,sel,-1); load_level(sel); }
       if(down & (KEY_L | KEY_R)){ int dir = (down & KEY_R) ? 1 : MX_NUM_OUTFITS - 1; for(int k = 1; k <= MX_NUM_OUTFITS; k++){ int n = (outfit_sel + dir * k) % MX_NUM_OUTFITS; if(mx_outfit_unlocked(&stats, n)){ outfit_sel = n; break; } } apply_outfit(outfit_sel); n3_save_sync(); }
       if(down & KEY_Y){ nofight = !nofight; console_opt.nofight=nofight; mx_set_fight(&world, !nofight); n3_save_sync(); }
-      if((down & (KEY_A | KEY_START | KEY_TOUCH))&&mx_level_visible(&stats,sel)){
+      if((down & (KEY_A | KEY_START | KEY_TOUCH))&&mx_level_unlocked(&stats,sel)){
         if(sel == 0 && !intro_seen){ intro_seen = 1; intro_level = 0; app = ST_INTRO; intro_start(); }
         else if(sel == MX_CH3_START && !wolf_seen){ wolf_seen = 1; intro_level = sel; app = ST_INTRO; intro_start_wolf(); }
         else { app = ST_PLAY; load_level(sel); } }
@@ -1689,7 +1720,7 @@ int main(void){
           int next = world.state == MX_WIN ? mx_campaign_next(&stats,world.level) : world.level;
           int ce = (world.state == MX_WIN && next == MX_CH2_START) ? 1 : (world.state == MX_WIN && next == MX_CH3_START) ? 2 : 0;   /* the closing cutscene of the chapter just finished */
           if(ce && !(end_seen & (1 << ce))){ end_seen |= 1 << ce; sel = next; intro_level = next; app = ST_INTRO; intro_start_end(ce); }
-          else if(next >= MX_NUM_LEVELS){ app = ST_TITLE; sel = 0; load_level(0); } else { sel = next; load_level(next); }
+          else if(next < 0){ app = ST_TITLE; sel = mx_is_contract(world.level)?world.level:0; load_level(sel); } else { sel = next; load_level(next); }
         }
       } else if(m->mode == MAN_AIM){
         /* The dedicated bottom toolbar is separate from the aiming view. */
@@ -1795,13 +1826,17 @@ int main(void){
       rect(&top, 70, 128, 260, 2, RGB(124, 49, 70));
       textc(&top, 200, 52, "MANDEX", 6, RGB(255, 210, 63));
       textc(&top, 200, 100, "THE LANDLORD SMASHER", 2, RGB(255, 255, 255));
-      char b[48]; sprintf(b, "< LEVEL %d  %s >", sel + 1, mx_level_name(sel)); textc(&top, 200, 150, b, 2, RGB(255, 255, 255));
+      char b[48];
+      snprintf(b,sizeof b,mx_is_contract(sel)?"< CONTRACT %d  %s >":"< LEVEL %d  %s >",
+               mx_is_contract(sel)?sel-MX_CONTRACT_START+1:sel+1,mx_level_name(sel));
+      textc(&top, 200, 150, b, 2, RGB(255, 255, 255));
       rect(&top, 140, 161, 120, 9, RGB(15, 18, 30));
       if(stats.best[sel]){ sprintf(b, "BEST %06u", (unsigned)stats.best[sel]); textc(&top, 200, 163, b, 1, RGB(255, 210, 63)); } else textc(&top, 200, 163, "NOT PLAYED YET", 1, RGB(150, 150, 165));
       textc(&top, 200, 176, "A / START = PLAY", 2, RGB(125, 255, 90));
-      if(sel==MX_CH4_GATE&&!mx_ch4_unlocked(&stats))textc(&top,200,228,"QUALIFYING MISSION",1,RGB(255,210,63));
+      if(mx_is_contract(sel))textc(&top,200,228,"CONTRACTS  UP/DOWN: GROUP   SELECT: CAMPAIGN",1,RGB(255,210,63));
+      else if(sel==MX_CH4_GATE&&!mx_ch4_unlocked(&stats))textc(&top,200,228,"QUALIFYING MISSION",1,RGB(255,210,63));
       else if(sel>=MX_TRIAL_START){int stars=0,count=0,clear=mx_menu_trial_summary(&stats,sel,&stars,&count);snprintf(b,sizeof b,"%s %d/%d  %d/%d CLEARED",sel>=MX_CH4_FIRST&&mx_ch4_unlocked(&stats)?"CHAPTER 4":"DISTRICT",mx_menu_part_number(&stats,sel),mx_menu_part_count(&stats,sel),clear,count);textc(&top,200,228,b,1,RGB(255,210,63));}
-      else textc(&top, 200, 228, "UP/DOWN: TRIAL DISTRICTS", 1, RGB(255, 210, 63));
+      else textc(&top, 200, 228, "UP/DOWN: TRIALS   SELECT: CONTRACTS", 1, RGB(255, 210, 63));
       if(!snd_ok){ char sb[48]; sprintf(sb, "NO SOUND (ndsp %08X) - NEEDS dspfirm.cdc", (unsigned)snd_err); textc(&top, 200, 212, sb, 1, RGB(255, 90, 90)); }
 #if defined(__3DS__) && !MX_N3DS_NO_SAVE
       else if(n3_save_status < 0) textc(&top, 200, 212, "SD SAVE FAILED - CHECK CARD", 1, RGB(255, 90, 90));
@@ -1893,9 +1928,11 @@ int main(void){
         textc(&bot,160,12,strncat(prompt,action,sizeof prompt-sizeof "TAP = "),2,RGB(255,255,255));
       }
     } else if(app == ST_TITLE){
+      if(mx_is_contract(sel))contract_card(sel);else {
       textc(&bot,160,12,"TOUCH TO START",2,RGB(255,255,255));
       rect(&bot,32,42,256,36,RGB(20,27,46));rect(&bot,32,42,256,2,RGB(255,210,63));
       textc(&bot,160,55,"B / TAP: NEXT UNCLEARED TRIAL",1,RGB(255,255,255));
+      }
       rect(&bot,0,204,320,36,RGB(20,27,46));textc(&bot,160,218,"X / TAP: OPTIONS",2,RGB(255,210,63));}
     if(opt_open)draw_options();
     { unsigned long long end=osGetTime();

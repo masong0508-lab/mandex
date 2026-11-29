@@ -37,7 +37,7 @@ int main(void){
          "FLOAT",
 #endif
          sizeof(MxWorld));
-  for(int l = 0; l < MX_NUM_LEVELS; l++){
+  for(int l = 0; l < MX_TOTAL_LEVELS; l++){
     mx_load(&W, l);
     int ch = 0; for(int c = 0; c < MX_MAX_CHUNKS; c++) ch += W.chunks[c].active;
     for(int i = 0; i < 180; i++) mx_update(&W, DT);          /* level must stand on its own */
@@ -50,7 +50,7 @@ int main(void){
     if(ch || cells_after != cells0 || ch2) fails++;
   }
   static const int degs[] = {18, 26, 34, 44};
-  for(int l = 0; l < MX_NUM_LEVELS; l++){
+  for(int l = 0; l < MX_TOTAL_LEVELS; l++){
     for(int d = 0; d < 4; d++) fire(l, degs[d], 0, 1);
     fire(l, 40, 35, 1);
   }

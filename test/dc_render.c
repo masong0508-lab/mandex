@@ -319,6 +319,33 @@ static int dc_menu_flow_test(void){
   dc_return_to_title(7);
   MENU_CHECK(on_title && title_lv==7 && tx_ttl!=0,
              "pause-menu exit to title preserves the current level selection");
+  /* Returning to the same job must rebuild the schematic from its
+     authored layout after either a win or a pause mid-demolition. */
+  const int contract=MX_CONTRACT_START;
+  load_level(contract);
+  title_lv=contract;
+  stats.stars[contract]=2;
+  stats.best[contract]=12345;
+  memset(fb,0,sizeof fb);cur_hdr=0;nq=0;
+  draw_title();
+  unsigned intact_card=dc_hash(fb,sizeof fb);
+  for(int from_pause=0;from_pause<=1;from_pause++){
+    on_title=0;
+    paused=from_pause;
+    world.state=from_pause?MX_PLAY:MX_WIN;
+    memset(world.grid,0,sizeof world.grid);
+    world.ntargets=0;
+    if(from_pause)dc_return_to_title(world.level);
+    else dc_end_input(CONT_B);
+    memset(fb,0,sizeof fb);cur_hdr=0;nq=0;
+    draw_title();
+    MENU_CHECK(on_title&&!paused&&title_lv==contract&&world.level==contract&&
+               dc_hash(fb,sizeof fb)==intact_card,
+               from_pause?"contract pause return restores the original schematic":
+                          "contract win return restores the original schematic");
+    MENU_CHECK(stats.stars[contract]==2&&stats.best[contract]==12345,
+               "contract card reload preserves the earned record");
+  }
   /* Exercise the exact predicate used by the production Dreamcast main
      loop. Unlike the cinematic timeline, gameplay must stop completely
      during intro/end movies, title screens, and paused frames. */

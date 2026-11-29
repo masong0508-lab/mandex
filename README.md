@@ -14,7 +14,19 @@ One game, four builds: a browser version with its own JS physics, and three cons
 | Nintendo 3DS | `3ds/` (devkitARM + libctru, float, software rendering) | CI builds 3DSX with sprite art and NDSP synthesis; new SD journaling needs console/emulator validation |
 | Sega Dreamcast | `dreamcast/` (KallistiOS, float) | CI builds experimental CDI and ELF with audio; new VMU journaling needs emulator/hardware verification |
 
-The four builds share a campaign of **1,110 numbered levels**. The first 60 cover the three original story chapters. The trial districts include Secret City and the 18-sector finale. The November 29 inventory identifies additional playable contracts, music and gadgets from older pull requests. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
+The four builds share a campaign of **1,110 numbered levels** and **96 separate contracts**. The first 60 campaign levels cover the three original story chapters. The Trials include Secret City and the 18-sector finale. The recovered contracts include 24 Demolition and Overtime jobs and 72 district jobs across 18 districts. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
+
+| Port | Open Contracts |
+| --- | --- |
+| Browser | From **Play**, choose **Contracts**. |
+| Nintendo DS and 3DS | Press **Select** on the title screen. Up and Down change group. |
+| Sega Dreamcast | Hold **B** and press **D-pad Right** on the title screen. Up and Down change group. |
+
+Demolition starts with three open jobs. Overtime opens at its first job, and district jobs are available from the start. The browser's six authored tracks play during Demolition and Overtime when the optional `audio/` folder is beside the HTML. A standalone HTML copy plays the built-in theme. Choose **Options → Audio → Contract Music** to switch between Original and Synth.
+
+Existing native saves keep their campaign records and settings. The next progress write upgrades the v4 payload from 5,628 to 6,108 bytes, adding empty contract records for a returning player. The 3DS and Dreamcast journals grow to 6,120 bytes, and Dreamcast pads each VMU slot to 6,144 bytes (12 blocks). The Nintendo DS still uses an 8,192-byte EEPROM. Use the upgraded saves with this release or later.
+
+Browser PR 59 contract stars migrate from their dedicated save field. If you have a JSON progress export you know came from PR 58, choose **Import PR 58 Save** in the Contracts directory to merge its 24 contract records. PR 58 reused early Trial IDs, so the browser keeps existing Trial records under their current IDs. Native saves from that period have no reliable build identifier for reassigning overlapping slots.
 
 `core/mx.c` implements the console simulation with a 120×60 voxel grid, rigid chunks, a wobble lattice and eight block materials. `core/mx_meta.c` holds the star, achievement and outfit rules. Generated pixel art lives in `art/`, the sprite generator in `tools/` and host regressions in `test/`. [Porting notes](PORTING.md)
 
