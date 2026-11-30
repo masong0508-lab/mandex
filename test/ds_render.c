@@ -68,6 +68,14 @@ void cpuStartTiming(int t){(void)t;} u32 cpuEndTiming(void){ return g_ticks; }
 #include "../ds/source/main.c"
 #undef main
 
+static int ds_guide_visible(void){
+  static u8 pixels[256*192];
+  View view={pixels,2,-8,-40};
+  memset(pixels,0,sizeof pixels);
+  draw_aim_dots(&view);
+  return memchr(pixels,C_WHITE,sizeof pixels)!=NULL;
+}
+
 #ifdef MX_NATIVE_POLISH_WORK
 static void ds_native_menu_step(void){
   static int step,failed;
@@ -433,7 +441,13 @@ void swiWaitForVBlank(void){
       TCHECK(aim_tool_at(&(touchPosition){.px=165,.py=180})==5,"DS QUAKE has a distinct tappable slot");
     }
     if(vf==4){g_keys|=KEY_TOUCH;g_touch.px=20;g_touch.py=158;}
-    if(vf==5)TCHECK(world.valve_ok&&valve_equipped,"tapping AIR reveals the valve");
+    if(vf==5){
+      TCHECK(world.valve_ok&&valve_equipped,"tapping AIR reveals the valve");
+      TCHECK(mx_valve_seat(&world) && !ds_guide_visible(),"seating on the valve hides the DS trajectory");
+      mx_set_pull(&world,RI(-9),RI(5));
+      TCHECK(ds_guide_visible(),"pulling away from the valve restores the DS trajectory");
+      mx_set_pull(&world,0,0);
+    }
     if(vf==8){g_keys|=KEY_TOUCH;g_touch.px=110;g_touch.py=180;}
     if(vf==9)TCHECK(!world.valve_ok&&!valve_equipped&&world.pw_sel==PW_TURBO,"TURBO replaces AIR and arms one shot");
     if(vf==12){g_keys|=KEY_TOUCH;g_touch.px=165;g_touch.py=180;}

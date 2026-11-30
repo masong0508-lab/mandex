@@ -224,6 +224,13 @@ static int dc_fastpath_probe(void){
   }
   return 0;
 }
+static unsigned dc_scene_with_guide(int enabled){
+  console_opt.no_guide=!enabled;
+  memset(fb,0,sizeof fb);cur_hdr=0;nq=0;
+  draw_all();
+  return dc_hash(fb,sizeof fb);
+}
+
 /* Title bitmap is freed for RAM during gameplay. Validate its complete
    VRAM lifecycle and the final-level transition against the REAL front-end,
    not a mock image/header. Can run alone as DC_MENU_FLOW_TEST=1. */
@@ -258,6 +265,14 @@ static int dc_menu_flow_test(void){
   /* Both grounded stride extremes use valid unique sprite silhouettes.
      draw_all() must paint only the walking figure, with no -1 fallback. */
   for(int m=1;m<MX_NMAT;m++)MAXHP[m]=(float)mx_material_hp(m);
+  load_level(0);
+  world.valve_ok=1;
+  MENU_CHECK(mx_valve_seat(&world),"Dreamcast player seats on the equipped valve");
+  unsigned seated=dc_scene_with_guide(0);
+  MENU_CHECK(dc_scene_with_guide(1)==seated,"the valve shows no Dreamcast trajectory");
+  mx_set_pull(&world,-9,5);
+  unsigned pulled=dc_scene_with_guide(0);
+  MENU_CHECK(dc_scene_with_guide(1)!=pulled,"pulling away restores the Dreamcast trajectory");
   load_level(22);on_title=0;world.state=MX_PLAY;
   world.man.mode=MAN_WALK;world.man.walked=1;world.man.gr=1;
   world.man.x=64.0f;world.man.y=56.625f;world.man.face=1;world.man.vx=9.0f;

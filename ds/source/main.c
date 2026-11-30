@@ -470,11 +470,7 @@ static real aimdot_x[16], aimdot_y[16];
 static int aimdot_frame = -1, aimdot_count;
 #endif
 static void draw_aim_dots(const View *v){
-  if(opt.no_guide)return;
-  const MxMan *m = &world.man;
-  if(m->mode != MAN_AIM) return;
-  real dx = m->x - MX_ANCHOR_X, dy = m->y - MX_ANCHOR_Y;
-  if(rmul(dx, dx) + rmul(dy, dy) < R(3)) return;
+  if(opt.no_guide || mx_tool_feedback(&world).phase != MX_SHOT_PULL) return;
 #if MX_DS_AIM_CACHE
   if(aimdot_frame != frame){
     aimdot_frame = frame; aimdot_count = 0;
