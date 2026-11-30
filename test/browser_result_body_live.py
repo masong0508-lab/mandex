@@ -89,8 +89,12 @@ FIXTURE = """() => {
       });
     },
     local,
-    expectMove([region,x,y]){
-      const id=reg[region].owner;
+    eventSequence(){return sequence},
+    downAfter([mark,x,y]){return events.find(e=>e.sequence>mark&&e.kind==='pointerdown'&&
+      Math.abs(e.x-x)<=1&&Math.abs(e.y-y)<=1)},
+    targets(){return Object.fromEntries(Object.entries(reg).map(([key,r])=>[key,[r.tx,r.ty]]))},
+    expectMove([region,x,y,pointerId]){
+      const id=pointerId??reg[region].owner;
       if(id===null)throw Error('no pointer owns '+region);
       return expected={sequence,region,id,x,y};
     },
@@ -121,6 +125,10 @@ FIXTURE = """() => {
 
 def move_held(page, cdp, region, point):
     expected = page.evaluate('q=>probe.expectMove(q)', [region, point['x'], point['y']])
+    move_and_wait(page,cdp,point,expected)
+
+
+def move_and_wait(page, cdp, point, expected):
     cdp.send('Input.dispatchTouchEvent', {'type':'touchMove', 'touchPoints':[point]})
     # A nonblocking move can be acknowledged before Chromium dispatches its PointerEvent.
     # Use interval polling because this fixture freezes requestAnimationFrame.
@@ -251,10 +259,22 @@ def play(page, cdp, mode, style, outfit, capture, short=False):
     touch('touchStart',a)
     owner=owners()['cheekL'];assert owner is not None
     duplicate=point(3,16,28)
+    initial_owners=owners();initial_targets=run('probe.targets()')
+    assert initial_owners['cheekR'] is None and sum(v is not None for v in initial_owners.values())==1
+    down=[run('probe.eventSequence()'),duplicate['x'],duplicate['y']]
     touch('touchStart',duplicate)
-    assert owners()['cheekL']==owner and sum(v is not None for v in owners().values())==1
-    assert not run("probe.diagnostics().events.filter(e=>e.kind==='pointerdown').at(-1).captured")
+    page.wait_for_function('q=>probe.downAfter(q)',arg=down,polling=10,timeout=2500)
+    duplicate_id=run('q=>probe.downAfter(q).id',down)
+    assert duplicate_id!=owner and duplicate_id not in owners().values()
+    assert owners()==initial_owners and run('probe.targets()')==initial_targets
+    # A rejected touch may have implicit canvas capture. Its delivered DOM ID
+    # must remain unowned even when it moves over the exposed opposite cheek.
+    duplicate=point(3,-16,28)
+    expected=run('q=>probe.expectMove(q)',[None,duplicate['x'],duplicate['y'],duplicate_id])
+    move_and_wait(page,cdp,duplicate,expected)
+    assert owners()==initial_owners and run('probe.targets()')==initial_targets
     touch('touchEnd',duplicate)
+    assert owners()==initial_owners
     a=point(1,36,28);move_held(page,cdp,'cheekL',a);tick(110)
     assert count([5,23,26,39])>20 and count([-22,24,-6,36])==0,'first drag changed both cheeks'
     run('time+=1;probe.panel()');assert abs(run('RESULT_BODY.elapsed')-8*math.pi/15)<1e-8
