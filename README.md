@@ -38,7 +38,7 @@ outstanding.  Passing CI/host tests does not imply 30 FPS on original hardware.
 
 ## November 29: anchored results interaction and clearer replay feedback
 
-On victory and game-over screens, Mandex stays planted while you poke and pull his belly, underarms or individual cheeks. **Turn** switches between front and rear views. The browser accepts independent simultaneous touches on both cheeks; releasing one finger leaves the other grab intact. Body contacts and results buttons have separate input handling, so a drag across a button does not continue the game.
+Mandex’s result animation determines which parts you can grab. One victory dance turns his back to the player, exposing both cheeks during its pause. Every result ends facing front, with the belly and underarms available. A successful grab pauses the animation until the last part settles. In the browser, two fingers can pull the cheeks independently, and a drag across a navigation button keeps its original grab.
 
 The results layout gives the actor more room and keeps explicit progression, retry and menu controls available. Browser save failures remain visible as **PROGRESS NOT SAVED**, with **SAVE AGAIN** to retry the current progress. Native results show their existing save-failure or unavailable status beside the result information. DS and 3DS combine the stylus with independent shoulder holds; Dreamcast uses its triggers. [Results body controls](docs/RESULT_BODY_CONTROLS.md).
 

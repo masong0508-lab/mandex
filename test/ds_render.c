@@ -265,11 +265,25 @@ static void summary(void){
 #define PROBE_X 128
 #define PROBE_Y 86
 #define PROBE_SCALE 3
+#define PROBE_HINT_Y 64
+#define PROBE_BELLY_Y 106
+#define PROBE_HINT_GOLD C_GOLD
+#define PROBE_HINT_INK C_UILINE
 #define PROBE_BAR_Y 170
 #define PROBE_BORDER C_UILINE
 #define PROBE_PULL KEY_LEFT
 #define PROBE_WORLD_DRAWS ds_bottom_world_draws
+static int probe_frame_id(void){return result_pose().frame;}
 static unsigned probe_pixel(int x,int y){return buf_bot[y*256+x];}
+static int probe_art_pixels(int frame){
+  static u8 expected[256*192];
+  memset(expected,C_UIBG,sizeof expected);
+  spr_man_frame(expected,PROBE_X,PROBE_Y,12,1,frame,NULL);
+  for(int y=PROBE_Y-15*PROBE_SCALE;y<=PROBE_Y+12*PROBE_SCALE;y++)
+    if(memcmp(expected+y*256+PROBE_X-12*PROBE_SCALE,
+              buf_bot+y*256+PROBE_X-12*PROBE_SCALE,24*PROBE_SCALE))return 0;
+  return 1;
+}
 static MxRbRegion probe_pick(int x,int y){
   MxResultIndexedPose pose=result_pose();
   return spr_man_result_pick(&results.body,&pose,x,y);

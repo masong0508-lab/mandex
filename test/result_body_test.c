@@ -1,7 +1,7 @@
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "mx_result_body.h"
+#include "mx_result_controls.h"
 
 #define CHECK(expr) do { \
   if (!(expr)) { fprintf(stderr, "result body line %d: %s\n", __LINE__, #expr); exit(1); } \
@@ -364,7 +364,43 @@ static void independent_coefficient_geometry(void) {
   }
 }
 
+static void automatic_presentation(void) {
+  MxResultControls c;
+  const int ends[] = {159,165,181,240,144};
+  for(int clip=0;clip<5;clip++){
+    /* Level 5 selects 0/1/2/3 with settled scores 7/8/9/10. */
+    mx_result_controls_begin(&c,clip<4,5,7+clip);
+    for(int t=0;t<=250;t++){
+      MxResultPose pose=mx_result_controls_pose(&c);
+      int rear=clip==3 && t>=57 && t<165;
+      CHECK(c.body.rear==rear);
+      CHECK(pose.contacts==(rear?24:t>=ends[clip]?7:0));
+      if(clip==3){
+        if(t==0 || t==221)CHECK(pose.frame==MX_RP_SPIN_IN && pose.step==0);
+        if(t==56)CHECK(pose.frame==MX_RP_SPIN_IN && pose.step==12);
+        if(t==165)CHECK(pose.frame==MX_RP_SPIN_OUT && pose.step==11);
+        if(t==222)CHECK(pose.frame==MX_RP_DANCE_A);
+        if(t==231)CHECK(pose.frame==MX_RP_DANCE_B);
+      }
+      mx_result_controls_tick(&c);
+    }
+  }
+  mx_result_controls_begin(&c,1,1,2);
+  for(int i=0;i<164;i++)mx_result_controls_tick(&c);
+  mx_result_pad(&c,MX_RC_R,MX_RC_R,0,0);
+  for(int i=0;i<120;i++)mx_result_controls_tick(&c);
+  CHECK(c.tick==164 && c.body.region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT);
+  mx_result_pad(&c,0,0,0,0);
+  for(int i=0;i<90 && c.body.moving;i++){
+    mx_result_controls_tick(&c);
+    CHECK(c.tick==164 && c.body.rear);
+  }
+  mx_result_controls_tick(&c);
+  CHECK(!c.body.moving && c.tick==165 && !c.body.rear && !mx_result_controls_pose(&c).contacts);
+}
+
 int main(void) {
+  automatic_presentation();
   independent_contacts();
   poke_and_pickup();
   same_facing_keeps_contact();

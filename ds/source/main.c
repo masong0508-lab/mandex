@@ -33,6 +33,7 @@
 #define MS_ENUM_ONLY
 #include "manspr.h"
 #include "manidle.h"
+#include "mx_result_frames.h"
 #define MX_TITLE_DS
 #include "title.h"
 
@@ -1718,7 +1719,7 @@ static void apply_outfit(int o){
 static int valve_allowed(void){ return valve_equipped && mx_valve_unlocked(&stats); }
 static void apply_options(void){ mx_set_collapse(&world, opt.collapse); world.valve_ok = valve_allowed(); mx_set_fight(&world, !opt.nofight); }
 static MxResultIndexedPose result_pose(void){
-  return (MxResultIndexedPose){results.body.rear?MSF_BACK_C:MSF_FLEX_A,
+  return (MxResultIndexedPose){mx_result_frame_id(mx_result_controls_pose(&results)),
                                cel_pal_active,gfx_man_fur,128,86,12};
 }
 static void draw_result_bottom(void){
@@ -1726,13 +1727,15 @@ static void draw_result_bottom(void){
   memset(buf_bot,C_UIBG,sizeof buf_bot);
   gfx_ell(buf_bot,128,160,34,4,C_BLACK);
   spr_man_result_draw(buf_bot,&results.body,&pose);
-  gfx_text(buf_bot,5,64,"L/R",C_GOLD,1);
-  gfx_text(buf_bot,5,73,"HOLD SIDES",C_WHITE,1);
-  gfx_text(buf_bot,205,64,"PAD",C_GOLD,1);
-  gfx_text(buf_bot,205,73,"PULL",C_WHITE,1);
-  gfx_text(buf_bot,205,106,"TOUCH + DRAG",C_UILINE,1);
-  if(!results.body.rear)gfx_text_c(buf_bot,42,106,"SELECT BELLY",C_UILINE,C_UIBG,1);
-  for(int i=MX_RC_TURN;i<=MX_RC_MENU;i++){
+  if(results.pose.contacts){
+    gfx_text(buf_bot,5,64,"L/R",C_GOLD,1);
+    gfx_text(buf_bot,5,73,"HOLD SIDES",C_WHITE,1);
+    gfx_text(buf_bot,205,64,"PAD",C_GOLD,1);
+    gfx_text(buf_bot,205,73,"PULL",C_WHITE,1);
+    gfx_text(buf_bot,205,106,"TOUCH + DRAG",C_UILINE,1);
+    if(results.pose.contacts==MX_RC_FRONT)gfx_text_c(buf_bot,42,106,"SELECT BELLY",C_UILINE,C_UIBG,1);
+  }
+  for(int i=MX_RC_CONTINUE;i<=MX_RC_MENU;i++){
     MxResultRect r=mx_result_button(i,256);
     button(buf_bot,r.x,r.y,r.w,r.h,mx_result_button_label(i,world.state==MX_WIN));
   }
@@ -1744,7 +1747,6 @@ static int result_input(int down,int held,int up,const touchPosition *t){
   int action=(down&KEY_TOUCH)?mx_result_button_at(t->px,t->py,256):MX_RC_NO_ACTION;
   if(down&KEY_B || action==MX_RC_MENU)return MX_RC_MENU;
   if(down&(KEY_START|KEY_A) || action==MX_RC_CONTINUE)return MX_RC_CONTINUE;
-  if(down&KEY_X || action==MX_RC_TURN){mx_result_controls_turn(&results);return MX_RC_NO_ACTION;}
   if(up&KEY_TOUCH)mx_result_body_release(&results.body,MX_RC_STYLUS);
   int dx=!!(held&KEY_RIGHT)-!!(held&KEY_LEFT);
   int dy=!!(held&KEY_DOWN)-!!(held&KEY_UP);
@@ -1752,7 +1754,7 @@ static int result_input(int down,int held,int up,const touchPosition *t){
   if(held&KEY_TOUCH){
     MxResultIndexedPose pose=result_pose();
     MxRbPoint dest=spr_man_result_point(&pose,t->px,t->py);
-    if(down&KEY_TOUCH)
+    if((down&KEY_TOUCH) && results.pose.contacts)
       mx_result_body_begin(&results.body,spr_man_result_pick(&results.body,&pose,t->px,t->py),MX_RC_STYLUS,dest);
     mx_result_body_drag(&results.body,MX_RC_STYLUS,dest);
   }
@@ -2428,7 +2430,10 @@ int main(void){
     if(!(held & (KEY_L | KEY_R | KEY_SELECT))) combo_held = 0;
     if(cheat_t > 0) cheat_t--;
 
-    if(app==ST_PLAY && world.state!=MX_PLAY)mx_result_body_tick(&results.body);
+    if(app==ST_PLAY && world.state!=MX_PLAY){
+      if(results.clip==MX_RC_INACTIVE)mx_result_controls_begin(&results,world.state==MX_WIN,world.level,world.score);
+      else mx_result_controls_tick(&results);
+    }
 
     /* ---------------- camera ---------------- */
     real tx = RI(88), ty = RI(38), rate = R(0.10);

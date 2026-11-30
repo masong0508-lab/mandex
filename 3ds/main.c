@@ -36,6 +36,7 @@ static int opt_open, was_aim;
 #include <sys/stat.h>
 #include "mx_cel_atlas.h"                                /* the same pixel-art man as the DS and Dreamcast ports (generated from the web game) */
 #include "manidle.h"                                /* his idle gags, victory dance */
+#include "mx_result_frames.h"
 
 static MxResultControls results;
 static MxWorld world;
@@ -1669,7 +1670,7 @@ static int pause3_touch_at(int x,int y){
   return -1;
 }
 enum { RESULT_X=160, RESULT_Y=112, RESULT_SCALE=4 };
-static int result_frame_id(void){return results.body.rear?MSF_BACK_C:MSF_FLEX_A;}
+static int result_frame_id(void){return mx_result_frame_id(mx_result_controls_pose(&results));}
 static const MsFrame *result_frame(void){
   return mx_man_frame(result_frame_id()+(man_fur?MSF_NBASE:0),cel_active);
 }
@@ -1684,7 +1685,7 @@ static int result_texel(const MsFrame *f,MxRbPoint source,int *sx,int *sy){
   return f->px[*sy*f->w+*sx];
 }
 static MxRbRegion result_pick(int x,int y){
-  if((unsigned)x>=320 || (unsigned)y>=240)return MX_RB_NONE;
+  if(!results.pose.contacts || (unsigned)x>=320 || (unsigned)y>=240)return MX_RB_NONE;
   MxRbPoint src=mx_result_body_source(&results.body,result_point(x,y));
   int sx,sy;
   return result_texel(result_frame(),src,&sx,&sy)?mx_result_body_region(&results.body,src):MX_RB_NONE;
@@ -1707,13 +1708,15 @@ static void draw_result_bottom(void){
       }
     }
   }
-  text(&bot,6,74,"L/R",1,RGB(255,210,63));
-  text(&bot,6,86,"HOLD SIDES",1,RGB(255,255,255));
-  text(&bot,258,74,"PAD",1,RGB(255,210,63));
-  text(&bot,258,86,"PULL",1,RGB(255,255,255));
-  text(&bot,258,132,"TOUCH AND DRAG",1,RGB(180,195,212));
-  if(!results.body.rear)text(&bot,6,132,"SELECT BELLY",1,RGB(180,195,212));
-  for(int i=MX_RC_TURN;i<=MX_RC_MENU;i++){
+  if(results.pose.contacts){
+    text(&bot,6,74,"L/R",1,RGB(255,210,63));
+    text(&bot,6,86,"HOLD SIDES",1,RGB(255,255,255));
+    text(&bot,258,74,"PAD",1,RGB(255,210,63));
+    text(&bot,258,86,"PULL",1,RGB(255,255,255));
+    text(&bot,258,132,"TOUCH AND DRAG",1,RGB(180,195,212));
+    if(results.pose.contacts==MX_RC_FRONT)text(&bot,6,132,"SELECT BELLY",1,RGB(180,195,212));
+  }
+  for(int i=MX_RC_CONTINUE;i<=MX_RC_MENU;i++){
     MxResultRect r=mx_result_button(i,320);
     rect(&bot,r.x,r.y,r.w,r.h,RGB(200,210,234));
     rect(&bot,r.x+1,r.y+1,r.w-2,r.h-2,RGB(29,39,67));
@@ -1728,7 +1731,6 @@ static int result_input(u32 down,u32 held,u32 up,const touchPosition *t){
   int action=(down&KEY_TOUCH)?mx_result_button_at(t->px,t->py,320):MX_RC_NO_ACTION;
   if(down&KEY_B || action==MX_RC_MENU)return MX_RC_MENU;
   if(down&(KEY_START|KEY_A) || action==MX_RC_CONTINUE)return MX_RC_CONTINUE;
-  if(down&KEY_X || action==MX_RC_TURN){mx_result_controls_turn(&results);return MX_RC_NO_ACTION;}
   if(up&KEY_TOUCH)mx_result_body_release(&results.body,MX_RC_STYLUS);
   int dx=!!(held&(KEY_DRIGHT|KEY_CPAD_RIGHT))-!!(held&(KEY_DLEFT|KEY_CPAD_LEFT));
   int dy=!!(held&(KEY_DDOWN|KEY_CPAD_DOWN))-!!(held&(KEY_DUP|KEY_CPAD_UP));
@@ -1989,7 +1991,10 @@ int main(void){
       was_state = world.state;
     }
 
-    if(app==ST_PLAY && world.state!=MX_PLAY)mx_result_body_tick(&results.body);
+    if(app==ST_PLAY && world.state!=MX_PLAY){
+      if(results.clip==MX_RC_INACTIVE)mx_result_controls_begin(&results,world.state==MX_WIN,world.level,world.score);
+      else mx_result_controls_tick(&results);
+    }
 
     /* ---- draw ---- */
     unsigned long long n3_draw_begin=osGetTime();

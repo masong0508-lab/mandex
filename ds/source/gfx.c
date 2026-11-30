@@ -952,7 +952,7 @@ void spr_man_frame(u8 *b, int x, int y, int ppc, int f, int frame, const ManJig 
 }
 
 static const MsFrame *result_frame(const MxResultIndexedPose *pose) {
-  if ((pose->frame != MSF_FLEX_A && pose->frame != MSF_BACK_C) || pose->ppc <= 0) return 0;
+  if ((unsigned)pose->frame >= MSF_NBASE || pose->ppc <= 0) return 0;
   return mx_man_frame(pose->frame + (pose->fur ? MSF_NBASE : 0), pose->cel);
 }
 
@@ -980,7 +980,7 @@ static inline u8 result_texel(const MsFrame *fr, MxRbPoint source, int *sx, int 
 
 MxRbRegion spr_man_result_pick(const MxResultBody *body, const MxResultIndexedPose *pose, int x, int y) {
   const MsFrame *fr = result_frame(pose);
-  if (!fr || body->rear != (pose->frame == MSF_BACK_C) ||
+  if (!fr || pose->frame != (body->rear ? MSF_BACK_C : MSF_FLEX_A) ||
       (unsigned)x >= 256 || (unsigned)y >= 192) return MX_RB_NONE;
   const int ppc = pose->ppc;
   const int u = x - pose->x + fr->ax * ppc / 4, v = y - pose->y + fr->ay * ppc / 4;
@@ -994,9 +994,11 @@ MxRbRegion spr_man_result_pick(const MxResultBody *body, const MxResultIndexedPo
 
 void spr_man_result_draw(u8 *b, const MxResultBody *body, const MxResultIndexedPose *pose) {
   const MsFrame *fr = result_frame(pose);
-  if (!fr || body->rear != (pose->frame == MSF_BACK_C)) return;
+  if (!fr) return;
+  const int contact_frame = pose->frame == MSF_FLEX_A || pose->frame == MSF_BACK_C;
+  if (contact_frame && body->rear != (pose->frame == MSF_BACK_C)) return;
   const int ppc = pose->ppc;
-  if (!mx_result_body_active(body)) {
+  if (!contact_frame || !mx_result_body_active(body)) {
     blit_frame(b, fr, pose->x, pose->y, ppc, 1, 0, 0);
     return;
   }

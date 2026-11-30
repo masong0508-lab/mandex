@@ -39,10 +39,6 @@ static inline void mx_result_body_set_rear(MxResultBody *body, int rear) {
   body->rear = rear;
 }
 
-static inline void mx_result_body_turn(MxResultBody *body) {
-  mx_result_body_set_rear(body, !body->rear);
-}
-
 static inline int mx_rb_abs(int n) { return n < 0 ? -n : n; }
 
 static inline int mx_rb_clamp_axis(int n, int limit) {

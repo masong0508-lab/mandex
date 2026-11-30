@@ -26,6 +26,7 @@
 #include <string.h>
 #include "manspr.h"
 #include "manidle.h"
+#include "mx_result_frames.h"
 #define MX_DCART
 #include "dcart.h"
 #include "mx_dc_cel_atlas.h"
@@ -512,25 +513,52 @@ static void result_patch(const ResultMesh *mesh,int region,int l,int cx,int r,in
   for(int j=0;j<4;j++)for(int i=0;i<4;i++)
     result_quad(mesh,xs[i],xs[i+1],ys[j],ys[j+1],1);
 }
+/* Keep the established neutral shell and its light interpolation on every
+   inactive side. Only split the selected half around its compact field. */
+static void result_rear_side(const ResultMesh *mesh,int side){
+  int region=side<0?MX_RB_CHEEK_L:MX_RB_CHEEK_R;
+  int active=results.body.warped&(1u<<region);
+  int inner=MX_RB_CHEEK_INNER,outer=active?MX_RB_CHEEK_OUTER:13*256;
+  int l=side<0?-outer:inner,r=side<0?-inner:outer;
+  const int shell_top=4*256,shell_bottom=16*256;
+  result_quad(mesh,side<0?mesh->x0:r,side<0?l:mesh->x1,shell_top,shell_bottom,0);
+  if(!active){
+    result_quad(mesh,l,r,shell_top,shell_bottom,0);
+    return;
+  }
+  result_quad(mesh,l,r,shell_top,MX_RB_CHEEK_TOP,0);
+  result_quad(mesh,l,r,MX_RB_CHEEK_BOTTOM,shell_bottom,0);
+  static const int xs[]={MX_RB_CHEEK_INNER,3*256,5*256,7*256,8*256,10*256,12*256,14*256,MX_RB_CHEEK_OUTER};
+  static const int ys[]={MX_RB_CHEEK_TOP,8*256,10*256,12*256,MX_RB_CHEEK_BOTTOM};
+  for(int j=0;j<4;j++)for(int i=0;i<8;i++){
+    int left=side<0?-xs[8-i]:xs[i],right=side<0?-xs[7-i]:xs[i+1];
+    result_quad(mesh,left,right,ys[j],ys[j+1],1);
+  }
+}
 static void draw_result_actor(void){
-  int fr=results.body.rear?MSF_BACK_C:MSF_FLEX_A;
+  int fr=mx_result_frame_id(mx_result_controls_pose(&results));
   if(man_fur && tx_wman)fr+=MSF_NBASE;
   const short *f=mx_dc_frame(fr,dc_atlas_cel);
   float k=f[12]/(360.0f*256);
   ResultMesh m={f,k,k*DCM_SCALE*3.3f,(0.5f-f[4])/k,(f[2]-0.5f-f[4])/k,
                                      (0.5f-f[5])/k,(f[3]-0.5f-f[5])/k};
   int rear=results.body.rear;
-  int a=rear?13:16, mid=rear?1:7, top=(rear?4:-10)*256,bottom=(rear?16:-1)*256;
+  int top=(rear?4:-10)*256,bottom=(rear?16:-1)*256;
   soft_oval(DC_RESULT_X,338,57,8,Z_END+0.5f,argb(5,7,14,215));
   use(fr>=MSF_NBASE?&hdr_wman:&hdr_man);
+  if(!results.pose.contacts){
+    result_quad(&m,m.x0,m.x1,m.y0,m.y1,0);
+    return;
+  }
   result_quad(&m,m.x0,m.x1,m.y0,top,0);
-  result_quad(&m,m.x0,-a*256,top,bottom,0);
-  result_quad(&m,-mid*256,mid*256,top,bottom,0);
-  result_quad(&m,a*256,m.x1,top,bottom,0);
   if(rear){
-    result_patch(&m,MX_RB_CHEEK_L,-13,-5,-1,4,10,16);
-    result_patch(&m,MX_RB_CHEEK_R,1,5,13,4,10,16);
+    result_quad(&m,-MX_RB_CHEEK_INNER,MX_RB_CHEEK_INNER,top,bottom,0);
+    result_rear_side(&m,-1);
+    result_rear_side(&m,1);
   }else{
+    result_quad(&m,m.x0,-16*256,top,bottom,0);
+    result_quad(&m,-7*256,7*256,top,bottom,0);
+    result_quad(&m,16*256,m.x1,top,bottom,0);
     result_patch(&m,MX_RB_PIT_L,-16,-10,-7,-10,-6,-1);
     result_patch(&m,MX_RB_PIT_R,7,10,16,-10,-6,-1);
     result_quad(&m,m.x0,m.x1,bottom,0,0);
@@ -1276,10 +1304,12 @@ static void draw_all(void){
     int win=world.state==MX_WIN,missed_peak=mx_objective_missed_summit(&world);
     quad(14,94,225,274,Z_END+0.2f,argb(20,27,46,255));
     draw_result_actor();
-    text(results.body.rear?"BACK   X: TURN":"FRONT   X: TURN",126,116,18,argb(255,210,63,255),1,Z_END+2);
-    text("TRIGGERS: HOLD SIDES",126,389,16,WHITE,1,Z_END+2);
-    text("STICK / PAD: PULL",126,412,16,WHITE,1,Z_END+2);
-    if(!results.body.rear)text("HOLD A: BELLY",126,435,16,WHITE,1,Z_END+2);
+    if(results.pose.contacts){
+      text(results.body.rear?"BACK":"FRONT",126,116,18,argb(255,210,63,255),1,Z_END+2);
+      text("TRIGGERS: HOLD SIDES",126,389,16,WHITE,1,Z_END+2);
+      text("STICK / PAD: PULL",126,412,16,WHITE,1,Z_END+2);
+      if(results.pose.contacts==MX_RC_FRONT)text("HOLD A: BELLY",126,435,16,WHITE,1,Z_END+2);
+    }
     /* Keep the end dance and loss reaction separate from the contact pose. */
     man_zoom=1.25f;
     if(win){
@@ -1467,7 +1497,6 @@ int main(int argc, char **argv){
           else load_level(title_lv); }
       } else if(world.state != MX_PLAY){
         if(pressed&(CONT_B|CONT_START))dc_end_input(pressed);
-        else if(pressed&CONT_X)mx_result_controls_turn(&results);
         else{
           int dx=abs(st->joyx)>20?st->joyx*576/127:0;
           int dy=abs(st->joyy)>20?st->joyy*576/127:0;
@@ -1557,7 +1586,10 @@ int main(int argc, char **argv){
         fx_step(calm, strain);
       }
     }
-    if(!on_title && !in_intro && world.state!=MX_PLAY)mx_result_body_tick(&results.body);
+    if(!on_title && !in_intro && world.state!=MX_PLAY){
+      if(results.clip==MX_RC_INACTIVE)mx_result_controls_begin(&results,world.state==MX_WIN,world.level,world.score);
+      else mx_result_controls_tick(&results);
+    }
     pvr_wait_ready();
     unsigned long long dc_draw_begin=timer_ms_gettime64();
     pvr_scene_begin();

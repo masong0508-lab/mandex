@@ -56,7 +56,7 @@
 
 ### Task 3: Native automatic presentation and frontend integration
 
-**Files:** Modify `core/mx_result_controls.h`, `ds/source/main.c`, `ds/source/gfx.c`, `3ds/main.c`, `dreamcast/main.c`, `test/native_result_body_handheld_probe.h`, `test/ds_render.c`, `test/n3ds_render.c`, `test/dc_render.c`, `test/result_body_test.c` only for controls consumers, `README.md`, `docs/RESULT_BODY_CONTROLS.md`. Remove temporary `mx_result_body_turn` after migrating all callers.
+**Files:** Create `art/mx_result_frames.h` as the shared existing-frame adapter. Modify `core/mx_result_controls.h`, `ds/source/main.c`, `ds/source/gfx.c`, `3ds/main.c`, `dreamcast/main.c`, `test/native_result_body_handheld_probe.h`, `test/ds_render.c`, `test/n3ds_render.c`, `test/dc_render.c`, `test/result_body_test.c` only for controls consumers, `README.md`, `docs/RESULT_BODY_CONTROLS.md`, and the generated package README text in `.github/workflows/roms.yml`. Remove temporary `mx_result_body_turn` after migrating all callers.
 
 **Interfaces:** Consume Task1 source/destination/region and idempotent facing setter. Add `mx_result_controls_begin(MxResultControls*,int won,int level,int score)`, `mx_result_controls_tick(MxResultControls*)` and `mx_result_controls_pose(const MxResultControls*)` returning a small shared presentation pose (frame phase plus contact mask). Keep sprite IDs out of core headers; map a shared pose enum in each frontend or shared existing-art adapter. `mx_result_pad` respects the pose's eligibility and releases by owner before acquisition. Renderer, picker and input consume the same last-painted pose.
 

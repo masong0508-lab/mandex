@@ -533,7 +533,12 @@ static int dc_native_particle_reset_probe(void){
 }
 #endif
 #ifdef MX_RESULT_TEST
-static int dc_probe_frame,dc_probe_case,probe_quads;
+static int dc_probe_frame,dc_probe_case,probe_quads,dc_expected_frame;
+static int dc_expected_outfit;
+static unsigned char dc_patch_knots[2][5][9];
+static float dc_area(pvr_vertex_t a,pvr_vertex_t b,pvr_vertex_t c){
+  return (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+}
 static unsigned char dc_neutral[sizeof fb];
 static void dc_expect(int pass,const char *what){
   if(!pass){fprintf(stderr,"FAIL DC case %d frame %d: %s\n",dc_probe_case,dc_probe_frame,what);exit(1);}
@@ -541,15 +546,31 @@ static void dc_expect(int pass,const char *what){
 static void dc_check_vertex(const pvr_vertex_t *p){
   if(p->z!=Z_END+1 || p->x<15 || p->x>239 ||
      (curh.ptr!=tx_man && curh.ptr!=tx_wman))return;
-  int fr=(results.body.rear?MSF_BACK_C:MSF_FLEX_A)+(man_fur?MSF_NBASE:0);
+  int fr=dc_expected_frame+(dc_expected_outfit==12?MSF_NBASE:0);
   const short *f=mx_dc_frame(fr,dc_atlas_cel);
   float u=p->u*DCT_MAN_W-f[0],v=p->v*DCT_MAN_H-f[1];
   dc_expect(curh.ptr==(man_fur?tx_wman:tx_man),"worn character uses its own atlas");
   dc_expect(u>=.499f && v>=.499f && u<=f[2]-.499f && v<=f[3]-.499f,"bilinear taps confined to active frame");
-  probe_quads+=p->flags==PVR_CMD_VERTEX_EOL;
+  if(dc_expected_frame==MSF_BACK_C){
+    float sx=(u-f[4])*360/f[12],sy=(v-f[5])*360/f[12],scale=f[12]/360.f*DCM_SCALE*3.3f;
+    int side=sx<0?0:1,region=side?MX_RB_CHEEK_R:MX_RB_CHEEK_L;
+    if(!(results.body.warped&(1u<<region)) || fabsf(sx)<=1.001f || fabsf(sx)>=15.999f ||
+       sy<=7.001f || sy>=13.999f)
+      dc_expect(fabsf(p->x-(126+sx*scale))<.002f && fabsf(p->y-(234+sy*scale))<.002f,
+                "pinned perimeter and opposite side preserve their original positions");
+    static const int xs[]={1,3,5,7,8,10,12,14,16},ys[]={7,8,10,12,14};
+    for(int j=0;j<5;j++)if(fabsf(sy-ys[j])<.001f){
+      for(int i=0;i<9;i++)if(fabsf(fabsf(sx)-xs[i])<.001f)dc_patch_knots[side][j][i]=1;
+    }
+  }
+  if(p->flags==PVR_CMD_VERTEX_EOL){
+    dc_expect(nq==3 && dc_area(q[0],q[1],q[2])>0 && dc_area(q[1],*p,q[2])>0 &&
+              dc_area(q[0],q[1],*p)>0 && dc_area(q[0],*p,q[2])>0,"both HD mesh diagonals preserve orientation");
+    probe_quads++;
+  }
 }
 static void dc_changed(int mask){
-  const short *f=mx_dc_frame((results.body.rear?MSF_BACK_C:MSF_FLEX_A)+(man_fur?MSF_NBASE:0),dc_atlas_cel);
+  const short *f=mx_dc_frame(dc_expected_frame+(dc_expected_outfit==12?MSF_NBASE:0),dc_atlas_cel);
   float scale=f[12]/360.0f*DCM_SCALE*3.3f;
   int counts[MX_RB_COUNT]={0};
   /* The opaque panel isolates these pixels from the animated scenery. */
@@ -558,8 +579,15 @@ static void dc_changed(int mask){
     if(!memcmp(fb+at,dc_neutral+at,3))continue;
     float u=(x+.5f-126)/scale,v=(y+.5f-234)/scale;
     int r=-1;
-    if(results.body.rear && v>4 && v<16 && fabsf(u)>1 && fabsf(u)<13)
+    if(results.body.rear && v>4 && v<16 && fabsf(u)>1 && fabsf(u)<16){
       r=u<0?MX_RB_CHEEK_L:MX_RB_CHEEK_R;
+      if(v<=7 || v>=14){
+        /* New subdivisions inside this side's old lit quad can round a
+           source vertex by one light level. No cloth texel may move here. */
+        for(int c=0;c<3;c++)
+          dc_expect(abs(fb[at+c]-dc_neutral[at+c])<=1,"pinned cheek rim keeps original lighting within one channel level");
+      }
+    }
     if(!results.body.rear && v>0 && v<10 && fabsf(u)<7)r=MX_RB_BELLY;
     if(!results.body.rear && v>-10 && v< -1 && fabsf(u)>7 && fabsf(u)<16)
       r=u<0?MX_RB_PIT_L:MX_RB_PIT_R;
@@ -572,82 +600,141 @@ static void dc_capture(const char *pose){
   const char *dir=getenv("MX_RESULT_SHOTS");if(!dir)return;
   char path[512];snprintf(path,sizeof path,"%s/dc-%d-%d-%s.ppm",dir,cel_active,outfit_sel,pose);dump(path);
 }
+static void dc_outcome(int clip){
+  on_title=0;in_intro=0;load_level(0);
+  world.score=728+(clip&3);
+  if(clip==4){world.men=0;world.man.mode=MAN_NONE;world.loseT=RI(2);}
+  else{world.ntargets=0;world.men=2;world.winT=RI(2);}
+  dc_expected_frame=clip==4?MSF_SAD:clip==3?MSF_SPIN_0:MSF_IDLE_A;
+}
+static void dc_seek(int tick){
+  dc_expect(!results.body.moving && results.tick<=tick,"forward-only unheld fixture");
+  for(int t=results.tick;t<tick;t++)mx_result_controls_tick(&results);
+  dc_expect(results.tick==tick,"advanced to next rendering checkpoint");
+}
 static int result_maple_step(void){
-  static int held_target;
+  static int held_target,settled;
   int f=dc_probe_frame++;
+  int ordinary=(int[]){0,1,2,4}[dc_probe_case%4];
+  int end=(int[]){159,165,181,144}[dc_probe_case%4];
   probe_pad=(cont_state_t){0};
-  if(!f){
-    in_intro=0;on_title=0;load_level(0);
+  if(f==0){
+    dc_outcome(ordinary);
     for(int i=0;i<MX_STORY_LEVELS;i++)stats.stars[i]=1;
-    console_opt.art_style=dc_probe_case/3;outfit_sel=(int[]){0,11,12}[dc_probe_case%3];
-    recolor_man(outfit_sel);
-    world.state=(dc_probe_case&1)?MX_WIN:MX_LOSE;
-    world.score=731;dc_save_status=-1;
+    console_opt.art_style=dc_probe_case/4;
+    dc_expected_outfit=outfit_sel=(int[]){0,11,12,9}[dc_probe_case%4];
+    recolor_man(outfit_sel);dc_save_status=-1;settled=0;
   }else if(f==1){
-    dc_expect(dc_atlas_cel==(dc_probe_case/3 && MX_CEL_DC_AVAILABLE),"active HD frame and atlases follow art selection");
-    dc_expect(probe_quads>0,"result actually draws checked front-frame UVs");
-    int notice=0;for(int y=339;y<359;y++)for(int x=340;x<535;x++){
+    dc_expect(world.state==(ordinary==4?MX_LOSE:MX_WIN) && world.score==728+(ordinary&3)+(ordinary==4?0:6000),
+              "actual win bonus or loss at clip entry");
+    dc_expect(dc_atlas_cel==(dc_probe_case/4 && MX_CEL_DC_AVAILABLE),"active HD frame and atlases follow art selection");
+    dc_expect(probe_quads==1 && results.tick==0,"entry art submitted once at tick zero");
+    int notice=0;
+    for(int y=339;y<359;y++)for(int x=340;x<535;x++){
       unsigned char *p=fb+3*(y*640+x);notice+=p[0]>180 && p[0]>p[1]*1.5f && p[0]>p[2]*1.5f;
     }
     dc_expect(notice>30,"VMU write failure visible");
+    dc_seek(51);dc_expected_frame=(int[]){MSF_BK_B,MSF_FLEX_B,MSF_POSE_A,MSF_SAD}[dc_probe_case%4];
+    probe_pad.buttons=CONT_X|CONT_A;probe_pad.ltrig=255;
+  }else if(f==2){
+    dc_expect(results.tick==52 && !results.body.moving && !results.body.rear,"montage rejects triggers and old X");
+    dc_seek(end-1);dc_expected_frame=MSF_FLEX_A;probe_pad.buttons=CONT_A;probe_pad.ltrig=255;
+  }else if(f==3){
+    dc_expect(results.tick==end && !results.body.moving && probe_quads==11,"front rest requires fresh controls");
     dc_capture("front");memcpy(dc_neutral,fb,sizeof fb);
-    probe_pad.buttons=CONT_A;probe_pad.joyy=110;
-  }else if(f<=4){
-    probe_pad.buttons=CONT_A;probe_pad.joyy=110;
-  }else if(f==5){
-    dc_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"A holds front belly");
-    dc_changed(1<<MX_RB_BELLY);probe_pad.buttons=CONT_X;
-  }else if(f==6){
-    dc_expect(results.body.rear && !results.body.moving && !results.body.warped,"X turns and clears belly");
-    dc_capture("rear");memcpy(dc_neutral,fb,sizeof fb);
-    probe_pad.ltrig=255;probe_pad.rtrig=255;probe_pad.joyx=-127;
-  }else if(f<=10){
-    probe_pad.ltrig=255;probe_pad.rtrig=255;probe_pad.joyx=-127;
+  }else if(f<=7){
+    probe_pad.buttons=CONT_A|(f==6?CONT_X:0);probe_pad.joyy=110;
+  }else if(f==8){
+    dc_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"A belly hold survives X");
+    dc_changed(1<<MX_RB_BELLY);
+    probe_pad.buttons=CONT_START;
+    dc_expected_frame=MSF_IDLE_A;
+  }else if(f==9){
+    dc_expect(!on_title && world.state==MX_PLAY && world.level==(ordinary==4?0:1) && !results.body.moving &&
+              !world.pw_sel && world.man.mode==MAN_AIM,"START retry/advance consumes inputs");
+    dc_outcome(3);
+  }else if(f==10){
+    dc_expect(world.state==MX_WIN && world.score==6731 && results.tick==0,"post-bonus win 3 begins at zero");
+    dc_seek(55);dc_expected_frame=MSF_SPIN_12;
   }else if(f==11){
-    dc_expect(part_high_water==0,"result stick does not generate gameplay sweat or consume RNG");
+    dc_expect(results.tick==56 && probe_quads==1,"last unsupported entry frame");
+    probe_pad.ltrig=255;probe_pad.buttons=CONT_X;dc_expected_frame=MSF_BACK_C;
+  }else if(f==12){
+    dc_expect(results.tick==57 && probe_quads==7 && !results.body.moving,"entry press does not grab future rear frame");
+    probe_pad.ltrig=255;
+  }else if(f==13){
+    dc_expect(results.tick==58 && !results.body.moving,"held ineligible trigger requires a fresh edge");
+    dc_seek(163);
+  }else if(f==14){
+    dc_expect(results.tick==164 && probe_quads==7,"last eligible frame drawn with legacy neutral partition");
+    dc_capture("rear");memcpy(dc_neutral,fb,sizeof fb);
+    probe_pad.ltrig=255;probe_pad.joyx=127;
+  }else if(f<=22){
+    dc_expect(results.tick==164 && probe_quads==40,"one active rear patch on frozen frame");
+    probe_pad.ltrig=255;probe_pad.joyx=127;
+  }else if(f==23){
+    dc_expect(results.body.region[MX_RB_CHEEK_L].x>0,"left trigger compresses left contour");
+    dc_changed(1<<MX_RB_CHEEK_L);dc_capture("compressed");
+    probe_pad.ltrig=255;probe_pad.rtrig=255;probe_pad.joyx=-127;
+  }else if(f<=34){
+    dc_expect(results.tick==164 && probe_quads==73,"both rear patches active on frozen frame");
+    for(int side=0;side<2;side++)for(int j=0;j<5;j++)for(int i=0;i<9;i++)
+      dc_expect(dc_patch_knots[side][j][i],"both submitted meshes use every curved-contour knot");
+    probe_pad.ltrig=255;probe_pad.rtrig=255;probe_pad.joyx=-127;
+    if(f==26)probe_pad.buttons=CONT_X;
+  }else if(f==35){
+    for(int k=0;k<part_high_water;k++)
+      dc_expect(!parts[k].life || parts[k].kind!=PK_SWEAT,"pulling the result cannot generate gameplay sweat");
     dc_expect(results.body.region[MX_RB_CHEEK_L].x<0 && results.body.region[MX_RB_CHEEK_R].x>0,"opposing analog pulls");
     dc_changed((1<<MX_RB_CHEEK_L)|(1<<MX_RB_CHEEK_R));dc_capture("pulled");
     held_target=results.body.region[MX_RB_CHEEK_R].tx;
     probe_pad.rtrig=255;probe_pad.joyx=-127;
-  }else if(f==12){
-    dc_expect(results.body.region[MX_RB_CHEEK_R].tx==held_target,"releasing L preserves opposing right pull");
-    dc_expect(!results.body.region[MX_RB_CHEEK_L].owner && results.body.region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT,"left trigger releases alone");
-    return 0; /* Real loop gets a missing Maple device for one frame. */
-  }else if(f==13){
-    dc_expect(!results.body.region[MX_RB_CHEEK_R].owner && !results.body.region[MX_RB_CHEEK_R].tx,"disconnect releases remaining owner");
-    probe_pad.buttons=CONT_X;
-  }else if(f==14){
-    dc_expect(!results.body.rear && world.score==731 && !world.pw_sel,"back to stable front with score and power intact");
-    memcpy(dc_neutral,fb,sizeof fb);
-    probe_pad.rtrig=255;probe_pad.ltrig=255;probe_pad.buttons=CONT_DPAD_RIGHT;
-  }else if(f<=18){
-    probe_pad.rtrig=255;probe_pad.ltrig=255;probe_pad.buttons=CONT_DPAD_RIGHT;
-  }else if(f==19){
-    dc_changed((1<<MX_RB_PIT_L)|(1<<MX_RB_PIT_R));
-    probe_pad.buttons=CONT_START|CONT_A|CONT_X|CONT_DPAD_RIGHT;
-  }else if(f==20){
-    dc_expect(!on_title && world.state==MX_PLAY && world.level==(dc_probe_case&1) &&
-              !results.body.moving && !results.body.warped && !world.pw_sel &&
-              world.man.mode==MAN_AIM,"START retry/advance clears owner without launch or power");
-    world.state=MX_LOSE;
-  }else if(f==21){
-    probe_pad.buttons=CONT_START|CONT_B|CONT_A|CONT_X;probe_pad.ltrig=255;
-  }else if(f==22){
-    dc_expect(on_title && !results.body.moving && !results.body.warped && !opt_open,"B wins over START/A/X");
-    on_title=0;load_level(MX_CH2_START-1);world.state=MX_WIN;end_seen=0;
-  }else if(f==23){
-    probe_pad.buttons=CONT_A;
-  }else if(f==24){
-    dc_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"pre-cutscene hold");
-    probe_pad.buttons=CONT_START|CONT_X;
-  }else if(f==25){
-    dc_expect(in_intro && intro_level==MX_CH2_START && !results.body.moving &&
-              !results.body.warped,"chapter closer clears holding state");
-    printf("DC result HD pixels, UVs, triggers, disconnect, navigation passed (art=%d outfit=%d)\n",dc_probe_case/3,outfit_sel);
-    if(++dc_probe_case==6)exit(0);
-    dc_probe_frame=0;
+  }else if(f==36){
+    dc_expect(results.body.region[MX_RB_CHEEK_R].tx==held_target && !results.body.region[MX_RB_CHEEK_L].owner &&
+              results.body.region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT,"one trigger releases with other pull intact");
+    probe_quads=0;return 0; /* Real loop observes one absent Maple device. */
+  }else if(!settled){
+    dc_expect(results.tick==164 && results.body.rear && !results.body.region[MX_RB_CHEEK_R].owner &&
+              !results.body.region[MX_RB_CHEEK_R].tx,"disconnect releases and freezes through recoil");
+    if(f==39)dc_capture("recoil");
+    if(!results.body.moving){
+      dc_changed(0);dc_capture("settled");settled=f;dc_expected_frame=MSF_SPIN_R11;
+    }
+  }else{
+    int after=f-settled;
+    if(after==1){
+      dc_expect(results.tick==165 && probe_quads==1,"resumes first return frame");
+      dc_seek(220);dc_expected_frame=MSF_SPIN_0;
+    }else if(after==2){dc_expect(results.tick==221,"front arrival");dc_expected_frame=MSF_DANCE_A;}
+    else if(after==3){dc_expect(results.tick==222,"first dance frame");dc_seek(230);dc_expected_frame=MSF_DANCE_B;}
+    else if(after==4){dc_expect(results.tick==231,"second dance frame");dc_seek(239);dc_expected_frame=MSF_FLEX_A;}
+    else if(after==5){
+      dc_expect(results.tick==240 && world.score==6731 && !world.pw_sel,"front rest with score and power intact");
+      memcpy(dc_neutral,fb,sizeof fb);
+      probe_pad.rtrig=255;probe_pad.ltrig=255;probe_pad.buttons=CONT_DPAD_RIGHT;
+    }else if(after<=9){probe_pad.rtrig=255;probe_pad.ltrig=255;probe_pad.buttons=CONT_DPAD_RIGHT;}
+    else if(after==10){
+      dc_changed((1<<MX_RB_PIT_L)|(1<<MX_RB_PIT_R));
+      probe_pad.buttons=CONT_B|CONT_START|CONT_A|CONT_X|CONT_DPAD_RIGHT;
+    }else if(after==11){
+      dc_expect(on_title && !results.body.moving && !results.body.warped && !opt_open,"B wins over START/A/X");
+      on_title=0;load_level(MX_CH2_START-1);world.state=MX_WIN;end_seen=0;
+      mx_result_controls_begin(&results,1,world.level,world.score);
+      for(int i=0;i<240;i++)mx_result_controls_tick(&results);
+    }else if(after==12){probe_pad.buttons=CONT_A;}
+    else if(after==13){
+      dc_expect(results.body.region[MX_RB_BELLY].owner==MX_RC_BELLY,"pre-cutscene hold");
+      probe_pad.buttons=CONT_START|CONT_X;
+    }else if(after==14){
+      dc_expect(in_intro && intro_level==MX_CH2_START && !results.body.moving && !results.body.warped,
+                "chapter closer clears holding state");
+      printf("DC outcome clips, HD pixels, mesh UVs, triggers, disconnect and navigation passed (art=%d outfit=%d)\n",
+             dc_probe_case/4,outfit_sel);
+      if(++dc_probe_case==8)exit(0);
+      dc_probe_frame=0;
+    }
   }
-  probe_quads=0;
+  memset(dc_patch_knots,0,sizeof dc_patch_knots);probe_quads=0;
   return 1;
 }
 #endif

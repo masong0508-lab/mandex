@@ -64,14 +64,30 @@ static int stars_lit(int eye){ int n = 0; for(int i = 0; i < 3; i++){ int g = 0;
 #define PROBE_X 160
 #define PROBE_Y 112
 #define PROBE_SCALE 4
+#define PROBE_HINT_Y 74
+#define PROBE_BELLY_Y 132
+#define PROBE_HINT_GOLD RGB(255,210,63)
+#define PROBE_HINT_INK RGB(180,195,212)
 #define PROBE_BAR_Y 212
 #define PROBE_BORDER RGB(200,210,234)
 #define PROBE_PULL KEY_CPAD_LEFT
 #define probe_pick result_pick
 #define PROBE_WORLD_DRAWS n3_bottom_world_draws
+static int probe_frame_id(void){return result_frame_id();}
 static unsigned probe_pixel(int x,int y){
   u8 *p=fb_bot+3*(x*240+239-y);
   return RGB(p[2],p[1],p[0]);
+}
+static int probe_art_pixels(int frame){
+  static u8 expected[320*240*3];
+  Scr reference={expected,320,240};
+  rect(&reference,0,0,320,240,RGB(20,27,46));
+  blit_frame(&reference,frame,PROBE_X,PROBE_Y,16,1);
+  for(int x=PROBE_X-12*PROBE_SCALE;x<PROBE_X+12*PROBE_SCALE;x++){
+    int offset=3*(x*240+239-(PROBE_Y+12*PROBE_SCALE));
+    if(memcmp(expected+offset,fb_bot+offset,3*27*PROBE_SCALE))return 0;
+  }
+  return 1;
 }
 static void probe_style(int cel,int outfit){console_opt.art_style=cel;outfit_sel=outfit;apply_outfit(outfit);}
 static void probe_setup(void){n3_save_status=-1;n3_bottom_world_draws=0;}
