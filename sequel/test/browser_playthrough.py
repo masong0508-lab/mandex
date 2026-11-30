@@ -192,6 +192,7 @@ def desktop_route(page):
     assert page.get_by_role("dialog").is_visible()
     assert tick(page, 30)["frame"] == state["frame"]
     page.keyboard.press("Escape")
+    page.wait_for_function("document.activeElement === document.querySelector('canvas')", polling=10)
     assert tick(page, 3)["won"]
     page.keyboard.press("x")
     page.keyboard.press("x")
