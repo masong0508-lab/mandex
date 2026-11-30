@@ -278,10 +278,11 @@ static void check_mesh(const MxResultBody *body, int side) {
 }
 
 static void rear_grid_fixtures(const MxResultBody *body) {
+  const int step = 64;
   for (int side = -1; side <= 1; side += 2) {
     check_mesh(body, side);
-    for (int y = 7*256-64; y <= 14*256+64; y += 64) {
-      for (int q = 256-64; q <= 16*256+64; q += 64) {
+    for (int y = 7*256-step; y <= 14*256+step; y += step) {
+      for (int q = 256-step; q <= 16*256+step; q += step) {
         MxRbPoint p = {side*q, y};
         MxRbPoint s = mx_result_body_source(body, p);
         MxRbPoint d = mx_result_body_destination(body, p);
@@ -294,8 +295,11 @@ static void rear_grid_fixtures(const MxResultBody *body) {
           CHECK(s.y >= 7*256 && s.y <= 14*256);
           CHECK(d.y >= 7*256 && d.y <= 14*256);
         }
+        /* Allow Q8 plateaus and require strict order across each grid interval. */
         CHECK(s.x <= mx_result_body_source(body, (MxRbPoint){p.x+1,p.y}).x);
         CHECK(s.y <= mx_result_body_source(body, (MxRbPoint){p.x,p.y+1}).y);
+        CHECK(s.x < mx_result_body_source(body, (MxRbPoint){p.x+step,p.y}).x);
+        CHECK(s.y < mx_result_body_source(body, (MxRbPoint){p.x,p.y+step}).y);
         MxRbPoint recovered_d = mx_result_body_destination(body, s);
         MxRbPoint recovered_s = mx_result_body_source(body, d);
         CHECK(abs(recovered_d.x-p.x) + abs(recovered_d.y-p.y) <= 8);
