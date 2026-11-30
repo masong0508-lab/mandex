@@ -52,6 +52,7 @@ static void enter_street(int area, int x)
     state.grounded = 1;
     state.charge = 0;
     state.punch_ticks = 0;
+    state.walk_distance = 0;
     state.kiss_ticks = 0;
     state.bench_ticks = 0;
     ladder_target = 0;
@@ -341,7 +342,14 @@ static void move_actor(int direction, int jump)
     horizontal(sling_speed ? sling_speed + direction : direction * WALK_SPEED);
     if (state.grounded) {
         if (jump) state.vy = -6;
-        else if (state.y != GH_ROOF || on_roof()) return;
+        else if (state.y != GH_ROOF || on_roof()) {
+            if (state.area == GH_MARKET) {
+                int distance = state.vx < 0 ? -state.vx : state.vx;
+                state.walk_distance = distance ? (state.walk_distance + distance) % 40 : 0;
+            }
+            return;
+        }
+        state.walk_distance = 0;
         state.mode = GH_AIR;
         state.grounded = 0;
         gravity_phase = 0;

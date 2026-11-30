@@ -84,6 +84,32 @@ static void enter_bath(void)
     hold(0, 1);
 }
 
+static void market_stride(void)
+{
+    CHECK(actor->walk_distance == 0);
+    hold(0, 97);
+    CHECK(actor->walk_distance == 0);
+    hold(GH_RIGHT, 4);
+    CHECK(actor->walk_distance == 8);
+    hold(GH_RIGHT, 16);
+    CHECK(actor->walk_distance == 0);
+    hold(GH_LEFT, 5);
+    CHECK(actor->walk_distance == 10);
+    hold(0, 1);
+    CHECK(actor->walk_distance == 0);
+    hold(GH_RIGHT, 3);
+    CHECK(actor->walk_distance == 6);
+    hold(GH_RIGHT | GH_JUMP, 1);
+    CHECK(!actor->grounded && actor->walk_distance == 0);
+    hold(0, 70);
+    CHECK(actor->grounded && actor->walk_distance == 0);
+    walk_to(GH_SHUTTER - 20);
+    hold(GH_RIGHT, 40);
+    CHECK(actor->x < GH_SHUTTER && actor->vx == 0 && actor->walk_distance == 0);
+    tap(GH_RESTART);
+    CHECK(actor->walk_distance == 0 && actor->x == 32);
+}
+
 static void stalls(void)
 {
     const char *first;
@@ -403,7 +429,7 @@ int main(int argc, char **argv)
         const char *name;
         void (*run)(void);
     } cases[] = {
-        { "stalls", stalls }, { "shutter", shutter_and_roof },
+        { "stride", market_stride }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "bench", rare_bench }, { "skip", skip_bench }

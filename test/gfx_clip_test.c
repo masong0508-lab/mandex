@@ -144,6 +144,16 @@ int main(void){
     gfx_line(have+32,x0,y0,x1,y1,14);
     if(check("line",k))return 1;
   }
+  /* Exercise the unchecked inner loop for entirely visible lines, in all
+     octants and both endpoint orders, including frame corners. */
+  for(int k=0;k<1024;k++){
+    int x0=pick(0,255),y0=pick(0,191),x1=pick(0,255),y1=pick(0,191);
+    if(k%8==0){x0=0;y0=191;x1=255;y1=0;}
+    if(k%8==1){x0=255;y0=0;x1=0;y1=191;}
+    reset();ref_line(want+32,x0,y0,x1,y1,14);
+    gfx_line(have+32,x0,y0,x1,y1,14);
+    if(check("visible_line",k))return 1;
+  }
   for(int k=0;k<512;k++){
     int x0=pick(-550,820),y0=pick(-490,680),x1=pick(-550,820),y1=pick(-490,680);
     int th=pick(2,12);

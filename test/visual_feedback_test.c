@@ -56,7 +56,10 @@ int main(void){
     MxMan a;memset(&a,0,sizeof a);a.mode=MAN_WALK;
     const double times[]={.2,.15,.11,.07,.04,.005,0,-.001};
     const int stages[]={3,3,2,2,1,1,0,0};
-    for(int face=-1;face<=1;face+=2)for(int turn=0;turn<=12;turn++){
+    for(int running=0;running<=1;running++)for(int face=-1;face<=1;face+=2)for(int turn=0;turn<=12;turn++){
+      a.charge_punch=(uint8_t)running;
+      const double reach=running?2.25:1.625;
+      const real hw=running?MX_WALK_RUN_PUNCH_HW:MX_WALK_PUNCH_HW;
       a.face=(int8_t)face;a.turn_ticks=(uint8_t)turn;
       for(int i=0;i<8;i++){
         a.pT=R(times[i]);
@@ -65,9 +68,9 @@ int main(void){
         const MxMan before=a;
         for(int k=-stages[i];k<=stages[i];k++){
           real dx,dy;mx_walk_punch_fx_point(&a,k,&dx,&dy);
-          CK(near(dx,face*(2.125+1.625*(1.0-k*k/9.0))),"visible sweep follows gameplay facing and hitbox reach");
+          CK(near(dx,face*(2.125+reach*(1.0-k*k/9.0))),"visible sweep follows gameplay facing and hitbox reach");
           CK(near(dy,-.375+2.0*k/3.0),"sweep lies inside punch vertical bounds");
-          CK(rabs(dx)>=MX_WALK_PUNCH_X&&rabs(dx)<=MX_WALK_PUNCH_X+MX_WALK_PUNCH_HW,"sweep does not overstate horizontal range");
+          CK(rabs(dx)>=MX_WALK_PUNCH_X&&rabs(dx)<=MX_WALK_PUNCH_X+hw,"sweep does not overstate horizontal range");
           CK(dy>=MX_WALK_PUNCH_Y-MX_WALK_PUNCH_HH&&dy<=MX_WALK_PUNCH_Y+MX_WALK_PUNCH_HH,"sweep does not overstate vertical range");
         }
         CK(memcmp(&a,&before,sizeof a)==0,"rendering helpers do not mutate gameplay state");

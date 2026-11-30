@@ -30,9 +30,16 @@ static void rect(int x, int y, int w, int h, Color c) {
     if (right > GH_WIDTH) right = GH_WIDTH;
     if (bottom > GH_HEIGHT) bottom = GH_HEIGHT;
     if (x >= right || y >= bottom) return;
+    if (x == 0 && right == GH_WIDTH) {
+        Color *dst = surface + y * GH_WIDTH;
+        Color *end = surface + bottom * GH_WIDTH;
+        while (dst < end) *dst++ = c;
+        return;
+    }
+    const int width = right - x;
     for (int row = y; row < bottom; ++row) {
-        Color *dst = surface + row * GH_WIDTH;
-        for (int i = x; i < right; ++i) dst[i] = c;
+        Color *dst = surface + row * GH_WIDTH + x;
+        for (int i = 0; i < width; ++i) dst[i] = c;
     }
 }
 
@@ -278,7 +285,7 @@ static void dumpling(int x,int y) {
     rect(x+2,y,2,1,PEACH); rect(x+1,y+1,4,1,CREAM);
     rect(x,y+2,6,2,CREAM); plot(x+3,y+2,PEACH); rect(x+1,y+4,4,1,BRASS);
 }
-static void vendor(int x,int y,int kind) {
+static void vendor(int x,int y,int kind,int frame) {
     Color skin=kind==0?BRASS:kind==1?AQUA:PEACH;
     Color lit=kind==0?PEACH:kind==1?C(0xc9ddd0):CREAM;
     Color coat=kind==0?TEAL:kind==1?SLATE:WINE;
@@ -290,7 +297,10 @@ static void vendor(int x,int y,int kind) {
     }
     rect(x-4,y-1,10,9,INK); rect(x-3,y,8,7,skin);
     rect(x,y+1,5,5,lit); rect(x+4,y+3,3,2,skin);
-    rect(x-3,y,7,2,kind==1?STONE:INK); rect(x+1,y+2,2,1,INK); plot(x+4,y+2,INK);
+    rect(x-3,y,7,2,kind==1?STONE:INK);
+    /* Offset each vendor's brief blink so the whole market never moves in sync. */
+    int blink=(frame+37*kind+23)%127<5;
+    rect(x+1,y+2+blink,2,1,INK); plot(x+4,y+2+blink,INK);
     rect(x-3,y+4,2,2,skin); rect(x+2,y+6,3,1,kind==2?WOOD:ROSE);
     rect(x-1,y+7,4,3,skin); rect(x-6,y+10,14,7,coat);
     rect(x-4,y+8,10,8,coat); rect(x-2,y+9,2,7,kind==2?CREAM:JADE);
@@ -300,7 +310,7 @@ static void vendor(int x,int y,int kind) {
     if(kind==2) { rect(x+9,y+9,1,7,BRASS); rect(x+9,y+8,6,4,STONE); rect(x+9,y+7,6,1,LILAC); }
 }
 
-static void stall(int x, int kind, int frame) {
+static void stall(int x, int kind, int frame, int visited) {
     if (!sees(x-38,76)) return;
     static const Color cloth[3]={TEAL,VERMILION,RED}, stripe[3]={JADE,PEACH,CREAM};
     Color rim=cloth[kind], highlight=stripe[kind];
@@ -352,7 +362,7 @@ static void stall(int x, int kind, int frame) {
         rect(a,top+15,3,5+i%2,kind==0?JADE:PEACH);
         plot(a+1,top+17,kind==0?TEAL:RUST);
     }
-    vendor(x+(kind==0?7:kind==1?-3:5),117,kind);
+    vendor(x+(kind==0?7:kind==1?-3:5),117,kind,frame);
     if(kind==0) {
         rect(left+15,117,14,2,BRASS);
         for(int i=0;i<3;++i) {
@@ -377,6 +387,16 @@ static void stall(int x, int kind, int frame) {
     rect(left+3,154,60,2,INK); rect(left+5,156,4,3,INK); rect(left+57,156,4,3,INK);
     rect(x-15,145,31,8,kind==0?TEAL:kind==1?RUST:WINE);
     sign(x-11,146,kind==0?"FISH":kind==1?"STEAM":"MEATS",kind==0?AQUA:CREAM);
+    /* A stamped order tag remembers a conversation without a new HUD panel.
+       The check is also a shape change, not just a different hue. */
+    rect(x+23,145,6,8,INK);
+    rect(x+24,146,4,6,visited?JADE:BRASS);
+    if(visited) {
+        plot(x+24,149,CREAM); plot(x+25,150,CREAM);
+        plot(x+26,149,CREAM); plot(x+27,148,CREAM);
+    } else {
+        rect(x+25,147,2,1,CREAM); plot(x+25,150,INK);
+    }
 }
 
 static void arched_window(int x,int y,int w,int h,Color trim,Color glass) {
@@ -451,6 +471,7 @@ static void roof(int x,int w,int y,int kitchen) {
     for(int i=7;i<w-7;i+=11) rect(x+i,y+5,2,5,BRASS);
 }
 static void ladder(int x) {
+    if (!sees(x-5,12)) return;
     rect(x-4,94,2,65,INK); rect(x+4,94,2,65,INK);
     rect(x-3,92,2,66,BRASS); rect(x+5,92,2,66,BRASS);
     for(int y=98;y<158;y+=7) { rect(x-2,y,8,2,PEACH); rect(x-2,y+1,8,1,BRASS); }
@@ -458,6 +479,7 @@ static void ladder(int x) {
 }
 
 static void sling(int x, int frame, int charge) {
+    if (!sees(x-18,45)) return;
     int y=GH_ROOF, pull=charge/4;
     rect(x-9,y-3,18,3,INK); rect(x-7,y-4,14,2,BRASS);
     rect(x-3,y-20,7,17,WOOD); rect(x-2,y-19,2,15,BRASS);
@@ -474,6 +496,7 @@ static void sling(int x, int frame, int charge) {
     plot(x+25,y-14,INK);
 }
 static void pot(int x,int frame,int won) {
+    if (!sees(x-21,44)) return;
     int y=GH_ROOF;
     rect(x-14,y-4,6,4,INK); rect(x+9,y-4,6,4,INK);
     for(int i=0;i<5;++i) {
@@ -525,8 +548,10 @@ static void market(const GhState *s) {
     int cam=s->camera;
     city(cam,s->frame); back_street(cam,s->frame); festoon(cam);
     /* Three discrete street fronts, followed by the walk-through loading dock. */
-    stall(GH_STALL_A-cam,0,s->frame); stall(GH_STALL_B-cam,1,s->frame);
-    bath_door(GH_BATH_DOOR-cam); stall(GH_STALL_C-cam,2,s->frame);
+    stall(GH_STALL_A-cam,0,s->frame,s->visits&1);
+    stall(GH_STALL_B-cam,1,s->frame,s->visits&2);
+    bath_door(GH_BATH_DOOR-cam);
+    stall(GH_STALL_C-cam,2,s->frame,s->visits&4);
     roof(374-cam,120,GH_ROOF,1); shutter(GH_SHUTTER-cam,s);
     ladder(GH_LADDER-cam); sling(GH_SLING-cam,s->frame,s->charge);
     supply_cart(534-cam);
@@ -871,6 +896,10 @@ static void standing(const GhState *s,int x,int y,int facing,int partner,int kis
     const Color *p=partner?lover_colors:man_colors;
     int bath=s->area==GH_BATH, active=!partner && (s->vx || s->vy);
     int step=active?((s->frame/5)%4):0;
+    /* A market stride starts from actual collision-resolved travel, not
+       whatever phase the global clock happened to have when input began. */
+    if(!bath && !partner && s->grounded && s->mode==GH_WALK)
+        step=active?s->walk_distance/10:0;
     int shift=step==1?2:step==3?-2:0, bob=(step&1);
     int bare=bath && !partner && s->bath_bare;
     int crouch=!partner && s->mode==GH_CHARGE?3:0;

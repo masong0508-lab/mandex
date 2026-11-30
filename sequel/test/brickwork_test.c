@@ -62,5 +62,24 @@ int main(int argc,char **argv){
      damage on the 256-pixel handheld display. */
   if(max_light-min_light<80 || horizontal_edges<100 ||
      changed[0]<20 || changed[1]<20 || changed[2]<150)return EXIT_FAILURE;
+  /* Market sign and vendor animation use real RGB555 output. The
+     actor is clear of these samples and the camera stays still. */
+  memset(&pose,0,sizeof pose);
+  pose.area=GH_MARKET;pose.x=32;pose.y=GH_GROUND;pose.facing=1;pose.grounded=1;
+  pose.frame=0;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.visits=1;
+  gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  int tag_changes=0;
+  for(int y=145;y<=152;y++)for(int x=GH_STALL_A+23;x<=GH_STALL_A+28;x++)
+    tag_changes+=samples[0][y*GH_WIDTH+x]!=samples[1][y*GH_WIDTH+x];
+  if(tag_changes<4)return EXIT_FAILURE;
+  pose.visits=0;pose.frame=104;
+  gh_draw();memcpy(samples[2],gh_pixels(),sizeof samples[2]);
+  int eye_changes=0;
+  for(int y=119;y<=120;y++)for(int x=GH_STALL_A+8;x<=GH_STALL_A+11;x++)
+    eye_changes+=samples[0][y*GH_WIDTH+x]!=samples[2][y*GH_WIDTH+x];
+  if(eye_changes<2)return EXIT_FAILURE;
+  printf("Market art: order tag %d changed pixels, blink %d changed pixels\n",tag_changes,eye_changes);
   return EXIT_SUCCESS;
 }

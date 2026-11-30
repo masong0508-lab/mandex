@@ -23,6 +23,8 @@ typedef struct {
   int message_ticks,bath_bare,kiss_ticks;
   int bench_ticks,bench_seen;
   const char *message;
+  /* Market-only cosmetic distance, appended to preserve observed field offsets. */
+  int walk_distance;
 } GhState;
 void gh_init(void);
 void gh_step(unsigned buttons);

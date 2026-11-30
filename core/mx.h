@@ -288,6 +288,7 @@ static inline real mx_walk_punch_lunge(const MxMan *m){
 #define MX_WALK_PUNCH_X R(2.125)
 #define MX_WALK_PUNCH_Y R(-0.375)
 #define MX_WALK_PUNCH_HW R(1.625)
+#define MX_WALK_RUN_PUNCH_HW R(2.25)
 #define MX_WALK_PUNCH_HH RI(2)
 /* Draw at most seven samples. Keep a readable cue for the entire live
    parry window, shrinking/fading it as the existing punch timer expires.
@@ -299,7 +300,11 @@ static inline int mx_walk_punch_fx_stage(const MxMan *m){
 static inline void mx_walk_punch_fx_point(const MxMan *m,int k,real *dx,real *dy){
   /* k=-3..3, with exact end points in both numeric modes. */
   const int n=k*k;
-  const real arc=n>=9?0:MX_WALK_PUNCH_HW-n*R(1.625/9.0);
+  /* Running attacks have a wider real hitbox; the arc must advertise
+     that reach without enlarging the collision or adding FX samples. */
+  const real hw=m->charge_punch?MX_WALK_RUN_PUNCH_HW:MX_WALK_PUNCH_HW;
+  const real slope=m->charge_punch?R(2.25/9.0):R(1.625/9.0);
+  const real arc=n>=9?0:hw-n*slope;
   const real x=MX_WALK_PUNCH_X+arc;
   *dx=m->face>0?x:-x;
   *dy=MX_WALK_PUNCH_Y+(k==-3?-MX_WALK_PUNCH_HH:k==3?MX_WALK_PUNCH_HH:k*R(2.0/3.0));

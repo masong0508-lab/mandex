@@ -175,6 +175,18 @@ void gfx_line(u8 *b, int x0, int y0, int x1, int y1, u8 c){
 #endif
   int dx = x1 > x0 ? x1 - x0 : x0 - x1, dy = y1 > y0 ? y0 - y1 : y1 - y0;
   int sx = x0 < x1 ? 1 : -1, sy = y0 < y1 ? 1 : -1, err = dx + dy;
+  if ((unsigned)x0 < 256u && (unsigned)x1 < 256u &&
+      (unsigned)y0 < 192u && (unsigned)y1 < 192u) {
+    /* Every Bresenham point is inside the endpoint rectangle. */
+    for (int n = 0; n < 600; ++n) {
+      b[y0 * 256 + x0] = c;
+      if (x0 == x1 && y0 == y1) return;
+      int e2 = 2 * err;
+      if (e2 >= dy) { err += dy; x0 += sx; }
+      if (e2 <= dx) { err += dx; y0 += sy; }
+    }
+    return;
+  }
   for(int n = 0; n < 600; n++){
     gfx_px(b, x0, y0, c);
     if(x0 == x1 && y0 == y1) break;
