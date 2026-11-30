@@ -3,6 +3,8 @@
 An Angry Birds-style game: a sticky dad-bod man in red underwear and a pink towel-cape gets flung into voxel buildings and
 wrecks them with sandbox-style destruction physics, to evict the landlords inside.  Tasteful, silly, and a tad explicit.
 
+The sequel is *Gastronomical Horrors: A Mandex Misadventure*.
+
 ![poses](docs/man_sprites.png)
 
 One game, four builds: a browser version with its own JS physics, and three consoles sharing one C core:
