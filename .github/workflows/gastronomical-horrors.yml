@@ -1,0 +1,222 @@
+name: Gastronomical Horrors
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'sequel/**'
+      - 'art/manspr.h'
+      - 'ds/bare/**'
+      - 'tools/ntr_patch.py'
+      - 'test/stubs/3ds.h'
+      - 'test/stubs/kos.h'
+      - '.github/workflows/gastronomical-horrors.yml'
+  pull_request:
+    paths:
+      - 'sequel/**'
+      - 'art/manspr.h'
+      - 'ds/bare/**'
+      - 'tools/ntr_patch.py'
+      - 'test/stubs/3ds.h'
+      - 'test/stubs/kos.h'
+      - '.github/workflows/gastronomical-horrors.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Gameplay and offline browser playthrough
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Exercise the market and bathhouse
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/market_test.c -o /tmp/market_test
+          /tmp/market_test
+          gcc -std=c99 -O2 -Wall -Wextra sequel/test/brickwork_test.c sequel/core/scene.c -o /tmp/gh-brick
+          /tmp/gh-brick
+          gcc -std=c99 -O2 -Wall -Wextra sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion
+          /tmp/gh-motion
+      - name: Verify console controls and framebuffer conversion
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -Ids/bare sequel/ds/test/handheld.c -o /tmp/gh-handheld-ds
+          /tmp/gh-handheld-ds
+          gcc -std=c99 -Wall -Wextra -Werror -DGH_TEST_CTR -Itest/stubs sequel/ds/test/handheld.c -o /tmp/gh-handheld-ctr
+          /tmp/gh-handheld-ctr
+          make -C sequel/dreamcast test
+      - name: Install the WebAssembly toolchain and browser
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends clang lld ffmpeg
+          python -m pip install playwright
+          python -m playwright install --with-deps chromium
+      - name: Build and play the standalone HTML
+        run: |
+          make -C sequel/web
+          test -s sequel/web/build/gastronomical-horrors.html
+          python sequel/test/browser_playthrough.py
+      - name: Record the encounter and return to the market
+        run: python sequel/test/record_encounter.py after-hours-gameplay.mp4
+      - uses: actions/upload-artifact@v7
+        with:
+          path: after-hours-gameplay.mp4
+          archive: false
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gh-input-browser
+          path: sequel/web/build/gastronomical-horrors.html
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  handhelds:
+    name: Nintendo DS and 3DS
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the DS ROM and 3DS homebrew
+        run: |
+          export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
+          export DEVKITARM=${DEVKITARM:-$DEVKITPRO/devkitARM}
+          export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
+          [ -f "$DEVKITPRO/libctru/include/3ds.h" ] || dkp-pacman -S --noconfirm 3ds-dev
+          make -C sequel/ds
+          make -C sequel/3ds
+          test -s sequel/ds/gastronomical-horrors.nds
+          test -s sequel/3ds/gastronomical-horrors.3dsx
+          mkdir -p out
+          cp sequel/ds/gastronomical-horrors.nds sequel/3ds/gastronomical-horrors.3dsx out/
+          arm-none-eabi-nm -n sequel/ds/build/arm9.elf | awk '$3 == "state" {print $1}' > out/arm9-state.txt
+          test -s out/arm9-state.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gh-input-handhelds
+          path: out/
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  dreamcast:
+    name: Dreamcast executable and self-boot disc
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: kazade/dreamcast-sdk:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build the KallistiOS disc
+        shell: bash
+        run: |
+          for sdk in /opt/toolchains/dc/kos /usr/local/kos /opt/kos; do
+            if [ -f "$sdk/environ.sh" ]; then
+              source "$sdk/environ.sh"
+              break
+            fi
+          done
+          : "${KOS_BASE:?KallistiOS environment is missing}"
+          make -C sequel/dreamcast
+          test -s sequel/dreamcast/gastronomical-horrors.elf
+          test -s sequel/dreamcast/gastronomical-horrors.cdi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gh-input-dreamcast
+          path: |
+            sequel/dreamcast/gastronomical-horrors.cdi
+            sequel/dreamcast/gastronomical-horrors.elf
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  package:
+    name: DS emulator and verified all-platform ZIP
+    needs: [browser, handhelds, dreamcast]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gh-input-*
+          merge-multiple: true
+          path: pack
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Install headless DeSmuME
+        run: |
+          python -m pip install --only-binary=:all: py-desmume==0.0.9
+      - name: Boot both DS screens and exercise D-pad movement
+        shell: python
+        env:
+          SDL_AUDIODRIVER: dummy
+          SDL_VIDEODRIVER: dummy
+        run: |
+          import os
+          from pathlib import Path
+          from desmume.controls import Keys, keymask
+          from desmume.emulator import DeSmuME
+          from PIL import ImageChops
+
+          emu = DeSmuME()
+          emu.open("pack/gastronomical-horrors.nds")
+          def advance(frames):
+              for _ in range(frames):
+                  emu.cycle(with_joystick=False)
+              return emu.screenshot()
+
+          opening = advance(240)
+          top = (0, 0, 256, 192)
+          bottom = (0, 192, 256, 384)
+          for name, box, minimum_colors in [("scene", top, 16), ("controls", bottom, 4)]:
+              colors = len(opening.crop(box).getcolors(65536))
+              if colors < minimum_colors:
+                  raise RuntimeError(f"DS {name} screen has only {colors} colors at boot")
+
+          state = str(Path(os.environ["RUNNER_TEMP"]) / "market-start.dst")
+          emu.savestate.save_file(state)
+          idle = advance(120).crop(top)
+          emu.savestate.load_file(state)
+          emu.input.keypad_add_key(keymask(Keys.KEY_RIGHT))
+          moving = advance(120).crop(top)
+          emu.destroy()
+          difference = ImageChops.difference(idle, moving).convert("L").histogram()
+          changed = sum(difference[1:])
+          if changed < 1000:
+              raise RuntimeError(f"Holding Right changed only {changed} scene pixels against idle")
+          print(f"DS booted both screens. Holding Right changed {changed} scene pixels.")
+      - name: Play the rooftop and steam routes on the packaged DS ROM
+        env:
+          SDL_AUDIODRIVER: dummy
+          SDL_VIDEODRIVER: dummy
+        run: python sequel/ds/test/rom_playthrough.py --rom pack/gastronomical-horrors.nds --state-address "$(cat pack/arm9-state.txt)"
+      - name: Package and verify the four editions
+        shell: bash
+        run: |
+          cp sequel/README.md pack/README.md
+          cd pack
+          printf 'Repository %s\nCommit %s\nWorkflow run %s/actions/runs/%s\n' \
+            "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > BUILD.txt
+          files=(gastronomical-horrors.{html,nds,3dsx,cdi,elf} README.md BUILD.txt)
+          for file in "${files[@]}"; do
+            test -s "$file" || { echo "Missing or empty package item: $file"; exit 1; }
+          done
+          sha256sum "${files[@]}" > SHA256SUMS
+          zip -9 ../gastronomical-horrors.zip "${files[@]}" SHA256SUMS
+          unzip -q ../gastronomical-horrors.zip -d "$RUNNER_TEMP/verified"
+          cd "$RUNNER_TEMP/verified"
+          sha256sum --strict -c SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          path: gastronomical-horrors.zip
+          archive: false
+          if-no-files-found: error
+          overwrite: true

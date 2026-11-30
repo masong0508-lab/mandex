@@ -1,0 +1,1292 @@
+#include "market.h"
+#include "scene_text.h"
+#include "../../art/manspr.h"
+
+#define C(rgb) ((uint16_t)(0x8000u | (((rgb) >> 19) & 31u) | (((rgb) >> 6) & 992u) | (((uint32_t)(rgb) << 7u) & 31744u)))
+typedef uint16_t Color;
+
+enum {
+    INK=C(0x20162b), DEEP=C(0x2e233b), SHADE=C(0x423047), PLUM=C(0x644156),
+    TWILIGHT=C(0x82566c), ROSE=C(0xad6974), PEACH=C(0xe9a57e), CREAM=C(0xffdfa6),
+    GOLD=C(0xe5a451), BRASS=C(0xb87747), WOOD=C(0x71424b), RUST=C(0x9d514c),
+    WINE=C(0x6d3049), RED=C(0xbd5459), VERMILION=C(0xe77462), PINK=C(0xf8a28a),
+    AQUA=C(0x96d1bd), JADE=C(0x629e93), TEAL=C(0x416d70), SHADOW_TEAL=C(0x30494f),
+    STONE=C(0x797586), SLATE=C(0x53516b), LILAC=C(0xa99bb1), MILK=C(0xffedc0)
+};
+
+static Color surface[GH_WIDTH * GH_HEIGHT];
+
+uint16_t *gh_pixels(void) { return surface; }
+
+static void plot(int x, int y, Color c) {
+    if ((unsigned)x < GH_WIDTH && (unsigned)y < GH_HEIGHT)
+        surface[y * GH_WIDTH + x] = c;
+}
+
+static void rect(int x, int y, int w, int h, Color c) {
+    int right = x + w, bottom = y + h;
+    if (x < 0) x = 0;
+    if (y < 0) y = 0;
+    if (right > GH_WIDTH) right = GH_WIDTH;
+    if (bottom > GH_HEIGHT) bottom = GH_HEIGHT;
+    if (x >= right || y >= bottom) return;
+    for (int row = y; row < bottom; ++row) {
+        Color *dst = surface + row * GH_WIDTH;
+        for (int i = x; i < right; ++i) dst[i] = c;
+    }
+}
+
+static void line(int x, int y, int tx, int ty, Color c) {
+    if ((x < 0 && tx < 0) || (x >= GH_WIDTH && tx >= GH_WIDTH)) return;
+    int dx = tx > x ? tx-x : x-tx, sx = x < tx ? 1 : -1;
+    int dy = ty > y ? y-ty : ty-y, sy = y < ty ? 1 : -1, err = dx + dy;
+    for (;;) {
+        plot(x,y,c);
+        if (x == tx && y == ty) break;
+        int twice = 2 * err;
+        if (twice >= dy) { err += dy; x += sx; }
+        if (twice <= dx) { err += dx; y += sy; }
+    }
+}
+
+static void disk(int x, int y, int rad, Color c) {
+    int i = rad, j = 0, err = 1 - rad;
+    while (i >= j) {
+        rect(x-i,y+j,2*i+1,1,c); rect(x-i,y-j,2*i+1,1,c);
+        rect(x-j,y+i,2*j+1,1,c); rect(x-j,y-i,2*j+1,1,c);
+        ++j;
+        if (err < 0) err += 2*j+1;
+        else { --i; err += 2*(j-i)+1; }
+    }
+}
+
+/* Column masks, low bit at the top. Shared with the handheld control panel. */
+static const unsigned char lettering[][5] = {
+    {126,17,17,17,126},{127,73,73,73,54},{62,65,65,65,34},{127,65,65,34,28},
+    {127,73,73,73,65},{127,9,9,9,1},{62,65,73,73,122},{127,8,8,8,127},
+    {65,65,127,65,65},{32,64,65,63,1},{127,8,20,34,65},{127,64,64,64,64},
+    {127,2,12,2,127},{127,4,8,16,127},{62,65,65,65,62},{127,9,9,9,6},
+    {62,65,81,33,94},{127,9,25,41,70},{38,73,73,73,50},{1,1,127,1,1},
+    {63,64,64,64,63},{31,32,64,32,31},{63,64,56,64,63},{99,20,8,20,99},
+    {7,8,112,8,7},{97,81,73,69,67},
+    {62,81,73,69,62},{0,66,127,64,0},{98,81,73,73,70},{34,65,73,73,54},
+    {24,20,18,127,16},{39,69,69,69,57},{60,74,73,73,48},{1,113,9,5,3},
+    {54,73,73,73,54},{6,73,73,41,30},
+    {0,0,96,96,0},{0,64,48,0,0},{0,0,3,0,0},{0,0,95,0,0},{2,1,81,9,6},
+    {8,8,8,8,8},{0,0,54,54,0},{64,48,8,6,1},{0,1,0,1,0},
+    {0,8,20,34,0},{0,34,20,8,0},{0,0,0,0,0},{8,8,62,8,8}
+};
+static int glyph(unsigned char c) {
+    if (c >= 'a' && c <= 'z') c = (unsigned char)(c-32);
+    if (c >= 'A' && c <= 'Z') return c-'A';
+    if (c >= '0' && c <= '9') return 26+c-'0';
+    switch (c) {
+        case '.': return 36; case ',': return 37; case 39: return 38;
+        case '!': return 39; case '?': return 40; case '-': return 41;
+        case ':': return 42; case '/': return 43; case '"': return 44;
+        case '<': return 45; case '>': return 46; case '+': return 48;
+        default: return 47;
+    }
+}
+void gh_text(uint16_t *dst, int x, int y, const char *text, Color color, int scale) {
+    int left = x;
+    if (!dst || !text || scale < 1) return;
+    for (; *text; ++text) {
+        if (*text == '\n') { x = left; y += 8*scale; continue; }
+        const unsigned char *letter = lettering[glyph((unsigned char)*text)];
+        for (int i=0; i<5; ++i) for (int j=0; j<7; ++j) {
+            if (!(letter[i] & (1<<j))) continue;
+            for (int oy=0; oy<scale; ++oy) for (int ox=0; ox<scale; ++ox) {
+                int px = x+i*scale+ox, py = y+j*scale+oy;
+                if ((unsigned)px < GH_WIDTH && (unsigned)py < GH_HEIGHT)
+                    dst[py*GH_WIDTH+px] = color;
+            }
+        }
+        x += 6*scale;
+    }
+}
+
+static const unsigned char small_letters[][3] = {
+    {30,5,30},{31,21,10},{14,17,17},{31,17,14},{31,21,17},{31,5,1},{14,17,29},
+    {31,4,31},{17,31,17},{8,16,15},{31,4,27},{31,16,16},{31,2,31},{31,6,31},
+    {14,17,14},{31,5,2},{14,25,30},{31,5,26},{18,21,9},{1,31,1},{15,16,15},
+    {7,24,7},{31,8,31},{27,4,27},{3,28,3},{25,21,19}
+};
+static void sign(int x, int y, const char *s, Color c) {
+    while (*s) {
+        if (*s >= 'A' && *s <= 'Z') {
+            const unsigned char *g = small_letters[*s-'A'];
+            for (int a=0;a<3;++a) for (int b=0;b<5;++b)
+                if (g[a] & (1<<b)) plot(x+a,y+b,c);
+        }
+        ++s; x+=4;
+    }
+}
+
+static unsigned pattern(unsigned i) {
+    i = (i ^ (i >> 15)) * 0x45d9f3bu;
+    return i ^ (i >> 16);
+}
+static int sees(int x, int span) { return x+span >= 0 && x < GH_WIDTH; }
+
+static void moon(int x, int y) {
+    disk(x,y,15,C(0x7f667f)); disk(x,y,13,C(0xb79aa6)); disk(x,y,11,C(0xffd7ac));
+    disk(x+2,y-1,10,C(0xf1bc9d));
+    rect(x-7,y+1,3,2,C(0xd99f94)); rect(x+2,y-5,4,2,C(0xe4ac99));
+    rect(x-4,y+5,3,1,C(0xe1ac9c)); plot(x+6,y+4,C(0xd89f98));
+    rect(x-20,y+8,18,1,C(0x9b788d)); rect(x-25,y+10,18,1,C(0x8e6b83));
+}
+
+static void city(int camera, int frame) {
+    static const Color sky[] = { C(0x27223a), C(0x2e2942), C(0x383047), C(0x47374e),
+        C(0x593e56), C(0x714b60), C(0x895b6c), C(0xa06d77), C(0xa77c80) };
+    for (int i=0;i<9;++i) rect(0,i*10,GH_WIDTH,i==8?80:10,sky[i]);
+    for (int i=0;i<58;++i) {
+        unsigned k=pattern((unsigned)i+3);
+        int x=(int)(k&511u) - camera/12, y=(int)((k>>9)%64u)+2;
+        if (x<0) x+=512;
+        plot(x,y,(i%5==0)?LILAC:C(0x8b788b));
+        if (i%11==0) { plot(x,y-1,STONE); plot(x-1,y,STONE); plot(x+1,y,STONE); }
+    }
+    moon(177-camera/11,28);
+    for (int i=0;i<21;++i) {
+        unsigned k=pattern((unsigned)(i+51));
+        int x=i*21-14-camera/5, y=63-(int)(k%16u), w=17+(int)((k>>8)%10u);
+        if (!sees(x,w)) continue;
+        rect(x,y,w,68,C(0x5e4d64)); rect(x+3,y-4,w-6,5,C(0x5e4d64));
+        if ((i%3)==0) {
+            rect(x+w/2-1,y-15,2,14,C(0x5a4b62));
+            for(int j=0;j<8;++j) rect(x+w/2-j,y-10+j,2*j+1,1,C(0x5e4d64));
+        }
+        for(int a=4;a<w-2;a+=6) for(int b=4;b<22;b+=7)
+            if ((k>>(a%9))&1u) rect(x+a,y+b,2,3,C(0x937086));
+    }
+    for (int i=0;i<17;++i) {
+        unsigned k=pattern((unsigned)(i+30));
+        int x=i*39-14-camera/3, y=76-(int)(k%15u), w=31+(int)((k>>8)%12u);
+        if (!sees(x-3,w+6)) continue;
+        rect(x,y,w,81,C(0x3f394f));
+        int rise=(i%3==1)?13:6;
+        for(int j=0;j<rise;++j) {
+            int inset=(rise-j);
+            rect(x+inset,y-rise+j,w-2*inset,1,C(0x40394e));
+        }
+        rect(x-2,y,w+4,2,C(0x342e45)); rect(x+5,y-rise-4,5,8,C(0x423b51));
+        rect(x+4,y-rise-5,7,2,C(0x484054));
+        for (int a=3;a<w-5;a+=9) for(int b=6;b<33;b+=12) {
+            rect(x+a,y+b,5,8,C(0x343047));
+            if ((k>>(a%14))&1u) {
+                rect(x+a+1,y+b+1,1,5,C(0xa57878)); rect(x+a+3,y+b+1,1,5,C(0x795f71));
+            }
+        }
+    }
+    /* Thin cloud banks break across the moonlit bands. */
+    for(int i=0;i<9;++i) {
+        int x=31+i*58-camera/13, y=23+(i*13)%27;
+        rect(x,y,8+(i&3)*3,1,C(0x685569)); rect(x-5,y+2,14,1,C(0x655267));
+    }
+    /* Soot drifting out of the neighborhood's chimneys. */
+    for (int i=0;i<7;++i) {
+        int x=94+i*67-camera/3, y=54-(frame/10+i*5)%14;
+        rect(x,y,3,1,C(0x807086)); rect(x+3,y-2,3,1,C(0x70657c));
+    }
+}
+
+/* Low shops behind the stalls anchor the street to the sky. Narrow windows,
+   boot scrapers and drainpipes make recognizable silhouettes in the alleys. */
+static void back_street(int camera,int frame) {
+    for(int i=0;i<17;++i) {
+        int x=i*54-28-camera/2, y=112-(i%3)*7;
+        if(!sees(x,56)) continue;
+        rect(x,y,55,159-y,DEEP); rect(x+2,y+2,50,156-y,C(0x494256));
+        rect(x-2,y-1,57,3,SLATE); rect(x+2,y+3,51,2,DEEP);
+        rect(x+5,y+7,20,21,DEEP); rect(x+7,y+9,16,17,C(0x60505e));
+        rect(x+8,y+10,6,12,(i&1)?C(0x87636c):PLUM);
+        rect(x+16,y+10,5,9,(i&1)?C(0x916e75):C(0x67556a));
+        rect(x+6,y+14,18,1,DEEP); rect(x+3,y+28,25,2,SLATE);
+        rect(x+33,y+10,13,159-y-10,SHADE); rect(x+35,y+13,9,146-y,DEEP);
+        rect(x+49,y+5,2,152-y,C(0x696072)); rect(x+48,y+12,4,1,SLATE);
+        rect(x+48,y+34,4,1,SLATE);
+    }
+    for(int i=0;i<7;++i) {
+        int x=18+i*83-camera/4, y=48+(i%3)*8;
+        if(!sees(x-3,18)) continue;
+        rect(x,y-3,1,18,C(0x59495f)); rect(x-5,y,12,1,C(0x59495f));
+        rect(x-3,y+3,7,1,C(0x59495f));
+        if(i%3==1) {
+            int flap=(frame/10+i)&1;
+            line(x+11,y-19,x+14,y-18+flap,C(0x675267));
+            line(x+14,y-18+flap,x+17,y-20,C(0x675267));
+        }
+    }
+}
+
+static void lantern(int x, int y, int jade) {
+    Color edge=jade?TEAL:RUST, mid=jade?JADE:GOLD, lit=jade?AQUA:CREAM;
+    rect(x-1,y-5,2,5,INK); rect(x-3,y-1,7,2,INK);
+    rect(x-3,y+1,7,8,edge); rect(x-4,y+2,9,6,edge);
+    rect(x-2,y+1,5,8,mid); rect(x-1,y+2,3,5,lit);
+    rect(x-3,y+4,7,1,mid); rect(x-2,y+9,5,2,INK); rect(x,y+11,1,3,BRASS);
+}
+
+static void festoon(int cam) {
+    for (int n=-1;n<11;++n) {
+        int x=n*95+12-cam*4/5;
+        if (!sees(x,96)) continue;
+        line(x,41,x+18,49,INK); line(x+18,49,x+39,53,INK);
+        line(x+39,53,x+57,53,INK); line(x+57,53,x+77,49,INK); line(x+77,49,x+95,41,INK);
+        for(int j=0;j<3;++j) {
+            int bx=x+16+j*30, by=j==1?54:50;
+            rect(bx,by,1,2,INK); rect(bx-1,by+2,3,3,j==1?PEACH:JADE);
+            plot(bx,by+3,j==1?CREAM:AQUA);
+        }
+    }
+}
+
+static void pavement(int cam, int bath) {
+    Color base=bath?C(0x6b5765):C(0x544652);
+    rect(0,159,256,33,base); rect(0,159,256,2,bath?PEACH:TWILIGHT);
+    for(int j=0;j<5;++j) {
+        int tile=bath?22:27, yy=162+j*6, offset=cam%tile + (j&1)*tile/2;
+        for(int x=-offset-tile;x<256;x+=tile) {
+            int i=(cam+x+1000)/tile;
+            rect(x,yy,tile-2,1,bath?C(0x96737a):C(0x73616a));
+            plot(x+tile-2,yy+1,PLUM);
+            rect(x+3,yy+4,tile-4,1,bath?C(0x594856):C(0x463b4a));
+            if ((i+j)%3==0) rect(x+3,yy+1,5,1,bath?ROSE:C(0x867075));
+        }
+    }
+}
+
+static void smoke(int x, int y, int frame, Color c) {
+    for(int i=0;i<3;++i) {
+        int p=(frame/5+i*6)%19, drift=(p<9?p:18-p)/3;
+        rect(x+i*4+drift,y-p,2,1,c); plot(x+i*4+drift+1,y-p-1,c);
+    }
+}
+static void fish(int x, int y, Color body, Color light) {
+    rect(x+2,y,6,1,body); rect(x+1,y+1,9,2,body);
+    rect(x+3,y+3,4,1,body); rect(x-1,y,2,4,body);
+    rect(x+3,y+1,3,1,light); plot(x+8,y+1,INK);
+}
+static void basket(int x, int y, int width) {
+    rect(x,y+2,width,5,WOOD); rect(x+1,y+1,width-2,2,BRASS);
+    rect(x+1,y+4,width-2,1,GOLD); rect(x+3,y+6,width-6,1,INK);
+    for(int i=3;i<width-2;i+=4) plot(x+i,y+2,PEACH);
+}
+static void dumpling(int x,int y) {
+    rect(x+2,y,2,1,PEACH); rect(x+1,y+1,4,1,CREAM);
+    rect(x,y+2,6,2,CREAM); plot(x+3,y+2,PEACH); rect(x+1,y+4,4,1,BRASS);
+}
+static void vendor(int x,int y,int kind) {
+    Color skin=kind==0?BRASS:kind==1?AQUA:PEACH;
+    Color lit=kind==0?PEACH:kind==1?C(0xc9ddd0):CREAM;
+    Color coat=kind==0?TEAL:kind==1?SLATE:WINE;
+    /* The eel-wife's bun, a ghost cook's toque, the butcher's sideburns. */
+    if(kind==0) { disk(x-3,y-4,3,INK); rect(x-6,y-3,3,1,JADE); }
+    if(kind==1) {
+        disk(x-2,y-5,3,LILAC); disk(x+2,y-6,4,LILAC); disk(x+5,y-5,2,LILAC);
+        rect(x-2,y-4,7,4,C(0xd0c6be)); rect(x-1,y-3,1,2,STONE);
+    }
+    rect(x-4,y-1,10,9,INK); rect(x-3,y,8,7,skin);
+    rect(x,y+1,5,5,lit); rect(x+4,y+3,3,2,skin);
+    rect(x-3,y,7,2,kind==1?STONE:INK); rect(x+1,y+2,2,1,INK); plot(x+4,y+2,INK);
+    rect(x-3,y+4,2,2,skin); rect(x+2,y+6,3,1,kind==2?WOOD:ROSE);
+    rect(x-1,y+7,4,3,skin); rect(x-6,y+10,14,7,coat);
+    rect(x-4,y+8,10,8,coat); rect(x-2,y+9,2,7,kind==2?CREAM:JADE);
+    rect(x+2,y+11,3,5,kind==2?CREAM:JADE);
+    rect(x-7,y+13,3,5,coat); rect(x-8,y+16,7,2,skin);
+    rect(x+6,y+13,4,3,skin);
+    if(kind==2) { rect(x+9,y+9,1,7,BRASS); rect(x+9,y+8,6,4,STONE); rect(x+9,y+7,6,1,LILAC); }
+}
+
+static void stall(int x, int kind, int frame) {
+    if (!sees(x-38,76)) return;
+    static const Color cloth[3]={TEAL,VERMILION,RED}, stripe[3]={JADE,PEACH,CREAM};
+    Color rim=cloth[kind], highlight=stripe[kind];
+    int left=x-33, top=kind==0?91:kind==1?98:94;
+    rect(left+3,top+4,61,157-top,INK);
+    rect(left+5,top+5,57,153-top,kind==0?SHADOW_TEAL:kind==1?WOOD:WINE);
+    for (int i=0;i<6;++i) rect(left+8+i*9,top+14,1,32,kind==0?TEAL:PLUM);
+    rect(left+3,top+23,61,2,INK);
+    /* A cutout sign above the eel bar, a striated bamboo steamer and a cleaver. */
+    if (kind==0) {
+        rect(x-13,top-7,2,9,WOOD); rect(x+13,top-7,2,9,WOOD);
+        rect(x-14,top-17,25,11,INK); rect(x-17,top-15,32,7,JADE);
+        rect(x-12,top-16,24,8,TEAL); rect(x-22,top-17,4,9,TEAL);
+        rect(x-19,top-15,5,5,TEAL); rect(x+13,top-13,4,3,TEAL);
+        rect(x-10,top-16,18,1,AQUA); plot(x+9,top-14,CREAM);
+        sign(x-9,top-14,"EELS",CREAM);
+    } else if (kind==1) {
+        rect(x-19,top-10,39,9,INK); rect(x-17,top-9,35,7,BRASS);
+        rect(x-14,top-11,30,2,GOLD); sign(x-15,top-8,"DUMPLING",INK);
+        dumpling(x-4,top-15); smoke(x-4,top-16,frame,LILAC);
+    } else {
+        rect(x-17,top-12,36,10,INK); rect(x-15,top-11,32,8,C(0xd2b09a));
+        rect(x+16,top-9,9,3,WOOD); plot(x+20,top-8,CREAM); sign(x-10,top-9,"BUTCHER",WINE);
+    }
+    /* Front-facing sloped canvas with alternating woven stripes and scallops. */
+    for(int j=0;j<9;++j) {
+        int a=left+3-j/2,b=left+63+j/2;
+        rect(a,top+j,b-a+1,1,rim);
+        for(int i=0;i<4;++i) rect(a+3+i*17,top+j,7+j/4,1,highlight);
+    }
+    for(int i=0;i<4;++i) {
+        int a=left+11+i*17;
+        line(a,top+1,a+2,top+7,rim);
+        rect(a-7,top+1,5,1,kind==0?AQUA:kind==1?PINK:MILK);
+    }
+    rect(left-2,top+9,69,2,INK);
+    for(int i=0;i<8;++i) {
+        int a=left-1+i*8;
+        rect(a,top+10,8,3,i%2?rim:highlight);
+        rect(a+1,top+13,6,1,i%2?rim:highlight);
+    }
+    rect(left+2,top+14,3,158-top-14,WOOD);
+    rect(left+3,top+14,1,157-top-14,BRASS);
+    rect(left+61,top+14,3,158-top-14,INK);
+    lantern(left+9,top+18,kind==2);
+    /* Little order slips and hand-written price marks hang under the valance. */
+    for(int i=0;i<3;++i) {
+        int a=left+42+i*5;
+        rect(a,top+15,3,5+i%2,kind==0?JADE:PEACH);
+        plot(a+1,top+17,kind==0?TEAL:RUST);
+    }
+    vendor(x+(kind==0?7:kind==1?-3:5),117,kind);
+    if(kind==0) {
+        rect(left+15,117,14,2,BRASS);
+        for(int i=0;i<3;++i) {
+            int a=left+16+i*5; rect(a,118,1,4,GOLD);
+            rect(a-1,122,3,7-i,JADE); plot(a,122,AQUA); plot(a+1,127-i,AQUA);
+        }
+        fish(x-21,136,JADE,AQUA); fish(x-8,135,STONE,AQUA);
+        rect(x+12,135,8,5,TEAL); rect(x+12,134,8,2,AQUA);
+    } else if(kind==1) {
+        basket(x-24,133,16); basket(x-23,128,15); dumpling(x-20,125);
+        basket(x+11,134,15); dumpling(x+14,131); smoke(x+13,130,frame,PEACH);
+    } else {
+        for(int i=0;i<3;++i) {
+            int a=x-23+i*6; rect(a,top+15,1,6,STONE);
+            rect(a-1,top+21,3,8-i,RED); rect(a,top+22,1,4,PINK);
+        }
+        rect(x+7,137,17,3,PEACH); rect(x+11,135,9,3,VERMILION);
+    }
+    rect(left,139,66,5,INK); rect(left,139,66,2,PEACH);
+    rect(left+2,144,62,12,WOOD);
+    for(int i=0;i<7;++i) rect(left+4+i*9,145,1,10,PLUM);
+    rect(left+3,154,60,2,INK); rect(left+5,156,4,3,INK); rect(left+57,156,4,3,INK);
+    rect(x-15,145,31,8,kind==0?TEAL:kind==1?RUST:WINE);
+    sign(x-11,146,kind==0?"FISH":kind==1?"STEAM":"MEATS",kind==0?AQUA:CREAM);
+}
+
+static void arched_window(int x,int y,int w,int h,Color trim,Color glass) {
+    rect(x+4,y,w-8,h,trim); rect(x+2,y+2,w-4,h-2,trim);
+    rect(x,y+5,w,h-5,trim);
+    rect(x+5,y+2,w-10,h-4,glass); rect(x+3,y+4,w-6,h-6,glass);
+    rect(x+2,y+6,w-4,h-8,glass); rect(x+w/2,y+3,1,h-4,trim);
+    rect(x+1,y+h/2,w-2,1,trim); rect(x-2,y+h-1,w+4,2,trim);
+}
+
+static void bath_door(int x) {
+    if (!sees(x-26,52)) return;
+    rect(x-23,67,45,92,DEEP); rect(x-24,65,47,4,TEAL);
+    rect(x-20,62,39,4,SHADOW_TEAL); rect(x-16,60,31,2,JADE);
+    rect(x-20,69,40,3,SLATE);
+    arched_window(x-15,75,12,17,TEAL,ROSE); arched_window(x+3,75,12,17,TEAL,PLUM);
+    rect(x-23,95,46,2,JADE); rect(x-20,97,40,5,SHADOW_TEAL);
+    rect(x-18,101,36,12,INK); rect(x-16,102,32,9,TEAL);
+    sign(x-9,104,"BATHS",CREAM);
+    rect(x-17,114,34,43,TEAL); rect(x-13,115,26,40,DEEP);
+    for(int i=0;i<5;++i) {
+        rect(x-10+i*2,151-i*6,22-i*2,3,SLATE);
+        rect(x-10+i*2,151-i*6,22-i*2,1,STONE);
+    }
+    rect(x-17,156,34,3,STONE);
+    lantern(x-20,119,1); lantern(x+20,119,1);
+}
+
+static void shutter(int x,const GhState *s) {
+    if (!sees(x-29,59)) return;
+    rect(x-26,89,55,71,DEEP); rect(x-25,91,53,65,WOOD);
+    rect(x-27,87,56,6,INK); rect(x-26,87,54,2,BRASS);
+    rect(x-24,96,48,12,INK); sign(x-13,99,"KITCHEN",CREAM);
+    rect(x-20,110,41,49,INK); rect(x-17,112,35,46,SHADE);
+    if(s->shutter_hits<GH_WALL_HITS) {
+        for(int i=0;i<9;++i) {
+            int y=113+i*5, dent=s->shutter_hits && i>1 && i<7;
+            Color ridge=(i&1)?STONE:SLATE;
+            rect(x-17,y,35,4,SLATE); rect(x-17,y,35,1,ridge);
+            rect(x-17,y+3,35,1,DEEP);
+            if(dent) {
+                int split=4+(i%3)*2; rect(x-split,y,2*split,5,INK);
+                line(x-split,y,x-1,y+3,ridge);
+                if(s->shutter_hits==1) line(x,y+3,x+split,y+1,ridge);
+                else rect(x-split+1,y+3,split-3,1,BRASS);
+            }
+        }
+        if(!s->shutter_hits) {
+            line(x-11,133,x+11,140,INK); line(x-10,134,x+10,141,BRASS);
+            rect(x-2,135,5,5,GOLD); plot(x,137,INK);
+        }
+    } else {
+        rect(x-17,112,35,43,INK); rect(x-15,112,31,4,SLATE);
+        rect(x-14,120,3,30,WOOD); rect(x+12,121,2,30,WOOD);
+        rect(x-9,139,21,2,RUST); rect(x+4,129,6,9,TEAL);
+        plot(x+6,130,AQUA); rect(x+3,128,8,1,JADE);
+        for(int i=0;i<4;++i) rect(x-14+i*6,156-(i&1),5,2,SLATE);
+    }
+    rect(x-23,110,3,49,BRASS); rect(x+21,110,3,49,BRASS);
+}
+static void roof(int x,int w,int y,int kitchen) {
+    if (!sees(x,w)) return;
+    rect(x+2,y+4,w-4,159-y-4,DEEP);
+    rect(x+5,y+8,w-10,159-y-8,kitchen?SHADOW_TEAL:PLUM);
+    for(int i=8;i<w-18;i+=28) {
+        arched_window(x+i,y+18,16,27,kitchen?TEAL:WOOD,kitchen?DEEP:SHADE);
+        rect(x+i+3,y+26,4,1,kitchen?JADE:ROSE);
+        rect(x+i+3,y+40,8,1,kitchen?JADE:BRASS);
+    }
+    rect(x,y,w,4,INK); rect(x,y,w,1,CREAM); rect(x+1,y+1,w-2,2,BRASS);
+    rect(x+3,y+5,w-6,5,WINE);
+    for(int i=7;i<w-7;i+=11) rect(x+i,y+5,2,5,BRASS);
+}
+static void ladder(int x) {
+    rect(x-4,94,2,65,INK); rect(x+4,94,2,65,INK);
+    rect(x-3,92,2,66,BRASS); rect(x+5,92,2,66,BRASS);
+    for(int y=98;y<158;y+=7) { rect(x-2,y,8,2,PEACH); rect(x-2,y+1,8,1,BRASS); }
+    rect(x-4,90,3,3,BRASS); rect(x+4,90,3,3,BRASS);
+}
+
+static void sling(int x, int frame, int charge) {
+    int y=GH_ROOF, pull=charge/4;
+    rect(x-9,y-3,18,3,INK); rect(x-7,y-4,14,2,BRASS);
+    rect(x-3,y-20,7,17,WOOD); rect(x-2,y-19,2,15,BRASS);
+    for(int i=0;i<4;++i) {
+        line(x-2+i,y-16,x-11+i,y-36,WOOD);
+        line(x+i,y-16,x+8+i,y-32,WOOD);
+    }
+    line(x-10,y-35,x-2,y-18,PEACH); line(x+10,y-32,x+2,y-17,BRASS);
+    rect(x-12,y-37,6,4,BRASS); rect(x+7,y-34,6,3,PEACH);
+    line(x-9,y-33,x-5-pull,y-22+pull/2,RED);
+    line(x-9,y-32,x-5-pull,y-21+pull/2,PINK);
+    line(x-5-pull,y-22+pull/2,x+9,y-31,RED); rect(x-7-pull,y-22+pull/2,5,3,INK);
+    rect(x+15,y-15,2,14,WOOD); rect(x+16,y-16,10,5,(frame/16&1)?PEACH:GOLD);
+    plot(x+25,y-14,INK);
+}
+static void pot(int x,int frame,int won) {
+    int y=GH_ROOF;
+    rect(x-14,y-4,6,4,INK); rect(x+9,y-4,6,4,INK);
+    for(int i=0;i<5;++i) {
+        int h=(frame/6+i*9)%5;
+        rect(x-10+i*5,y-5-h,3,4+h,VERMILION); plot(x-9+i*5,y-6-h,GOLD);
+    }
+    rect(x-17,y-18,34,9,INK); rect(x-15,y-17,30,12,INK); rect(x-11,y-6,22,3,INK);
+    rect(x-15,y-17,29,7,TEAL); rect(x-13,y-10,25,3,SHADOW_TEAL);
+    rect(x-13,y-16,2,5,JADE); rect(x-10,y-12,3,2,JADE);
+    rect(x-21,y-20,5,5,TEAL); rect(x+16,y-20,5,5,TEAL);
+    rect(x-17,y-22,34,5,INK); rect(x-14,y-22,28,3,BRASS);
+    rect(x-13,y-21,26,2,won?AQUA:PINK); smoke(x-6,y-25,frame,LILAC);
+    /* The impossible stew looks back: two eyestalks and an arm over the lip. */
+    int bob=(frame/20)&1;
+    line(x-5,y-20,x-7,y-31-bob,TEAL); disk(x-7,y-32-bob,3,JADE);
+    rect(x-8,y-33-bob,3,2,CREAM); plot(x-7,y-33-bob,INK);
+    line(x+3,y-20,x+5,y-27+bob,TEAL); disk(x+5,y-28+bob,2,AQUA); plot(x+6,y-28+bob,INK);
+    for(int i=0;i<3;++i) {
+        line(x+8,y-22+i,x+13,y-25+i,JADE); line(x+13,y-25+i,x+18,y-19+i,JADE);
+        line(x+18,y-19+i,x+20,y-23+i,JADE);
+    }
+}
+
+static void shipping_crate(int x,int y,int w,int h) {
+    rect(x,y,w,h,INK); rect(x+1,y+1,w-2,h-2,WOOD);
+    for(int j=3;j<h-2;j+=4) rect(x+2,y+j,w-4,1,PLUM);
+    rect(x+1,y+1,w-2,1,BRASS); rect(x+1,y+2,2,h-4,BRASS);
+    line(x+2,y+h-3,x+w-4,y+2,BRASS); plot(x+2,y+2,GOLD);
+    rect(x+w-3,y+2,1,h-4,RUST);
+}
+static void supply_cart(int x) {
+    if(!sees(x-31,64)) return;
+    /* Loading yard below the rooftop gap. A tied canvas roll and stacked eel
+       boxes echo the street stalls without suggesting another open counter. */
+    rect(x-25,149,51,4,INK); rect(x-25,149,51,1,BRASS);
+    line(x+22,148,x+31,143,WOOD); line(x+22,147,x+31,142,BRASS);
+    for(int i=-1;i<=1;i+=2) {
+        disk(x+i*17,155,4,INK); disk(x+i*17,155,2,SLATE); plot(x+i*17,155,PEACH);
+    }
+    shipping_crate(x-23,135,22,14); shipping_crate(x-21,124,17,11);
+    shipping_crate(x,139,24,10); shipping_crate(x+3,127,18,12);
+    rect(x-14,119,34,6,TEAL); rect(x-12,118,29,2,JADE);
+    rect(x-15,120,5,4,SHADOW_TEAL); rect(x-14,120,3,1,AQUA);
+    rect(x-5,118,2,7,BRASS); rect(x+11,118,2,7,BRASS);
+    fish(x+7,132,BRASS,PEACH);
+}
+
+static void market(const GhState *s) {
+    int cam=s->camera;
+    city(cam,s->frame); back_street(cam,s->frame); festoon(cam);
+    /* Three discrete street fronts, followed by the walk-through loading dock. */
+    stall(GH_STALL_A-cam,0,s->frame); stall(GH_STALL_B-cam,1,s->frame);
+    bath_door(GH_BATH_DOOR-cam); stall(GH_STALL_C-cam,2,s->frame);
+    roof(374-cam,120,GH_ROOF,1); shutter(GH_SHUTTER-cam,s);
+    ladder(GH_LADDER-cam); sling(GH_SLING-cam,s->frame,s->charge);
+    supply_cart(534-cam);
+    roof(GH_LANDING-cam,161,GH_ROOF,0);
+    int x=GH_LANDING-cam;
+    rect(x+2,67,2,28,BRASS); rect(x+4,67,17,9,TEAL);
+    rect(x+4,67,18,1,JADE); sign(x+6,69,"LAND",CREAM);
+    lantern(x+9,57,1); pot(GH_POT-cam,s->frame,s->won);
+    pavement(cam,0);
+    /* Merchant's handcart and boxes frame the start of the street. */
+    x=10-cam;
+    rect(x-12,138,22,16,WOOD); rect(x-12,137,22,2,BRASS); rect(x-13,146,24,2,INK);
+    line(x-10,140,x+7,152,BRASS); disk(x-7,156,3,INK); disk(x+7,156,3,INK);
+    rect(x-9,135,9,3,TEAL); fish(x,134,JADE,AQUA);
+}
+
+static void sconce(int x,int y,int frame) {
+    rect(x-2,y+2,5,12,WOOD); rect(x-5,y+4,11,2,BRASS);
+    rect(x-3,y+2,7,2,GOLD); disk(x,y-1,4,GOLD); disk(x,y-2,2,CREAM);
+    plot(x+(frame/10&1),y-5,PEACH); rect(x-1,y+6,3,4,BRASS);
+}
+
+static void bath_wall(int cam) {
+    static const Color tile[] = {C(0x8c6569),C(0x876268),C(0x946e71),C(0x89666d),
+                                 C(0xa37d79),C(0x9d7574),C(0xa27a76),C(0xab827b)};
+    rect(0,0,256,160,C(0x785960));
+    for(int j=0;j<14;++j) {
+        int y=j*12-5, offset=(j&1)*9;
+        for(int i=0;i<32;++i) {
+            int x=i*18-offset-cam;
+            if(!sees(x,18)) continue;
+            unsigned n=pattern((unsigned)(j*39+i));
+            int phase=(i*18+72)%76, warm=phase<22 && j>=3 && j<7;
+            Color col=warm ? ((n&1u)?C(0xa57b76):C(0x9c7471)) : tile[(j>8?4:0)+(n&3)];
+            rect(x+1,y+1,17,11,col);
+            rect(x+2,y+1,15,1,j>8?C(0xb68a82):C(0x9b7678));
+            if ((n&15u)==0) line(x+10,y+5,x+13,y+8,j>8?ROSE:TWILIGHT);
+        }
+    }
+    /* Ribbed cove ceiling. Narrow fluted piers separate the window bays. */
+    for(int i=-1;i<8;++i) {
+        int x=i*76-cam+61;
+        if(!sees(x-40,83)) continue;
+        for(int j=0;j<7;++j) {
+            int a=x-36+j*5, drop=j<4?j*3:(6-j)*3;
+            rect(a,1+drop,6,2,C(0x9d7673));
+            rect(a,drop,6,1,C(0xb28a7f));
+        }
+        rect(x-2,34,7,45,C(0x9e7775)); rect(x-1,34,2,42,C(0xb0867c));
+        rect(x+3,35,1,39,C(0x795d65));
+        rect(x-4,34,11,3,BRASS); rect(x-3,36,9,2,C(0xbc8d79));
+        rect(x-3,73,9,2,C(0xb18b7e));
+        for(int j=0;j<4;++j) {
+            int a=x-27+j*10;
+            plot(a,21,ROSE); plot(a+1,20,ROSE); plot(a+2,21,ROSE); plot(a+1,22,ROSE);
+        }
+    }
+    /* Celadon and ochre mosaic bands around the old thermal hall. */
+    rect(0,27,256,6,TEAL); rect(0,27,256,1,JADE); rect(0,32,256,1,BRASS);
+    rect(0,119,256,5,SHADOW_TEAL); rect(0,120,256,2,JADE);
+    rect(0,146,256,13,TEAL); rect(0,146,256,2,JADE);
+    for(int i=0;i<61;++i) {
+        int x=i*9-cam;
+        plot(x,29,CREAM); plot(x+1,30,CREAM); plot(x+2,29,CREAM);
+        rect(x+3,122,2,1,GOLD); rect(x,149,1,8,JADE);
+    }
+}
+
+/* Tall clerestory windows with stepped masonry arches and leaded fanlights. */
+static void bath_window(int x,int y,int w,int h,int warm) {
+    if(!sees(x-4,w+8)) return;
+    Color edge=warm?RUST:TEAL, light=warm?PEACH:AQUA;
+    arched_window(x-2,y-1,w+4,h+3,WOOD,BRASS);
+    arched_window(x,y+1,w,h,edge,SHADOW_TEAL);
+    int mid=x+w/2;
+    rect(x+3,y+9,w-6,h-13,SLATE); rect(x+4,y+10,w-8,h-16,TEAL);
+    for(int i=3;i<w-3;i+=7) {
+        int t=(i%3)*3;
+        rect(x+i,y+15+t,4,h-19-t,SHADOW_TEAL);
+        rect(x+i,y+11+t,3,3,JADE);
+    }
+    /* Amber glass lozenges and a fan at the arch head. */
+    for(int i=-1;i<=1;++i) {
+        int a=mid+i*8;
+        plot(a,y+13,PEACH); rect(a-1,y+14,3,1,warm?GOLD:JADE); plot(a,y+15,PEACH);
+    }
+    rect(mid-1,y+4,2,h-4,edge); rect(x+2,y+17,w-4,2,edge);
+    line(mid,y+17,x+5,y+6,edge); line(mid,y+17,x+w-6,y+6,edge);
+    rect(x+3,y+9,2,h-13,light); rect(mid+2,y+6,2,4,JADE);
+    rect(x-3,y+h,w+6,2,PEACH); rect(x-1,y+h+2,w+2,2,WOOD);
+}
+
+static void gallery(const GhState *s) {
+    int cam=s->camera;
+    int x=72-cam, end=470-cam;
+    rect(x,95,399,7,WOOD); rect(x,95,399,2,CREAM);
+    rect(x,97,399,2,BRASS); rect(x,101,399,2,PLUM);
+    for(int i=0;i<12;++i) {
+        int a=x+i*36;
+        if(!sees(a-4,40)) continue;
+        rect(a-1,75,3,20,TEAL); rect(a-2,74,5,3,BRASS);
+        rect(a-2,102,6,3,BRASS); rect(a,105,3,3,WOOD);
+        if (i==11) continue;
+        rect(a+2,79,32,2,TEAL);
+        for(int j=1;j<5;++j) {
+            int b=a+j*7;
+            rect(b,81,1,14,TEAL); plot(b-1,84,TEAL); plot(b+1,84,TEAL); rect(b-1,88,3,2,BRASS);
+        }
+    }
+    rect(end-1,75,3,20,TEAL);
+    /* A scallop-shell canopy identifies the destination above the steam. */
+    x=GH_BALCONY-cam;
+    rect(x-28,45,3,50,SHADOW_TEAL); rect(x+27,45,3,50,SHADOW_TEAL);
+    for(int j=0;j<13;++j) {
+        int inset=2*(12-j);
+        rect(x-32+inset,37+j,65-inset*2,1,j%4==0?JADE:TEAL);
+    }
+    rect(x-32,49,65,3,BRASS); lantern(x+22,60,1);
+    rect(x-17,54,35,10,WOOD); sign(x-13,57,"BALCONY",CREAM);
+}
+static void wall_mirror(int x,int y) {
+    rect(x-8,y,17,25,BRASS); rect(x-10,y+2,21,21,BRASS);
+    rect(x-7,y+2,15,20,TEAL); rect(x-8,y+5,17,15,JADE);
+    line(x-7,y+12,x-1,y+6,AQUA); line(x-5,y+15,x+4,y+6,AQUA);
+    rect(x-5,y+23,11,2,WOOD);
+}
+static void towel_rack(int x,int bare) {
+    rect(x-12,111,25,6,WOOD); rect(x-12,111,25,1,PEACH);
+    for(int j=0;j<3;++j) { rect(x-9+j*9,113,2,5,BRASS); plot(x-8+j*9,113,CREAM); }
+    rect(x-11,117,7,16,TEAL); rect(x-10,117,2,14,JADE); rect(x-11,129,7,2,AQUA);
+    if(bare) {
+        rect(x,116,10,19,CREAM); rect(x+2,117,2,15,PEACH); rect(x,131,10,2,TEAL);
+    }
+    rect(x-15,145,30,3,BRASS); rect(x-15,148,30,2,WOOD);
+    rect(x-13,149,3,10,WOOD); rect(x+10,149,3,10,WOOD);
+    rect(x+3,142,9,3,JADE); rect(x+3,142,9,1,AQUA);
+}
+
+/* Expose a real recess behind the rubbing masonry, down to the passage sill. */
+static void dumbwaiter(int x,const GhState *s) {
+    if(!sees(x-33,66)) return;
+    int left=x-22, right=x+22;
+    rect(x-29,107,59,52,WOOD); rect(x-27,105,55,55,C(0xe0b298));
+    rect(x-24,110,49,49,DEEP); rect(left,112,45,47,INK);
+    rect(left+2,113,7,44,DEEP); rect(right-6,113,5,44,SHADE);
+    rect(x-9,112,1,37,PLUM); rect(x+9,112,1,37,PLUM);
+    rect(x-7,114,13,2,WOOD); rect(x-4,121,7,1,WOOD); rect(x-12,144,24,3,SHADE);
+    rect(x-17,153,34,3,DEEP);
+    int hits=s->brick_hits;
+    if (hits < GH_WALL_HITS) {
+        const Color bricks[]={C(0xa45353),C(0xb35f54),C(0x964c50),C(0xba6659),C(0xa8544f)};
+        for(int row=0;row<8;++row) {
+            int yy=112+row*6;
+            for(int j=-1;j<5;++j) {
+                int a=left+j*14+(row&1)*7, b=a+14;
+                int center=a+7-x;
+                if(a<left) a=left;
+                if(b>right+1) b=right+1;
+                if(a>=b) continue;
+                if(hits==2 && (row>=2 && row<=6) && center>=-8 && center<=10) continue;
+                Color col=bricks[(row*7+j+6)%5];
+                rect(a,yy,b-a,6,C(0xefc7a4));
+                rect(a+1,yy+1,b-a-1,4,col);
+                rect(a+2,yy+1,b-a-3,1,C(0xc77c69));
+                rect(a+2,yy+4,b-a-3,1,C(0x934c4b));
+                if ((row+j)%3==0 && b-a>6) rect(a+4,yy+2,2,1,C(0xc77c69));
+            }
+        }
+        if (hits) {
+            int px=x+2,py=113;
+            static const signed char breaks[]={-4,-1,-7,1,-5,-3,4,-1,5,2};
+            for(int i=0;i<10;++i) {
+                int tx=px+breaks[i], ty=py+4;
+                line(px,py,tx,ty,INK); line(px+1,py,tx+1,ty,DEEP); px=tx;py=ty;
+            }
+            line(x-8,132,x-17,128,INK); line(x-17,128,x-19,124,INK);
+            line(x-13,141,x,145,INK); line(x,145,x+4,144,INK);
+        }
+    }
+    /* Limestone jambs, missing corners, nameboard and a cracked keystone. */
+    for(int i=0;i<6;++i) {
+        int yy=112+i*8;
+        rect(x-29,yy,6,7,(i&1)?C(0xd5aa90):C(0xe4bea2));
+        rect(x+24,yy,6,7,(i&1)?C(0xe4bea2):C(0xd5aa90));
+        rect(x-29,yy,1,6,CREAM); rect(x+24,yy,1,7,WOOD);
+    }
+    rect(x-32,105,64,6,PEACH); rect(x-30,103,60,3,CREAM);
+    rect(x-28,103,56,8,WOOD); sign(x-19,105,"DUMBWAITER",CREAM);
+    plot(x-31,108,WOOD); rect(x-29,125,2,2,PLUM); plot(x+28,136,RUST);
+    line(x-29,137,x-32,134,WOOD); line(x-32,134,x-34,135,WOOD);
+    rect(x-30,157,6,2,BRASS); rect(x+24,157,7,2,BRASS);
+    if(hits) for(int i=0;i<hits*3;++i) {
+        int a=x-23+((i*19)%43), yy=157-(i%2);
+        rect(a,yy,3+i%3,2,RUST); rect(a+1,yy,2,1,PEACH);
+    }
+}
+
+static void kitchen_wall(int x,int w,int frame) {
+    if(!sees(x,w)) return;
+    rect(x,104,w,55,DEEP); rect(x+1,106,w-1,51,SHADOW_TEAL);
+    for(int j=0;j<6;++j) {
+        for(int i=0;i<w;i+=16) {
+            int a=x+i+(j&1)*7;
+            if(a<x+w-7) { rect(a,110+j*8,7,1,TEAL); plot(a+7,111+j*8,TEAL); }
+        }
+    }
+    for(int j=0;j<3;++j) {
+        int a=x+10+j*70;
+        if (a+35>=x+w) break;
+        rect(a,112,32,2,BRASS);
+        for(int i=0;i<3;++i) {
+            int h=4+(i%2)*3; rect(a+3+i*10,114,1,h,BRASS);
+            disk(a+3+i*10,116+h,3,TEAL); rect(a+2+i*10,115+h,2,1,JADE);
+        }
+        rect(a-1,142,43,4,WOOD); rect(a-1,142,43,1,BRASS);
+        rect(a,146,3,13,INK); rect(a+36,146,3,13,INK);
+        rect(a+13,135,12,7,TEAL); rect(a+12,134,14,2,JADE);
+        smoke(a+15,133,frame,STONE);
+    }
+}
+static void steam_vent(int x,int frame) {
+    if(!sees(x-24,48)) return;
+    rect(x-11,155,23,4,INK); rect(x-11,154,23,2,BRASS);
+    for(int i=0;i<6;++i) plot(x-8+i*3,155,CREAM);
+    for(int j=0;j<9;++j) {
+        int rise=(frame/2+j*11)%83;
+        int zig=(rise+j*13)%24; if(zig>12) zig=24-zig;
+        int a=x+(j%3)*6-8+zig-6, y=152-rise;
+        Color vapor=j%3==0?AQUA:j%3==1?JADE:STONE;
+        line(a,y,a+3,y-3,vapor); rect(a+3,y-5,2,3,vapor); line(a+3,y-5,a+1,y-7,vapor);
+    }
+}
+static void baths(const GhState *s) {
+    int cam=s->camera;
+    bath_wall(cam);
+    for(int i=0;i<7;++i) {
+        int x=8+i*76-cam;
+        bath_window(x,37,43,32,(i&1));
+        sconce(x+57,51,s->frame);
+    }
+    /* Wide arched door at the foot of the gallery. */
+    int x=GH_BATH_EXIT-cam;
+    arched_window(x-16,108,32,51,BRASS,INK);
+    rect(x-12,119,24,38,DEEP); rect(x-8,123,16,31,SHADE);
+    rect(x-12,156,24,3,STONE); rect(x-7,127,1,26,PLUM); plot(x+5,143,GOLD);
+    sign(x-7,114,"EXIT",CREAM); sconce(x-23,123,s->frame);
+    towel_rack(GH_TOWEL-cam,s->bath_bare);
+    x=107-cam;
+    rect(x-3,143,7,1,CREAM); rect(x-2,140,2,3,PEACH); plot(x-2,139,GOLD);
+    rect(x+1,137,2,6,CREAM); plot(x+1,136,GOLD); rect(x-4,144,9,2,BRASS);
+    rect(x,146,2,11,WOOD); rect(x-2,157,6,1,WOOD);
+    x=GH_BATHER-cam;
+    wall_mirror(x+5,108); rect(x-31,149,54,10,SHADOW_TEAL);
+    rect(x-31,147,54,2,CREAM); rect(x-28,145,46,2,JADE);
+    for(int i=0;i<4;++i) rect(x-27+i*11,146,6,1,AQUA);
+    kitchen_wall(239-cam,273,s->frame);
+    gallery(s); dumbwaiter(GH_BRICKS-cam,s);
+    steam_vent(GH_VENT-cam,s->frame); pavement(cam,1);
+}
+
+/* Small cut-paper cels. Mirroring is around the actor's center, with the
+   leading hand, eyes and nose all turning to face the direction of travel. */
+enum { BODY_INK, HAIR, LOW, MID, SKIN, LIGHT, BLUSH, GLINT, HAIR_LIGHT, LIP };
+static const Color man_colors[] = {
+    INK,C(0x553141),C(0x975754),C(0xc78269),C(0xe8a682),C(0xffcc9e),
+    C(0xe78b7c),C(0xffe2ae),C(0x815353),C(0xa44f5d)
+};
+static const Color lover_colors[] = {
+    INK,C(0x55515e),C(0x75464e),C(0xa36757),C(0xc38b6e),C(0xe1aa84),
+    C(0xc87571),C(0xffdf9c),C(0xb3a4a1),C(0x984e5c)
+};
+static const char *const head_cel[] = {
+    "   ######    ",
+    "  #hhrrhh#   ",
+    " #hhrrhhhh#  ",
+    " #hhhhhhhs#  ",
+    " #hhdsssss#  ",
+    " #hd#######  ",
+    " #ds#w##w### ",
+    " #dss##msll# ",
+    "  #dsssbsss# ",
+    "  #dhhhhsbmm#",
+    "   #hhrhssd# ",
+    "   #mdmddm#  ",
+    "   #dsss#    "
+};
+static const char *const lover_head[] = {
+    "   #####     ",
+    "  #rrrrh##   ",
+    " #rrhhhhhr#  ",
+    " #rhhdssll#  ",
+    " #hhdssssss# ",
+    " #hdsshhssm# ",
+    " #dsssw#smw# ",
+    " #dwsbssssl# ",
+    " #hhssbssdss#",
+    "  #hhrrhbbmm#",
+    "  #hhhhhswm# ",
+    "   #hrrhhd#  ",
+    "   #dhhh#    "
+};
+static const char *const body_cel[] = {
+    "   ###dd###     ",
+    "  #mmsssssmm#   ",
+    " #mmssllsllsm#  ",
+    " #dmslsssssss#  ",
+    "#ddsssmsmsmsms# ",
+    "#dssssssssssss# ",
+    "#dsssdmbsmmbss# ",
+    "#dmssmssmsssss# ",
+    " #dmsssssssllss#",
+    " #dmsssssllllss#",
+    " #dmmssssllllss#",
+    " #dmmsssmsssss# ",
+    "  #dmsssdsssss# ",
+    "  #dmmssssssm#  ",
+    "   #ddmmssmd#   ",
+    "    ##dddd##    "
+};
+static int ink_index(char ch) {
+    switch(ch) {
+        case '#': return BODY_INK; case 'h': return HAIR; case 'd': return LOW;
+        case 'm': return MID; case 's': return SKIN; case 'l': return LIGHT;
+        case 'b': return BLUSH; case 'w': return GLINT; case 'r': return HAIR_LIGHT;
+        default: return LIP;
+    }
+}
+static void cel(int x,int y,int facing,const char *const *rows,int count,const Color *pal) {
+    for(int j=0;j<count;++j) for(int i=0;rows[j][i];++i) {
+        char ch=rows[j][i]; if(ch!=' ') plot(x+facing*i,y+j,pal[ink_index(ch)]);
+    }
+}
+static void part(int x,int y,int facing,int offset,int dy,int w,int h,Color c) {
+    rect(x+facing*offset-(facing<0?w-1:0),y+dy,w,h,c);
+}
+static void limb(int x,int y,int facing,int a,int b,int c,int d,int thickness,Color shade) {
+    for(int i=0;i<thickness;++i)
+        line(x+facing*(a+i),y+b,x+facing*(c+i),y+d,shade);
+}
+
+static void standing(const GhState *s,int x,int y,int facing,int partner,int kiss) {
+    const Color *p=partner?lover_colors:man_colors;
+    int bath=s->area==GH_BATH, active=!partner && (s->vx || s->vy);
+    int step=active?((s->frame/5)%4):0;
+    int shift=step==1?2:step==3?-2:0, bob=(step&1);
+    int bare=bath && !partner && s->bath_bare;
+    int crouch=!partner && s->mode==GH_CHARGE?3:0;
+    int air=!partner && !s->grounded, top=y+bob+crouch;
+    if(air && s->mode!=GH_CHARGE) shift=2;
+    if (!bath && !partner) {
+        int wave=active?2+step:0;
+        for(int j=0;j<21;++j) {
+            int off=-5-j/4-wave*j/20, w=5+j/6;
+            part(x,top,facing,off,-25+j,w,1,INK);
+            part(x,top,facing,off+1,-25+j,w-2,1,j%7<3?RED:WINE);
+            if(j>4) part(x,top,facing,off+2,-25+j,1,1,PINK);
+        }
+    }
+    /* Foot placement is independent from the breathing/striding torso. */
+    for(int i=0;i<2;++i) {
+        int side=(i?3:-5), delta=(i?shift:-shift);
+        int knee=side+delta+(air && i?2:0), foot=side+delta*2;
+        int lift=air && i?3:(!air&&delta>0?1:0);
+        limb(x,y,facing,side,-12,knee,-6,5,INK);
+        limb(x,y,facing,side+1,-12,knee+1,-6,3,i?p[SKIN]:p[MID]);
+        limb(x,y,facing,knee,-6,foot,-2-lift,4,INK);
+        limb(x,y,facing,knee+1,-7,foot+1,-2-lift,2,i?p[LIGHT]:p[SKIN]);
+        part(x,y,facing,foot,-3-lift,6,3,INK);
+        part(x,y,facing,foot+1,-3-lift,4,2,bath?p[SKIN]:WOOD);
+        part(x,y,facing,foot+2,-3-lift,3,1,bath?p[LIGHT]:BRASS);
+    }
+    cel(x-8*facing,top-26,facing,body_cel,16,p);
+    /* Pink trunks outdoors, Turkish towels inside. Removing the towel reveals
+       the hip, gluteal fold and continuous bare leg of the turned figure. */
+    if(bare) {
+        part(x,top,facing,-7,-13,13,4,p[MID]); part(x,top,facing,-6,-13,11,3,p[SKIN]);
+        part(x,top,facing,-7,-11,6,3,p[SKIN]); part(x,top,facing,-6,-12,3,2,p[LIGHT]);
+        part(x,top,facing,-5,-9,4,1,p[MID]); part(x,top,facing,-1,-11,1,3,p[LOW]);
+        part(x,top,facing,3,-10,3,1,p[MID]);
+    } else if(bath) {
+        Color cloth=partner?C(0x7a566c):C(0xd7c6ab);
+        Color light=partner?ROSE:MILK, dark=partner?WINE:STONE;
+        part(x,top,facing,-7,-13,15,8,INK); part(x,top,facing,-6,-13,13,7,cloth);
+        part(x,top,facing,-6,-13,13,1,light); part(x,top,facing,-3,-11,1,4,dark);
+        part(x,top,facing,4,-11,4,7,cloth); part(x,top,facing,5,-11,2,3,light);
+        part(x,top,facing,-6,-7,12,1,partner?RUST:TEAL);
+    } else {
+        part(x,top,facing,-7,-13,15,5,WINE); part(x,top,facing,-6,-13,13,1,PINK);
+        part(x,top,facing,-5,-12,12,3,RED); part(x,top,facing,-4,-11,6,1,VERMILION);
+        part(x,top,facing,-3,-9,7,2,RED); part(x,top,facing,0,-8,3,1,WINE);
+    }
+    int lean=kiss;
+    int hx=x+facing*(-5+lean), hy=top-37+(kiss>0);
+    cel(hx,hy,facing,partner?lover_head:head_cel,13,p);
+    if(partner) {
+        plot(hx+facing,hy+8,GOLD);
+        part(x,top,facing,-6,-21,3,1,TEAL); plot(x-5*facing,top-20,TEAL);
+    }
+    int punch=!partner && s->punch_ticks>3;
+    if(punch || kiss) {
+        int reach=punch?12+(s->punch_ticks>7?3:0):7+kiss;
+        int height=kiss?-25:-21;
+        limb(x,top,facing,-6,-23,-3,-18,5,p[LOW]);
+        limb(x,top,facing,-5,-23,-3,-19,3,p[SKIN]);
+        limb(x,top,facing,-3,-18,reach,height,4,INK);
+        limb(x,top,facing,-3,-19,reach,height-1,3,p[SKIN]);
+        part(x,top,facing,reach,height-3,5,4,p[MID]);
+        part(x,top,facing,reach,height-3,4,2,p[LIGHT]);
+    } else {
+        int hand=partner?4:(active?shift:0);
+        limb(x,top,facing,-8,-22,-9,-16,5,INK);
+        limb(x,top,facing,-7,-23,-8,-17,4,p[MID]);
+        limb(x,top,facing,-6,-22,-7,-17,2,p[LIGHT]);
+        limb(x,top,facing,-8,-16,-4+hand,-14-(partner?4:0),4,p[MID]);
+        part(x,top,facing,-4+hand,-15-(partner?4:0),4,3,p[SKIN]);
+    }
+}
+
+static void flying(const GhState *s,int x,int y) {
+    /* Mandex's original authored flight animation, sampled at street scale. */
+    const unsigned char *src=(s->frame/6&1)?MS_FLY_A:MS_DIVE;
+    for(int j=0;j<16;++j) for(int i=0;i<33;++i) {
+        int idx=src[(j*3/2)*49+i*3/2];
+        if(!idx) continue;
+        const unsigned char *rgb=MS_PAL[idx-1];
+        Color c=(Color)(0x8000u|(rgb[0]>>3)|((rgb[1]>>3)<<5)|((rgb[2]>>3)<<10));
+        plot(x+(i-16)*s->facing,y-14+j,c);
+    }
+    for(int k=0;k<3;++k) {
+        int tx=x-(19+k*5)*s->facing;
+        line(tx,y-9+k*4,tx-5*s->facing,y-9+k*4,k==1?PEACH:ROSE);
+    }
+}
+
+/* The bench scene has its own side-on choreography. Positions are sampled
+   every tick, with shared joints anchoring each actor to the seat and floor. */
+static int ease(int start, int end, int t, int duration) {
+    if (t<=0) return start;
+    if (t>=duration) return end;
+    int u=t*256/duration;
+    int blend=u*u*(768-2*u)/65536;
+    return start+((end-start)*blend+(end>=start?128:-128))/256;
+}
+static int swell(int tick,int duration,int size) {
+    int phase=tick%duration;
+    return phase<duration/2 ? ease(0,size,phase,duration/2)
+                            : ease(size,0,phase-duration/2,duration-duration/2);
+}
+/* Round brush widths retain the thickness of a forearm when it rotates from
+   horizontal to vertical. A second, narrower stroke supplies its lit plane. */
+static void brush(int x,int y,int diameter,Color shade) {
+    int left=x-diameter/2, top=y-diameter/2;
+    if(diameter<=2) { rect(left,top,diameter,diameter,shade); return; }
+    rect(left+1,top,diameter-2,diameter,shade);
+    rect(left,top+1,diameter,diameter-2,shade);
+}
+static void stroke(int x,int y,int tx,int ty,int size,Color color) {
+    int dx=tx>x?tx-x:x-tx,sx=x<tx?1:-1;
+    int dy=ty>y?y-ty:ty-y,sy=y<ty?1:-1,err=dx+dy;
+    for(;;) {
+        brush(x,y,size,color);
+        if(x==tx && y==ty) return;
+        int twice=2*err;
+        if(twice>=dy) { err+=dy; x+=sx; }
+        if(twice<=dx) { err+=dx; y+=sy; }
+    }
+}
+static void joint(int x1,int y1,int x2,int y2,int w,Color dark,Color light) {
+    int center=w/2;
+    stroke(x1+center,y1,x2+center,y2,w,dark);
+    stroke(x1+center,y1-1,x2+center,y2-1,w>3?w-2:2,light);
+}
+static void hand_at(int x,int y,Color hand,Color light) {
+    /* Curled index finger, a separate thumb, and the lit plane of the palm. */
+    rect(x-2,y-1,5,2,hand); rect(x-1,y-2,3,4,hand);
+    rect(x-2,y-2,3,2,light); plot(x+1,y-2,hand);
+    plot(x-3,y,light); plot(x-1,y+1,light); plot(x+2,y+1,hand);
+}
+static void bench_furniture(int x) {
+    /* Piped velvet cushion, polished apron, turned feet and a rolled armrest. */
+    rect(x-22,147,46,4,WOOD); rect(x-21,149,44,2,BRASS); rect(x-19,151,40,1,WOOD);
+    for(int side=-1;side<=1;side+=2) {
+        int leg=x+side*18;
+        rect(leg-2,151,5,2,WOOD); rect(leg-1,153,3,3,BRASS);
+        rect(leg,156,2,2,WOOD); rect(leg-1,158,4,1,INK);
+    }
+    rect(x-20,143,41,5,WINE); rect(x-22,145,46,3,WINE);
+    rect(x-19,143,39,1,RED); rect(x-21,145,43,1,C(0xa75f6c));
+    rect(x-20,147,43,1,PLUM);
+    for(int i=0;i<7;++i) plot(x-18+i*6,149,GOLD);
+    rect(x+18,134,5,15,WOOD); rect(x+19,134,2,12,BRASS);
+    rect(x+17,133,7,3,WINE); rect(x+18,132,5,2,RED); plot(x+19,132,PEACH);
+}
+static const char *const turned_body[] = {
+    "    #####       ",
+    "  ##dssmdd##    ",
+    " #mssllssssm#   ",
+    " #slllsmsslsm#  ",
+    "#ssslsdmsslls#  ",
+    "#sssmdmmdssls#  ",
+    "#ssmmdmdmsssm#  ",
+    " #dmsmdmmsssm#  ",
+    " #dmssmmsslsm#  ",
+    " #dmsssmssls#   ",
+    " #dmsssmssss#   ",
+    " #mdmsdmsssm#   ",
+    " #dmmssdsssm#   ",
+    "  #dmmsmssm#    "
+};
+static const char *const hip_cel[] = {
+    "   dmmssmmdd    ",
+    "  dmssllsssmmd  ",
+    " #mssllssssslsd ",
+    "#mssllsmsssllls#",
+    "#mssssmdsssllss#",
+    " #mssmmdssssssm#",
+    "  #mmsdddmmssmd ",
+    "   ###   dddd   "
+};
+static void rear_hips(int x,int y,int bare) {
+    cel(x-8,y-4,1,hip_cel,8,man_colors);
+    if(!bare) {
+        rect(x-5,y-3,12,1,MILK); rect(x-6,y-2,14,4,CREAM);
+        rect(x-7,y-1,3,4,PEACH); rect(x+4,y-2,3,5,MILK);
+        rect(x-5,y+1,9,1,TEAL); rect(x+4,y+2,3,1,JADE);
+    }
+}
+/* As the guest bends, the distance from the shoulders to the cushion is
+   foreshortened. The shoulder also passes in front of the hip in profile. */
+static void guest_torso(int x,int y,int lean,const Color *p) {
+    for(int j=0;j<16;++j) {
+        int px=x+8 + lean*(j-6)/24;
+        int py=y-18+j + lean*(16-j)/29;
+        for(int i=0;body_cel[j][i];++i) {
+            char c=body_cel[j][i];
+            if(c!=' ') plot(px-i,py+(lean?(i-8)*lean/100:0),p[ink_index(c)]);
+        }
+    }
+}
+/* The guest settles into his seat first. During the dance his near thigh and
+   far knee stay visible beyond Mandex's changing silhouette. */
+static void seated_guest(int x,int sink,int head_dx,int head_dy,int hand_x,int hand_y,int tick) {
+    int hip_y=145+sink, shoulder_y=hip_y-14+head_dy/3;
+    int knee_x=x-15, lean=head_dy>2?head_dy-2:0;
+    const Color *p=lover_colors;
+    joint(x+1,hip_y,knee_x,hip_y-1,6,p[LOW],p[MID]);
+    joint(knee_x,hip_y-1,knee_x-2,155,5,p[LOW],p[SKIN]);
+    joint(x+3,hip_y+1,x-6,hip_y+4,6,p[LOW],p[SKIN]);
+    joint(x-6,hip_y+4,x-7,156,4,p[LOW],p[SKIN]);
+    rect(knee_x-4,155,7,3,INK); rect(knee_x-4,155,5,2,p[SKIN]);
+    rect(x-10,156,8,3,INK); rect(x-10,156,5,2,p[SKIN]);
+    plot(knee_x+1,hip_y-2,p[LIGHT]); rect(knee_x+2,hip_y+3,2,2,p[LIGHT]);
+    guest_torso(x,hip_y,lean,p);
+    rect(x-6,hip_y-5,13,6,WINE); rect(x-5,hip_y-5,12,2,ROSE);
+    rect(knee_x,hip_y-3,17,4,C(0x80526c)); rect(knee_x,hip_y-3,17,1,ROSE);
+    /* The warm underside of a thigh meets the compressed nap of the seat. */
+    rect(x-8,hip_y+2,13,1,C(0x693e53));
+    int head_x=x+5+head_dx, head_y=hip_y-26+head_dy;
+    cel(head_x,head_y,-1,lover_head,13,p);
+    plot(head_x-9,head_y+8,p[BLUSH]); plot(head_x-10,head_y+9,p[LIP]);
+    if(head_dy>6 || tick%92<5) {
+        rect(head_x-9,head_y+6,3,1,p[HAIR]); plot(head_x-7,head_y+7,p[LOW]);
+    } else plot(head_x-7,head_y+6,p[GLINT]);
+    int shoulder_x=x+4-lean/8+head_dx/3, elbow_x=(shoulder_x+hand_x)/2+2;
+    int elbow_y=(shoulder_y+hand_y)/2+4+swell(tick,30,1);
+    joint(shoulder_x,shoulder_y,elbow_x,elbow_y,5,p[LOW],p[SKIN]);
+    brush(shoulder_x+2,shoulder_y,4,p[SKIN]); rect(shoulder_x,shoulder_y-2,2,1,p[LIGHT]);
+    joint(elbow_x,elbow_y,hand_x,hand_y,4,p[LOW],p[SKIN]);
+    plot(elbow_x+2,elbow_y-1,p[LIGHT]); hand_at(hand_x+1,hand_y,p[SKIN],p[LIGHT]);
+}
+static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int bare,int tick) {
+    const Color *p=man_colors;
+    int knee_x=x-5-flex, knee_y=hip_y+5-flex/3;
+    int foot_x=x-9-flex/2;
+    joint(x+2,hip_y,knee_x+3,knee_y+1,5,p[LOW],p[MID]);
+    joint(knee_x+3,knee_y+1,foot_x+7,156,4,p[LOW],p[MID]);
+    rect(foot_x+4,156,7,2,p[MID]);
+    joint(x-3,hip_y,knee_x-2,knee_y,6,p[LOW],p[SKIN]);
+    joint(knee_x-2,knee_y,foot_x,155,4,p[LOW],p[LIGHT]);
+    rect(foot_x-3,155,7,3,INK); rect(foot_x-3,155,6,2,p[SKIN]);
+    brush(knee_x, knee_y,5,p[SKIN]);
+    rect(knee_x-2,knee_y-1,3,1,p[LIGHT]); plot(knee_x+1,knee_y+1,p[MID]);
+    int torso_x=x+tilt;
+    cel(torso_x-7,hip_y-17,1,turned_body,14,p);
+    int brow=hip_y-27-(flex>4);
+    cel(torso_x+3,brow,-1,head_cel,13,p);
+    plot(torso_x-5,brow+8,p[BLUSH]); plot(torso_x-8,brow+9,p[LIP]);
+    rect(torso_x-5,brow+5,2,1,p[GLINT]);
+    rect(torso_x+4,hip_y-14,2,1,p[LIGHT]);
+    rear_hips(x,hip_y-2,bare);
+    /* His near hand fans from waist to temple as the knees straighten. */
+    int ax=torso_x-5, ay=hip_y-13;
+    int hand_x=torso_x-8-hand_lift/4, hand_y=hip_y-9-hand_lift;
+    int elbow_x=torso_x-11-hand_lift/6, elbow_y=hip_y-6-hand_lift/2;
+    joint(ax,ay,elbow_x,elbow_y,5,p[LOW],p[MID]);
+    brush(ax+2,ay,4,p[SKIN]); rect(ax+1,ay-2,2,1,p[LIGHT]);
+    joint(elbow_x,elbow_y,hand_x,hand_y,4,p[LOW],p[SKIN]); hand_at(hand_x+1,hand_y,p[SKIN],p[LIGHT]);
+    if(tick%36<18) plot(torso_x-7,hip_y-21,p[GLINT]);
+}
+static void mist_pixel(int x,int y,Color color) {
+    if((unsigned)x>=GH_WIDTH || (unsigned)y>=GH_HEIGHT) return;
+    Color old=surface[y*GH_WIDTH+x];
+    /* Channel-safe half blend leaves skin and embroidery showing through. */
+    surface[y*GH_WIDTH+x]=(Color)(0x8000u+((old&0x7bdeu)>>1)+((color&0x7bdeu)>>1));
+}
+static void drifting_steam(int x,int tick) {
+    static const signed char curl[]={0,2,4,5,5,4,2,0,-1,-1,0,2,3};
+    for(int i=0;i<5;++i) {
+        int rise=(tick/2+i*13)%47, drift=swell(rise+i*3,24,4);
+        int px=x-19+(i%3)*12+drift, y=155-rise;
+        Color vapor=i%2?C(0xdfc8bd):C(0xc2c6c1);
+        for(int j=0;j<13;++j) {
+            int dx=curl[j]*(i%2?-1:1);
+            mist_pixel(px+dx,y-j,vapor); mist_pixel(px+dx+1,y-j,vapor);
+            if(j>3 && j<9) mist_pixel(px+dx+2,y-j,vapor);
+        }
+    }
+}
+static void lap_blanket(int x,int tick) {
+    int raised=ease(0,8,tick,15);
+    for(int i=0;i<31;++i) {
+        int ripple=swell(tick+i,26,2), fold=swell(i+tick/6,12,3);
+        int pinned=(i<5?(5-i)/2:i>23?(i-23)/2:0);
+        int top=147-raised+pinned+ripple+fold/2;
+        int hem=top+5+swell(i+tick/3,22,4);
+        Color fabric=fold>=2?C(0xd9c8b4):fold==1?C(0xcbbbab):C(0xaa9da3);
+        rect(x+i,top,1,hem-top+1,fabric);
+        plot(x+i,top,fold>=2?MILK:PEACH); plot(x+i,hem-2,fold>=2?JADE:TEAL);
+        plot(x+i,hem,fold>=2?CREAM:LILAC);
+        if((i%4)==0) rect(x+i,hem+1,1,1+(i%3==0),CREAM);
+    }
+}
+static void bench_scene(const GhState *s) {
+    int t=s->bench_ticks, elapsed=GH_BENCH_TOTAL-t;
+    int anchor=GH_BATHER-s->camera, gx=anchor+6, hx=anchor-7;
+    int hip=144, flex=6, tilt=-1, lift=4, sink=0;
+    int head_dx=0, head_dy=0, hand_x=gx-8,hand_y=136;
+    bench_furniture(anchor);
+    if(t>GH_BENCH_DANCE) {
+        int local=GH_BENCH_TOTAL-t;
+        int settle=ease(0,4,local,32);
+        seated_guest(gx,settle-4,0,0,gx-8,135+settle/2,elapsed);
+        if(local<31) {
+            standing(s,s->x-s->camera,GH_GROUND,1,0,0);
+            return;
+        }
+        hx=ease(s->x-s->camera,hx,local-31,16);
+        hip=ease(147,144,local-31,16); flex=ease(0,6,local-31,16);
+        lift=ease(0,6,local-31,16);
+    } else if(t>GH_BENCH_STEAM) {
+        int local=GH_BENCH_DANCE-t, remaining=t-GH_BENCH_STEAM;
+        int wave=remaining>16?swell(local,45,5):swell(16-remaining,12,2);
+        if(remaining>16 && remaining<23) wave=ease(0,wave,remaining-16,7);
+        hx+=ease(0,3,local,12)+swell(local,45,2);
+        hip=146-wave; flex=8-wave; tilt=swell(local+6,45,3)-2;
+        lift=4+swell(local+5,45,7); sink=(5-wave)/2;
+        head_dy=swell(local+5,45,2); head_dx=swell(local+4,45,3)-2;
+        hand_x=gx-8-swell(local,45,2); hand_y=135+swell(local+6,45,3);
+        seated_guest(gx,sink,head_dx,head_dy,hand_x,hand_y,elapsed);
+    } else if(t>GH_BENCH_KISS) {
+        int local=GH_BENCH_STEAM-t;
+        int sway=swell(local,38,2);
+        hx+=3+sway; hip=145+sway; flex=8; tilt=1; lift=7;
+        seated_guest(gx,1,-1-sway,1,gx-9,134+sway,elapsed);
+        dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed);
+        /* Woven hems catch the light as the shared towel is gathered. */
+        lap_blanket(hx-12,local);
+        drifting_steam(anchor,local);
+        return;
+    } else if(t>GH_BENCH_PAT) {
+        int local=GH_BENCH_KISS-t;
+        hx+=ease(4,-2,local,17); hip=145; flex=4; tilt=-3; lift=9;
+        head_dx=ease(2,-2,local,23); head_dy=ease(0,16,local,23);
+        hand_x=gx-9; hand_y=139;
+        if(local>=28) head_dy-=ease(0,2,local-28,8);
+        seated_guest(gx,1,head_dx,head_dy,hand_x,hand_y,elapsed);
+    } else if(t>GH_BENCH_STAND) {
+        int local=GH_BENCH_PAT-t;
+        hx-=2; hip=145; flex=4; tilt=-3; lift=9;
+        int hit=swell(local>11?local-11:0,16,3);
+        hip-=hit; tilt-=hit/2; lift+=hit;
+        head_dy=ease(14,2,local,12);
+        if(local<11) { hand_x=ease(gx-8,gx+1,local,10); hand_y=ease(139,126,local,10); }
+        else if(local<16) { hand_x=ease(gx+1,hx+6,local-11,4); hand_y=ease(126,hip-2,local-11,4); }
+        else { hand_x=ease(hx+6,gx-6,local-16,7); hand_y=ease(hip-2,132,local-16,7); }
+        seated_guest(gx,0,0,head_dy,hand_x,hand_y,elapsed);
+        dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed);
+        hand_at(hand_x+1,hand_y,lover_colors[SKIN],lover_colors[LIGHT]);
+        if(local>=15 && local<=18) {
+            line(hx+8,hip-6,hx+10,hip-9,CREAM); plot(hx+12,hip-4,PEACH);
+        }
+        return;
+    } else {
+        int local=GH_BENCH_STAND-t;
+        seated_guest(gx,ease(1,-2,local,18),0,0,gx-7,134,elapsed);
+        hx=ease(hx-2,s->x-s->camera,local,18);
+        hip=ease(145,148,local,17); flex=ease(4,0,local,17); tilt=ease(-3,0,local,17);
+        lift=ease(9,0,local,17);
+    }
+    dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed);
+}
+
+
+static void actors(const GhState *s) {
+    if(s->area==GH_BATH && s->bench_ticks>0) {
+        bench_scene(s);
+        return;
+    }
+    int x=s->x-s->camera,y=s->y;
+    if(s->grounded) {
+        rect(x-8,y,17,1,s->area==GH_BATH?PLUM:SHADE);
+        rect(x-6,y+1,13,1,s->area==GH_BATH?WOOD:SHADE);
+    }
+    int kiss=0;
+    if(s->area==GH_BATH) {
+        int time=s->kiss_ticks;
+        if(time>0) kiss=(time>60?(72-time)/4:time<12?time/4:3);
+        int bx=GH_BATHER+6-s->camera;
+        standing(s,bx,GH_GROUND,-1,1,kiss);
+    }
+    if(s->area==GH_MARKET && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
+        flying(s,x,y);
+    else standing(s,x,y,s->facing,0,kiss);
+    if(s->punch_ticks>4 && s->punch_ticks<=11) {
+        int wall=s->area==GH_MARKET?GH_SHUTTER:GH_BRICKS, dist=s->x-wall;
+        if(dist>=-26 && dist<=26) {
+            int impact=x+s->facing*19, yy=y-22;
+            rect(impact-1,yy-2,3,5,CREAM); rect(impact-3,yy,7,1,CREAM);
+            line(impact+3,yy-3,impact+5,yy-6,GOLD);
+            line(impact-2,yy-3,impact-4,yy-5,GOLD); plot(impact+5,yy+4,PEACH);
+        }
+    }
+}
+static void hud(const GhState *s) {
+    const char *loc=s->area==GH_MARKET?"MIDNIGHT MARKET":"AFTER HOURS BATHS";
+    int locwidth=s->area==GH_MARKET?74:82;
+    rect(4,5,locwidth,11,INK); rect(4,5,locwidth,1,s->area==GH_MARKET?BRASS:JADE);
+    int ix=10, iy=10;
+    plot(ix,iy-2,PEACH); rect(ix-1,iy-1,3,3,s->area==GH_MARKET?GOLD:AQUA); plot(ix,iy+2,PEACH);
+    sign(16,8,loc,s->area==GH_MARKET?CREAM:AQUA);
+    if (s->won && s->area==GH_MARKET) {
+        rect(205,5,47,11,INK); sign(209,8,"STEW FOUND",GOLD);
+    }
+    const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;
+    int has_prompt=prompt && *prompt, has_msg=msg && *msg;
+    if(!has_prompt && !has_msg) return;
+    int top=has_prompt && has_msg?168:179;
+    rect(0,top,256,192-top,INK); rect(0,top,256,1,s->area==GH_MARKET?BRASS:TEAL);
+    if(has_prompt) {
+        rect(5,top+4,2,7,s->area==GH_MARKET?GOLD:JADE);
+        gh_text(surface,11,top+4,prompt,s->area==GH_MARKET?CREAM:AQUA,1);
+    }
+    if(has_msg) gh_text(surface,5,has_prompt?182:top+4,msg,LILAC,1);
+    if(s->mode==GH_CHARGE) {
+        rect(184,top+5,65,5,WOOD); rect(185,top+6,s->charge*63/36,3,s->charge==36?AQUA:GOLD);
+    }
+}
+
+void gh_draw(void) {
+    const GhState *s=gh_state();
+    if(s->area==GH_MARKET) market(s); else baths(s);
+    actors(s); hud(s);
+}

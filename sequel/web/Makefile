@@ -1,0 +1,20 @@
+CLANG ?= clang
+PYTHON ?= python3
+
+CORE := ../core
+ENGINE := build/market.wasm
+HTML := build/gastronomical-horrors.html
+EXPORTS := gh_init gh_step gh_draw gh_pixels gh_state gh_caption gh_area gh_prompt
+CFLAGS := --target=wasm32 -std=c11 -Oz -Wall -Wextra -ffreestanding -nostdlib -I$(CORE)
+LDFLAGS := -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all $(foreach name,$(EXPORTS),-Wl,--export=$(name))
+
+all: $(HTML)
+
+$(ENGINE): $(CORE)/market.c $(CORE)/scene.c caption.c Makefile $(wildcard $(CORE)/*.h) ../../art/manspr.h
+	mkdir -p $(@D)
+	$(CLANG) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
+
+$(HTML): game.html play.js $(ENGINE) pack.py
+	$(PYTHON) pack.py game.html play.js $(ENGINE) $@
+
+.PHONY: all

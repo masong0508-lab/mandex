@@ -1,0 +1,33 @@
+#ifndef GH_MARKET_H
+#define GH_MARKET_H
+#include <stdint.h>
+
+/* World and actor coordinates are pixels, measured at the actor's feet.
+   Each step advances one 60 Hz tick. All ports draw the same RGB555 image
+   (red in bits 0..4, green 5..9, blue 10..14, bit 15 set). */
+enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
+       GH_MARKET_WIDTH=768, GH_BATH_WIDTH=512,
+       GH_STALL_A=78, GH_STALL_B=164, GH_STALL_C=288,
+       GH_BATH_DOOR=227, GH_SHUTTER=362, GH_LADDER=397, GH_SLING=475,
+       GH_LANDING=580, GH_POT=661, GH_BATH_EXIT=34, GH_TOWEL=82, GH_BATHER=140,
+       GH_BRICKS=207, GH_VENT=343, GH_BALCONY=401, GH_WALL_HITS=3 };
+enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
+enum { GH_MARKET, GH_BATH };
+enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM };
+/* Remaining ticks at the start of each postgame bench animation. */
+enum { GH_BENCH_TOTAL=324, GH_BENCH_DANCE=276, GH_BENCH_STEAM=168,
+       GH_BENCH_KISS=78, GH_BENCH_PAT=42, GH_BENCH_STAND=18 };
+typedef struct {
+  int x,y,vx,vy,camera,area,frame,facing,mode,grounded;
+  int shutter_hits,brick_hits,visits,won,bath_complete,charge,punch_ticks;
+  int message_ticks,bath_bare,kiss_ticks;
+  int bench_ticks,bench_seen;
+  const char *message;
+} GhState;
+void gh_init(void);
+void gh_step(unsigned buttons);
+const GhState *gh_state(void);
+const char *gh_prompt(void);
+void gh_draw(void);
+uint16_t *gh_pixels(void);
+#endif

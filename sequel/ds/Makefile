@@ -1,0 +1,55 @@
+# Hardware DS image, using the original game's tested ARM7 and ARM9 startup.
+DEVKITPRO ?= /opt/devkitpro
+DEVKITARM ?= $(DEVKITPRO)/devkitARM
+CC := $(DEVKITARM)/bin/arm-none-eabi-gcc
+OBJCOPY := $(DEVKITARM)/bin/arm-none-eabi-objcopy
+NDSTOOL := $(DEVKITPRO)/tools/bin/ndstool
+TARGET := gastronomical-horrors
+BARE := ../../ds/bare
+CORE := ../core
+BUILD := build
+
+ARM9 := -mcpu=arm946e-s -marm -DARM9
+ARM7 := -mcpu=arm7tdmi -marm
+CFLAGS := -std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -I$(BARE) -MMD -MP
+GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o)
+
+.PHONY: all clean
+all: $(TARGET).nds
+
+$(BUILD):
+	mkdir -p $@
+
+vpath %.c $(CORE) $(BARE)
+$(BUILD)/%.o: %.c | $(BUILD)
+	$(CC) $(CFLAGS) $(ARM9) -c $< -o $@
+
+$(BUILD)/crt0_9.o: $(BARE)/crt0_9.S | $(BUILD)
+	$(CC) $(ARM9) -c $< -o $@
+
+$(BUILD)/arm9.elf: $(GAME) $(BARE)/arm9.ld
+	$(CC) $(ARM9) -nostartfiles -specs=nosys.specs -T $(BARE)/arm9.ld \
+		-Wl,--gc-sections $(GAME) -o $@ -lc -lgcc
+
+$(BUILD)/arm7.o: $(BARE)/arm7.c | $(BUILD)
+	$(CC) $(ARM7) -Os -ffreestanding -c $< -o $@
+
+$(BUILD)/crt0_7.o: $(BARE)/crt0_7.S | $(BUILD)
+	$(CC) $(ARM7) -c $< -o $@
+
+$(BUILD)/arm7.elf: $(BUILD)/crt0_7.o $(BUILD)/arm7.o $(BARE)/arm7.ld
+	$(CC) $(ARM7) -nostartfiles -nostdlib -T $(BARE)/arm7.ld $(filter %.o,$^) -o $@ -lgcc
+
+$(BUILD)/%.bin: $(BUILD)/%.elf
+	$(OBJCOPY) -O binary $< $@
+
+$(TARGET).nds: $(BUILD)/arm9.bin $(BUILD)/arm7.bin icon.bmp ../../tools/ntr_patch.py
+	$(NDSTOOL) -c $(BUILD)/raw.nds -h 0x4000 -9 $(BUILD)/arm9.bin -7 $(BUILD)/arm7.bin \
+		-r9 0x02000000 -e9 0x02000800 -r7 0x02380000 -e7 0x02380000 \
+		-g GHME 00 GASTROHORROR -b icon.bmp 'Gastronomical Horrors;A Mandex Misadventure;Midnight Food Market'
+	python3 ../../tools/ntr_patch.py $(BUILD)/raw.nds $@
+
+clean:
+	$(RM) -r $(BUILD) $(TARGET).nds
+
+-include $(GAME:.o=.d)

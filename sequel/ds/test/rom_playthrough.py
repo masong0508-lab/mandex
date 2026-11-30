@@ -1,0 +1,120 @@
+"""Exercise the packaged game with real DS input under headless DeSmuME.
+
+Run after make -C sequel/ds with py-desmume installed. The ARM9 ELF or its
+state symbol supplies a read-only observation point. All actions use buttons
+or the DS touch panel.
+"""
+import argparse
+import os
+from pathlib import Path
+import subprocess
+
+from desmume.controls import Keys, keymask
+from desmume.emulator import DeSmuME
+
+
+DS = Path(__file__).resolve().parents[1]
+# ARM9 int fields in the public GhState, up to the sling charge meter.
+FIELDS = "x y vx vy camera area frame facing mode grounded shutter_hits brick_hits visits won bath_complete charge".split()
+
+
+def play(rom, state):
+    emu = DeSmuME()
+    emu.open(str(rom))
+    a, b, x = [keymask(k) for k in (Keys.KEY_A, Keys.KEY_B, Keys.KEY_X)]
+    right, left = keymask(Keys.KEY_RIGHT), keymask(Keys.KEY_LEFT)
+
+    def value(field):
+        address = state + FIELDS.index(field) * 4
+        return emu.memory.read(address, address, 4, True)
+
+    def advance(keys, frames):
+        emu.input.keypad_update(keys)
+        for _ in range(frames):
+            emu.cycle(with_joystick=False)
+
+    def tap(keys):
+        advance(keys, 8)
+        advance(0, 8)
+
+    def walk(target):
+        for _ in range(350):
+            position = value("x")
+            if abs(position - target) <= 3:
+                advance(0, 3)
+                return
+            advance(right if target > position else left, 1)
+        raise AssertionError(f"Walk stopped at {position} on the way to {target}")
+
+    def punch_wall(field):
+        for hits in range(1, 4):
+            tap(b)
+            assert value(field) == hits, f"{field} expected {hits}, got {value(field)}"
+
+    try:
+        advance(0, 100)
+        assert (value("x"), value("y")) == (32, 159)
+        start = value("frame")
+        advance(0, 120)
+        elapsed = value("frame") - start
+        # DS display refresh is 59.826 Hz. Sampling the running ARM9 can
+        # catch either side of a two-tick render, so allow two ticks of jitter.
+        assert 118 <= elapsed <= 122, f"{elapsed} simulation ticks in 120 VBlanks"
+        walk(78)
+        tap(x)
+        assert value("visits") == 1
+        advance(a, 6)
+        assert value("y") < 159
+        advance(0, 70)
+        emu.input.touch_set_pos(190, 60)
+        advance(0, 20)
+        emu.input.touch_release()
+        advance(0, 5)
+        assert value("x") > 90
+
+        walk(227)
+        tap(x)
+        assert value("area") == 1
+        walk(192)
+        punch_wall("brick_hits")
+        walk(343)
+        tap(x)
+        advance(0, 100)
+        assert value("bath_complete") and value("y") == 95
+
+        tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
+        assert (value("area"), value("visits"), value("x")) == (0, 0, 32)
+        walk(345)
+        punch_wall("shutter_hits")
+        walk(397)
+        tap(x)
+        advance(0, 60)
+        assert value("y") == 95 and value("grounded")
+        walk(475)
+        advance(x, 60)
+        assert value("charge") == 36
+        advance(0, 80)
+        assert value("y") == 95 and value("x") > 580
+        walk(661)
+        tap(x)
+        assert value("won")
+        print(f"DS passed both routes, touch walking and restart. "
+              f"Measured {elapsed} simulation ticks in 120 VBlanks.")
+    finally:
+        emu.destroy()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--rom", type=Path, default=DS / "gastronomical-horrors.nds")
+    parser.add_argument("--elf", type=Path, default=DS / "build/arm9.elf")
+    parser.add_argument("--state-address", type=lambda v: int(v, 16))
+    args = parser.parse_args()
+    address = args.state_address
+    if address is None:
+        symbols = subprocess.check_output(["nm", "-n", str(args.elf)], text=True)
+        address = int(next(line.split()[0] for line in symbols.splitlines()
+                           if line.endswith(" b state")), 16)
+    os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+    os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
+    play(args.rom, address)

@@ -1,0 +1,182 @@
+"use strict";
+
+(async function play() {
+  const screen = document.querySelector("#screen");
+  const context = screen.getContext("2d", { alpha: false });
+  const bytes = Uint8Array.from(atob(document.querySelector("#engine").textContent), c => c.charCodeAt(0));
+  const { instance } = await WebAssembly.instantiate(bytes);
+  const game = instance.exports;
+  game.gh_init();
+
+  const frame = context.createImageData(screen.width, screen.height);
+  const rgba = new Uint32Array(frame.data.buffer);
+  const pixels = new Uint16Array(game.memory.buffer, game.gh_pixels(), rgba.length);
+  const palette = new Uint32Array(32768);
+  const channels = new Uint8Array(palette.buffer);
+  for (let i = 0; i < palette.length; i++) {
+    for (let channel = 0; channel < 3; channel++) {
+      const five = (i >>> (channel * 5)) & 31;
+      channels[4 * i + channel] = (five << 3) | (five >>> 2);
+    }
+    channels[4 * i + 3] = 255;
+  }
+
+  const caption = document.querySelector("#caption");
+  const memory = new Uint8Array(game.memory.buffer);
+  const decoder = new TextDecoder();
+  let lastCaption = -1;
+  let lastPrompt = -1;
+  let lastArea = -1;
+  function readText(ptr) {
+    return ptr ? decoder.decode(memory.subarray(ptr, memory.indexOf(0, ptr))) : "";
+  }
+  function draw() {
+    game.gh_draw();
+    for (let i = 0; i < rgba.length; i++) rgba[i] = palette[pixels[i] & 32767];
+    context.putImageData(frame, 0, 0);
+    const ptr = game.gh_caption();
+    const prompt = game.gh_prompt();
+    if (ptr !== lastCaption || prompt !== lastPrompt) {
+      caption.textContent = [readText(ptr), readText(prompt)].filter(Boolean).join(" ");
+      lastCaption = ptr;
+      lastPrompt = prompt;
+    }
+    const area = game.gh_area();
+    if (area !== lastArea) {
+      screen.setAttribute("aria-label", area === 1 ? "After Hours bathhouse" : "Midnight food market");
+      lastArea = area;
+    }
+  }
+
+  const buttons = [...document.querySelectorAll("[data-bit]")];
+  const dialog = document.querySelector("#restart-dialog");
+  const keys = { ArrowLeft: 1, KeyA: 1, ArrowRight: 2, KeyD: 2, Space: 4, KeyX: 8, KeyE: 16 };
+  const inputs = new Map();
+  const presses = new Map();
+  let held = 0;
+  let sampled = 0;
+  let restartPending = false;
+  let previous = null;
+  let elapsed = 0;
+
+  function updateHeld() {
+    held = 0;
+    for (const bit of inputs.values()) held |= bit;
+    for (const button of buttons) button.toggleAttribute("data-held", !!(held & Number(button.dataset.bit)));
+  }
+
+  function queuePress(bit) {
+    if (!(held & bit)) presses.set(bit, (presses.get(bit) || 0) + 1);
+  }
+
+  function sampleButtons() {
+    if (restartPending) {
+      restartPending = false;
+      sampled = 0;
+      return 32;
+    }
+    let next = held;
+    for (const [bit, count] of presses) {
+      // The core detects rising edges. Deliver a release tick between taps
+      // even when the browser reports several presses within a single frame.
+      if (sampled & bit) {
+        next &= ~bit;
+      } else {
+        next |= bit;
+        if (count === 1) presses.delete(bit);
+        else presses.set(bit, count - 1);
+      }
+    }
+    sampled = next;
+    return next;
+  }
+
+  function press(source, bit) {
+    if (inputs.has(source)) return;
+    inputs.set(source, bit);
+    queuePress(bit);
+    updateHeld();
+  }
+
+  function release(source) {
+    if (inputs.delete(source)) updateHeld();
+  }
+
+  function clear() {
+    inputs.clear();
+    presses.clear();
+    updateHeld();
+    elapsed = 0;
+    previous = null;
+  }
+
+  for (const button of buttons) {
+    const bit = Number(button.dataset.bit);
+    button.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      button.setPointerCapture(event.pointerId);
+      press(event.pointerId, bit);
+    });
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) {
+      button.addEventListener(type, event => release(event.pointerId));
+    }
+    // Enter and Space on a focused touch control can be held just like a pointer.
+    button.addEventListener("keydown", event => {
+      if (!["Space", "Enter"].includes(event.code)) return;
+      event.preventDefault();
+      if (!event.repeat) press(event.code, bit);
+    });
+    // Assistive technologies can activate a button without generating key events.
+    button.addEventListener("click", event => {
+      if (event.detail === 0) queuePress(bit);
+    });
+    button.addEventListener("contextmenu", event => event.preventDefault());
+  }
+  window.addEventListener("keydown", event => {
+    const bit = keys[event.code];
+    if (!bit || event.defaultPrevented || dialog.open || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.target.closest?.("button") && ["Space", "Enter"].includes(event.code)) return;
+    event.preventDefault();
+    if (!event.repeat) press(event.code, bit);
+  });
+  window.addEventListener("keyup", event => release(event.code));
+  window.addEventListener("blur", clear);
+  window.addEventListener("pagehide", clear);
+  document.addEventListener("visibilitychange", clear);
+
+  document.querySelector("#restart").addEventListener("click", () => {
+    clear();
+    dialog.returnValue = "";
+    dialog.showModal();
+  });
+  dialog.addEventListener("close", () => {
+    clear();
+    if (dialog.returnValue === "restart") restartPending = true;
+    screen.focus({ preventScroll: true });
+  });
+
+  const step = 1000 / 60;
+  function animate(now) {
+    if (!document.hidden && !dialog.open) {
+      if (previous !== null) elapsed += Math.min(100, now - previous);
+      let changed = false;
+      while (elapsed >= step) {
+        game.gh_step(sampleButtons());
+        elapsed -= step;
+        changed = true;
+      }
+      if (changed) draw();
+    }
+    previous = now;
+    requestAnimationFrame(animate);
+  }
+  draw();
+  document.querySelector("main").dataset.ready = "true";
+  requestAnimationFrame(animate);
+})().catch(error => {
+  const alert = document.querySelector("#error");
+  alert.textContent = "The game could not start. Open this file in a browser with WebAssembly and Canvas support.";
+  alert.hidden = false;
+  console.error(error);
+});

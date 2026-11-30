@@ -1,0 +1,66 @@
+#include "../core/market.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Hold the actor, camera and animation at the same instant. Differences
+   inside the jamb then come from damage to the masonry itself. */
+static GhState pose;
+static uint16_t samples[GH_WALL_HITS+1][GH_WIDTH*GH_HEIGHT];
+
+const GhState *gh_state(void){ return &pose; }
+const char *gh_prompt(void){ return ""; }
+
+static int brightness(uint16_t color){
+  return 3*(color&31) + 6*((color>>5)&31) + ((color>>10)&31);
+}
+
+static int write_preview(const char *path){
+  FILE *fp=fopen(path,"wb");
+  if(!fp)return 0;
+  fprintf(fp,"P6\n%d %d\n255\n",GH_WIDTH*2,GH_HEIGHT*2);
+  for(int row=0;row<GH_HEIGHT*2;row++){
+    for(int col=0;col<GH_WIDTH*2;col++){
+      int shot=(row/GH_HEIGHT)*2 + col/GH_WIDTH;
+      uint16_t color=samples[shot][(row%GH_HEIGHT)*GH_WIDTH + col%GH_WIDTH];
+      unsigned char rgb[3];
+      for(int c=0;c<3;c++)rgb[c]=(unsigned char)(((color>>(c*5))&31)*255/31);
+      if(fwrite(rgb,1,3,fp)!=3){fclose(fp);return 0;}
+    }
+  }
+  return fclose(fp)==0;
+}
+
+int main(int argc,char **argv){
+  pose.area=GH_BATH;
+  pose.x=GH_BRICKS-52;
+  pose.y=GH_GROUND;
+  pose.camera=pose.x-GH_WIDTH/2;
+  pose.facing=1;
+  pose.grounded=1;
+  pose.frame=48;
+  for(int hit=0;hit<=GH_WALL_HITS;hit++){
+    pose.brick_hits=hit;
+    gh_draw();
+    memcpy(samples[hit],gh_pixels(),sizeof samples[hit]);
+  }
+  if(argc==2 && !write_preview(argv[1]))return EXIT_FAILURE;
+  int changed[GH_WALL_HITS]={0}, min_light=310, max_light=0, horizontal_edges=0;
+  for(int y=115;y<=156;y++){
+    for(int x=GH_BRICKS-18;x<=GH_BRICKS+18;x++){
+      int i=y*GH_WIDTH + x-pose.camera, light=brightness(samples[0][i]);
+      if(light<min_light)min_light=light;
+      if(light>max_light)max_light=light;
+      if(abs(light-brightness(samples[0][i-GH_WIDTH]))>45)horizontal_edges++;
+      for(int hit=0;hit<GH_WALL_HITS;hit++)
+        changed[hit] += samples[hit][i]!=samples[hit+1][i];
+    }
+  }
+  printf("Brick face contrast %d/310, %d course edges; damage changes %d / %d / %d pixels\n",
+         max_light-min_light,horizontal_edges,changed[0],changed[1],changed[2]);
+  /* A hairline impact or a HUD-only update cannot stand in for visible
+     damage on the 256-pixel handheld display. */
+  if(max_light-min_light<80 || horizontal_edges<100 ||
+     changed[0]<20 || changed[1]<20 || changed[2]<150)return EXIT_FAILURE;
+  return EXIT_SUCCESS;
+}

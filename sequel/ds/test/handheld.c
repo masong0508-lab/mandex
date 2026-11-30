@@ -1,0 +1,79 @@
+#include <assert.h>
+#include <stdio.h>
+#ifdef GH_TEST_CTR
+#include <3ds.h>
+#else
+#include <nds.h>
+#endif
+#include "../controls.h"
+#include "../../3ds/display.h"
+#include "../../3ds/clock.h"
+
+static void check_inputs(void)
+{
+    assert(physical_actions(KEY_A | KEY_B | KEY_X, KEY_A) ==
+           (GH_JUMP | GH_PUNCH | GH_USE));
+    assert(physical_actions(KEY_RIGHT | KEY_X, 0) == (GH_RIGHT | GH_USE));
+    assert(physical_actions(KEY_SELECT, KEY_SELECT) == 0);
+    assert(physical_actions(KEY_START, KEY_START) == 0);
+    assert(physical_actions(KEY_SELECT | KEY_START, KEY_START) == GH_RESTART);
+    assert(physical_actions(KEY_SELECT | KEY_START, 0) == 0);
+#ifdef GH_TEST_CTR
+    assert(physical_actions(KEY_CPAD_LEFT, 0) == GH_LEFT);
+    assert(physical_actions(KEY_DRIGHT, 0) == GH_RIGHT);
+#endif
+    assert(touch_action(64, 60) == GH_LEFT);
+    assert(touch_action(192, 60) == GH_RIGHT);
+    assert(touch_action(40, 104) == GH_JUMP);
+    assert(touch_action(128, 104) == GH_PUNCH);
+    assert(touch_action(208, 104) == GH_USE);
+    assert(touch_action(128, 60) == 0);  /* gutter between Left and Right */
+    assert(touch_action(80, 150) == 0);  /* instructions */
+    assert(touch_action(256, 192) == 0);
+}
+
+static uint16_t image[GH_WIDTH * GH_HEIGHT], display[400 * 240];
+static void check_screen(void)
+{
+    for (int i = 0; i < GH_WIDTH * GH_HEIGHT; ++i)
+        image[i] = (uint16_t)(0x8000 | ((i * 71u + (i / GH_WIDTH) * 139u) % 32768));
+    fill_3ds_image(display + 40 * 240, image);
+    for (int x = 0; x < 400; ++x) {
+        for (int y = 0; y < 240; ++y) {
+            uint16_t expected = 0;
+            if (x >= 40 && x < 360) {
+                uint16_t c = image[(y * 4 / 5) * GH_WIDTH + (x - 40) * 4 / 5];
+                unsigned r = c & 31, g = c >> 5 & 31, b = c >> 10 & 31;
+                expected = (uint16_t)(r << 11 | ((g << 1 | g >> 4) << 5) | b);
+            }
+            assert(display[x * 240 + 239 - y] == expected);
+        }
+    }
+}
+static void check_3ds_clock(void)
+{
+    /* Poll every 12 ms, then every 20 ms. Both intervals must yield the
+       same 60 ticks/second regardless of display jitter. */
+    uint64_t next = 0, now = 0;
+    const uint64_t period = 1000;
+    unsigned ticks = simulation_ticks(now, &next, period);
+    for (int i = 0; i < 100; ++i) {
+        now += 720;
+        ticks += simulation_ticks(now, &next, period);
+    }
+    for (int i = 0; i < 40; ++i) {
+        now += 1200;
+        ticks += simulation_ticks(now, &next, period);
+    }
+    assert(ticks == 121); /* includes the opening tick at time zero */
+    now += 20 * period;
+    assert(simulation_ticks(now, &next, period) == 1); /* resumed from sleep */
+}
+int main(void)
+{
+    check_inputs();
+    check_screen();
+    check_3ds_clock();
+    puts("Handheld input, touch, 3DS color, scaling and 60 Hz clock passed.");
+    return 0;
+}

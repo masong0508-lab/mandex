@@ -1,0 +1,410 @@
+#include "../core/market.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static const GhState *actor;
+
+static void require(int passed, const char *condition, int line)
+{
+    if (!passed) {
+        fprintf(stderr, "market_test.c:%d: %s (area %d, x %d, y %d, mode %d, tick %d)\n",
+                line, condition, actor->area, actor->x, actor->y, actor->mode, actor->frame);
+        exit(1);
+    }
+}
+
+#define CHECK(condition) require(!!(condition), #condition, __LINE__)
+
+static void hold(unsigned buttons, int ticks)
+{
+    while (ticks-- > 0) {
+        int world_width;
+        gh_step(buttons);
+        world_width = actor->area == GH_MARKET ? GH_MARKET_WIDTH : GH_BATH_WIDTH;
+        CHECK(actor->camera >= 0 && actor->camera + GH_WIDTH <= world_width);
+        CHECK(actor->x >= actor->camera && actor->x < actor->camera + GH_WIDTH);
+        CHECK(actor->y <= GH_GROUND);
+    }
+}
+
+static void tap(unsigned button)
+{
+    hold(0, 1);
+    hold(button, 1);
+    hold(0, 1);
+}
+
+static void walk_to(int x)
+{
+    int timeout = 450;
+    while (abs(actor->x - x) > 1 && timeout-- > 0)
+        hold(actor->x < x ? GH_RIGHT : GH_LEFT, 1);
+    CHECK(abs(actor->x - x) <= 1);
+    hold(0, 1);
+}
+
+static void hit_barrier(int x, const int *hits)
+{
+    int n;
+    walk_to(x - 20);
+    hold(GH_RIGHT, 40);
+    CHECK(actor->x < x && *hits == 0);
+    for (n = 1; n <= GH_WALL_HITS; ++n) {
+        hold(GH_PUNCH, 1);
+        CHECK(*hits == n && actor->punch_ticks > 0);
+        hold(GH_PUNCH, 25);
+        CHECK(*hits == n);
+        hold(0, 1);
+        if (n < GH_WALL_HITS) {
+            hold(GH_RIGHT, 12);
+            CHECK(actor->x < x);
+        }
+    }
+}
+
+static void climb_from_street(void)
+{
+    walk_to(GH_LADDER);
+    hold(GH_USE, 4);
+    CHECK(actor->y < GH_GROUND && actor->y > GH_ROOF);
+    hold(GH_USE, 60);
+    CHECK(actor->grounded && actor->y == GH_ROOF);
+    hold(0, 1);
+}
+
+static void enter_bath(void)
+{
+    walk_to(GH_BATH_DOOR);
+    hold(GH_USE, 90);
+    CHECK(actor->area == GH_BATH && abs(actor->x - GH_BATH_EXIT) <= 2);
+    CHECK(actor->grounded);
+    hold(0, 1);
+}
+
+static void stalls(void)
+{
+    const char *first;
+    const char *second;
+    CHECK(actor->area == GH_MARKET && actor->grounded && actor->y == GH_GROUND);
+    CHECK(actor->visits == 0 && !actor->won);
+    walk_to(GH_STALL_C);
+    tap(GH_USE);
+    first = actor->message;
+    CHECK(actor->visits == 4 && first && *first && actor->message_ticks > 0);
+    walk_to(GH_STALL_A);
+    tap(GH_USE);
+    second = actor->message;
+    CHECK(actor->visits == 5 && second && strcmp(first, second) != 0);
+    walk_to(GH_STALL_B);
+    tap(GH_USE);
+    CHECK(actor->visits == 7 && actor->message && strcmp(second, actor->message) != 0);
+    walk_to(GH_STALL_C);
+    tap(GH_USE);
+    CHECK(actor->visits == 7);
+    hold(GH_LEFT, 400);
+    CHECK(actor->x < GH_STALL_A && actor->camera == 0);
+}
+
+static void edge_inputs(void)
+{
+    walk_to(GH_STALL_A);
+    hold(GH_USE, 1);
+    hold(GH_USE | GH_RIGHT, 45);
+    CHECK(actor->visits == 1);
+    hold(0, 1);
+    tap(GH_USE);
+    CHECK(actor->visits == 3);
+    hold(GH_JUMP | GH_RIGHT, 4);
+    CHECK(actor->mode == GH_AIR && actor->vx > 0 && actor->vy < 0);
+    hold(GH_JUMP | GH_LEFT, 3);
+    CHECK(actor->mode == GH_AIR && actor->vx < 0);
+    hold(GH_JUMP, 60);
+    CHECK(actor->grounded);
+    hold(GH_JUMP, 6);
+    CHECK(actor->grounded);
+}
+
+static void shutter_and_roof(void)
+{
+    tap(GH_PUNCH);
+    CHECK(actor->shutter_hits == 0);
+    walk_to(GH_SHUTTER - 20);
+    hold(GH_RIGHT | GH_JUMP, 100);
+    CHECK(actor->x < GH_SHUTTER && actor->y == GH_GROUND);
+    hold(GH_LEFT, 1);
+    tap(GH_PUNCH);
+    CHECK(actor->shutter_hits == 0);
+    hit_barrier(GH_SHUTTER, &actor->shutter_hits);
+    walk_to(GH_POT);
+    tap(GH_USE);
+    CHECK(!actor->won);
+    climb_from_street();
+    tap(GH_USE);
+    hold(0, 40);
+    CHECK(actor->y == GH_GROUND && actor->grounded);
+    climb_from_street();
+    walk_to(GH_SLING);
+    CHECK(actor->camera <= GH_SLING && actor->camera + GH_WIDTH > GH_LANDING);
+    walk_to(GH_SLING + 17);
+    hold(GH_JUMP | GH_RIGHT, 70);
+    CHECK(actor->x > GH_LANDING && actor->y == GH_GROUND);
+    CHECK(!actor->won);
+}
+
+static void sling_and_pot(void)
+{
+    int charge;
+    int crossed_gap = 0;
+    int ticks;
+    hit_barrier(GH_SHUTTER, &actor->shutter_hits);
+    climb_from_street();
+    walk_to(GH_SLING);
+    hold(GH_USE, 1);
+    CHECK(actor->mode == GH_CHARGE && actor->charge > 0);
+    hold(0, 1);
+    CHECK(actor->mode == GH_AIR && actor->vy < 0 && actor->vx > 0);
+    hold(0, 85);
+    CHECK(actor->grounded && actor->y == GH_GROUND);
+    CHECK(actor->x > GH_SLING && actor->x < GH_LANDING && !actor->won);
+    climb_from_street();
+    walk_to(GH_SLING);
+    hold(GH_USE, 100);
+    charge = actor->charge;
+    CHECK(actor->mode == GH_CHARGE && charge > 1);
+    hold(GH_USE | GH_RIGHT, 60);
+    CHECK(actor->charge == charge && actor->x == GH_SLING);
+    hold(0, 1);
+    for (ticks = 0; ticks < 100 && !actor->grounded; ++ticks) {
+        if (actor->x > GH_SLING + 20 && actor->x < GH_LANDING && actor->y < GH_ROOF)
+            crossed_gap = 1;
+        hold(0, 1);
+    }
+    CHECK(crossed_gap && actor->grounded && actor->y == GH_ROOF);
+    CHECK(actor->x >= GH_LANDING && !actor->won);
+    walk_to(GH_POT);
+    CHECK(!actor->won);
+    tap(GH_USE);
+    CHECK(actor->won && !actor->bath_complete && actor->visits == 0);
+    walk_to(GH_LANDING - 8);
+    hold(0, 50);
+    CHECK(actor->y == GH_GROUND && actor->won);
+    enter_bath();
+    CHECK(actor->shutter_hits == 3 && actor->won && !actor->bath_complete);
+}
+
+static void bathhouse(void)
+{
+    walk_to(GH_STALL_B);
+    tap(GH_USE);
+    enter_bath();
+    hold(GH_USE, 90);
+    CHECK(actor->area == GH_MARKET && abs(actor->x - GH_BATH_DOOR) < 3);
+    hold(0, 1);
+    enter_bath();
+    walk_to(GH_BRICKS - 20);
+    hold(GH_RIGHT | GH_JUMP, 75);
+    CHECK(actor->x < GH_BRICKS && !actor->bath_complete);
+    tap(GH_USE);
+    CHECK(actor->brick_hits == 0);
+    hit_barrier(GH_BRICKS, &actor->brick_hits);
+    CHECK(actor->area == GH_BATH && actor->x < GH_BRICKS);
+    walk_to(GH_BRICKS + 40);
+    CHECK(actor->y == GH_GROUND && actor->brick_hits == 3 && !actor->bath_complete);
+    walk_to(GH_VENT);
+    hold(GH_USE, 4);
+    CHECK(actor->mode == GH_STEAM && actor->y < GH_GROUND && !actor->bath_complete);
+    hold(GH_USE, 100);
+    CHECK(actor->bath_complete && actor->grounded && actor->y == GH_ROOF);
+    CHECK(abs(actor->x - GH_BALCONY) <= 2);
+    walk_to(GH_BRICKS);
+    CHECK(actor->y == GH_ROOF);
+    walk_to(GH_BATH_EXIT);
+    hold(0, 45);
+    CHECK(actor->y == GH_GROUND);
+    tap(GH_USE);
+    CHECK(actor->area == GH_MARKET && actor->visits == 2 && actor->shutter_hits == 0);
+    enter_bath();
+    CHECK(actor->brick_hits == 3 && actor->bath_complete);
+    walk_to(GH_VENT);
+    CHECK(actor->grounded && actor->y == GH_GROUND);
+    hold(GH_RESTART, 1);
+    CHECK(actor->area == GH_MARKET && actor->grounded && actor->y == GH_GROUND);
+    CHECK(!actor->visits && !actor->brick_hits && !actor->bath_complete && !actor->won);
+    hold(GH_RESTART | GH_RIGHT, 15);
+    CHECK(actor->x > 45);
+}
+
+static void bath_encounters(void)
+{
+    int kiss;
+    enter_bath();
+    CHECK(!actor->bath_bare && actor->kiss_ticks == 0);
+    walk_to(GH_TOWEL);
+    hold(GH_USE, 100);
+    CHECK(actor->bath_bare);
+    hold(GH_RIGHT | GH_USE, 29);
+    CHECK(abs(actor->x - GH_BATHER) <= 2 && !actor->kiss_ticks);
+    hold(0, 1);
+    CHECK(strstr(gh_prompt(), "kiss") != NULL);
+    hold(GH_USE, 1);
+    kiss = actor->kiss_ticks;
+    CHECK(kiss >= 50 && kiss <= 90 && actor->facing == 1);
+    hold(GH_USE, 10);
+    CHECK(actor->kiss_ticks == kiss - 10);
+    hold(GH_USE | GH_RIGHT, 1);
+    CHECK(actor->kiss_ticks == 0 && actor->vx > 0);
+    walk_to(GH_BATHER);
+    hold(GH_USE, 120);
+    CHECK(!actor->kiss_ticks && !actor->bath_complete);
+    walk_to(GH_BATH_EXIT);
+    tap(GH_USE);
+    enter_bath();
+    CHECK(actor->bath_bare && !actor->kiss_ticks);
+    walk_to(GH_TOWEL);
+    tap(GH_USE);
+    CHECK(!actor->bath_bare);
+    tap(GH_USE);
+    CHECK(actor->bath_bare);
+    tap(GH_RESTART);
+    CHECK(!actor->bath_bare && !actor->kiss_ticks && actor->area == GH_MARKET);
+}
+
+static void leave_bath(void)
+{
+    walk_to(GH_BATH_EXIT);
+    tap(GH_USE);
+    CHECK(actor->area == GH_MARKET && abs(actor->x - GH_BATH_DOOR) <= 1);
+}
+
+static void taste_broth(void)
+{
+    hit_barrier(GH_SHUTTER, &actor->shutter_hits);
+    climb_from_street();
+    walk_to(GH_SLING);
+    hold(GH_USE, 40);
+    hold(0, 60);
+    walk_to(GH_POT);
+    tap(GH_USE);
+    CHECK(actor->won);
+}
+
+static int find_bench_invitation(void)
+{
+    int visit;
+    for (visit = 0; visit < 8; visit++) {
+        enter_bath();
+        walk_to(GH_BATHER);
+        if (strstr(gh_prompt(), "join")) break;
+        CHECK(strstr(gh_prompt(), "kiss"));
+        leave_bath();
+    }
+    CHECK(visit < 8);
+    return visit;
+}
+
+static void rare_bench(void)
+{
+    int visit, invitations = 0;
+    int duration;
+    for (visit = 0; visit < 8; visit++) {
+        enter_bath();
+        walk_to(GH_BATHER);
+        CHECK(strstr(gh_prompt(), "kiss") && !actor->bench_seen);
+        leave_bath();
+    }
+    taste_broth();
+    for (visit = 0; visit < 16; visit++) {
+        int offered;
+        enter_bath();
+        walk_to(GH_BATHER);
+        offered = strstr(gh_prompt(), "join") != NULL;
+        if (offered) ++invitations;
+        else CHECK(strstr(gh_prompt(), "kiss"));
+        hold(0, 360);
+        walk_to(GH_BATHER + 23);
+        hold(GH_USE, 1);
+        hold(GH_USE | GH_LEFT, 10);
+        CHECK((strstr(gh_prompt(), "join") != NULL) == offered);
+        CHECK(!actor->bench_ticks && !actor->bench_seen);
+        leave_bath();
+        if (visit == 7) CHECK(invitations == 1);
+    }
+    CHECK(invitations == 2);
+    find_bench_invitation();
+    hold(GH_USE, 1);
+    duration = actor->bench_ticks;
+    CHECK(duration == 324 && actor->bench_seen && !actor->kiss_ticks);
+    hold(GH_USE, 47);
+    CHECK(actor->x < GH_BATHER && abs(actor->x - GH_BATHER) <= 12);
+    CHECK(actor->bench_ticks == duration - 47);
+    hold(GH_USE, duration + 30);
+    CHECK(!actor->bench_ticks && !actor->kiss_ticks && actor->bench_seen);
+    hold(GH_RIGHT, 16);
+    CHECK(actor->x > GH_BATHER && actor->won);
+    walk_to(GH_BATHER);
+    tap(GH_USE);
+    CHECK(actor->kiss_ticks > 0 && !actor->bench_ticks);
+    leave_bath();
+    for (visit = 0; visit < 8; visit++) {
+        enter_bath();
+        walk_to(GH_BATHER);
+        CHECK(strstr(gh_prompt(), "kiss") && actor->bench_seen);
+        leave_bath();
+    }
+    tap(GH_RESTART);
+    CHECK(!actor->won && !actor->bench_seen && !actor->bench_ticks);
+}
+
+static void skip_bench(void)
+{
+    int i;
+    for (i = 0; i < 2; ++i) {
+        taste_broth();
+        find_bench_invitation();
+        hold(GH_RIGHT, 1);
+        hold(GH_RIGHT | GH_USE, 1);
+        CHECK(actor->bench_ticks == GH_BENCH_TOTAL);
+        hold(GH_RIGHT, 10);
+        CHECK(actor->bench_ticks == GH_BENCH_TOTAL - 10);
+        hold(0, 1);
+        if (i == 0) {
+            int start_x = actor->x;
+            hold(GH_RIGHT, 1);
+            CHECK(actor->x > start_x);
+        } else {
+            tap(GH_USE);
+            CHECK(!actor->kiss_ticks);
+        }
+        CHECK(!actor->bench_ticks && actor->bench_seen && actor->won && actor->shutter_hits == 3);
+        leave_bath();
+        tap(GH_RESTART);
+        CHECK(!actor->bench_seen && !actor->won);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    static const struct {
+        const char *name;
+        void (*run)(void);
+    } cases[] = {
+        { "stalls", stalls }, { "shutter", shutter_and_roof },
+        { "sling", sling_and_pot }, { "bathhouse", bathhouse },
+        { "controls", edge_inputs }, { "encounters", bath_encounters },
+        { "bench", rare_bench }, { "skip", skip_bench }
+    };
+    size_t i;
+    int ran = 0;
+    for (i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        if (argc > 1 && strcmp(argv[1], cases[i].name) != 0) continue;
+        gh_init();
+        actor = gh_state();
+        if (!actor) return EXIT_FAILURE;
+        cases[i].run();
+        ++ran;
+        printf("passed %s\n", cases[i].name);
+    }
+    return ran ? EXIT_SUCCESS : EXIT_FAILURE;
+}
