@@ -21,6 +21,25 @@ static unsigned bench_pixels(int remaining){
   return hash;
 }
 
+static int check_motion(const char *stage,int start,int end){
+  unsigned hashes[GH_BENCH_DANCE-GH_BENCH_STEAM];
+  unsigned previous=0;
+  int unique=0, longest=0, hold=0, settled_changes=0;
+  for(int t=start;t>end;t--){
+    unsigned h=bench_pixels(t);
+    int known=0;
+    for(int j=0;j<unique;j++)if(hashes[j]==h)known=1;
+    if(!known)hashes[unique++]=h;
+    hold=(h==previous)?hold+1:1;
+    if(hold>longest)longest=hold;
+    if(t<end+12 && h!=previous)settled_changes++;
+    previous=h;
+  }
+  printf("%s: %d distinct couple poses, longest hold %d ticks, %d end-beat changes\n",
+         stage,unique,longest,settled_changes);
+  return (unique<14 || longest>12 || settled_changes<2);
+}
+
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -32,20 +51,7 @@ int main(void){
   pose.won=1;
   pose.frame=127;
   pose.bath_bare=1;
-  unsigned hashes[GH_BENCH_DANCE-GH_BENCH_STEAM];
-  unsigned previous=0;
-  int unique=0, longest=0, hold=0, settled_changes=0;
-  for(int t=GH_BENCH_DANCE;t>GH_BENCH_STEAM;t--){
-    unsigned h=bench_pixels(t);
-    int known=0;
-    for(int j=0;j<unique;j++)if(hashes[j]==h)known=1;
-    if(!known)hashes[unique++]=h;
-    hold=(h==previous)?hold+1:1;
-    if(hold>longest)longest=hold;
-    if(t<GH_BENCH_STEAM+12 && h!=previous)settled_changes++;
-    previous=h;
-  }
-  printf("Pre-steam dance: %d distinct couple poses, longest hold %d ticks, %d end-beat changes\n",
-         unique,longest,settled_changes);
-  return (unique<14 || longest>12 || settled_changes<2);
+  int wide=check_motion("Seated dance",GH_BENCH_DANCE,GH_BENCH_ROCK);
+  int close=check_motion("Close shots",GH_BENCH_ROCK,GH_BENCH_STEAM);
+  return wide || close;
 }

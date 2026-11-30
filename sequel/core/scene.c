@@ -1097,7 +1097,8 @@ static void seated_guest(int x,int sink,int head_dx,int head_dy,int hand_x,int h
     joint(elbow_x,elbow_y,hand_x,hand_y,4,p[LOW],p[SKIN]);
     plot(elbow_x+2,elbow_y-1,p[LIGHT]); hand_at(hand_x+1,hand_y,p[SKIN],p[LIGHT]);
 }
-static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int bare,int tick) {
+static void approach_turn(int x,int hip,int tilt);
+static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int bare,int tick,int turn) {
     const Color *p=man_colors;
     int knee_x=x-5-flex, knee_y=hip_y+5-flex/3;
     int foot_x=x-9-flex/2;
@@ -1110,12 +1111,16 @@ static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int b
     brush(knee_x, knee_y,5,p[SKIN]);
     rect(knee_x-2,knee_y-1,3,1,p[LIGHT]); plot(knee_x+1,knee_y+1,p[MID]);
     int torso_x=x+tilt;
-    cel(torso_x-7,hip_y-17,1,turned_body,14,p);
-    int brow=hip_y-27-(flex>4);
-    cel(torso_x+3,brow,-1,head_cel,13,p);
-    plot(torso_x-5,brow+8,p[BLUSH]); plot(torso_x-8,brow+9,p[LIP]);
-    rect(torso_x-5,brow+5,2,1,p[GLINT]);
-    rect(torso_x+4,hip_y-14,2,1,p[LIGHT]);
+    if(turn) {
+        approach_turn(x,hip_y,tilt);
+    } else {
+        cel(torso_x-7,hip_y-17,1,turned_body,14,p);
+        int brow=hip_y-27-(flex>4);
+        cel(torso_x+3,brow,-1,head_cel,13,p);
+        plot(torso_x-5,brow+8,p[BLUSH]); plot(torso_x-8,brow+9,p[LIP]);
+        rect(torso_x-5,brow+5,2,1,p[GLINT]);
+        rect(torso_x+4,hip_y-14,2,1,p[LIGHT]);
+    }
     rear_hips(x,hip_y-2,bare);
     /* His near hand fans from waist to temple as the knees straighten. */
     int ax=torso_x-5, ay=hip_y-13;
@@ -1159,6 +1164,8 @@ static void lap_blanket(int x,int tick) {
         if((i%4)==0) rect(x+i,hem+1,1,1+(i%3==0),CREAM);
     }
 }
+#include "scene_close.h"
+
 static void bench_scene(const GhState *s) {
     int t=s->bench_ticks, elapsed=GH_BENCH_TOTAL-t;
     int anchor=GH_BATHER-s->camera, gx=anchor+6, hx=anchor-7;
@@ -1177,7 +1184,7 @@ static void bench_scene(const GhState *s) {
         hip=ease(147,144,local-31,16); flex=ease(0,6,local-31,16);
         lift=ease(0,6,local-31,16);
     } else if(t>GH_BENCH_STEAM) {
-        int local=GH_BENCH_DANCE-t, remaining=t-GH_BENCH_STEAM;
+        int local=GH_BENCH_DANCE-t, remaining=t-GH_BENCH_ROCK;
         int wave=remaining>16?swell(local,45,5):swell(16-remaining,12,2);
         if(remaining>16 && remaining<23) wave=ease(0,wave,remaining-16,7);
         hx+=ease(0,3,local,12)+swell(local,45,2);
@@ -1191,7 +1198,7 @@ static void bench_scene(const GhState *s) {
         int sway=swell(local,38,2);
         hx+=3+sway; hip=145+sway; flex=8; tilt=1; lift=7;
         seated_guest(gx,1,-1-sway,1,gx-9,134+sway,elapsed);
-        dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed);
+        dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed,0);
         /* Woven hems catch the light as the shared towel is gathered. */
         lap_blanket(hx-12,local);
         drifting_steam(anchor,local);
@@ -1213,7 +1220,7 @@ static void bench_scene(const GhState *s) {
         else if(local<16) { hand_x=ease(gx+1,hx+6,local-11,4); hand_y=ease(126,hip-2,local-11,4); }
         else { hand_x=ease(hx+6,gx-6,local-16,7); hand_y=ease(hip-2,132,local-16,7); }
         seated_guest(gx,0,0,head_dy,hand_x,hand_y,elapsed);
-        dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed);
+        dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed,0);
         hand_at(hand_x+1,hand_y,lover_colors[SKIN],lover_colors[LIGHT]);
         if(local>=15 && local<=18) {
             line(hx+8,hip-6,hx+10,hip-9,CREAM); plot(hx+12,hip-4,PEACH);
@@ -1226,9 +1233,11 @@ static void bench_scene(const GhState *s) {
         hip=ease(145,148,local,17); flex=ease(4,0,local,17); tilt=ease(-3,0,local,17);
         lift=ease(9,0,local,17);
     }
-    dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed);
+    dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed,t>GH_BENCH_DANCE && elapsed<50);
 }
 
+
+#include "travel_poses.h"
 
 static void actors(const GhState *s) {
     if(s->area==GH_BATH && s->bench_ticks>0) {
@@ -1247,6 +1256,7 @@ static void actors(const GhState *s) {
         int bx=GH_BATHER+6-s->camera;
         standing(s,bx,GH_GROUND,-1,1,kiss);
     }
+    if(travel_pose(s,x,y)) return;
     if(s->area==GH_MARKET && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
         flying(s,x,y);
     else standing(s,x,y,s->facing,0,kiss);
@@ -1287,6 +1297,11 @@ static void hud(const GhState *s) {
 
 void gh_draw(void) {
     const GhState *s=gh_state();
-    if(s->area==GH_MARKET) market(s); else baths(s);
-    actors(s); hud(s);
+    if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_ROCK && s->bench_ticks>GH_BENCH_STEAM-20) {
+        close_dance(s);
+    } else {
+        if(s->area==GH_MARKET) market(s); else baths(s);
+        actors(s);
+    }
+    hud(s);
 }

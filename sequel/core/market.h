@@ -13,10 +13,10 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
        GH_BRICKS=207, GH_VENT=343, GH_BALCONY=401, GH_WALL_HITS=3 };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
 enum { GH_MARKET, GH_BATH };
-enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM };
+enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM, GH_CLIMB };
 /* Remaining ticks at the start of each postgame bench animation. */
-enum { GH_BENCH_TOTAL=324, GH_BENCH_DANCE=276, GH_BENCH_STEAM=168,
-       GH_BENCH_KISS=78, GH_BENCH_PAT=42, GH_BENCH_STAND=18 };
+enum { GH_BENCH_TOTAL=492, GH_BENCH_DANCE=436, GH_BENCH_ROCK=328,
+       GH_BENCH_STEAM=176, GH_BENCH_KISS=80, GH_BENCH_PAT=48, GH_BENCH_STAND=20 };
 typedef struct {
   int x,y,vx,vy,camera,area,frame,facing,mode,grounded;
   int shutter_hits,brick_hits,visits,won,bath_complete,charge,punch_ticks;

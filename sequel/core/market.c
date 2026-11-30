@@ -208,7 +208,7 @@ static void use(void)
         ladder_target = state.y == GH_GROUND ? GH_ROOF : GH_GROUND;
         state.x = GH_LADDER;
         state.grounded = 0;
-        state.mode = GH_AIR;
+        state.mode = GH_CLIMB;
         break;
     case SLING:
         state.mode = GH_CHARGE;
@@ -243,11 +243,13 @@ static void bench_scene(void)
         state.x += state.vx;
     }
     switch (remaining) {
-    case GH_BENCH_DANCE: say("In his lap, you roll your hips."); break;
+    case GH_BENCH_DANCE: say("You rise, then settle into his lap."); break;
+    case GH_BENCH_ROCK:  say("He holds your waist as your hips rock."); break;
     case GH_BENCH_STEAM: say("A towel slips. Steam curls around you."); break;
     case GH_BENCH_KISS:  say("He plants a kiss on your backside."); break;
     case GH_BENCH_PAT:   say("A playful swat. You both laugh."); break;
-    case 0:              say("You find your feet on the warm tiles."); break;
+    case GH_BENCH_STAND: say("His hand steadies you as you rise."); break;
+    case 0:              say("Warm tile underfoot. The pipes hum."); break;
     default: break;
     }
 }
@@ -313,7 +315,7 @@ static void ride(void)
     if (ladder_target) {
         int remaining = ladder_target - state.y;
         state.vx = 0;
-        state.vy = clamp(remaining, -3, 3);
+        state.vy = clamp(remaining, -2, 2);
         state.y += state.vy;
         if (state.y == ladder_target) {
             touch_down(ladder_target);

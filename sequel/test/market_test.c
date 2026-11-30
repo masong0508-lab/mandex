@@ -68,9 +68,10 @@ static void climb_from_street(void)
 {
     walk_to(GH_LADDER);
     hold(GH_USE, 4);
+    CHECK(actor->mode == GH_CLIMB);
     CHECK(actor->y < GH_GROUND && actor->y > GH_ROOF);
     hold(GH_USE, 60);
-    CHECK(actor->grounded && actor->y == GH_ROOF);
+    CHECK(actor->grounded && actor->mode == GH_WALK && actor->y == GH_ROOF);
     hold(0, 1);
 }
 
@@ -306,8 +307,12 @@ static int find_bench_invitation(void)
 
 static void rare_bench(void)
 {
+    /* Countdown at each visible beat: first dance, rocking dance, steam,
+       farewell kiss, pat, and standing up. */
+    static const int stages[] = { 436, 328, 176, 80, 48, 20 };
     int visit, invitations = 0;
-    int duration;
+    const char *caption;
+    size_t stage;
     for (visit = 0; visit < 8; visit++) {
         enter_bath();
         walk_to(GH_BATHER);
@@ -334,12 +339,18 @@ static void rare_bench(void)
     CHECK(invitations == 2);
     find_bench_invitation();
     hold(GH_USE, 1);
-    duration = actor->bench_ticks;
-    CHECK(duration == 324 && actor->bench_seen && !actor->kiss_ticks);
-    hold(GH_USE, 47);
-    CHECK(actor->x < GH_BATHER && abs(actor->x - GH_BATHER) <= 12);
-    CHECK(actor->bench_ticks == duration - 47);
-    hold(GH_USE, duration + 30);
+    CHECK(actor->bench_ticks == 492 && actor->bench_seen && !actor->kiss_ticks);
+    caption = actor->message;
+    for (stage = 0; stage < sizeof stages / sizeof stages[0]; ++stage) {
+        hold(GH_USE, actor->bench_ticks - stages[stage] - 1);
+        CHECK(actor->bench_ticks == stages[stage] + 1);
+        CHECK(strcmp(actor->message, caption) == 0);
+        hold(GH_USE, 1);
+        CHECK(actor->message_ticks > 0 && strcmp(actor->message, caption) != 0);
+        CHECK(actor->x < GH_BATHER && abs(actor->x - GH_BATHER) <= 12);
+        caption = actor->message;
+    }
+    hold(GH_USE, actor->bench_ticks + 30);
     CHECK(!actor->bench_ticks && !actor->kiss_ticks && actor->bench_seen);
     hold(GH_RIGHT, 16);
     CHECK(actor->x > GH_BATHER && actor->won);
@@ -374,6 +385,8 @@ static void skip_bench(void)
             hold(GH_RIGHT, 1);
             CHECK(actor->x > start_x);
         } else {
+            hold(0, actor->bench_ticks - 240);
+            CHECK(actor->bench_ticks == 240);
             tap(GH_USE);
             CHECK(!actor->kiss_ticks);
         }

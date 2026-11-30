@@ -24,6 +24,18 @@ WebAssembly.instantiate = async (...args) => {
     const data = new Int32Array(e.memory.buffer, e.gh_state(), fields.length);
     return Object.fromEntries(fields.map((name, i) => [name, data[i]]));
   };
+  window.matchesFramebuffer = () => {
+    const screen = document.querySelector("canvas");
+    const actual = screen.getContext("2d").getImageData(0, 0, screen.width, screen.height).data;
+    const pixels = new Uint16Array(e.memory.buffer, e.gh_pixels(), screen.width * screen.height);
+    for (let i = 0; i < pixels.length; i++) {
+      for (let channel = 0; channel < 3; channel++) {
+        const v = (pixels[i] >> (5 * channel)) & 31;
+        if (actual[i * 4 + channel] !== ((v << 3) | (v >> 2))) return false;
+      }
+    }
+    return true;
+  };
   return result;
 };
 """
@@ -117,14 +129,47 @@ def open_game(context, html, inline, errors):
     return page
 
 
+def bench_checkpoint(page, remaining):
+    # At 120 Hz each display callback covers at most one 60 Hz engine step.
+    # This lands on the exact frame even with fractional millisecond timestamps.
+    state = page.evaluate("""target => {
+      let state = readState();
+      for (let i = 0; i < 1000 && state.bench > target; i++) state = advance(1, 1000 / 120);
+      return state;
+    }""", remaining)
+    assert state["bench"] == remaining and state["seen"], state
+    assert page.evaluate("matchesFramebuffer()"), f"Stale or incorrect canvas at {remaining} ticks"
+    return state
+
+
 def accept_invitation(page):
     walk(page, 140)
     invitation = page.locator("#caption").inner_text().lower()
+    start = page.evaluate("readState().frame")
     state = tap(page, "e")
     if "use to join" in invitation:
-        assert state["bench"] > 0 and state["seen"], state
-        state = tick(page, state["bench"] + 5)
-        assert state["bench"] == 0 and state["seen"], state
+        elapsed = state["frame"] - start - 1  # Countdown begins one tick after Use.
+        assert state["bench"] + elapsed == 492 and state["seen"], state
+        views = []
+        for remaining in (480, 436, 328, 304, 252, 226, 200, 176, 80, 48, 20, 0):
+            state = bench_checkpoint(page, remaining)
+            if remaining in (304, 252, 226):
+                # The mirror and tiled wall change position with each camera.
+                # Sampling above the actors excludes both movement and captions.
+                view = page.locator("canvas").evaluate("""screen => {
+                  const crop = screen.getContext("2d").getImageData(8, 20, 240, 24);
+                  const pixels = new Uint32Array(crop.data.buffer);
+                  const sample = [];
+                  for (let y = 0; y < crop.height; y += 4)
+                    for (let x = 0; x < crop.width; x += 4) sample.push(pixels[y * crop.width + x]);
+                  return sample;
+                }""")
+                for other in views:
+                    changed = sum(a != b for a, b in zip(view, other))
+                    assert changed > len(view) // 12, f"Missing camera cut at {remaining} ticks"
+                views.append(view)
+        walking = hold(page, "d", 4)
+        assert walking["x"] > state["x"] and walking["grounded"] and walking["bench"] == 0, walking
         return True
     assert "use to kiss" in invitation and state["kiss"] > 0, (invitation, state)
     return False
