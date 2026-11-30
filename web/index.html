@@ -2632,7 +2632,11 @@ function updTargets(dt){
 // =====================================================================
 function update(dt){
   crackEv=0;time+=dt;for(const c of clouds){c.x+=c.v*dt;if(c.x>WW+140)c.x=-160}
-  if(outfitCur.rainbow)applyOutfit(outfitCur,time);
+  if(outfitCur.rainbow){
+    const results=state==='win'||state==='lose';
+    const clock=results?(RESULT_BODY.frozen===null?time-RESULT_BODY.delay:resultStart+RESULT_BODY.frozen):time;
+    applyOutfit(outfitCur,clock);
+  }
   if(state==='cutscene'){cutTick(dt);titleTick(dt);return}
   if(state==='title'||state==='edit'||UISTATES.includes(state)){titleTick(dt);return}
   if(freeze>0){freeze--;return}
@@ -2809,9 +2813,9 @@ function ribbonStripes(xa,xb,yc,hw,step,col){if(THONG)return;ctx.save();ctx.stro
 const WF='#7b7f8c',WFD='#6a3f28',WFL='#b9bdc9';
 function furTufts(pts,col){ctx.save();ctx.strokeStyle=col||WFD;ctx.lineWidth=1.3;ctx.lineCap='round';for(const[x,y,d]of pts){ctx.beginPath();ctx.moveTo(x-2.2,y);ctx.lineTo(x,y+3.2*(d||1));ctx.lineTo(x+2.2,y);ctx.stroke()}ctx.restore()}
 // the reference's spiky, bushy tail: a fat curl ending in three pointed tufts (local origin = where it grows out, pointing +x)
-function wolfTail(len,rot,flip){ctx.save();ctx.rotate(rot||0);ctx.scale(flip||1,1);const L=len||30;
-  ctx.beginPath();ctx.moveTo(0,3);ctx.bezierCurveTo(L*.3,5,L*.7,2,L*.95,-L*.55);ctx.lineTo(L*.78,-L*.38);ctx.lineTo(L*.86,-L*.2);ctx.lineTo(L*.66,-L*.18);ctx.lineTo(L*.7,-L*.02);ctx.bezierCurveTo(L*.5,-L*.34,L*.24,-L*.42,0,-5);ctx.closePath();
-  ctx.fillStyle=WF;ctx.fill();ctx.strokeStyle='#2c2f3a';ctx.lineWidth=1.6;ctx.lineJoin='round';ctx.stroke();
+function wolfTail(len,rot,flip,block){ctx.save();ctx.rotate(rot||0);ctx.scale(flip||1,1);const L=len||30;
+  const path=block?new Path2D():null,pen=path||ctx;if(!path)ctx.beginPath();pen.moveTo(0,3);pen.bezierCurveTo(L*.3,5,L*.7,2,L*.95,-L*.55);pen.lineTo(L*.78,-L*.38);pen.lineTo(L*.86,-L*.2);pen.lineTo(L*.66,-L*.18);pen.lineTo(L*.7,-L*.02);pen.bezierCurveTo(L*.5,-L*.34,L*.24,-L*.42,0,-5);pen.closePath();
+  ctx.fillStyle=WF;if(path)ctx.fill(path);else ctx.fill();ctx.strokeStyle='#2c2f3a';ctx.lineWidth=1.6;ctx.lineJoin='round';if(path){ctx.stroke(path);block(path)}else ctx.stroke();
   ctx.strokeStyle=WFD;ctx.lineWidth=1;ctx.lineCap='round';for(let i=0;i<3;i++){ctx.beginPath();ctx.moveTo(L*(.2+i*.2),-3+i);ctx.quadraticCurveTo(L*(.28+i*.2),-1,L*(.36+i*.2),-3+i*.6);ctx.stroke()}
   ctx.restore()}
 // lazy yellow eyes with a heavy lid and a slit of black, drawn over the face's own eyes (the wolf look)
@@ -2819,7 +2823,7 @@ function wolfEyes(gaze){ctx.save();for(const q of[-1,1]){ctx.save();ctx.translat
     ctx.fillStyle='#17110e';ctx.beginPath();ctx.ellipse(q*(.6+(gaze||0)),.4,1.3,2.8,0,0,6.3);ctx.fill();
     ctx.fillStyle=WF;ctx.beginPath();ctx.moveTo(-6,-6);ctx.lineTo(6,-6);ctx.lineTo(6,-.6+q*.4);ctx.quadraticCurveTo(0,-2.6,-6,.4-q*.4);ctx.closePath();ctx.fill();ctx.restore()}
   ctx.strokeStyle='#17110e';ctx.lineWidth=1.5;ctx.lineCap='round';for(const q of[-1,1]){ctx.beginPath();ctx.moveTo(q*2,-49.2+(q>0?-.4:0));ctx.quadraticCurveTo(q*7,-51.2,q*11.6,-47.4);ctx.stroke()}ctx.restore()}
-function wolfFront(pull){ctx.save();ctx.lineJoin='round';
+function wolfFront(pull,clock=time){ctx.save();ctx.lineJoin='round';
   // ragged brown shorts: a torn waistband and a zig-zag hem, one leg ripped higher than the other
   ctx.beginPath();ctx.moveTo(-23,14);ctx.quadraticCurveTo(0,21,23,14);ctx.lineTo(25,25);for(let i=0;i<7;i++)ctx.lineTo(23-i*3.8,(i&1?33:28)+(i>4?-4:0));ctx.lineTo(-25,26);ctx.closePath();
   ctx.fillStyle='#8a5a2b';ctx.fill();ctx.strokeStyle='#3a220c';ctx.lineWidth=1.5;ctx.stroke();
@@ -2828,10 +2832,10 @@ function wolfFront(pull){ctx.save();ctx.lineJoin='round';
   ctx.restore();
   // fur: a pale chest ruff and belly patch, tufts down the middle, a bushy tail swinging out behind the hip
   ctx.save();ctx.fillStyle=WFL;ctx.strokeStyle='#2c2f3a';ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(-13,-22);for(let i=0;i<7;i++){ctx.lineTo(-13+i*4.3+2.1,(i&1?-10:-18)+i*.6);ctx.lineTo(-13+(i+1)*4.3,-22+(i+1)*.5)}ctx.lineTo(0,-6);ctx.closePath();ctx.globalAlpha=.9;ctx.fill();ctx.globalAlpha=1;ctx.stroke();
-  if(pull)ctx.translate(pull.dx,pull.dy);
+  if(pull)ctx.translate(pull.dx,pull.dy+pull.squash*1.8);
   ctx.beginPath();ctx.ellipse(0,4,10,12,0,0,7);ctx.fillStyle='rgba(185,189,201,.55)';ctx.fill();ctx.restore();
-  ctx.save();ctx.translate(24,18);wolfTail(40,-.35+Math.sin(time*5)*.14);ctx.restore();
-  if(pull){ctx.save();ctx.translate(pull.dx,pull.dy)}
+  ctx.save();ctx.translate(24,18);wolfTail(40,-.35+Math.sin(clock*5)*.14);ctx.restore();
+  if(pull){ctx.save();ctx.translate(pull.dx,pull.dy+pull.squash*1.8)}
   furTufts([[-9,-8,1],[0,-4,1],[9,-8,1],[-14,3,1],[14,3,1],[-4,5,1],[5,6,1],[0,12,1],[-20,-14,1],[20,-14,1],[-8,16,1],[8,16,1]],WFD);if(pull)ctx.restore()}
 function wolfBack(bx,cy0){ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
   // what is left of the shorts: two shreds on the hips and a torn waistband, cheeks completely out
@@ -2928,7 +2932,7 @@ function gluteCreases(){ctx.save();ctx.lineCap='round';ctx.lineJoin='round';
 /* The rear band conforms to the pelvis and the narrow center strap
    follows BOTH animated cheek offsets. No disconnected cloth or rigid
    waistband floating over the hips during the wiggle frames. */
-function thongBack(bx,cy0,cl,cr){
+function thongBack(bx,cy0,cl,cr,body){
   if(WOLF)return wolfBack(bx,cy0);
   ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
   const yL=15+(cl||0)*.33,yR=15+(cr||0)*.33,m=(cl+cr)*.18;
@@ -2945,6 +2949,12 @@ function thongBack(bx,cy0,cl,cr){
   p.quadraticCurveTo(bx,cy0+11.7+m,bx-1.1,cy0+10.2+m);
   p.lineTo(bx-1.35,26.2+m);p.quadraticCurveTo(bx-2.7,22.1+m,bx-3.3,18.8+m);p.closePath();
   ctx.fillStyle=TG;ctx.fill(p);ctx.strokeStyle='#842044';ctx.lineWidth=.8;ctx.stroke(p);
+  if(body){
+    const left=new Path2D(),right=new Path2D();
+    left.moveTo(bx-23,yL);left.quadraticCurveTo(bx-10,18.1+cl*.3,bx-1.8,19.5+m);
+    right.moveTo(bx+23,yR);right.quadraticCurveTo(bx+10,18.1+cr*.3,bx+1.8,19.5+m);
+    body.layers.push([{p,stroke:.8},{p:left,stroke:2.2,strokeOnly:true},{p:right,stroke:2.2,strokeOnly:true}]);
+  }
   ctx.restore()}
 function bandAlong(P0,C,P1,hw,step){if(THONG)hw=Math.max(.9,hw*.3);const N=22,T=[],B=[],M=[];
   for(let i=0;i<=N;i++){const u=i/N,a=(1-u)*(1-u),b=2*u*(1-u),c=u*u,x=a*P0[0]+b*C[0]+c*P1[0],y=a*P0[1]+b*C[1]+c*P1[1],tx=2*(1-u)*(C[0]-P0[0])+2*u*(P1[0]-C[0]),ty=2*(1-u)*(C[1]-P0[1])+2*u*(P1[1]-C[1]),l=Math.hypot(tx,ty)||1,nx=-ty/l,ny=tx/l,h=hw*(1-.2*Math.pow(2*u-1,4))+.25*Math.sin(i*1.7);
@@ -2968,13 +2978,18 @@ const PITH=[ // [x0,y0, dx,dy, bend]: base point, tip offset, sideways bow of th
   [2.2,2.6,.6,-4.0,-.6],[-2.2,3.2,-1.6,-3.2,.4],[-.2,3.4,.2,-3.6,-.3],[1.8,3.4,1.9,-3.0,.5],[-1.0,.6,.6,-4.4,.3],[.8,.4,-.4,-4.8,-.5]];
 const PIT_FRACTION=.42;
 function resultUpperArm(parts,sx,sy,ex,ey,r){
-  const x=sx+(ex-sx)*PIT_FRACTION+r.dx,y=sy+(ey-sy)*PIT_FRACTION+r.dy;
+  const x=sx+(ex-sx)*PIT_FRACTION+r.dx,y=sy+(ey-sy)*PIT_FRACTION+r.dy+r.squash*1.35;
   parts[0]=pTap(sx,sy,6.9,x,y,6.65);parts.push(pTap(x,y,6.65,ex,ey,6.3));
 }
-function pitHair(rx,ry,ex,ey,s,r,body){   // drawn right after the arm and BEFORE the torso, so the torso edge overlaps it and the bundle stays rooted in the crease
-  const t=PIT_FRACTION,x=rx+(ex-rx)*t+(r?r.dx:0),y=ry+(ey-ry)*t+3.1+(r?r.dy:0),ang=Math.atan2(ey-ry,(ex-rx)*s)*.6;
-  if(body)resultBodySurface(body,r.id,x,y,4.5,3.7);
-  ctx.save();ctx.translate(x,y);ctx.scale(s,1);ctx.rotate(ang);ctx.strokeStyle=HAIR;ctx.fillStyle=HAIR;ctx.lineCap='round';ctx.lineJoin='round';
+function pitHair(rx,ry,ex,ey,s,r,body,arm){   // drawn right after the arm and BEFORE the torso, so the torso edge overlaps it and the bundle stays rooted in the crease
+  const t=PIT_FRACTION,x=rx+(ex-rx)*t+(r?r.dx:0),y=ry+(ey-ry)*t+3.1+(r?r.dy+r.squash*1.35:0),ang=Math.atan2(ey-ry,(ex-rx)*s)*.6;
+  const pinch=r?r.squash:0;
+  if(body){
+    const zone=pEll(x,y,5.2+pinch*.24,5.5-pinch*.45,null,s*ang);
+    const cos=Math.cos(ang),sin=Math.sin(ang),root=pEll(x-s*sin*2.4,y+cos*2.4,3.3,1.7,null,s*ang);
+    resultBodySurface(body,r.id,x,y,6,6,zone.p,null,arm.concat(root));
+  }
+  ctx.save();ctx.translate(x,y);ctx.scale(s,1);ctx.rotate(ang);if(pinch)ctx.scale(1+pinch*.07,1-pinch*.16);ctx.strokeStyle=HAIR;ctx.fillStyle=HAIR;ctx.lineCap='round';ctx.lineJoin='round';
   ctx.beginPath();ctx.ellipse(0,2.4,3.3,1.7,0,0,6.3);ctx.fill();                       // dark root shadow so the strokes sit in the skin, not on it
   ctx.lineWidth=.95;
   for(const[x0,y0,dx,dy,b]of PITH){ctx.beginPath();ctx.moveTo(x0,y0);ctx.quadraticCurveTo(x0+dx*.5-b*1.3,y0+dy*.5,x0+dx,y0+dy);ctx.stroke()}
@@ -2982,7 +2997,7 @@ function pitHair(rx,ry,ex,ey,s,r,body){   // drawn right after the arm and BEFOR
   for(const[x0,y0,dx,dy,b]of PITH.slice(0,11).filter((_,i)=>i%3===0)){ctx.beginPath();ctx.moveTo(x0+.3,y0);ctx.quadraticCurveTo(x0+dx*.5+b,y0+dy*.5,x0+dx*.9,y0+dy*.9);ctx.stroke()}
   ctx.restore()}
 // dimples of Venus: two deep little pits above the butt, shaded on top, lit on the lower lip, and rowdy: they jiggle
-function dimples(cx,cy,w){for(const q of[-1,1]){const x=cx+q*w,y=cy+Math.sin(time*13+q*2.1)*.8;
+function dimples(cx,cy,w,clock=time){for(const q of[-1,1]){const x=cx+q*w,y=cy+Math.sin(clock*13+q*2.1)*.8;
   ctx.fillStyle='rgba(150,70,40,.5)';ctx.beginPath();ctx.ellipse(x,y,2.7,3.1,0,0,6.3);ctx.fill();
   ctx.fillStyle='rgba(110,45,25,.35)';ctx.beginPath();ctx.ellipse(x,y-.7,1.8,1.9,0,0,6.3);ctx.fill();
   ctx.strokeStyle='rgba(255,235,215,.75)';ctx.lineWidth=1;ctx.lineCap='round';ctx.beginPath();ctx.arc(x,y,3.2,.5,Math.PI-.5);ctx.stroke()}}
@@ -3021,10 +3036,10 @@ function workHatSide(){ctx.save();ctx.lineJoin='round';ctx.strokeStyle=OUT;ctx.l
  ctx.fillStyle='#ffe57a';ctx.beginPath();ctx.moveTo(27,-42.5);ctx.lineTo(25,-27);ctx.lineTo(33,-27);ctx.lineTo(33,-42.5);ctx.closePath();ctx.fill();ctx.restore()}
 function workVestF(o,pull){const f=INF,{rx,ry,cy}=frontBody(f),yh=cy+ry*.62;ctx.save();ctx.lineJoin='round';
  if(o&&o.bo)ctx.translate(o.bo[0],o.bo[1]);if(o&&o.belly){ctx.translate(0,-2+(o.bdy||0));ctx.scale(o.belly[0],o.belly[1]);ctx.translate(0,2)}
- const moving=pull&&(pull.dx||pull.dy);
+ const dy=pull?pull.dy+pull.squash*1.8:0,moving=pull&&(pull.dx||dy);
  const warp=(x,y)=>{
    const w=clamp((y+20)/23,0,1);
-   return [x+pull.dx*w,y+pull.dy*w];
+   return [x+pull.dx*w,y+dy*w];
  };
  for(const s of[-1,1]){
   const path=()=>{ctx.beginPath();ctx.moveTo(s*6.5,-30.5);ctx.quadraticCurveTo(s*14,-33,s*20,-29);ctx.lineTo(s*22.5,-20);
@@ -3043,7 +3058,7 @@ function workVestF(o,pull){const f=INF,{rx,ry,cy}=frontBody(f),yh=cy+ry*.62;ctx.
   }
   ctx.closePath()};
   path();ctx.fillStyle='#ff6a00';ctx.fill();ctx.save();ctx.clip();
-  if(moving){ctx.translate(0,-20);ctx.transform(1,0,pull.dx/23,1+pull.dy/23,0,0);ctx.translate(0,20)}
+  if(moving){ctx.translate(0,-20);ctx.transform(1,0,pull.dx/23,1+dy/23,0,0);ctx.translate(0,20)}
   ctx.fillStyle='#e6ff3a';ctx.fillRect(-40,cy-ry*.35,80,3.2);ctx.fillRect(-40,cy+ry*.3,80,3.2);ctx.fillStyle='rgba(120,40,0,.25)';ctx.fillRect(-40,cy+ry*.45,80,30);ctx.restore();
   path();ctx.strokeStyle=OUT;ctx.lineWidth=1.8;ctx.stroke()}
  ctx.restore()}
@@ -3140,8 +3155,8 @@ function drawFront(pose,fk,t,o){
   if(body){
     body.sway=body.bob=0;
     const belly=body.regions.belly;
-    o={...o,bo:[o.bo[0]+belly.dx,o.bo[1]+belly.dy],
-      belly:[o.belly[0]*(1+Math.abs(belly.dx)*.011),o.belly[1]*(1+belly.dy*.012)]};
+    o={...o,bo:[o.bo[0]+belly.dx,o.bo[1]+belly.dy+belly.squash*1.8],
+      belly:[o.belly[0]*(1+Math.abs(belly.dx)*.011+belly.squash*.045),o.belly[1]*(1+belly.dy*.012-belly.squash*.09)]};
   }
   const sw=Math.sin(t*4);
   if(pose!=='star'&&!(o&&o.nocape)){ctx.beginPath();ctx.moveTo(-20,-30);ctx.lineTo(20,-30);ctx.quadraticCurveTo(40,8,32+sw*3,48);ctx.quadraticCurveTo(0,54+sw*2,-32-sw*3,48);ctx.quadraticCurveTo(-40,8,-20,-30);
@@ -3160,9 +3175,9 @@ function drawFront(pose,fk,t,o){
     const parts=[pTap(s*21.5,-20.5,6.9,A[0],A[1],6.3),pTap(A[0],A[1],6,A[2],A[3],4.9),pEll(A[0],A[1],6.2,6.1),pEll(A[2],A[3],6.8,6.8)];
     if(pose==='flex')parts.push(pEll(s*31,-27,6.4,5.4));                                                                   // the bicep
     const pit=body&&body.regions[s<0?'underarmL':'underarmR'];
-    if(pit&&(pit.dx||pit.dy))resultUpperArm(parts,s*21.5,-20.5,A[0],A[1],pit);
-    blob(parts);if(body)body.layers.push(parts);
-    pitHair(s*21.5,-20.5,A[0],A[1],s,pit,body)}
+    if(pit&&(pit.dx||pit.dy||pit.squash))resultUpperArm(parts,s*21.5,-20.5,A[0],A[1],pit);
+    blob(parts);if(body)resultOccluder(body,parts,3.4);
+    pitHair(s*21.5,-20.5,A[0],A[1],s,pit,body,parts)}
   if(o&&o.ro){ctx.save();ctx.translate(o.ro[0],o.ro[1])}
   const SQ=Math.min(INF,1.8);if(SQ>.04){ctx.save();ctx.translate(0,11);ctx.scale(1+SQ*.3,1+SQ*.12);ctx.translate(0,-11)}
   {const bp=new Path2D();bp.moveTo(-20,11);bp.bezierCurveTo(-21.6,14.6,-24.6,19,-25,25.4);bp.bezierCurveTo(-25.2,28.6,-23,31,-20.2,32.4);bp.bezierCurveTo(-15.4,29.2,-7,29.6,-3,36);bp.lineTo(3,36);bp.bezierCurveTo(7,29.6,15.4,29.2,20.2,32.4);bp.bezierCurveTo(23,31,25.2,28.6,25,25.4);bp.bezierCurveTo(24.6,19,21.6,14.6,20,11);bp.closePath();   // the hips: flare out from the waist to the widest point, then taper smoothly into the thighs (no wings, no ledge)   // the hips: flare out from the waist to the widest point, then taper smoothly into the thighs (no wings, no ledge)   // the hips: flare out from the waist to the widest point, then taper smoothly into the thighs (no wings, no ledge)
@@ -3191,8 +3206,8 @@ function drawFront(pose,fk,t,o){
    }
    blob(torso);
    if(body){
-     body.layers.push(torso);
-     resultBodySurface(body,'belly',bM.e,bM.f+cy*bM.d,rx*bM.a*.79,ry*bM.d*.81,torso[2].p);
+     resultOccluder(body,torso,3.4);
+     resultBodySurface(body,'belly',bM.e,bM.f+cy*bM.d,rx*bM.a,ry*bM.d,torso[2].p);
    }
    ctx.save();ctx.translate(0,-3);curls(Array.from({length:14},(_,k)=>[-5+(k*7)%11,-21+((k*5)%9),k%2?1:-1]));ctx.restore();
    ctx.strokeStyle='rgba(176,92,52,.7)';ctx.lineWidth=1.3;ctx.lineCap='round';ctx.beginPath();ctx.arc(-9,-18,7,.2,2.6);ctx.stroke();ctx.beginPath();ctx.arc(9,-18,7,.5,2.9);ctx.stroke();       // under each pec
@@ -3630,7 +3645,11 @@ function towelJobs(cl,fz,body){
     let dz=(x[a+2]+x[b+2]+x[c+2]+x[d+2])/4;if(i===0)dz=Math.min(dz,fz-.3);
     const edges=[];if(j===0)edges.push([0,1]);if(i===CL_NX-2)edges.push([1,2]);if(j===CL_NY-2)edges.push([2,3]);if(i===0)edges.push([3,0]);
     jobs.push({d:dz,i,fn:()=>{
-      if(body)body.layers.push([pPoly(P)]);
+      if(body){
+        const fill=pPoly(P);fill.stroke=1;const outline=new Path2D();
+        for(const [a,b] of edges){outline.moveTo(...P[a]);outline.lineTo(...P[b])}
+        body.layers.push([fill,{p:outline,stroke:1.8,bb:fill.bb}]);
+      }
       ctx.beginPath();ctx.moveTo(P[0][0],P[0][1]);for(let n=1;n<4;n++)ctx.lineTo(P[n][0],P[n][1]);ctx.closePath();
       ctx.fillStyle=col;ctx.fill();ctx.lineJoin='round';ctx.lineWidth=1;ctx.strokeStyle=col;ctx.stroke();      // the hair-thin stroke paints over the seams
       if(i===1||i===4){const l=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t],s0=l(P[0],P[1],.3),s1=l(P[0],P[1],.64),s2=l(P[3],P[2],.64),s3=l(P[3],P[2],.3);
@@ -3846,29 +3865,48 @@ function capeAng(th){if(time-CAPET>.3)CAPEA=th;else CAPEA+=(th-CAPEA)*.1;CAPET=t
  * creating 27 arrays on EVERY walking/idle/flight character render. Reusing
  * these immutable points preserves identical silhouettes and hair strokes. */
 const SPIN_WISP=(()=>{const w=[];let r=7;const rn=()=>(r=(r*1103515245+12345)&0x7fffffff)/0x7fffffff;for(let k=0;k<26;k++){const edge=rn();w.push([2+rn()*22,17+rn()*21+(edge<.35?0:0),(rn()-.5)*2.6,1.2+rn()*1.8])}return w})();
-// Screen-local warp of a projected rear cheek. Influence falls to exactly
-// zero along the cleft. The outline and its cloth/fur details use one field.
-function resultCheekWeight(w,x){
-  const t=clamp(((x-w.seam)*w.sign-2)/10,0,1);
-  return t*t*(3-2*t);
-}
-function resultCheekShape(r,shape,rx,ry){
-  const w=r.warp;
-  // Stable bounds keep cel highlights on the other cheek still.
-  shape.bb[0]-=6;shape.bb[1]-=6;shape.bb[2]+=6;shape.bb[3]+=6;
-  if(!w.spring.dx&&!w.spring.dy)return shape;
-  const p=new Path2D(),step=Math.PI/8,k=4/3*Math.tan(step/4);
-  const point=(x,y)=>{
-    const f=resultCheekWeight(w,x);
-    return [x+w.spring.dx*f,y+w.spring.dy*f];
+// Construct each side from the projected waist, outer hip and lower hem.
+// The top edge is fixed. Lower control points fan out with the pull, while
+// the inner edge stays on its own side, even when captured fingers cross.
+function drawResultCheek(body,r,seam,top,id,style){
+  const spring=body.regions[id],side=Math.sign(r.px-seam),width=Math.abs(r.px-seam)+r.rx;
+  const height=r.py+r.b+1.6-top,spread=side*spring.dx,press=spring.squash;
+  const point=(q,h)=>{
+    const u=clamp(h,0,1),weight=u*u*(3-2*u);
+    const lateral=spread>=0?spread*(.54+.46*q):spread*(.20+.62*q);
+    const x=Math.max(.10,width*q+(lateral+press*1.1*q)*weight);
+    const y=top+h*height+weight*(spring.dy*(.45+.55*q)-Math.max(0,spread)*.15-press*2.1);
+    return [seam+side*x,y];
   };
-  p.moveTo(...point(r.px+rx,r.py));
-  for(let i=0;i<16;i++){
-    const a=i*step,b=(i+1)*step,ca=Math.cos(a),sa=Math.sin(a),cb=Math.cos(b),sb=Math.sin(b);
-    p.bezierCurveTo(...point(r.px+rx*(ca-k*sa),r.py+ry*(sa+k*ca)),
-      ...point(r.px+rx*(cb+k*sb),r.py+ry*(sb-k*cb)),...point(r.px+rx*cb,r.py+ry*sb));
+  const path=new Path2D();
+  path.moveTo(...point(.015,0));
+  path.bezierCurveTo(...point(.20,-.16),...point(.72,-.18),...point(.89,0));
+  path.bezierCurveTo(...point(1.05,.24),...point(1.08,.61),...point(.90,.83));
+  path.bezierCurveTo(...point(.72,1.07),...point(.39,1.08),...point(.20,.88));
+  path.bezierCurveTo(...point(.06,.75),...point(.035,.54),...point(.018,.39));
+  path.bezierCurveTo(...point(.008,.20),...point(.015,.10),...point(.015,0));path.closePath();
+  const [x,y]=point(.51,.53),[outer]=point(1.1,.74);
+  const rx=Math.abs(outer-seam)*.5+2,ry=height*.7+Math.abs(spring.dy)+3;
+  const part={p:path,bb:[x-rx,y-ry,x+rx,y+ry],fill:THONG?SK:BR};
+  blob([part],{...style,ow:1.25,sh:0});
+  ctx.save();ctx.clip(path);
+  const [hx,hy]=point(.58,.39);
+  if(celCharacter()){
+    ctx.fillStyle=THONG?'rgba(255,223,192,.25)':'rgba(255,207,182,.27)';
+    ctx.beginPath();ctx.ellipse(hx,hy,width*.27,height*.17,-side*.26,0,Math.PI*2);ctx.fill();
+  }else{
+    const light=ctx.createRadialGradient(hx,hy,0,hx,hy,width*.64);
+    light.addColorStop(0,'rgba(255,225,195,.38)');light.addColorStop(.62,'rgba(255,203,170,.09)');
+    light.addColorStop(1,'rgba(93,44,51,.19)');ctx.fillStyle=light;ctx.fill(path);
   }
-  p.closePath();shape.p=p;return shape;
+  ctx.strokeStyle=THONG?'rgba(117,71,60,.44)':'rgba(88,33,49,.42)';
+  ctx.lineWidth=1.05;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(...point(.16,.70));
+  ctx.bezierCurveTo(...point(.24,.87),...point(.42,.96),...point(.61,.91));ctx.stroke();
+  if(WOLF){ctx.translate(hx,hy);furTufts([[-2,1,1],[1.8,-2,1]],WFD)}
+  else if(OUTFIT_RUMPLED&&!THONG){ctx.translate(...point(.77,.24));drawWardrobeFolds(0,0,side,.7)}
+  ctx.restore();
+  body.layers.push([{p:path,stroke:2.5}]);
+  resultBodySurface(body,id,x,y,Math.max(Math.abs(x-seam),Math.abs(x-outer))+3,ry,path,seam);
 }
 function drawSpin(th,o){
   o=o||{};const body=o.resultBody;
@@ -3885,7 +3923,7 @@ function drawSpin(th,o){
     const F=side>0?SW.F.R:SW.F.L,a=F.ang*Math.PI/180,k=side>0?walk.R:walk.L;
     bob=celWalkHipBob(bob,side*10*C2+oL+shx,-side*10*S2,side*14*Math.cos(a),-side*14*Math.sin(a),k.travel,F.lift+k.lift,k.travel*C);
   }
-  if(body){body.sway=shx;body.bob=bob;body.showingRear=C<0}
+  if(body){body.sway=shx;body.bob=bob}
   const OP=o.oops?Object.assign({},OOPS_DEF,o.oops):null;                                                            // the "oops" gag: boxers down, bare butt, covering up
   // the bare butt, seen from behind: curvy, full and heavy (a little muscle under the curves), a paler 'tan line' skin, a deep soft cleft, a fold under each cheek, sparse hair, a heavy wobble
   // little curly wisps, deterministic: [x, y, dx, dy] on a cheek (x counted from the cleft)
@@ -3951,7 +3989,6 @@ function drawSpin(th,o){
   const dec=(hosts,gx,gy,fn,q)=>{q=q||{};let best=null;
     for(const h of hosts){const s=onS(h,gx,gy,q.back);if(s&&(!best||(q.back?s.gz<best.gz:s.gz>best.gz)))best=s}
     if(!best||best.f<(q.min==null?.1:q.min))return;
-    if(best.h.warp){const w=best.h.warp,f=resultCheekWeight(w,best.px);best.px+=w.spring.dx*f;best.py+=w.spring.dy*f}
     ctx.save();ctx.translate(best.px,best.py);ctx.scale(Math.max(.08,best.sx),best.sy);fn(best);ctx.restore()};
   ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
 
@@ -3985,15 +4022,15 @@ function drawSpin(th,o){
   // each arm is ONE mass: a tapered upper arm, a tapered forearm, a soft elbow and the hand, so there are no ball-and-stick joints
   const armParts=(S,E,F,r)=>{
     const parts=[pTap(S[0],S[1],6.9,E[0],E[1],6.3),pTap(E[0],E[1],6.0,F[0],F[1],4.9),pEll(E[0],E[1],6.2,6.1),pEll(F[0],F[1],hRx,hRy)];
-    if(r&&(r.dx||r.dy))resultUpperArm(parts,S[0],S[1],E[0],E[1],r);
+    if(r&&(r.dx||r.dy||r.squash))resultUpperArm(parts,S[0],S[1],E[0],E[1],r);
     return parts;
   };
   const knuckles=(F)=>{ctx.save();ctx.strokeStyle='rgba(140,72,44,.55)';ctx.lineWidth=1;ctx.lineCap='round';for(let n=-1;n<=1;n++){ctx.beginPath();ctx.arc(F[0]+n*2.7,F[1]+.4,1.5,.3,2.8);ctx.stroke()}ctx.restore()};
   const AD=(E,F,i)=>(E[2]+F[2])/2+(o.ad?o.ad[i]:0);
   const paintArm=(S,E,F,i)=>{
     const r=body&&body.regions[i?'underarmR':'underarmL'],parts=armParts(S,E,F,r);
-    blob(parts);if(body)body.layers.push(parts);
-    if(CA&&AD(E,F,i)<6)pitHair(S[0],S[1],E[0],E[1],i?1:-1,r,body&&C>.58?body:null);
+    blob(parts);if(body)resultOccluder(body,parts,3.4);
+    if(CA&&AD(E,F,i)<6)pitHair(S[0],S[1],E[0],E[1],i?1:-1,r,body&&C>.58?body:null,parts);
     if(!i&&!covering)knuckles(F);
   };
   add(CA?AD(lE,lF,0):covering?Math.max(lE[2],lF[2])-.5:lF[2]+6,()=>paintArm(lS,lE,lF,0));
@@ -4006,19 +4043,10 @@ function drawSpin(th,o){
   const lo={low:1,ox:oL+ro[0],oy:ro[1]};
   const hipsR=G3(0,21,-2,23.5,12.5,16,lo),chk=[-1,1].map(q=>G3(q*11,23.5,-7,13,12.5,11,Object.assign({},lo,{oy:ro[1]+((q*C2<0)?cl:cr)})));
   const RED=THONG?{ow:1.65,shc:'rgba(150,82,50,.20)',hlc:'rgba(255,235,214,.18)'}:{ow:1.8,shc:'rgba(100,8,30,.38)',hlc:'rgba(255,190,200,.32)'};
-  if(body&&C2<-.94){
-    const seam=hipsR.px;
-    chk.forEach((r,i)=>{r.warp={seam,sign:Math.sign(r.px-seam),spring:body.regions[i?'cheekR':'cheekL']}});
-  }
-  const pe=r=>{
-    const rx=THONG?r.rx*.97:r.rx,ry=THONG?r.b*.94:r.b,p=pEll(r.px,r.py,rx,ry,THONG?SK:BR);
-    return r.warp?resultCheekShape(r,p,rx,ry):p;
-  };
+  const rear=body&&C2<-.94,seam=hipsR.px;
+  const pe=r=>pEll(r.px,r.py,THONG?r.rx*.97:r.rx,THONG?r.b*.94:r.b,THONG?SK:BR);
   const logo=()=>THONG?0:dec([hipsR],0,25,()=>{ctx.strokeStyle='#ffd23f';ctx.lineWidth=2;ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-5,4);ctx.lineTo(-5,-4);ctx.lineTo(0,1);ctx.lineTo(5,-4);ctx.lineTo(5,4);ctx.stroke()});
   const deco=(r,q)=>{
-    if(body&&WOLF&&r.warp){
-      dec([r],q*12,26,()=>furTufts([[-2,1,1],[1.8,-2,1]],WFD),{back:1});
-    }
     if(THONG){
       dec([r],q*6,27,()=>{
         ctx.strokeStyle='rgba(137,75,50,.55)';ctx.lineWidth=1.1;ctx.lineCap='round';
@@ -4030,28 +4058,35 @@ function drawSpin(th,o){
     dec([r],q*7,19,()=>{ctx.fillStyle='rgba(255,255,255,.22)';ctx.beginPath();ctx.ellipse(0,0,2.6,5.4,q*.4,0,6.3);ctx.fill()});
     if(OUTFIT_RUMPLED&&!THONG)for(const back of [0,1])dec([r],q*17,19,()=>drawWardrobeFolds(0,0,-q,.7),{back});
   };
-  if(Math.abs(S2)<.45)add(hipsR.d,()=>{const pants=[pe(hipsR),pe(chk[0]),pe(chk[1])];blob(pants,RED);logo();deco(chk[0],-1);deco(chk[1],1);
-    if(body){body.layers.push(pants);for(const [i,r] of chk.entries())if(r.warp){
-      const w=r.warp,f=resultCheekWeight(w,r.px),x=r.px+w.spring.dx*f;
-      // Reject the nearly stationary skin beside the cleft as well as the
-      // seam itself. Project this boundary through the same displacement.
-      const edge=w.seam+w.sign*5,warpedEdge=edge+w.spring.dx*resultCheekWeight(w,edge);
-      resultBodySurface(body,w.spring.id,x,r.py+2+w.spring.dy*f,Math.min(r.rx*.68,Math.abs(x-warpedEdge)),r.b*.64,pants[i+1].p);
-    }}});        // front or back: one soft mass of cloth
-  else{add(hipsR.d,()=>{blob([pe(hipsR)],RED);logo()});chk.forEach((r,n)=>add(r.d,()=>{blob([pe(r)],RED);deco(r,n?1:-1)}))}     // from the side the near cheek keeps its outline over the far one
+  if(rear)add(hipsR.d,()=>{
+    // Retain opaque garment material behind the moving hems and center seam.
+    const base=pEll(seam,hipsR.py-1,hipsR.rx,hipsR.b-1,THONG?SKD:BRD);
+    blob([base],RED);resultOccluder(body,[base],RED.ow*2);
+    const top=hipsR.py-5;
+    for(const [i,r] of chk.entries())drawResultCheek(body,r,seam,top,i?'cheekR':'cheekL',RED);
+    ctx.strokeStyle=THONG?'rgba(118,75,61,.48)':'rgba(95,38,50,.52)';
+    ctx.lineWidth=1.05;ctx.beginPath();ctx.moveTo(seam,top+3);
+    ctx.quadraticCurveTo(seam-.35,top+7,seam,top+11);ctx.stroke();
+    if(THONG&&!WOLF)thongBack(seam,hipsR.py+1,cl,cr,body);
+  });
+  else if(Math.abs(S2)<.45)add(hipsR.d,()=>{const pants=[pe(hipsR),pe(chk[0]),pe(chk[1])];blob(pants,RED);logo();deco(chk[0],-1);deco(chk[1],1);if(body)resultOccluder(body,pants,RED.ow*2)});
+  else{add(hipsR.d,()=>{const hips=[pe(hipsR)];blob(hips,RED);logo();if(body)resultOccluder(body,hips,RED.ow*2)});chk.forEach((r,n)=>add(r.d,()=>{const cheek=[pe(r)];blob(cheek,RED);deco(r,n?1:-1);if(body)resultOccluder(body,cheek,RED.ow*2)}))}
   if(body&&WOLF&&C2<-.7)add(14,()=>{
-    ctx.save();ctx.translate(oL,16);wolfTail(24,-.89);ctx.restore();
+    ctx.save();ctx.translate(oL,16);wolfTail(24,-.89,1,path=>{
+      const c=Math.cos(-.89),s=Math.sin(-.89),p=new Path2D();
+      p.addPath(path,{a:c,b:s,c:-s,d:c,e:oL,f:16});body.layers.push([{p,stroke:1.6}]);
+    });ctx.restore();
   });
   const bandR=G3(0,15.5,-1,23.8,3.6,17.5,Object.assign({},lo,{bias:3+14*Math.max(0,-C2)}));
   add(bandR.d,()=>{                                                                                                         // the waistband: the visible half of a ring, a rippled ribbon that is lower where it comes toward us
     const pts=[];for(let i=0;i<48;i++){const f=i/48*6.2832,sn=Math.sin(f),cs=Math.cos(f),X=bandR.a*sn*C2+(bandR.z+bandR.c*cs)*S2,Z=-bandR.a*sn*S2+(bandR.z+bandR.c*cs)*C2;if(Z>-1.5)pts.push([X,Z])}
     pts.sort((u,v)=>u[0]-v[0]);if(pts.length>3){const hw=THONG?.9:2.7,T=[],B=[];
       pts.forEach(([X,Z],k)=>{const u=k/(pts.length-1),h=hw*(1-.2*Math.pow(2*u-1,4)),y=bandR.py+2.6*Z/bandR.c+.35*Math.sin(X*.85+1)+wardrobeBandOffset(X,bandR.rx);T.push([bandR.ox+X,y-h]);B.push([bandR.ox+X,y+h*.9])});
-      const ribbon=[pPoly(T.concat(B.reverse()),body&&WOLF?'#755136':THONG?TG:'#fff8f2')];blob(ribbon,{ow:1.3,shc:'rgba(120,100,140,.38)',hl:0});if(body)body.layers.push(ribbon);
+      const ribbon=[pPoly(T.concat(B.reverse()),body&&WOLF?'#755136':THONG?TG:'#fff8f2')];blob(ribbon,{ow:1.3,shc:'rgba(120,100,140,.38)',hl:0});if(body){ribbon[0].stroke=2.6;body.layers.push(ribbon)}
       ctx.save();ctx.strokeStyle='rgba(224,36,58,.85)';ctx.lineWidth=1.25;ctx.lineCap='round';
       for(let k=1;!THONG&&k<T.length-1;k+=2){const a=T[k],b=B[B.length-1-k];ctx.beginPath();ctx.moveTo(a[0],a[1]+.5);ctx.quadraticCurveTo((a[0]+b[0])/2+.4,(a[1]+b[1])/2,b[0],b[1]-.4);ctx.stroke()}ctx.restore()}
     });          // the little tag
-  add(-12.9*C2+.02,()=>{if(C2>-.12)return;                                                                          // the crease between the cheeks, only when they face us: a soft line, lighter at the ends
+  add(-12.9*C2+.02,()=>{if(rear||C2>-.12)return;                                                                          // the crease between the cheeks, only when they face us: a soft line, lighter at the ends
     for(const[w,a]of[[2.4,'rgba(100,8,30,.28)'],[1.2,'rgba(100,8,30,.8)']]){ctx.strokeStyle=a;ctx.lineWidth=w;ctx.lineCap='round';ctx.beginPath();
       for(let y=17;y<=32;y+=1.5){const dd=(y-23.5)/12.5,z=-7-11*Math.sqrt(Math.max(0,.284-dd*dd)),px=z*S2+oL+ro[0],py=y+ro[1];y===17?ctx.moveTo(px,py):ctx.lineTo(px,py)}ctx.stroke()}});
   }
@@ -4061,16 +4096,16 @@ function drawSpin(th,o){
   const shL=G3(-20.5,-21.5,0,7.4,6.8,7,{ox:oU}),shR=G3(20.5,-21.5,0,7.4,6.8,7,{ox:oU}),trL=G3(-9,-28.5,0,9.5,5.2,8,{ox:oU}),trR=G3(9,-28.5,0,9.5,5.2,8,{ox:oU}),chest=G3(0,-21,0,21,11.5,11,{ox:oU}),belly=G3(0,volume.cy,volume.z,volume.rx*bs[0],volume.ry*bs[1],volume.depth,{ox:oM+bo[0],oy:bo[1],bias:3});
   if(body&&C>.58){
     const r=body.regions.belly;
-    belly.ox+=r.dx;belly.px+=r.dx;belly.oy+=r.dy;belly.py+=r.dy;
-    belly.a*=1+Math.abs(r.dx)*.011;belly.rx=Math.hypot(belly.a*C,belly.c*S);belly.b*=1+r.dy*.012;
+    belly.ox+=r.dx;belly.px+=r.dx;belly.oy+=r.dy+r.squash*1.8;belly.py+=r.dy+r.squash*1.8;
+    belly.a*=1+Math.abs(r.dx)*.011+r.squash*.045;belly.rx=Math.hypot(belly.a*C,belly.c*S);belly.b*=1+r.dy*.012-r.squash*.09;
   }
   const hnd=[-1,1].map(q=>{const hxx=q*18,hz=4,a=10.5,b=6,c=13,hy=10;return{q,px:hxx*C+hz*S+oM+wo[0],py:hy+wo[1],rx:Math.hypot(a*C,c*S),b}});
   add(belly.d,()=>{
     ctx.fillStyle='rgba(110,30,30,.30)';for(const h of hnd){ctx.beginPath();ctx.ellipse(h.px,h.py+5.4,h.rx*.98,h.b*.85,0,0,6.2832);ctx.fill()}                  // the shadow a love handle throws on the shorts
     const torso=[pYoke(C,S,oU)].concat([chest,belly].map(r=>pEll(r.px,r.py,r.rx,r.b))).concat(hnd.map(h=>pEll(h.px,h.py,h.rx,h.b)));
-    blob(torso);if(body){body.layers.push(torso);if(C>.58){
+    blob(torso);if(body){resultOccluder(body,torso,3.4);if(C>.58){
       const skin=onS(belly,belly.x,belly.y,0);
-      if(skin&&skin.f>.48)resultBodySurface(body,'belly',skin.px,skin.py,belly.rx*.79*skin.sx,belly.b*.81,torso[2].p);
+      if(skin&&skin.f>.48)resultBodySurface(body,'belly',belly.px,belly.py,belly.rx,belly.b,torso[2].p);
     }}
     dec([chest],0,-21,()=>{curls(Array.from({length:14},(_,k)=>[-5+(k*7)%11,-3+((k*5)%9),k%2?1:-1]));
       ctx.strokeStyle='rgba(176,92,52,.7)';ctx.lineWidth=1.3;ctx.lineCap='round';ctx.beginPath();ctx.arc(-9,3,7,.2,2.6);ctx.stroke();ctx.beginPath();ctx.arc(9,3,7,.5,2.9);ctx.stroke()});   // under each pec
@@ -4081,12 +4116,12 @@ function drawSpin(th,o){
     dec([belly],0,-6,()=>curls(Array.from({length:6},(_,k)=>[k%2?.9:-.9,-7+k*2.6,k%2?1:-1])));
     dec([belly],-7,-10,()=>{ctx.fillStyle='rgba(255,255,255,.3)';ctx.beginPath();ctx.ellipse(0,0,8,5,-.4,0,6.3);ctx.fill()});
     dec([belly],0,5.5,()=>{ctx.strokeStyle='rgba(176,92,52,.85)';ctx.lineWidth=1.4;ctx.lineCap='round';ctx.beginPath();ctx.arc(0,-1.5,2.4,.1,3.1);ctx.stroke()});               // navel
-    dec([belly],0,0,()=>{ctx.fillStyle='rgba(176,92,52,.24)';ctx.beginPath();ctx.ellipse(0,0,1.6,10,0,0,6.3);ctx.fill();dimples(0,4,6.2)},{back:1});      // spine and the two dimples above the butt
+    dec([belly],0,0,()=>{ctx.fillStyle='rgba(176,92,52,.24)';ctx.beginPath();ctx.ellipse(0,0,1.6,10,0,0,6.3);ctx.fill();dimples(0,4,6.2,body?tt:time)},{back:1});      // spine and the two dimples above the butt
     for(const h of hnd){ctx.strokeStyle='rgba(170,90,50,.5)';ctx.lineWidth=1.2;ctx.lineCap='round';ctx.beginPath();ctx.ellipse(h.px,h.py,h.rx*.8,h.b*.7,0,.35,Math.PI-.35);ctx.stroke()} // the fold under each roll
     if(body&&(WORK||WOLF)){
       ctx.save();ctx.translate(oM,0);ctx.scale(Math.max(.2,Math.abs(C)),1);
       const r=body.regions.belly;
-      if(C>.7&&WOLF)wolfFront(r);
+      if(C>.7&&WOLF)wolfFront(r,tt);
       if(WORK){
         if(C>=0)workVestF(null,r);
         else workVestB(0);
@@ -4201,7 +4236,7 @@ function drawSpin(th,o){
     add(rF[2]-.12,()=>{ctx.save();ctx.translate(rF[0],rF[1]);ctx.rotate(b.angle*(C<0?-1:1));ctx.scale(1.35,1.35);ctx.translate(0,17);bottleDraw(0,0,b.level,BOTCOL[b.color]);ctx.restore()});
     add(rF[2]+.12,()=>{blob([pEll(rF[0],rF[1],5.5,5.6)],{ow:1.1});knuckles(rF)});
   }
-  if(!CA)add(rF[2]+.2,()=>{if(covering)palm(rF);else{blob([pEll(rF[0],rF[1],6.8,6.8)],{ow:0});knuckles(rF)}});                // the raised hand over the towel's held edge
+  if(!CA)add(rF[2]+.2,()=>{if(body)body.layers.push([pEll(rF[0],rF[1],hRx,hRy)]);if(covering)palm(rF);else{blob([pEll(rF[0],rF[1],6.8,6.8)],{ow:0});knuckles(rF)}});                // the raised hand over the towel's held edge
 
   if(o.prop){const H=o.prop.h==='L'?lF:rF;add(H[2]+.8,()=>{if(o.prop.k==='lint')lint(H[0]+(o.prop.dx||0),H[1]+(o.prop.dy||-7))})}
   if(o.sweatB)add(60,()=>{ctx.save();ctx.translate(oU,0);sweatBeads();ctx.restore()});
@@ -4217,9 +4252,12 @@ function drawSpin(th,o){
       }
     }
     add(Cq>=0?-80:60,()=>{const mid=(a,b,k)=>[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k];
-      ctx.beginPath();ctx.moveTo(Lp[0][0],Lp[0][1]);for(let j=1;j<=N;j++)ctx.lineTo(Lp[j][0],Lp[j][1]);ctx.quadraticCurveTo((Lp[N][0]+Rp[N][0])/2,Lp[N][1]+7,Rp[N][0],Rp[N][1]);for(let j=N-1;j>=0;j--)ctx.lineTo(Rp[j][0],Rp[j][1]);ctx.closePath();
-      if(body&&Cq<0)body.layers.push([pPoly(Lp.concat(Rp.slice().reverse()))]);
-      ctx.fillStyle=Cq>=0||body?TOW:'#e8669f';ctx.fill();ctx.strokeStyle=OUT;ctx.lineWidth=2;ctx.lineJoin='round';ctx.stroke();
+      const mask=body&&Cq<0?new Path2D():null,pen=mask||ctx;
+      if(!mask)ctx.beginPath();pen.moveTo(...Lp[0]);for(let j=1;j<=N;j++)pen.lineTo(...Lp[j]);
+      pen.quadraticCurveTo((Lp[N][0]+Rp[N][0])/2,Lp[N][1]+7,...Rp[N]);for(let j=N-1;j>=0;j--)pen.lineTo(...Rp[j]);pen.closePath();
+      if(mask)body.layers.push([{p:mask,stroke:2}]);
+      ctx.fillStyle=Cq>=0||body?TOW:'#e8669f';if(mask)ctx.fill(mask);else ctx.fill();
+      ctx.strokeStyle=OUT;ctx.lineWidth=2;ctx.lineJoin='round';if(mask)ctx.stroke(mask);else ctx.stroke();
       ctx.strokeStyle=TOWS;ctx.lineWidth=3;ctx.lineCap='round';
       for(let k=0;k<3;k++){const u=(57+k*6)/76,j=Math.min(N-1,Math.floor(u*N)),f=u*N-j,a=mid(Lp[j],Lp[j+1],f),b=mid(Rp[j],Rp[j+1],f);const ins=.06;ctx.beginPath();ctx.moveTo(a[0]+(b[0]-a[0])*ins,a[1]);ctx.quadraticCurveTo((a[0]+b[0])/2,a[1]+5,b[0]-(b[0]-a[0])*ins,b[1]);ctx.stroke()}})}
   list.sort(cmp);for(const p of list){if(p.leg)p.f();else{ctx.save();ctx.translate(shx,bob);p.f();ctx.restore()}}
@@ -4976,7 +5014,7 @@ function layoutTick(){
   if((state==='win'||state==='lose')&&(w!==W||h!==H||vw!==WEB_UI.viewportW||vh!==WEB_UI.viewportH||changed))resultBodyReset();
   if(w!==W||h!==H){if(typeof resetPlayInput==='function')resetPlayInput();W=w;H=h;CAM.snap=true;_vig=null;}
   const rs=(state==='play'||state==='win'||state==='lose')&&typeof webRenderScale==='function'&&typeof OPT==='function'?webRenderScale(OPT()):1;
-  const bw=Math.max(1,Math.round(w*rs)),bh=Math.max(1,Math.round(h*rs));if(cv.width!==bw||cv.height!==bh){cv.width=bw;cv.height=bh;_vig=null;}
+  const bw=Math.max(1,Math.round(w*rs)),bh=Math.max(1,Math.round(h*rs));if(cv.width!==bw||cv.height!==bh){if(state==='win'||state==='lose')resultBodyReset();cv.width=bw;cv.height=bh;_vig=null;}
   if(vw!==WEB_UI.viewportW||vh!==WEB_UI.viewportH||changed){
     if(CAM.inspect)resetPlayInput();
     WEB_UI.viewportW=vw;WEB_UI.viewportH=vh;
@@ -5712,8 +5750,8 @@ function drawResultActor(win,elapsed,variant,body){
     if(!body){const q=resultMotionSample(win,elapsed,variant);drawSpin(q.th,q);return}
     const shuffle=win&&variant===3;
     const clip=RESULT_CLIPS[win?variant%3:3],end=shuffle?4:clip[clip.length-1][0];
-    const entry=!body.turned&&elapsed<end;
-    if(shuffle&&entry&&elapsed>=3.7){body.showingRear=false;drawManFrame(elapsed<3.85?'DANCE_A':'DANCE_B',body);return}
+    const entry=elapsed<end;
+    if(shuffle&&entry&&elapsed>=3.7){drawManFrame(elapsed<3.85?'DANCE_A':'DANCE_B',body);return}
     const pose=resultMotionSample(win,entry&&!shuffle?elapsed:win?0:end,variant);
     // Keep mutable presentation state off the shared credits/baking pose.
     const q={...pose,resultBody:body};
@@ -5724,10 +5762,9 @@ function drawResultActor(win,elapsed,variant,body){
       q.resultStepTurn=true;q.t=elapsed;q.arms=null;
       JIG={bo:[-Math.sin(phase-1.2)*1.8,Math.cos(phase*.5)],ro:[wave*3,-Math.abs(Math.cos(phase))*1.5],bs:[1,1]};
     }else if(!entry){
-      const k=body.turned?1:clamp((elapsed-end)/.35,0,1);
+      const k=clamp((elapsed-end)/.35,0,1);
       for(const side of ['L','R'])for(let i=0;i<6;i++)
         pose.arms[side][i]+=(RESULT_FLEX[side][i]-pose.arms[side][i])*k;
-      if(body.rear){q.th=Math.PI;q.psi=108;q.resultStepTurn=true}
       q.t=0;
     }
     drawSpin(q.th,q);
@@ -5741,8 +5778,8 @@ function drawEnd(){
   const cssScale=Math.min(WEB_UI.viewportW/W,WEB_UI.viewportH/H)||1;
   const bh=clamp(Math.ceil(44/cssScale),46,80),by=H-(portrait?14:22)-bh;
   const saveY=by-bh-9,scoreY=portrait?saveY-47:heading+154;
-  const turnY=portrait?scoreY-bh-56:H-bh-37;
-  const actorTop=portrait?heading+110:36,actorBottom=turnY-9;
+  const hintY=portrait?scoreY-42:H-22;
+  const actorTop=portrait?heading+110:36,actorBottom=hintY-24;
   const body=RESULT_BODY;
   body.x=actorX;body.y=(actorTop+actorBottom)*.5;body.scale=Math.min(3.65,(actorBottom-actorTop)/145,(actorX-10)/(win&&resultVariant===3?85:68));
   body.layers.length=0;for(const r of resultRegions)r.visible=false;
@@ -5754,8 +5791,10 @@ function drawEnd(){
   const width=portrait?W-28:W*.56;
   uiText(title,tx-width/2,heading,width,44,{size:portrait?35:38,min:17,color:win?'#7dff5a':'#ff8787',stroke:'#151322'});
   if(win){const st=men>=2?3:men>=1?2:1;for(let i=0;i<3;i++)star(tx+(i-1)*61,heading+77,23,i<st)}
-  btn(actorX-66,turnY,132,bh,'TURN',resultBodyTurn,{size:18});
-  txt(body.showingRear?'Drag either cheek':'Drag the belly or underarms',actorX,turnY+bh+19,15,'#e5d5d5','center');
+  const rear=resultHintVisible(body,body.regions.cheekL)||resultHintVisible(body,body.regions.cheekR);
+  if(rear||resultHintVisible(body,body.regions.belly)||resultHintVisible(body,body.regions.underarmL)||resultHintVisible(body,body.regions.underarmR)){
+    txt(rear?'Drag either cheek':'Drag the belly or underarms',actorX,hintY,15,'#e5d5d5','center');
+  }
   txt('SCORE  '+Math.round(score),tx,scoreY,28,'#fff','center');
   if(win&&level===1098&&typeof chapter4Open==='function'&&chapter4Open())txt('CHAPTER 4 - SECRET CITY OPEN!',tx,scoreY+27,16,'#7dff5a','center');
   else if(missedPeak)txt('REACH FLAG ON FOOT',tx,scoreY+27,16,'#ffe090','center');
@@ -5801,15 +5840,15 @@ function backFromPlay(){if(state==='win'||state==='lose')resultBodyReset(true);r
 // anatomical region after capture, even when two fingers cross.
 const RESULT_BODY={
   regions:Object.fromEntries(['belly','underarmL','underarmR','cheekL','cheekR'].map(id=>[id,
-    {id,owner:null,dx:0,dy:0,vx:0,vy:0,tx:0,ty:0,visible:false,cx:0,cy:0,rx:0,ry:0}])),
-  layers:[],rear:false,turned:false,active:false,elapsed:0,frozen:null,delay:0,observer:null,
+    {id,owner:null,dx:0,dy:0,vx:0,vy:0,tx:0,ty:0,squash:0,vs:0,visible:false,cx:0,cy:0,rx:0,ry:0}])),
+  layers:[],active:false,elapsed:0,frozen:null,delay:0,observer:null,
   x:0,y:0,scale:1,sway:0,bob:0,towel:{c:null,seen:-9,T:0,acc:0}
 };
 const resultRegions=Object.values(RESULT_BODY.regions);
 function resultBodyUp(pointerId){
   const r=resultRegions.find(r=>r.owner===pointerId);
   if(!r)return false;
-  r.owner=null;r.tx=r.ty=0;
+  r.owner=null;r.tx=r.ty=0;r.vs=clamp(r.vs-9*clamp(r.squash,0,1),-27,27);
   try{if(cv.hasPointerCapture(pointerId))cv.releasePointerCapture(pointerId)}catch(_){}
   return true;
 }
@@ -5822,69 +5861,103 @@ function resultBodyReset(newScene=false){
   const b=RESULT_BODY;
   for(const r of resultRegions){
     if(r.owner!==null)resultBodyUp(r.owner);
-    r.dx=r.dy=r.vx=r.vy=r.tx=r.ty=0;r.visible=false;
+    r.dx=r.dy=r.vx=r.vy=r.tx=r.ty=r.squash=r.vs=0;r.visible=false;
   }
   b.layers.length=0;resultBodyRest(b);
-  if(newScene){b.towel.c=null;b.rear=false;b.turned=false;b.delay=b.elapsed=0}
+  if(newScene){b.towel.c=null;b.delay=b.elapsed=0}
 }
-function resultBodyTurn(){
-  if(state!=='win'&&state!=='lose')return;
-  const rear=!RESULT_BODY.showingRear;resultBodyReset();RESULT_BODY.rear=rear;RESULT_BODY.turned=true;
-}
-function resultBodySurface(b,id,x,y,rx,ry,shape){
+function resultBodySurface(b,id,x,y,rx,ry,shape,seam=null,skin=null){
   const r=b.regions[id],s=b.scale;
   r.cx=b.x+(x+b.sway)*s;r.cy=b.y+(y+b.bob)*s;r.rx=rx*s;r.ry=ry*s;
-  r.visible=true;r.shape=shape;b.layers.push(r);
+  r.visible=true;r.shape=shape;r.seam=seam;r.skin=skin;b.layers.push(r);
 }
-function resultBodyDown(event,x,y){
-  const b=RESULT_BODY;
-  if((state!=='win'&&state!=='lose')||event.button>0||resultRegions.some(r=>r.owner===event.pointerId))return false;
+function resultOccluder(body,parts,stroke){
+  for(const part of parts)part.stroke=stroke;
+  body.layers.push(parts);
+}
+function resultBlocks(part,x,y){
+  const bounds=part.bb,pad=(part.stroke||0)*.5;
+  if(bounds&&(x<bounds[0]-pad||x>bounds[2]+pad||y<bounds[1]-pad||y>bounds[3]+pad))return false;
+  if(!part.strokeOnly&&ctx.isPointInPath(part.p,x,y))return true;
+  if(!part.stroke)return false;
+  ctx.lineWidth=part.stroke;ctx.lineJoin='round';ctx.lineCap='round';
+  return ctx.isPointInStroke(part.p,x,y);
+}
+// Return the frontmost painted contact. Both hints and initial acquisition use
+// this order. An owned surface still blocks acquisition of anything behind it.
+function resultContactAt(b,x,y){
   const lx=(x-b.x)/b.scale-b.sway,ly=(y-b.y)/b.scale-b.bob;
-  // Masks are the same local Path2Ds the sorted painter just filled. Check
-  // only at contact start. This also rejects an arm covering a turning belly.
   ctx.save();ctx.resetTransform();
   try{
     for(let i=b.layers.length-1;i>=0;i--){
       const r=b.layers[i];
-      if(Array.isArray(r)){if(r.some(p=>ctx.isPointInPath(p.p,lx,ly)))return false;continue}
-      if(((x-r.cx)/r.rx)**2+((y-r.cy)/r.ry)**2>1)continue;
-      if(r.shape&&!ctx.isPointInPath(r.shape,lx,ly))continue;
-      if(r.owner!==null)return false;
-      r.owner=event.pointerId;r.grabX=x;r.grabY=y;r.startX=r.dx;r.startY=r.dy;
-      r.tx=r.dx;r.ty=r.dy;r.vy=-48; // a brief, local compression on a tap
-      b.active=true;b.frozen=b.elapsed;
-      if(!b.observer&&typeof ResizeObserver!=='undefined'){
-        const atGrab=cv.getBoundingClientRect();
-        b.observer=new ResizeObserver(()=>{
-          const now=cv.getBoundingClientRect();
-          if(now.width!==atGrab.width||now.height!==atGrab.height)resultBodyReset();
-        });
-        b.observer.observe(cv);
-      }
-      try{cv.setPointerCapture(event.pointerId)}catch(_){}
-      return true;
+      if(Array.isArray(r)){if(r.some(p=>resultBlocks(p,lx,ly)))return null;continue}
+      if(Math.abs(x-r.cx)>r.rx||Math.abs(y-r.cy)>r.ry)continue;
+      if(r.seam!==null&&Math.abs(lx-r.seam)<3.6)continue;
+      if(!ctx.isPointInPath(r.shape,lx,ly))continue;
+      if(r.skin&&!r.skin.some(p=>resultBlocks(p,lx,ly)))continue;
+      return r;
     }
   }finally{ctx.restore()}
+  return null;
+}
+function resultHintVisible(b,r){
+  if(!r.visible)return false;
+  for(const [u,v] of RESULT_HINT_POINTS){
+    if(resultContactAt(b,r.cx+u*r.rx,r.cy+v*r.ry)===r)return true;
+  }
   return false;
+}
+const RESULT_HINT_POINTS=[[0,0],[-.55,0],[.55,0],[0,.55],[0,-.55]];
+function resultBodyDown(event,x,y){
+  const b=RESULT_BODY;
+  if((state!=='win'&&state!=='lose')||event.button>0||resultRegions.some(r=>r.owner===event.pointerId))return false;
+  const r=resultContactAt(b,x,y);
+  if(!r||r.owner!==null)return false;
+  r.owner=event.pointerId;r.grabX=x;r.grabY=y;r.startX=r.dx;r.startY=r.dy;
+  r.tx=r.dx;r.ty=r.dy;r.vs=clamp(r.vs+18,-27,27);
+  b.active=true;b.frozen=b.elapsed;
+  if(!b.observer&&typeof ResizeObserver!=='undefined'){
+    const atGrab=cv.getBoundingClientRect();
+    b.observer=new ResizeObserver(()=>{
+      const now=cv.getBoundingClientRect();
+      if(now.width!==atGrab.width||now.height!==atGrab.height)resultBodyReset();
+    });
+    b.observer.observe(cv);
+  }
+  try{cv.setPointerCapture(event.pointerId)}catch(_){}
+  return true;
 }
 function resultBodyMove(event,x,y){
   const b=RESULT_BODY,r=resultRegions.find(r=>r.owner===event.pointerId);
   if(!r)return;
-  const dx=r.startX+(x-r.grabX)/b.scale,dy=r.startY+(y-r.grabY)/b.scale;
-  const limit=r.id==='belly'?8:r.id.startsWith('cheek')?6:5,k=Math.min(1,limit/(Math.hypot(dx,dy)||1));
-  r.tx=dx*k;r.ty=dy*k;
+  const cheek=r.id.startsWith('cheek'),limit=cheek?9:r.id==='belly'?8:5;
+  // Keep the painted grab offset even when recapturing a displaced surface.
+  const resist=(from,travel,max)=>{
+    const room=Math.max(.001,max-Math.sign(travel)*from);
+    return from+room*Math.tanh(travel/room);
+  };
+  r.tx=resist(r.startX,(x-r.grabX)/b.scale,limit);
+  r.ty=resist(r.startY,(y-r.grabY)/b.scale,cheek?6.5:limit);
 }
 function resultBodyTick(dt){
   const b=RESULT_BODY;if(!b.active)return;
   // Exact critically damped step for a constant target, stable at any refresh rate.
-  const t=clamp(dt,0,.1),rate=23,decay=Math.exp(-rate*t);let active=false;
+  const t=clamp(dt,0,.1),rate=23,decay=Math.exp(-rate*t);
+  const damping=11,frequency=22,envelope=Math.exp(-damping*t),cos=Math.cos(frequency*t),sin=Math.sin(frequency*t);
+  let active=false;
   for(const r of resultRegions){
     for(const [pos,vel,target] of RESULT_SPRING_AXES){
       const e=r[pos]-r[target],a=r[vel]+rate*e;
       r[pos]=r[target]+(e+a*t)*decay;r[vel]=(r[vel]-rate*a*t)*decay;
       if(Math.abs(r[pos]-r[target])<.008&&Math.abs(r[vel])<.1){r[pos]=r[target];r[vel]=0}
     }
-    if(r.owner!==null||r.dx||r.dy||r.vx||r.vy)active=true;
+    // Exact damped oscillator. A tap loads the local shape even without travel.
+    const target=r.owner===null?0:1,error=r.squash-target,quadrature=(r.vs+damping*error)/frequency;
+    r.squash=target+envelope*(error*cos+quadrature*sin);
+    r.vs=envelope*(r.vs*cos-(frequency*error+damping*quadrature)*sin);
+    if(Math.abs(r.squash-target)<.004&&Math.abs(r.vs)<.08){r.squash=target;r.vs=0}
+    if(r.owner!==null||r.dx||r.dy||r.vx||r.vy||r.squash||r.vs)active=true;
   }
   if(!active)resultBodyRest(b);
 }
