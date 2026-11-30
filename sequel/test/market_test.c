@@ -364,7 +364,12 @@ static void rare_bench(void)
 {
     /* Countdown at each visible beat: first dance, rocking dance, steam,
        farewell kiss, pat, and standing up. */
-    static const int stages[] = { 436, 328, 176, 80, 48, 20 };
+    static const int stages[] = {
+        GH_BENCH_GREETING, GH_BENCH_REPLY, GH_BENCH_CORE,
+        GH_BENCH_DANCE, GH_BENCH_ROCK, GH_BENCH_STEAM,
+        GH_BENCH_KISS, GH_BENCH_PAT, GH_BENCH_STAND,
+        GH_BENCH_OUTRO, GH_BENCH_RETURN
+    };
     int visit, invitations = 0;
     const char *caption;
     size_t stage;
@@ -394,7 +399,9 @@ static void rare_bench(void)
     CHECK(invitations == 2);
     find_bench_invitation();
     hold(GH_USE, 1);
-    CHECK(actor->bench_ticks == 492 && actor->bench_seen && !actor->kiss_ticks);
+    CHECK(actor->bench_ticks == GH_BENCH_TOTAL && actor->bench_seen && !actor->kiss_ticks);
+    CHECK(GH_BENCH_TOTAL==852 && GH_BENCH_CORE-GH_BENCH_OUTRO==492);
+    int invitation_x=actor->x;
     caption = actor->message;
     for (stage = 0; stage < sizeof stages / sizeof stages[0]; ++stage) {
         hold(GH_USE, actor->bench_ticks - stages[stage] - 1);
@@ -402,7 +409,8 @@ static void rare_bench(void)
         CHECK(strcmp(actor->message, caption) == 0);
         hold(GH_USE, 1);
         CHECK(actor->message_ticks > 0 && strcmp(actor->message, caption) != 0);
-        CHECK(actor->x < GH_BATHER && abs(actor->x - GH_BATHER) <= 12);
+        if(stages[stage]>=GH_BENCH_CORE) CHECK(actor->x==invitation_x && actor->vx==0);
+        else CHECK(actor->x < GH_BATHER && abs(actor->x - GH_BATHER) <= 12);
         caption = actor->message;
     }
     hold(GH_USE, actor->bench_ticks + 30);
@@ -426,7 +434,7 @@ static void rare_bench(void)
 static void skip_bench(void)
 {
     int i;
-    for (i = 0; i < 4; ++i) {
+    for (i = 0; i < 6; ++i) {
         taste_broth();
         find_bench_invitation();
         hold(GH_RIGHT, 1);
@@ -440,9 +448,10 @@ static void skip_bench(void)
             hold(GH_RIGHT, 1);
             CHECK(actor->x > start_x);
         } else {
-            hold(0, actor->bench_ticks - 240);
-            CHECK(actor->bench_ticks == 240);
-            tap(i==1?GH_USE:i==2?GH_PUNCH:GH_JUMP);
+            int checkpoint=i==4?GH_BENCH_GREETING-5:i==5?GH_BENCH_OUTRO-5:240+GH_BENCH_OUTRO;
+            hold(0, actor->bench_ticks - checkpoint);
+            CHECK(actor->bench_ticks == checkpoint);
+            tap(i==2?GH_PUNCH:i==3?GH_JUMP:GH_USE);
             CHECK(!actor->kiss_ticks && !actor->punch_ticks && actor->grounded);
             CHECK(actor->walk_distance==0);
         }

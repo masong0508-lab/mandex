@@ -53,5 +53,16 @@ int main(void){
   pose.bath_bare=1;
   int wide=check_motion("Seated dance",GH_BENCH_DANCE,GH_BENCH_ROCK);
   int close=check_motion("Close shots",GH_BENCH_ROCK,GH_BENCH_STEAM);
-  return wide || close;
+  /* Freeze ambient time, and verify distinct framing and reaction motion. */
+  pose.bath_bare=0;
+  unsigned greeting=bench_pixels(GH_BENCH_GREETING-1);
+  unsigned reply=bench_pixels(GH_BENCH_REPLY-1);
+  unsigned goodbye=bench_pixels(GH_BENCH_OUTRO-1);
+  unsigned returned=bench_pixels(GH_BENCH_RETURN-1);
+  int reaction_failure=(greeting==reply || goodbye==returned ||
+      greeting==bench_pixels(GH_BENCH_GREETING-22) ||
+      reply==bench_pixels(GH_BENCH_REPLY-22) ||
+      goodbye==bench_pixels(GH_BENCH_OUTRO-22));
+  if(reaction_failure) puts("Invitation framing lacks a distinct animated reaction");
+  return wide || close || reaction_failure;
 }

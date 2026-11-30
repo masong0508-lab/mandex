@@ -149,11 +149,12 @@ def accept_invitation(page):
     state = tap(page, "e")
     if "use to join" in invitation:
         elapsed = state["frame"] - start - 1  # Countdown begins one tick after Use.
-        assert state["bench"] + elapsed == 492 and state["seen"], state
+        assert state["bench"] + elapsed == 852 and state["seen"], state
         views = []
-        for remaining in (480, 436, 328, 304, 252, 226, 200, 176, 80, 48, 20, 0):
+        # New framing plus unchanged camera cuts shifted by the outro.
+        for remaining in (840, 792, 760, 702, 670, 612, 600, 556, 448, 424, 372, 346, 320, 296, 200, 168, 140, 120, 90, 60, 20, 0):
             state = bench_checkpoint(page, remaining)
-            if remaining in (304, 252, 226):
+            if remaining in (424, 372, 346):
                 # The mirror and tiled wall change position with each camera.
                 # Sampling above the actors excludes both movement and captions.
                 view = page.locator("canvas").evaluate("""screen => {

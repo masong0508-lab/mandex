@@ -121,7 +121,7 @@ static enum Interest nearby(void)
 
 const char *gh_prompt(void)
 {
-    if (state.bench_ticks) return "Move or press USE to stand";
+    if (state.bench_ticks) return "Move or press USE to leave";
     if (state.kiss_ticks) return "Walk to step away";
     if (state.mode == GH_CHARGE)
         return state.charge == MAX_CHARGE ? "Release USE to fly!" : "Hold USE to pull back";
@@ -206,7 +206,7 @@ static void use(void)
             state.vx = 0;
             state.walk_distance = 0;
             state.punch_ticks = 0;
-            say("He sits. You step between his knees.");
+            say("The market noise fades behind you.");
         } else {
             state.x = GH_BATHER - 10;
             state.kiss_ticks = 72;
@@ -247,7 +247,7 @@ static void bench_scene(void)
 {
     int remaining = --state.bench_ticks;
     state.vx = 0;
-    if (remaining > GH_BENCH_DANCE) {
+    if (remaining < GH_BENCH_CORE && remaining > GH_BENCH_DANCE) {
         state.vx = clamp(GH_BATHER - 10 - state.x, -1, 1);
         state.x += state.vx;
         update_walk_distance();
@@ -255,12 +255,17 @@ static void bench_scene(void)
         state.walk_distance = 0;
     }
     switch (remaining) {
+    case GH_BENCH_GREETING: say("A long night, isn't it?"); break;
+    case GH_BENCH_REPLY: say("Mandex grins. Never a dull moment."); break;
+    case GH_BENCH_CORE: say("He gestures toward the bench."); break;
     case GH_BENCH_DANCE: say("You rise, then settle into his lap."); break;
     case GH_BENCH_ROCK:  say("He holds your waist as your hips rock."); break;
     case GH_BENCH_STEAM: say("A towel slips. Steam curls around you."); break;
     case GH_BENCH_KISS:  say("He plants a kiss on your backside."); break;
     case GH_BENCH_PAT:   say("A playful swat. You both laugh."); break;
     case GH_BENCH_STAND: say("His hand steadies you as you rise."); break;
+    case GH_BENCH_OUTRO: say("Well, that was an unusual evening."); break;
+    case GH_BENCH_RETURN: say("The market is still open. Time to go."); break;
     case 0:              say("Warm tile underfoot. The pipes hum."); break;
     default: break;
     }

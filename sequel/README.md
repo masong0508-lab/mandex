@@ -8,7 +8,7 @@ At the towel hook, Use lets Mandex undress or cover up. Farther along, an adult 
 
 ## Play
 
-Open a successful build and download `gastronomical-horrors.zip` from its **Artifacts** section. Extract the ZIP and open the file for your platform. The browser edition runs offline as a single HTML file. The same build also offers `after-hours-gameplay.mp4`, a 13-second, 60 fps recording of the bench encounter and the walk back to the butcher. [Builds and footage](https://github.com/masong0508-lab/mandex/actions/workflows/gastronomical-horrors.yml)
+Open a successful build and download `gastronomical-horrors.zip` from its **Artifacts** section. Extract the ZIP and open the file for your platform. The browser edition runs offline as a single HTML file. The same build also offers `after-hours-gameplay.mp4`, an approximately 19-second, 60 fps recording of the bench encounter and the walk back to the butcher. [Builds and footage](https://github.com/masong0508-lab/mandex/actions/workflows/gastronomical-horrors.yml)
 
 | Edition | Open | Move | Jump | Punch | Use |
 | --- | --- | --- | --- | --- | --- |
@@ -28,11 +28,11 @@ Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS
 <details>
 <summary>After the rooftop ending · bathhouse Easter egg</summary>
 
-Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join. The 8.2-second scene moves from the approach to front and rear three-quarter views, then over Mandex’s shoulder to the bather’s face. Steam rolls in as the camera returns behind Mandex.
+Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join. The 14.2-second scene opens with a one-second room pan, followed by two 1.5-second conversational reaction shots. The original 8.2-second central sequence follows at its existing pace. A one-second farewell portrait and one-second return to the standing room provide a clear ending.
 
 When the scene ends, you have control beside the bench. To stand up early, tap a direction or press Use again. Jump and Punch can also dismiss the scene without triggering an unintended action; press them again to act normally. You can walk back out to the vendors with your discoveries intact. Accepting the invitation uses it for that play session.
 
-The ordinary covered side-profile walk now uses tapered, connected thigh and calf silhouettes, with the shoes anchored to the ground. Approach movement follows actual distance and faces the direction of travel. The existing close-up compositions and 8.2-second scene timeline are unchanged.
+The ordinary covered side-profile walk now uses tapered, connected thigh and calf silhouettes, with the shoes anchored to the ground. Approach movement follows actual distance and faces the direction of travel. The existing central close-up compositions and their internal timing are unchanged.
 
 </details>
 

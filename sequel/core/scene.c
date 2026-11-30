@@ -1216,13 +1216,13 @@ static void lap_blanket(int x,int tick) {
 #include "scene_close.h"
 
 static void bench_scene(const GhState *s) {
-    int t=s->bench_ticks, elapsed=GH_BENCH_TOTAL-t;
+    int t=s->bench_ticks, elapsed=GH_BENCH_CORE-t;
     int anchor=GH_BATHER-s->camera, gx=anchor+6, hx=anchor-7;
     int hip=144, flex=6, tilt=-1, lift=4, sink=0;
     int head_dx=0, head_dy=0, hand_x=gx-8,hand_y=136;
     bench_furniture(anchor);
     if(t>GH_BENCH_DANCE) {
-        int local=GH_BENCH_TOTAL-t;
+        int local=GH_BENCH_CORE-t;
         int settle=ease(0,4,local,32);
         seated_guest(gx,settle-4,0,0,gx-8,135+settle/2,elapsed);
         if(local<31) {
@@ -1319,6 +1319,87 @@ static void actors(const GhState *s) {
         }
     }
 }
+/* Separate conversational framing beats. Reuse authored head cels;
+   rounded covered shoulders, a nod, blink and small conversational gesture.
+   No added framebuffer or new sprite atlas. */
+static void invitation_portrait(int guest,int tick,int duration,int farewell) {
+    const Color *p=guest?lover_colors:man_colors;
+    const char *const *head=guest?lover_head:head_cel;
+    int direction=guest?-1:1, cx=guest?158:98;
+    int bob=swell(tick+5,47,4)+ease(5,0,tick,15);
+    int hx=cx-24, hy=44+bob;
+    rect(18,23,220,139,INK);
+    rect(20,25,216,135,DEEP);
+    for(int y=27;y<159;y+=12) {
+        rect(22,y,212,1,SHADE);
+        int shift=(y/12&1)?13:0;
+        for(int x=24+shift;x<230;x+=26) rect(x,y+1,1,11,SHADE);
+    }
+    sconce(guest?45:211,55,tick);
+    arched_window(guest?33:177,72,43,65,TEAL,PLUM);
+    int shoulder_y=hy+47;
+    for(int j=0;j<57;++j) {
+        int w=21+j/2;
+        rect(cx-w,shoulder_y+j,2*w+1,1,INK);
+        rect(cx-w+2,shoulder_y+j,2*w-3,1,guest?TEAL:WINE);
+        rect(cx-w+4,shoulder_y+j,2,1,guest?JADE:ROSE);
+    }
+    rect(cx-9,hy+43,18,10,p[MID]);
+    line(cx-17,shoulder_y+3,cx,shoulder_y+18,guest?AQUA:PEACH);
+    line(cx+17,shoulder_y+3,cx,shoulder_y+18,guest?JADE:ROSE);
+    int blink=(tick+17)%61<5;
+    for(int y=0;y<13;++y)for(int i=0;head[y][i];++i) {
+        char ch=head[y][i];
+        if(ch==' ') continue;
+        int xx=hx+(direction<0?12-i:i)*4;
+        Color color=blink && y>=6 && y<=7 && ch=='w'?p[LOW]:p[ink_index(ch)];
+        rect(xx,hy+y*4,4,4,color);
+    }
+    int gesture=swell(tick,duration,9);
+    int hand=cx+direction*41, hand_y=119-gesture;
+    stroke(cx+direction*24,shoulder_y+25,hand,hand_y,8,INK);
+    stroke(cx+direction*24,shoulder_y+25,hand,hand_y,5,guest?JADE:ROSE);
+    brush(hand,hand_y,9,INK); brush(hand,hand_y,6,p[SKIN]);
+    rect(hand-2,hand_y-3,3,2,p[LIGHT]);
+    if(farewell) {
+        plot(cx+direction*29,hy+14,CREAM);
+        plot(cx+direction*31,hy+12,GOLD);
+    }
+    rect(18,23,220,1,BRASS);
+    rect(18,161,220,1,TEAL);
+}
+
+static void invitation_interlude(const GhState *s) {
+    int t=s->bench_ticks;
+    if(t>GH_BENCH_GREETING) {
+        GhState shot=*s;
+        int local=GH_BENCH_TOTAL-t;
+        shot.camera=ease(s->camera>16?s->camera-16:0,s->camera,local,60);
+        baths(&shot);
+        rect(0,108,GH_WIDTH,60,DEEP);
+        rect(0,108,GH_WIDTH,2,BRASS);
+        rect(0,113,GH_WIDTH,1,TEAL);
+        sign(15,126,"AFTER HOURS",CREAM);
+        sign(15,138,"THE LAST LANTERNS",GOLD);
+    } else if(t>GH_BENCH_REPLY) {
+        baths(s);
+        invitation_portrait(1,GH_BENCH_GREETING-t,90,0);
+    } else if(t>GH_BENCH_CORE) {
+        baths(s);
+        invitation_portrait(0,GH_BENCH_REPLY-t,90,0);
+    } else if(t>GH_BENCH_RETURN) {
+        baths(s);
+        invitation_portrait(1,GH_BENCH_OUTRO-t,60,1);
+    } else {
+        /* Return to the actual standing world before handing back control. */
+        GhState shot=*s;
+        shot.bench_ticks=0; shot.vx=shot.vy=0;
+        shot.walk_distance=0;
+        baths(&shot);
+        actors(&shot);
+    }
+}
+
 static void hud(const GhState *s) {
     const char *loc=s->area==GH_MARKET?"MIDNIGHT MARKET":"AFTER HOURS BATHS";
     int locwidth=s->area==GH_MARKET?74:82;
@@ -1346,7 +1427,10 @@ static void hud(const GhState *s) {
 
 void gh_draw(void) {
     const GhState *s=gh_state();
-    if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_ROCK && s->bench_ticks>GH_BENCH_STEAM-20) {
+    if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
+                            (s->bench_ticks>0 && s->bench_ticks<=GH_BENCH_OUTRO))) {
+        invitation_interlude(s);
+    } else if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_ROCK && s->bench_ticks>GH_BENCH_STEAM-20) {
         close_dance(s);
     } else {
         if(s->area==GH_MARKET) market(s); else baths(s);

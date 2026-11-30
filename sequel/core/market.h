@@ -14,9 +14,15 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
 enum { GH_MARKET, GH_BATH };
 enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM, GH_CLIMB };
-/* Remaining ticks at the start of each postgame bench animation. */
-enum { GH_BENCH_TOTAL=492, GH_BENCH_DANCE=436, GH_BENCH_ROCK=328,
-       GH_BENCH_STEAM=176, GH_BENCH_KISS=80, GH_BENCH_PAT=48, GH_BENCH_STAND=20 };
+/* Remaining ticks at each beat, at 60 Hz. The central 492 ticks retain
+   their durations; new framing adds 240 lead-in and 120 outro ticks. */
+enum { GH_BENCH_OUTRO=120, GH_BENCH_RETURN=60,
+       GH_BENCH_CORE=492+GH_BENCH_OUTRO,
+       GH_BENCH_DANCE=436+GH_BENCH_OUTRO, GH_BENCH_ROCK=328+GH_BENCH_OUTRO,
+       GH_BENCH_STEAM=176+GH_BENCH_OUTRO, GH_BENCH_KISS=80+GH_BENCH_OUTRO,
+       GH_BENCH_PAT=48+GH_BENCH_OUTRO, GH_BENCH_STAND=20+GH_BENCH_OUTRO,
+       GH_BENCH_REPLY=GH_BENCH_CORE+90, GH_BENCH_GREETING=GH_BENCH_REPLY+90,
+       GH_BENCH_TOTAL=GH_BENCH_GREETING+60 };
 typedef struct {
   int x,y,vx,vy,camera,area,frame,facing,mode,grounded;
   int shutter_hits,brick_hits,visits,won,bath_complete,charge,punch_ticks;
