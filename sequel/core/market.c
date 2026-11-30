@@ -2,7 +2,8 @@
 
 enum {
     WALK_SPEED = 2, USE_REACH = 15, PUNCH_REACH = 26, WALL_CLEARANCE = 13,
-    MAX_CHARGE = 36, TAKEOFF_LEFT = 374, TAKEOFF_RIGHT = 493,
+    MAX_CHARGE = 36, JUMP_BUFFER_TICKS = 6, LEDGE_GRACE_TICKS = 5,
+    TAKEOFF_LEFT = 374, TAKEOFF_RIGHT = 493,
     LANDING_RIGHT = 740, GALLERY_LEFT = 72, GALLERY_RIGHT = 470
 };
 
@@ -59,6 +60,7 @@ static void enter_street(int area, int x)
     state.charge = 0;
     state.punch_ticks = 0;
     state.walk_distance = 0;
+    state.jump_buffer = state.ledge_grace = 0;
     state.kiss_ticks = 0;
     state.bench_ticks = 0;
     ladder_target = 0;
@@ -325,6 +327,7 @@ static void touch_down(int y)
     state.vx = 0;
     gravity_phase = 0;
     sling_speed = 0;
+    state.ledge_grace = 0;
 }
 
 static void ride(void)
@@ -356,17 +359,31 @@ static void move_actor(int direction, int jump)
 {
     int old_y = state.y;
     horizontal(sling_speed ? sling_speed + direction : direction * WALK_SPEED);
-    if (state.grounded) {
-        if (jump) state.vy = -6;
-        else if (state.y != GH_ROOF || on_roof()) {
+    if (jump && !sling_speed) state.jump_buffer = JUMP_BUFFER_TICKS;
+    /* A fresh press shortly before landing survives until the next grounded
+       tick; a short roof-edge grace window allows one late takeoff. */
+    if (state.jump_buffer && (state.grounded || state.ledge_grace) && !sling_speed) {
+        state.jump_buffer = state.ledge_grace = 0;
+        state.vy = -6;
+        state.walk_distance = 0;
+        state.mode = GH_AIR;
+        state.grounded = 0;
+        gravity_phase = 0;
+    } else if (state.grounded) {
+        if (state.y != GH_ROOF || on_roof()) {
+            state.ledge_grace = 0;
+            state.jump_buffer = 0;
             update_walk_distance();
             return;
         }
         state.walk_distance = 0;
         state.mode = GH_AIR;
         state.grounded = 0;
+        state.ledge_grace = LEDGE_GRACE_TICKS;
         gravity_phase = 0;
     }
+    if (state.jump_buffer > 0) --state.jump_buffer;
+    if (state.ledge_grace > 0) --state.ledge_grace;
     state.y += state.vy;
     gravity_phase ^= 1;
     if (!gravity_phase) ++state.vy;
@@ -402,6 +419,7 @@ void gh_step(unsigned buttons)
         }
         state.bench_ticks = 0;
         state.walk_distance = 0;
+        state.jump_buffer = state.ledge_grace = 0;
         state.vx = state.vy = state.punch_ticks = 0;
         /* A fresh movement direction resumes walking immediately; an action
            used to dismiss the scene must not punch, jump, or accept again. */
@@ -419,8 +437,10 @@ void gh_step(unsigned buttons)
     }
 
     if (ladder_target || state.mode == GH_STEAM) {
+        state.jump_buffer = state.ledge_grace = 0;
         ride();
     } else if (state.mode == GH_CHARGE) {
+        state.jump_buffer = state.ledge_grace = 0;
         if (buttons & GH_USE) {
             if (was_charging && state.charge < MAX_CHARGE) ++state.charge;
         } else {

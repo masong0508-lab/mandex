@@ -1914,7 +1914,7 @@ function walkStrideStep(m){
 // generating an Object.assign clone every time the walking sprite is drawn.
 const WALK_SPIN_POSE={th:Math.PI/2,dir:1,ld:12,hip:0,psi:0,t:0};
 // The effect is sampled in world coordinates, not the turning sprite's
-// mirrored/scaled local frame. Match walkPunch's exact 17/13/16px box;
+// mirrored/scaled local frame. Match walkPunch's 17px center, 13/18px reach and 16px height;
 // project the same 7 -> 5 -> 3 point sweep used on all three consoles.
 function walkPunchFxStage(m){
   if(m.mode!=='walk'||!(m.pT>0))return 0;
@@ -1923,12 +1923,12 @@ function walkPunchFxStage(m){
 function drawWalkPunchFx(m){
   const stage=walkPunchFxStage(m);
   if(!stage)return;
-  const facing=m.face>0?1:-1;
+  const facing=m.face>0?1:-1,hw=m.chargePunch?18:13;
   ctx.save();ctx.globalAlpha*=stage/3;
   ctx.strokeStyle='#fff';ctx.lineWidth=stage===3?2:1.5;
   ctx.lineJoin='round';ctx.lineCap='round';ctx.beginPath();
   for(let k=-stage;k<=stage;k++){
-    const x=m.x+facing*(17+13*(1-k*k/9)),y=m.y-3+16*k/3;
+    const x=m.x+facing*(17+hw*(1-k*k/9)),y=m.y-3+16*k/3;
     if(k===-stage)ctx.moveTo(x,y);else ctx.lineTo(x,y);
   }
   ctx.stroke();ctx.restore();

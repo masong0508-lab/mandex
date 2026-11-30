@@ -31,6 +31,8 @@ typedef struct {
   const char *message;
   /* Grounded travel distance, appended to preserve observed field offsets. */
   int walk_distance;
+  /* Input forgiveness counters; appended after the observed state prefix. */
+  int jump_buffer, ledge_grace;
 } GhState;
 void gh_init(void);
 void gh_step(unsigned buttons);

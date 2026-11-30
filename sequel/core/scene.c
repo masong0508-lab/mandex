@@ -45,7 +45,8 @@ static void rect(int x, int y, int w, int h, Color c) {
 }
 
 static void line(int x, int y, int tx, int ty, Color c) {
-    if ((x < 0 && tx < 0) || (x >= GH_WIDTH && tx >= GH_WIDTH)) return;
+    if ((x < 0 && tx < 0) || (x >= GH_WIDTH && tx >= GH_WIDTH) ||
+        (y < 0 && ty < 0) || (y >= GH_HEIGHT && ty >= GH_HEIGHT)) return;
     int dx = tx > x ? tx-x : x-tx, sx = x < tx ? 1 : -1;
     int dy = ty > y ? y-ty : ty-y, sy = y < ty ? 1 : -1, err = dx + dy;
     for (;;) {
@@ -58,6 +59,7 @@ static void line(int x, int y, int tx, int ty, Color c) {
 }
 
 static void disk(int x, int y, int rad, Color c) {
+    if (x+rad<0 || x-rad>=GH_WIDTH || y+rad<0 || y-rad>=GH_HEIGHT) return;
     int i = rad, j = 0, err = 1 - rad;
     while (i >= j) {
         rect(x-i,y+j,2*i+1,1,c); rect(x-i,y-j,2*i+1,1,c);
@@ -401,6 +403,7 @@ static void stall(int x, int kind, int frame, int visited) {
 }
 
 static void arched_window(int x,int y,int w,int h,Color trim,Color glass) {
+    if(!sees(x-2,w+4)) return;
     rect(x+4,y,w-8,h,trim); rect(x+2,y+2,w-4,h-2,trim);
     rect(x,y+5,w,h-5,trim);
     rect(x+5,y+2,w-10,h-4,glass); rect(x+3,y+4,w-6,h-6,glass);
@@ -570,6 +573,7 @@ static void market(const GhState *s) {
 }
 
 static void sconce(int x,int y,int frame) {
+    if(!sees(x-5,11)) return;
     rect(x-2,y+2,5,12,WOOD); rect(x-5,y+4,11,2,BRASS);
     rect(x-3,y+2,7,2,GOLD); disk(x,y-1,4,GOLD); disk(x,y-2,2,CREAM);
     plot(x+(frame/10&1),y-5,PEACH); rect(x-1,y+6,3,4,BRASS);
@@ -674,6 +678,7 @@ static void gallery(const GhState *s) {
     rect(x-17,54,35,10,WOOD); sign(x-13,57,"BALCONY",CREAM);
 }
 static void wall_mirror(int x,int y) {
+    if(!sees(x-10,21)) return;
     rect(x-8,y,17,25,BRASS); rect(x-10,y+2,21,21,BRASS);
     rect(x-7,y+2,15,20,TEAL); rect(x-8,y+5,17,15,JADE);
     line(x-7,y+12,x-1,y+6,AQUA); line(x-5,y+15,x+4,y+6,AQUA);
@@ -1407,8 +1412,16 @@ static void hud(const GhState *s) {
     int ix=10, iy=10;
     plot(ix,iy-2,PEACH); rect(ix-1,iy-1,3,3,s->area==GH_MARKET?GOLD:AQUA); plot(ix,iy+2,PEACH);
     sign(16,8,loc,s->area==GH_MARKET?CREAM:AQUA);
-    if (s->won && s->area==GH_MARKET) {
-        rect(205,5,47,11,INK); sign(209,8,"STEW FOUND",GOLD);
+    if (s->area==GH_MARKET) {
+        if(s->won) {
+            rect(205,5,47,11,INK); sign(209,8,"STEW FOUND",GOLD);
+        } else {
+            int count=!!(s->visits&1)+!!(s->visits&2)+!!(s->visits&4);
+            char label[]="CLUES 0/3";
+            label[6]=(char)('0'+count);
+            rect(193,5,59,11,INK); rect(193,5,59,1,BRASS);
+            gh_text(surface,196,7,label,count==3?AQUA:CREAM,1);
+        }
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;
     int has_prompt=prompt && *prompt, has_msg=msg && *msg;

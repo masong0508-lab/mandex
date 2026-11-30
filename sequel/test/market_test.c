@@ -139,6 +139,43 @@ static void market_stride(void)
     CHECK(actor->walk_distance==0);
 }
 
+static void forgiving_jumps(void)
+{
+    /* One early press near landing buffers a new jump, not an air jump. */
+    hold(GH_JUMP,1);
+    CHECK(!actor->grounded);
+    hold(0,3);
+    hold(GH_JUMP,1);
+    CHECK(actor->vy>-6 && !actor->grounded);
+    hold(GH_JUMP,60);
+    CHECK(actor->grounded && actor->jump_buffer==0);
+    hold(0,1);
+    hold(GH_JUMP,1);
+    int timeout=60;
+    while((actor->vy<=0 || actor->y<GH_GROUND-12) && timeout-->0) hold(0,1);
+    CHECK(timeout>0 && !actor->grounded && actor->vy>0);
+    hold(GH_JUMP,1);
+    CHECK(actor->jump_buffer>0 || actor->grounded);
+    hold(0,5);
+    CHECK(!actor->grounded && actor->vy<0);
+    hold(0,70);
+    CHECK(actor->grounded && !actor->jump_buffer && !actor->ledge_grace);
+
+    hit_barrier(GH_SHUTTER,&actor->shutter_hits);
+    climb_from_street();
+    walk_to(491);
+    hold(GH_RIGHT,2);
+    CHECK(!actor->grounded && actor->ledge_grace>0);
+    hold(GH_RIGHT|GH_JUMP,1);
+    CHECK(actor->vy<0 && !actor->ledge_grace && !actor->jump_buffer);
+    hold(GH_RIGHT|GH_JUMP,2);
+    CHECK(actor->vy>-6);
+    hold(0,90);
+    CHECK(actor->grounded);
+    tap(GH_RESTART);
+    CHECK(!actor->jump_buffer && !actor->ledge_grace);
+}
+
 static void stalls(void)
 {
     const char *first;
@@ -468,7 +505,8 @@ int main(int argc, char **argv)
         const char *name;
         void (*run)(void);
     } cases[] = {
-        { "profile", profile_geometry }, { "stride", market_stride }, { "stalls", stalls }, { "shutter", shutter_and_roof },
+        { "profile", profile_geometry }, { "stride", market_stride },
+        { "jump_buffer", forgiving_jumps }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "bench", rare_bench }, { "skip", skip_bench }

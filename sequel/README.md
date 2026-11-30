@@ -17,11 +17,11 @@ Open a successful build and download `gastronomical-horrors.zip` from its **Arti
 | Nintendo 3DS | `gastronomical-horrors.3dsx` | D-pad or Circle Pad | A | B | X |
 | Dreamcast | `gastronomical-horrors.cdi` | D-pad or analog stick | A | B | X |
 
-Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS and 3DS also have touch controls.
+Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS and 3DS also have touch controls. A fresh Jump press just before landing is buffered for the next grounded tick; briefly stepping off a roof still permits a late jump. Holding Jump never repeats it.
 
 ## Finding your way
 
-**Midnight Market.** The eel seller, dumpling stall and butcher each have a clue. Visit them in any order. Three separate punches open the kitchen shutter. Climb the ladder, hold Use at the rooftop sling, then release to cross the gap. If you come up short, the kitchen stays open for another try. Lift the lid on the far roof to finish the opening.
+**Midnight Market.** The eel seller, dumpling stall and butcher each have a clue. Visit them in any order; the HUD counts the three discoveries without gating the rooftop route. Three separate punches open the kitchen shutter. Climb the ladder, hold Use at the rooftop sling, then release to cross the gap. If you come up short, the kitchen stays open for another try. Lift the lid on the far roof to finish the opening.
 
 **After Hours.** Enter the baths from the market street. Beyond the towel hook and the bather, look for pale mortar and staggered bricks inside the old dumbwaiter frame. The first two punches deepen the cracks. The third opens a passage to the steam vent. Press Use at the vent to ride up to the balcony you saw from the entrance.
 

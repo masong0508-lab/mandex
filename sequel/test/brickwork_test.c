@@ -81,5 +81,15 @@ int main(int argc,char **argv){
     eye_changes+=samples[0][y*GH_WIDTH+x]!=samples[2][y*GH_WIDTH+x];
   if(eye_changes<2)return EXIT_FAILURE;
   printf("Market art: order tag %d changed pixels, blink %d changed pixels\n",tag_changes,eye_changes);
+  /* The HUD's digit is tied to actual visited-stall bits. */
+  pose.frame=0;pose.visits=0;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.visits=7;
+  gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  int hud_changes=0;
+  for(int y=7;y<14;y++)for(int x=232;x<238;x++)
+    hud_changes+=samples[0][y*GH_WIDTH+x]!=samples[1][y*GH_WIDTH+x];
+  if(hud_changes<3)return EXIT_FAILURE;
+  printf("Clue counter changes %d pixels\n",hud_changes);
   return EXIT_SUCCESS;
 }
