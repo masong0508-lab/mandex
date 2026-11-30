@@ -13,6 +13,9 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = """() => {
   const labels=new Map(),button=btn;
   btn=(x,y,w,h,label,...rest)=>{labels.set(label,{x,y,w,h});return button(x,y,w,h,label,...rest)};
+  const framePainter=drawManFrame;
+  let resultFrame=null;
+  drawManFrame=(name,body)=>{if(body)resultFrame=name;return framePainter(name,body)};
   const b=RESULT_BODY,reg=b.regions;
   const point=(x,y)=>{
     const r=cv.getBoundingClientRect();
@@ -43,7 +46,7 @@ FIXTURE = """() => {
       resultStart=time-8;toasts.length=0;layoutTick();draw();
     },
     draw(){labels.clear();draw()},
-    panel(){ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0);ctx.fillStyle='#28354a';ctx.fillRect(0,0,W,H);labels.clear();drawEnd()},
+    panel(){ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0);ctx.fillStyle='#28354a';ctx.fillRect(0,0,W,H);labels.clear();resultFrame=null;drawEnd()},
     tick(n){for(let i=0;i<n;i++)resultBodyTick(1/60);this.panel()},
     remember(){reference=ctx.getImageData(0,0,cv.width,cv.height).data},
     // Pixel rectangles use neutral pose landmarks, independent of hit records.
@@ -89,6 +92,7 @@ FIXTURE = """() => {
       });
     },
     local,
+    clip(){return [resultVariant,resultFrame,b.elapsed]},
     eventSequence(){return sequence},
     downAfter([mark,x,y]){return events.find(e=>e.sequence>mark&&e.kind==='pointerdown'&&
       Math.abs(e.x-x)<=1&&Math.abs(e.y-y)<=1)},
@@ -403,6 +407,25 @@ def layered_contacts(page, cdp, style):
     }""")
     contact(2,17.5,'cheekL')
 
+    # The front tail crosses the belly on the authored return. Check its
+    # gray interior, dark outline and adjacent visible belly independently.
+    page.evaluate('resultStart=time-3.48;probe.panel()')
+    fill=page.evaluate('probe.pixel(20,7)')
+    outline=page.evaluate('probe.pixel(18,7)')
+    exposed=page.evaluate('probe.pixel(17,7)')
+    assert fill==[123,127,140] and max(outline)<75, ('front tail paint',style,fill,outline)
+    contact(20,7,None)
+    contact(18,7,None)
+    contact(17,7,'belly')
+    page.evaluate("""() => {
+      const tail=wolfTail;
+      try{wolfTail=()=>{};probe.panel()}finally{wolfTail=tail}
+    }""")
+    revealed=page.evaluate('probe.pixel(20,7)')
+    assert sum(abs(v-w) for v,w in zip(fill,revealed))>30, ('tail did not cover belly',style,fill,revealed)
+    assert page.evaluate('probe.pixel(17,7)')==exposed
+    contact(20,7,'belly')
+
     page.evaluate('args=>probe.start(args)', ['win',style,'classic'])
     page.evaluate('resultStart=time-8*Math.PI/15;probe.panel()')
     contact(16,28,'cheekL')
@@ -435,7 +458,10 @@ def wardrobe_return(page, style, outfit):
 def closing_dance(page, cdp, style, outfit):
     for t, x in [(3.77,4),(3.96,-4)]:
         page.evaluate('args=>probe.start(args)', ['win',style,outfit])
-        page.evaluate('t=>{resultStart=time-t;probe.panel();probe.remember()}',t)
+        # Warm the lighting canvas at this pose, then compare both painters
+        # at the same wardrobe clock.
+        page.evaluate('t=>{time=t;resultStart=0;probe.panel()}',t)
+        page.evaluate('probe.panel();probe.remember()')
         # Compare the neutral interactive image to the original one-argument
         # frame painter, including both straps in their authored positions.
         page.evaluate('''() => {
@@ -463,6 +489,38 @@ def closing_dance(page, cdp, style, outfit):
             cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
             page.evaluate('probe.tick(150)')
             assert page.evaluate('probe.changes([-15,-11,19,13])')==0, ('dance did not settle',style,outfit,t)
+
+        if outfit=='wolf':
+            def same_clip(elapsed):
+                variant,frame,sample=page.evaluate('probe.clip()')
+                assert variant==3 and frame==('DANCE_A' if t<3.85 else 'DANCE_B')
+                assert abs(sample-elapsed)<1e-8, (style,frame,sample,elapsed)
+
+            cdp.send('Input.dispatchTouchEvent', {'type':'touchStart','touchPoints':[point()]})
+            owner=page.evaluate('probe.owners().belly')
+            assert owner is not None
+            page.evaluate('probe.tick(90);probe.remember();time+=.5;probe.tick(1)')
+            assert page.evaluate('probe.owners().belly')==owner
+            same_clip(t)
+            changed=page.evaluate('probe.changes([25,-14,65,28],null,0)')
+            assert changed==0, ('held tail moved',style,t,changed)
+
+            cdp.send('Input.dispatchTouchEvent', {'type':'touchEnd','touchPoints':[]})
+            page.evaluate('time+=.25;probe.tick(5)')
+            assert page.evaluate('probe.owners().belly') is None
+            assert page.evaluate('RESULT_BODY.active && RESULT_BODY.regions.belly.squash!==0')
+            same_clip(t)
+            # The tip is beyond the moving belly throughout release.
+            tip='probe.changes([35,-14,65,28],null,0)'
+            assert page.evaluate(tip)==0, ('recovering tail moved',style,t)
+            page.evaluate('probe.tick(150)')
+            assert page.evaluate('RESULT_BODY.frozen===null && !RESULT_BODY.active')
+            same_clip(t)
+            assert page.evaluate(tip)==0, ('settled tail moved before resume',style,t)
+            page.evaluate('time+=.03;probe.panel()')
+            same_clip(t+.03)
+            assert page.evaluate(tip)>0, ('tail did not resume in the same dance frame',style,t)
+
 
 def main():
     parser=argparse.ArgumentParser()
@@ -498,7 +556,7 @@ def main():
                         occluded_underarm(page,cdp,style)
                     with capture_failure(page,case.with_name(case.name+'-layered-contacts')):
                         layered_contacts(page,cdp,style)
-                    for outfit in ['classic','workman']:
+                    for outfit in ['classic','workman','wolf']:
                         with capture_failure(page,case.with_name(case.name+'-closing-dance-'+outfit)):
                             closing_dance(page,cdp,style,outfit)
             page.close()

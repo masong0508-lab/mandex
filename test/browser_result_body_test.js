@@ -8,7 +8,8 @@ let savedProgress,writes=0,blocked=false,randoms=0,observing,canvasWidth=960;
 class ResizeObserver{constructor(cb){this.cb=cb}observe(){observing=this}disconnect(){observing=null}}
 const math=Object.create(Math);math.random=()=>{randoms++;return .43};
 const listener=target=>(name,fn)=>(events[target+name]||=[]).push(fn);
-const context=new Proxy({measureText:s=>({width:s.length*9}),getTransform:()=>({a:1,b:0,c:0,d:1,e:0,f:0}),
+const identityTransform={a:1,b:0,c:0,d:1,e:0,f:0,inverse(){return this},multiply(other){return other}};
+const context=new Proxy({measureText:s=>({width:s.length*9}),getTransform:()=>identityTransform,
   fillText:(s,x,y)=>labels.push({s,x,y}),ellipse:(...e)=>ellipses.push(e),
   isPointInPath:(p,x,y)=>p.contains(x,y),
   createLinearGradient:()=>({addColorStop:noop}),createRadialGradient:()=>({addColorStop:noop})},{get:(o,k)=>k in o?o[k]:noop});

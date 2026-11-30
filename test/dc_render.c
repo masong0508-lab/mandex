@@ -613,6 +613,7 @@ static void dc_seek(int tick){
   dc_expect(results.tick==tick,"advanced to next rendering checkpoint");
 }
 static int result_maple_step(void){
+  enum { DISCONNECT_FRAME=36 };
   static int held_target,settled;
   int f=dc_probe_frame++;
   int ordinary=(int[]){0,1,2,4}[dc_probe_case%4];
@@ -689,11 +690,12 @@ static int result_maple_step(void){
     dc_changed((1<<MX_RB_CHEEK_L)|(1<<MX_RB_CHEEK_R));dc_capture("pulled");
     held_target=results.body.region[MX_RB_CHEEK_R].tx;
     probe_pad.rtrig=255;probe_pad.joyx=-127;
-  }else if(f==36){
+  }else if(f==DISCONNECT_FRAME){
     dc_expect(results.body.region[MX_RB_CHEEK_R].tx==held_target && !results.body.region[MX_RB_CHEEK_L].owner &&
               results.body.region[MX_RB_CHEEK_R].owner==MX_RC_RIGHT,"one trigger releases with other pull intact");
     probe_quads=0;return 0; /* Real loop observes one absent Maple device. */
   }else if(!settled){
+    dc_expect(!results.body.moving || f-DISCONNECT_FRAME<240,"rear recovery still moving 240 frames after disconnect");
     dc_expect(results.tick==164 && results.body.rear && !results.body.region[MX_RB_CHEEK_R].owner &&
               !results.body.region[MX_RB_CHEEK_R].tx,"disconnect releases and freezes through recoil");
     if(f==39)dc_capture("recoil");

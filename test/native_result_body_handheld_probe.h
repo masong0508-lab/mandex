@@ -297,6 +297,7 @@ static void result_probe_step(void){
   else if(f<REAR_START)probe_turn_entry(f-TURN_START);
   else if(f<RECOVERY_START)probe_rear_controls(f-REAR_START);
   else if(!settled){
+    result_expect(!results.body.moving || f-RECOVERY_START+1<240,"rear recovery still moving 240 frames after release");
     result_expect(results.tick==164 && results.body.rear,"release freezes the painted sample through recoil");
     if(f==RECOVERY_START+2)probe_capture("recoil");
     if(!results.body.moving){
