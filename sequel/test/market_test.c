@@ -1,4 +1,5 @@
 #include "../core/market.h"
+#include "../core/profile_leg.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -84,6 +85,29 @@ static void enter_bath(void)
     hold(0, 1);
 }
 
+static void profile_geometry(void)
+{
+    unsigned count=0;
+    for(int side=-5;side<=3;side+=8)
+    for(int delta=-2;delta<=2;delta++)
+    for(int bob=0;bob<=1;bob++)
+    for(int lift=0;lift<=1;lift++){
+        int hip=side+(side>0?1:2), knee=side+delta+2, ankle=side+2*delta+2;
+        int top=-13+bob, mid=-7, bot=-3-lift;
+        GhLegSpan prev=gh_leg_span(hip,knee,ankle,top,mid,bot,top);
+        CHECK(prev.width==7 && prev.left+prev.width/2==hip);
+        for(int row=top+1;row<=bot;row++){
+            GhLegSpan s=gh_leg_span(hip,knee,ankle,top,mid,bot,row);
+            CHECK(s.width>=4 && s.width<=prev.width);
+            CHECK(s.left<prev.left+prev.width && prev.left<s.left+s.width);
+            if(row==mid) CHECK(s.left+s.width/2==knee && s.width==5);
+            if(row==bot) CHECK(s.left+s.width/2==ankle && s.width==4);
+            prev=s; count++;
+        }
+    }
+    CHECK(count==360);
+}
+
 static void market_stride(void)
 {
     CHECK(actor->walk_distance == 0);
@@ -108,6 +132,11 @@ static void market_stride(void)
     CHECK(actor->x < GH_SHUTTER && actor->vx == 0 && actor->walk_distance == 0);
     tap(GH_RESTART);
     CHECK(actor->walk_distance == 0 && actor->x == 32);
+    enter_bath();
+    hold(GH_RIGHT,4);
+    CHECK(actor->walk_distance==8);
+    hold(0,1);
+    CHECK(actor->walk_distance==0);
 }
 
 static void stalls(void)
@@ -397,7 +426,7 @@ static void rare_bench(void)
 static void skip_bench(void)
 {
     int i;
-    for (i = 0; i < 2; ++i) {
+    for (i = 0; i < 4; ++i) {
         taste_broth();
         find_bench_invitation();
         hold(GH_RIGHT, 1);
@@ -413,8 +442,9 @@ static void skip_bench(void)
         } else {
             hold(0, actor->bench_ticks - 240);
             CHECK(actor->bench_ticks == 240);
-            tap(GH_USE);
-            CHECK(!actor->kiss_ticks);
+            tap(i==1?GH_USE:i==2?GH_PUNCH:GH_JUMP);
+            CHECK(!actor->kiss_ticks && !actor->punch_ticks && actor->grounded);
+            CHECK(actor->walk_distance==0);
         }
         CHECK(!actor->bench_ticks && actor->bench_seen && actor->won && actor->shutter_hits == 3);
         leave_bath();
@@ -429,7 +459,7 @@ int main(int argc, char **argv)
         const char *name;
         void (*run)(void);
     } cases[] = {
-        { "stride", market_stride }, { "stalls", stalls }, { "shutter", shutter_and_roof },
+        { "profile", profile_geometry }, { "stride", market_stride }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "bench", rare_bench }, { "skip", skip_bench }

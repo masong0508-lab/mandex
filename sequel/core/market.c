@@ -24,6 +24,12 @@ static int clamp(int n, int low, int high)
     return n;
 }
 
+static void update_walk_distance(void)
+{
+    int distance = state.vx < 0 ? -state.vx : state.vx;
+    state.walk_distance = distance ? (state.walk_distance + distance) % 40 : 0;
+}
+
 static int close_to(int x, int reach)
 {
     return state.x >= x - reach && state.x <= x + reach;
@@ -198,6 +204,8 @@ static void use(void)
             state.bench_seen = 1;
             state.bench_ticks = GH_BENCH_TOTAL;
             state.vx = 0;
+            state.walk_distance = 0;
+            state.punch_ticks = 0;
             say("He sits. You step between his knees.");
         } else {
             state.x = GH_BATHER - 10;
@@ -242,6 +250,9 @@ static void bench_scene(void)
     if (remaining > GH_BENCH_DANCE) {
         state.vx = clamp(GH_BATHER - 10 - state.x, -1, 1);
         state.x += state.vx;
+        update_walk_distance();
+    } else {
+        state.walk_distance = 0;
     }
     switch (remaining) {
     case GH_BENCH_DANCE: say("You rise, then settle into his lap."); break;
@@ -343,10 +354,7 @@ static void move_actor(int direction, int jump)
     if (state.grounded) {
         if (jump) state.vy = -6;
         else if (state.y != GH_ROOF || on_roof()) {
-            if (state.area == GH_MARKET) {
-                int distance = state.vx < 0 ? -state.vx : state.vx;
-                state.walk_distance = distance ? (state.walk_distance + distance) % 40 : 0;
-            }
+            update_walk_distance();
             return;
         }
         state.walk_distance = 0;
@@ -388,7 +396,11 @@ void gh_step(unsigned buttons)
             return;
         }
         state.bench_ticks = 0;
-        pressed &= ~GH_USE;
+        state.walk_distance = 0;
+        state.vx = state.vy = state.punch_ticks = 0;
+        /* A fresh movement direction resumes walking immediately; an action
+           used to dismiss the scene must not punch, jump, or accept again. */
+        pressed &= ~(GH_USE | GH_PUNCH | GH_JUMP);
         say("You stand and stretch your legs.");
     }
     if (state.kiss_ticks > 0) {

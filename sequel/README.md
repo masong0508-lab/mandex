@@ -30,7 +30,9 @@ Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS
 
 Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join. The 8.2-second scene moves from the approach to front and rear three-quarter views, then over Mandex’s shoulder to the bather’s face. Steam rolls in as the camera returns behind Mandex.
 
-When the scene ends, you have control beside the bench. To stand up early, tap a direction or press Use again. You can walk back out to the vendors with your discoveries intact. Accepting the invitation uses it for that play session.
+When the scene ends, you have control beside the bench. To stand up early, tap a direction or press Use again. Jump and Punch can also dismiss the scene without triggering an unintended action; press them again to act normally. You can walk back out to the vendors with your discoveries intact. Accepting the invitation uses it for that play session.
+
+The ordinary covered side-profile walk now uses tapered, connected thigh and calf silhouettes, with the shoes anchored to the ground. Approach movement follows actual distance and faces the direction of travel. The existing close-up compositions and 8.2-second scene timeline are unchanged.
 
 </details>
 

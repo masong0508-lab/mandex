@@ -1,5 +1,6 @@
 #include "market.h"
 #include "scene_text.h"
+#include "profile_leg.h"
 #include "../../art/manspr.h"
 
 #define C(rgb) ((uint16_t)(0x8000u | (((rgb) >> 19) & 31u) | (((rgb) >> 6) & 992u) | (((uint32_t)(rgb) << 7u) & 31744u)))
@@ -892,16 +893,32 @@ static void limb(int x,int y,int facing,int a,int b,int c,int d,int thickness,Co
         line(x+facing*(a+i),y+b,x+facing*(c+i),y+d,shade);
 }
 
+/* Both thigh and calf are one contiguous outlined silhouette, rather than
+   two rectangular stamps. The planted shoe keeps its original ground anchor.
+   This routine is used by covered, ordinary standing and walking profiles. */
+static void profile_leg(int x,int y,int facing,int side,int knee,int foot,
+                        int lift,int bob,const Color *p,int near) {
+    int hip=side+(near?1:2), k=knee+2, ankle=foot+2;
+    int top=-13+bob, mid=-7, bottom=-3-lift;
+    for(int row=top;row<=bottom;row++) {
+        GhLegSpan span=gh_leg_span(hip,k,ankle,top,mid,bottom,row);
+        part(x,y,facing,span.left,row,span.width,1,INK);
+        part(x,y,facing,span.left+1,row,span.width-2,1,near?p[SKIN]:p[MID]);
+        if(span.width>=5)
+            part(x,y,facing,span.left+span.width-2,row,1,1,near?p[LIGHT]:p[SKIN]);
+    }
+}
+
 static void standing(const GhState *s,int x,int y,int facing,int partner,int kiss) {
     const Color *p=partner?lover_colors:man_colors;
     int bath=s->area==GH_BATH, active=!partner && (s->vx || s->vy);
     int step=active?((s->frame/5)%4):0;
-    /* A market stride starts from actual collision-resolved travel, not
-       whatever phase the global clock happened to have when input began. */
-    if(!bath && !partner && s->grounded && s->mode==GH_WALK)
-        step=active?s->walk_distance/10:0;
-    int shift=step==1?2:step==3?-2:0, bob=(step&1);
     int bare=bath && !partner && s->bath_bare;
+    /* Ordinary covered travel, including the invitation approach, uses
+       actual distance rather than the unrelated ambient animation clock. */
+    int profile=!bare && !kiss && s->grounded && s->mode==GH_WALK;
+    if(profile && !partner) step=active?s->walk_distance/10:0;
+    int shift=step==1?2:step==3?-2:0, bob=(step&1);
     int crouch=!partner && s->mode==GH_CHARGE?3:0;
     int air=!partner && !s->grounded, top=y+bob+crouch;
     if(air && s->mode!=GH_CHARGE) shift=2;
@@ -919,10 +936,13 @@ static void standing(const GhState *s,int x,int y,int facing,int partner,int kis
         int side=(i?3:-5), delta=(i?shift:-shift);
         int knee=side+delta+(air && i?2:0), foot=side+delta*2;
         int lift=air && i?3:(!air&&delta>0?1:0);
-        limb(x,y,facing,side,-12,knee,-6,5,INK);
-        limb(x,y,facing,side+1,-12,knee+1,-6,3,i?p[SKIN]:p[MID]);
-        limb(x,y,facing,knee,-6,foot,-2-lift,4,INK);
-        limb(x,y,facing,knee+1,-7,foot+1,-2-lift,2,i?p[LIGHT]:p[SKIN]);
+        if(profile) profile_leg(x,y,facing,side,knee,foot,lift,bob,p,i);
+        else {
+            limb(x,y,facing,side,-12,knee,-6,5,INK);
+            limb(x,y,facing,side+1,-12,knee+1,-6,3,i?p[SKIN]:p[MID]);
+            limb(x,y,facing,knee,-6,foot,-2-lift,4,INK);
+            limb(x,y,facing,knee+1,-7,foot+1,-2-lift,2,i?p[LIGHT]:p[SKIN]);
+        }
         part(x,y,facing,foot,-3-lift,6,3,INK);
         part(x,y,facing,foot+1,-3-lift,4,2,bath?p[SKIN]:WOOD);
         part(x,y,facing,foot+2,-3-lift,3,1,bath?p[LIGHT]:BRASS);
@@ -1206,7 +1226,7 @@ static void bench_scene(const GhState *s) {
         int settle=ease(0,4,local,32);
         seated_guest(gx,settle-4,0,0,gx-8,135+settle/2,elapsed);
         if(local<31) {
-            standing(s,s->x-s->camera,GH_GROUND,1,0,0);
+            standing(s,s->x-s->camera,GH_GROUND,s->vx<0?-1:1,0,0);
             return;
         }
         hx=ease(s->x-s->camera,hx,local-31,16);
