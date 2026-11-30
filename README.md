@@ -38,6 +38,10 @@ See [November 20 cross-port development waves](docs/IMPROVEMENT_WAVES_2026-11-20
 for the current performance-sensitive improvements and the major features still
 outstanding.  Passing CI/host tests does not imply 30 FPS on original hardware.
 
+## November 30 · Console aiming and the wreckage meter
+
+In the original Mandex, the three console editions now draw trajectory dots when the current pull can launch. On 3DS, aiming with the pad shows the same guide as a stylus pull. The **Wrecked** meter refreshes as soon as you restart or enter the next district. The 3DS also makes one fewer scan of the 7,200-cell grid when loading a populated level or district. [Four-platform original Mandex build](https://github.com/masong0508-lab/mandex/actions/runs/46470693622)
+
 ## November 29: anchored results interaction and clearer replay feedback
 
 Mandex’s result animation determines which parts you can grab. One victory dance turns his back to the player, exposing both cheeks during its pause. Every result ends facing front, with the belly and underarms available. A successful grab pauses the animation until the last part settles. In the browser, two fingers can pull the cheeks independently, and a drag across a navigation button keeps its original grab.

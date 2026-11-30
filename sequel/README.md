@@ -8,7 +8,7 @@ At the towel hook, Use lets Mandex undress or cover up. Farther along, an adult 
 
 ## Play
 
-Download `gastronomical-horrors.zip` from a successful build and extract it. [Four-platform builds](https://github.com/masong0508-lab/mandex/actions/workflows/gastronomical-horrors.yml)
+Open a successful build and download `gastronomical-horrors.zip` from its **Artifacts** section. Extract the ZIP and open the file for your platform. The browser edition runs offline as a single HTML file. The same build also offers `after-hours-gameplay.mp4`, a 13-second, 60 fps recording of the bench encounter and the walk back to the butcher. [Builds and footage](https://github.com/masong0508-lab/mandex/actions/workflows/gastronomical-horrors.yml)
 
 | Edition | Open | Move | Jump | Punch | Use |
 | --- | --- | --- | --- | --- | --- |
@@ -17,8 +17,21 @@ Download `gastronomical-horrors.zip` from a successful build and extract it. [Fo
 | Nintendo 3DS | `gastronomical-horrors.3dsx` | D-pad or Circle Pad | A | B | X |
 | Dreamcast | `gastronomical-horrors.cdi` | D-pad or analog stick | A | B | X |
 
-Use reads a stall, enters a doorway, or climbs a ladder. At the rooftop sling, hold Use to draw it back and release to launch. A missed crossing drops you back onto the street for another try. Browser, DS, and 3DS also have touch controls.
+Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS and 3DS also have touch controls.
 
-Punch once per strike. In the bathhouse, watch the mortar give way with each hit. Walk through the opening and find the steam vent to ride back up. Discoveries and broken walls persist when you move between areas during a play session.
+## Finding your way
 
-To start a fresh visit, choose **Restart** in the browser, press **Start + Select** on either Nintendo handheld, or press **Start + Y** on Dreamcast.
+**Midnight Market.** The eel seller, dumpling stall and butcher each have a clue. Visit them in any order. Three separate punches open the kitchen shutter. Climb the ladder, hold Use at the rooftop sling, then release to cross the gap. If you come up short, the kitchen stays open for another try. Lift the lid on the far roof to finish the opening.
+
+**After Hours.** Enter the baths from the market street. Beyond the towel hook and the bather, look for pale mortar and staggered bricks inside the old dumbwaiter frame. The first two punches deepen the cracks. The third opens a passage to the steam vent. Press Use at the vent to ride up to the balcony you saw from the entrance.
+
+<details>
+<summary>After the rooftop ending · bathhouse Easter egg</summary>
+
+Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join. The 8.2-second scene moves from the approach to front and rear three-quarter views, then over Mandex’s shoulder to the bather’s face. Steam rolls in as the camera returns behind Mandex.
+
+When the scene ends, you have control beside the bench. To stand up early, tap a direction or press Use again. You can walk back out to the vendors with your discoveries intact. Accepting the invitation uses it for that play session.
+
+</details>
+
+Broken walls, discoveries and the rooftop ending carry between areas for the current session. To start fresh, choose **Restart** in the browser, press **Start + Select** on either Nintendo handheld, or press **Start + Y** on Dreamcast.

@@ -1,6 +1,8 @@
 # MANDEX console ports - status
 
-One shared C core, three console front-ends (DS, 3DS, Dreamcast) plus the browser build, which has its own JS physics and is the reference.
+The original Mandex uses one C core for DS, 3DS and Dreamcast and a separate JavaScript simulation for the browser. All four editions include 1,110 numbered levels and 96 contracts. The notes below follow the original ports through development, so level counts and work-in-progress labels in those entries refer to their respective builds. [Current original game inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
+
+The sequel, *Gastronomical Horrors*, lives in `sequel/`. Its four editions run the same 60 Hz C simulation and 256 × 192 RGB555 renderer. The browser compiles them to WebAssembly and embeds the result in the standalone HTML. The Nintendo and Dreamcast adapters handle input and present the shared image. The sequel build publishes all four editions and a gameplay recording. [Sequel player guide](sequel/README.md) · [Build workflow](.github/workflows/gastronomical-horrors.yml)
 
 ```
 core/mx.h, mx.c            portable game + physics (no platform calls, no malloc)

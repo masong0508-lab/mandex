@@ -2,6 +2,12 @@
 
 This audit compares pull requests #1–91 with the original Mandex campaign at `fbd1d3f3`. The browser runs its own simulation. DS, 3DS and Dreamcast share the C simulation. The four builds offer 1,110 numbered levels, comprising the first 60 story stages and 1,050 trials. Secret City spans levels 1011–1110. Finishing level 1010 makes the level 1099 qualifier available. Clearing the qualifier reveals the chapter. The level 1110 finale crosses seven city and eleven mountain sectors. [Campaign definitions](../core/mx.h) · [Secret City](SECRET_CITY_CHAPTER_4.md) · [Summit guidance, PR #90](https://github.com/masong0508-lab/mandex/pull/90)
 
+## November 30 follow-up
+
+The follow-up covered all 94 pull requests through #94. The original game at `ed8651f` includes the 24 Demolition and Overtime contracts, the 72 district contracts and all six browser music tracks identified in the archive audit below. The 96 contracts have their own directory alongside the 1,110 numbered campaign levels. A browser playthrough opened every contract in landscape and portrait, for 192 selections through the public controls. [Recovery PR #94](https://github.com/masong0508-lab/mandex/pull/94) · [Original game package and checks](https://github.com/masong0508-lab/mandex/actions/runs/46470693622)
+
+PR #93 brought native Trial enemy kinds and starting health into line with the authored pack. Existing players looking to recover progress from a PR #58 or #59 build can use the archive save guide. The sections below record the earlier November 29 comparison. [Enemy parity PR #93](https://github.com/masong0508-lab/mandex/pull/93) · [Archive save guide](NATIVE-ARCHIVE-SAVES.md)
+
 ## What reached the build
 
 Of the 91 PRs, 81 were marked merged at the audited revision. Git history contains each one's head or merge commit. Every path those merge commits introduced still exists at that revision. The five PRs closed without a direct merge also have identifiable successors.
