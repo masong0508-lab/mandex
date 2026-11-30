@@ -136,7 +136,7 @@ static void pick_actual_pixels(int art, int fur) {
     mx_result_body_reset(&body);
   }
 
-  mx_result_body_turn(&body);
+  mx_result_body_set_rear(&body, 1);
   pose.frame = MSF_BACK_C;
   neutral_matches_legacy(&body, &pose);
   expect_region(&body, &pose, -5, 10, MX_RB_CHEEK_L);
@@ -154,14 +154,83 @@ static void pick_actual_pixels(int art, int fur) {
   expect_region(&body, &pose, -5, 10, MX_RB_NONE);
 }
 
+static int contour(const unsigned char *pixels, const MxResultIndexedPose *pose,
+                   int side, int texel_y) {
+  int row = GUARD + (pose->y+texel_y*pose->ppc/4)*W;
+  int edge = 0;
+  for (int x = pose->x; x >= 0 && x < W; x += side)
+    if (pixels[row+x] != CLEAR) edge = side*(x-pose->x);
+  return edge;
+}
+
+static void classic_cheek_contours(void) {
+  MxResultIndexedPose pose = {MSF_BACK_C, 0, 0, 128, 88, 12};
+  for (int side = -1; side <= 1; side += 2) {
+    MxResultBody body;
+    mx_result_body_reset(&body);
+    mx_result_body_set_rear(&body, 1);
+    neutral_matches_legacy(&body, &pose);
+    CHECK(mx_result_body_begin(&body, side < 0 ? MX_RB_CHEEK_L : MX_RB_CHEEK_R,
+                               1, (MxRbPoint){side*9*256, 10*256}));
+    CHECK(mx_result_body_drag(&body, 1, (MxRbPoint){side*30*256, 10*256}));
+    for (int f = 0; f < 60; f++) mx_result_body_tick(&body);
+    paint(one, &body, &pose);
+    int growth = contour(one, &pose, side, 10) - contour(idle, &pose, side, 10);
+    CHECK(growth >= 5);
+    CHECK(contour(one, &pose, side, 8) - contour(idle, &pose, side, 8) < growth);
+    CHECK(contour(one, &pose, side, 12) - contour(idle, &pose, side, 12) < growth);
+    CHECK(contour(one, &pose, -side, 10) == contour(idle, &pose, -side, 10));
+
+    CHECK(mx_result_body_drag(&body, 1, (MxRbPoint){-side*30*256, 10*256}));
+    for (int f = 0; f < 60; f++) mx_result_body_tick(&body);
+    paint(both, &body, &pose);
+    CHECK(contour(idle, &pose, side, 10) - contour(both, &pose, side, 10) >= 5);
+    for (int y = 9; y <= 11; y++) {
+      int row = GUARD + (pose.y+y*3)*W;
+      int wide_right = contour(one, &pose, 1, y);
+      int narrow_right = contour(both, &pose, 1, y);
+      for (int x = -contour(one, &pose, -1, y); x <= wide_right; x++)
+        CHECK(one[row+pose.x+x] != CLEAR);
+      for (int x = -contour(both, &pose, -1, y); x <= narrow_right; x++)
+        CHECK(both[row+pose.x+x] != CLEAR);
+    }
+  }
+}
+
+static void classic_outer_crest_pick(void) {
+  MxResultBody body;
+  mx_result_body_reset(&body);
+  mx_result_body_set_rear(&body, 1);
+  const MxResultIndexedPose pose = {MSF_BACK_C, 0, 0, 128, 88, 12};
+  neutral_matches_legacy(&body, &pose);
+  for (int side = -1; side <= 1; side += 2) {
+    MxRbRegion cheek = side < 0 ? MX_RB_CHEEK_L : MX_RB_CHEEK_R;
+    int row = GUARD + (pose.y+30)*W;
+    CHECK(idle[row+pose.x+side*27] != CLEAR);
+    expect_region(&body, &pose, side*9, 10, cheek);
+    expect_region(&body, &pose, side*9, 7, MX_RB_NONE);
+    expect_region(&body, &pose, side*9, 13, MX_RB_NONE);
+    int pulled = pose.x+side*33;
+    CHECK(idle[row+pulled] == CLEAR);
+    CHECK(mx_result_body_region(&body, spr_man_result_point(&pose, pulled, pose.y+30)) == cheek);
+    CHECK(spr_man_result_pick(&body, &pose, pulled, pose.y+30) == MX_RB_NONE);
+    CHECK(mx_result_body_begin(&body, cheek, 1, (MxRbPoint){side*9*256,10*256}));
+    CHECK(mx_result_body_drag(&body, 1, (MxRbPoint){side*30*256,10*256}));
+    for (int f = 0; f < 60; f++) mx_result_body_tick(&body);
+    paint(one, &body, &pose);
+    CHECK(one[row+pulled] != CLEAR);
+    CHECK(spr_man_result_pick(&body, &pose, pulled, pose.y+30) == cheek);
+    CHECK(mx_result_body_release(&body, 1));
+    for (int f = 0; f < 60; f++) mx_result_body_tick(&body);
+  }
+}
+
 static void opposing_pixels(int art, int fur) {
   MxResultBody body;
   mx_result_body_reset(&body);
-  mx_result_body_turn(&body);
+  mx_result_body_set_rear(&body, 1);
   MxResultIndexedPose pose = { MSF_BACK_C, art, fur, 128, 88, 12 };
   paint(idle, &body, &pose);
-  expect_region(&body, &pose, -9, 10, MX_RB_NONE);
-  expect_region(&body, &pose, 9, 10, MX_RB_NONE);
   const MxRbPoint l = {-5*256, 10*256}, r = {5*256, 10*256};
   CHECK(mx_result_body_begin(&body, MX_RB_CHEEK_L, 1, l));
   CHECK(mx_result_body_drag(&body, 1, (MxRbPoint){l.x-30*256, l.y-13*256}));
@@ -179,13 +248,14 @@ static void opposing_pixels(int art, int fur) {
       if (x < pose.x-3) {
         CHECK(one[i] == both[i]);
         if (idle[i] != both[i]) changed_left++;
-      } else if (x >= pose.x+3) {
+      } else if (x > pose.x+3) {
         CHECK(idle[i] == one[i]);
         if (idle[i] != both[i]) changed_right++;
       } else {
         CHECK(idle[i] == both[i]);
       }
-      if (y <= pose.y+6 || y >= pose.y+16*3) CHECK(idle[i] == both[i]);
+      if (y <= pose.y+7*3 || y >= pose.y+14*3 || abs(x-pose.x) >= 16*3)
+        CHECK(idle[i] == both[i]);
       if (x >= pose.x-18 && x <= pose.x+18 && y >= pose.y+7*3 && y < pose.y+12*3) {
         CHECK(idle[i] != CLEAR && both[i] != CLEAR);  /* Clothed cheek interior stays connected. */
         if (idle[i] != both[i]) detail++;
@@ -194,12 +264,17 @@ static void opposing_pixels(int art, int fur) {
     }
   }
   CHECK(changed_left > 20 && changed_right > 20 && detail > 20);
-  /* A static source test would still miss these dragged-out cheek pixels. */
-  expect_region(&body, &pose, -9, 10, MX_RB_CHEEK_L);
-  expect_region(&body, &pose, 9, 10, MX_RB_CHEEK_R);
   expect_region(&body, &pose, 0, 10, MX_RB_NONE);
 
   CHECK(mx_result_body_release(&body, 1));
+  for (int f = 0; f < 40; f++) {
+    mx_result_body_tick(&body);
+    paint(one, &body, &pose);
+    for (int y = 0; y < H; y++) {
+      int row = GUARD + y*W;
+      CHECK(!memcmp(one + row + pose.x, both + row + pose.x, W-pose.x));
+    }
+  }
   CHECK(mx_result_body_release(&body, 2));
   for (int i = 0; i < 90; i++) mx_result_body_tick(&body);
   paint(both, &body, &pose);
@@ -216,9 +291,16 @@ static void opposing_pixels(int art, int fur) {
   pose.x = 255;
   pose.y = 191;
   paint(one, &body, &pose);
+  CHECK(mx_result_body_release(&body, 1));
+  for (int i = 0; i < 90; i++) mx_result_body_tick(&body);
+  pose.x = 128;
+  pose.y = 88;
+  neutral_matches_legacy(&body, &pose);
 }
 
 int main(void) {
+  classic_cheek_contours();
+  classic_outer_crest_pick();
   for (int art = 0; art <= MX_CEL_INDEXED_AVAILABLE; art++) {
     for (int fur = 0; fur <= 1; fur++) {
       picked_front_pixels_move(art, fur);
