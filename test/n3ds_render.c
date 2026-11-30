@@ -496,20 +496,51 @@ static int n3_fastpath_probe(void){
   load_level(0);
   mx_set_pull(&world,R(-9),R(5));
   dragging=1;
+  unsigned stylus[3];
   View vt={&top,3,20,28,0,0},vb={&bot,4,0,0,-24,0};
-  for(int f=0;f<3;f++){
+  View right=vt;
+  right.ox+=3;
+  for(int f=0;f<6;f++){
     frame=200+f;
+    if(f==1){dragging=0;pad_used=1;}
     if(f==2)mx_set_pull(&world,R(-7),R(6));
+    if(f==3)console_opt.no_guide=1;
+    if(f==4){
+      console_opt.no_guide=0;dragging=1;pad_used=0;world.valve_ok=1;
+      CHECK(mx_valve_seat(&world),"seat the player on the valve");
+    }
+    if(f==5)mx_set_pull(&world,0,0);
     memset(fb_top,0,sizeof fb_top);
     memset(fb_bot,0,sizeof fb_bot);
+    unsigned blank_top=n3_hash(fb_top[0],sizeof fb_top[0]);
+    unsigned blank_bottom=n3_hash(fb_bot,sizeof fb_bot);
     draw_aim(&vt);
     /* Right-eye and lower-screen projections reuse world points. */
-    top.fb=fb_top[1];draw_aim(&vt);top.fb=fb_top[0];
+    top.fb=fb_top[1];draw_aim(&right);top.fb=fb_top[0];
     draw_aim(&vb);
+    unsigned hashes[]={n3_hash(fb_top[0],sizeof fb_top[0]),
+                       n3_hash(fb_top[1],sizeof fb_top[1]),n3_hash(fb_bot,sizeof fb_bot)};
     printf("N3_FAST_AIM frame=%d left=%08x right=%08x bottom=%08x\n",
-           f,n3_hash(fb_top[0],sizeof fb_top[0]),
-           n3_hash(fb_top[1],sizeof fb_top[1]),n3_hash(fb_bot,sizeof fb_bot));
+           f,hashes[0],hashes[1],hashes[2]);
+    if(f==0){
+      memcpy(stylus,hashes,sizeof stylus);
+      CHECK(hashes[0]!=blank_top && hashes[1]!=blank_top && hashes[2]!=blank_bottom,
+            "stylus aim draws on both eyes and the touch screen");
+    }else if(f==1){
+      CHECK(!memcmp(hashes,stylus,sizeof stylus),"pad and stylus show the same trajectory");
+    }else if(f==2){
+      CHECK(hashes[0]!=stylus[0] && hashes[0]!=blank_top,"changing the pad pull moves the guide");
+    }else{
+      CHECK(hashes[0]==blank_top && hashes[1]==blank_top && hashes[2]==blank_bottom,
+            "guide stays hidden when disabled, seated or at rest");
+    }
   }
+  memset(world.grid,0,sizeof world.grid);
+  draw_hud(&vt);
+  CHECK(hud_wrecked==100,"a demolished level fills the wreckage meter");
+  load_level(0);
+  draw_hud(&vt);
+  CHECK(hud_wrecked==0,"restarting within the HUD sample interval resets the wreckage meter");
   /* Exercise the ACTUAL standing-cell and moving-rubble drawing with
      artificial chunks that straddle all four screen edges. Both render
      variants must hash to precisely identical stereo+bottom bytes. */
@@ -550,7 +581,7 @@ static int n3_fastpath_probe(void){
              n3_hash(fb_bot,sizeof fb_bot));
     }
   }
-  return 0;
+  return fails ? 1 : 0;
 }
 /* Verify a detached 3DS wall fragment retains its existing damage
    texture rather than snapping back to a pristine masonry sprite. */

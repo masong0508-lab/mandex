@@ -105,7 +105,8 @@ void sfx_play(int id, int pan){
   memset(&snd_wb[c], 0, sizeof snd_wb[c]); snd_wb[c].data_vaddr = snd_buf[id]; snd_wb[c].nsamples = snd_len[id];
   ndspChnWaveBufAdd(c, &snd_wb[c]);
 }
-static int app = ST_TITLE, sel = 0, frame, dragging, pad_used, cells0 = 1;
+static int app = ST_TITLE, sel = 0, frame, dragging, pad_used;
+static int cells0, hud_wrecked, hud_sample = -1;
 static int valve_equipped; /* explicitly selected on the touchscreen, hidden on level start */
 static float pad_dx, pad_dy;
 static int new_best;                                     /* this win beat the level's old best score */
@@ -381,6 +382,10 @@ static void spawn_k(float x, float y, float vx, float vy, int life, u32 c, int k
 }
 static void spawn(float x, float y, float vx, float vy, int life, u32 c){ spawn_k(x, y, vx, vy, life, c, 0); }
 static void popup(float x, float y, const char *s, u32 c);
+static void reset_wreckage_meter(void){
+  cells0 = mx_cells_left(&world);
+  hud_sample = -1;
+}
 static void on_events(void){
   for(int i = 0; i < world.nev; i++){
     const MxEvent *e = &world.ev[i];
@@ -423,7 +428,7 @@ static void on_events(void){
     case EV_SURVIVOR:
       for(int k=0;k<6;k++)spawn(x,y,(rand()%11-5)*.2f,-(rand()%6)*.25f,22,RGB(245,211,124));
       popup(x,y-9,"SOMEHOW ALIVE!",RGB(255,210,63)); break;
-    case EV_DISTRICT: cells0 = mx_cells_left(&world) ? mx_cells_left(&world) : 1; dragging = 0; pad_used = 0;was_aim=0;valve_equipped=0;world.valve_ok=0; memset(parts, 0, sizeof parts); part_high_water = 0;
+    case EV_DISTRICT: reset_wreckage_meter(); dragging = 0; pad_used = 0;was_aim=0;valve_equipped=0;world.valve_ok=0; memset(parts, 0, sizeof parts); part_high_water = 0;
 #if MX_N3DS_PARTICLE_HINT
       part_free_hint = 0;
 #endif   /* Landlord HQ: next district, fresh men */
@@ -1379,8 +1384,7 @@ static real n3_aim_x[39], n3_aim_y[39];
 static int n3_aim_frame = -1, n3_aim_count;
 #endif
 static void draw_aim(const View *v){
-  if(console_opt.no_guide)return;
-  if(world.man.mode != MAN_AIM || !dragging) return;
+  if(console_opt.no_guide || mx_tool_feedback(&world).phase != MX_SHOT_PULL) return;
 #if MX_N3DS_AIM_CACHE
   if(n3_aim_frame != frame){
     n3_aim_frame = frame; n3_aim_count = 0;
@@ -1509,7 +1513,6 @@ static void draw_world_3d(const View *vt, int sgn, float sl){
 
 /* ---------------------------------------------------------------- HUD / panels */
 static int alive(void){ return mx_targets_alive(&world); }
-static int hud_wrecked; static int hud_sample=-1;
 static void draw_hud(const View *camera){
   /* One 7,200-cell scan per eight frames, shared by both stereo eyes. */
   if(hud_sample != (frame >> 3)){
@@ -1751,7 +1754,7 @@ static void load_level(int l){
 #if MX_N3DS_PARTICLE_HINT
   part_free_hint = 0;
 #endif
-  cells0 = mx_cells_left(&world) ? mx_cells_left(&world) : 1;
+  reset_wreckage_meter();
   dragging = 0; pad_used = 0; pad_dx = pad_dy = 0; new_best = 0;
 }
 static void opt_change(int dir){
