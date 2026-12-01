@@ -21,9 +21,9 @@ Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS
 
 ## Finding your way
 
-**Midnight Market.** The eel seller, dumpling stall and butcher each have a clue. Visit them in any order; the HUD counts the three discoveries without gating the rooftop route. Three separate punches open the kitchen shutter. Climb the ladder, hold Use at the rooftop sling, then release to cross the gap. If you come up short, the kitchen stays open for another try. Lift the lid on the far roof to finish the opening.
+**Midnight Market.** The eel seller, dumpling stall and butcher each have a clue. Visit them in any order; the HUD counts the three discoveries without gating the rooftop route. Three separate punches open the kitchen shutter. Climb the ladder, hold Use at the rooftop sling, then release to cross the gap. While charging, dotted marks show the unsteered path: a teal diamond indicates a roof landing and a peach cross marks a short shot. Steering after release changes that path. If you come up short, the kitchen stays open for another try. Lift the lid on the far roof to finish the opening.
 
-**After Hours.** Enter the baths from the market street. Beyond the towel hook and the bather, look for pale mortar and staggered bricks inside the old dumbwaiter frame. The first two punches deepen the cracks. The third opens a passage to the steam vent. Press Use at the vent to ride up to the balcony you saw from the entrance.
+**After Hours.** Enter the baths from the market street. Beyond the towel hook and the bather, look for pale mortar and staggered bricks inside the old dumbwaiter frame. The first two punches deepen the cracks; real hits kick out material-specific debris. The third opens a passage to the steam vent. Press Use at the vent to ride up to the balcony you saw from the entrance.
 
 <details>
 <summary>After the rooftop ending · bathhouse Easter egg</summary>

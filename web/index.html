@@ -940,7 +940,8 @@ function objectiveLocator(o){
 function objectiveScreenEdge(sx,sy,w,h,top,bottom){
   const o=OBJECTIVE_EDGE;o.dir=0;
   const floor=h-bottom;
-  if(w<48||h<48||top+bottom+28>=h)return o;
+  // Full 82x28 marker plus the existing safety margins must fit.
+  if(w<84||h<48||top+bottom+30>=h)return o;
   if(sx>=0&&sx<w&&sy>=top&&sy<floor)return o;
   o.dir=sx<0?1:sx>=w?2:sy<top?3:4;
   o.x=Math.max(42,Math.min(w-42,sx));

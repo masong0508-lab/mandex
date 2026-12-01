@@ -91,5 +91,25 @@ int main(int argc,char **argv){
     hud_changes+=samples[0][y*GH_WIDTH+x]!=samples[1][y*GH_WIDTH+x];
   if(hud_changes<3)return EXIT_FAILURE;
   printf("Clue counter changes %d pixels\n",hud_changes);
+  /* A real hit is a world-space effect: change only its latched timer,
+     without moving the actor or altering the broken masonry. */
+  memset(&pose,0,sizeof pose);
+  pose.area=GH_MARKET;pose.x=GH_SHUTTER-20;pose.y=GH_GROUND;
+  pose.camera=pose.x-110;pose.facing=1;pose.grounded=1;
+  pose.shutter_hits=3;pose.impact_y=GH_GROUND-22;
+  pose.impact_face=1;pose.impact_break=1;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.impact_ticks=GH_IMPACT_TICKS;
+  gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  pose.impact_ticks=GH_IMPACT_TICKS-9;
+  gh_draw();memcpy(samples[2],gh_pixels(),sizeof samples[2]);
+  int first=0,motion=0;
+  for(int y=110;y<158;y++)for(int x=GH_SHUTTER-25;x<=GH_SHUTTER+25;x++) {
+    int i=y*GH_WIDTH+x-pose.camera;
+    first+=samples[0][i]!=samples[1][i];
+    motion+=samples[1][i]!=samples[2][i];
+  }
+  if(first<8 || motion<8)return EXIT_FAILURE;
+  printf("Barrier impact: %d changed pixels, %d animation changes\n",first,motion);
   return EXIT_SUCCESS;
 }

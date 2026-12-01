@@ -1584,8 +1584,8 @@ static void draw_hud(const View *camera){
         real ox,oy;mx_target_offset(&world,&world.targets[obj.target_index],&ox,&oy);x+=ox;y+=oy;
         actor.ox-=(int)lroundf(g_sgn*3.0f*g_sl*0.5f);
       }
-      MxObjectiveEdge edge=mx_objective_edge(
-        VX(&actor,RTOF(x)),VY(&actor,RTOF(y)),400,240,54,30);
+      MxObjectiveEdge edge=mx_objective_edge_inset(
+        VX(&actor,RTOF(x)),VY(&actor,RTOF(y)),400,240,54,30,30,10,10);
       if(edge.dir){
         const char *word=mx_objective_hint(obj.phase,edge.dir,0);
         const u32 color=obj.phase==MX_OBJ_SUMMIT?RGB(255,210,63):RGB(255,126,176);

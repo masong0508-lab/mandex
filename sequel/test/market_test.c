@@ -246,6 +246,57 @@ static void shutter_and_roof(void)
     CHECK(!actor->won);
 }
 
+static void sling_preview(void)
+{
+    /* Compare every displayed pull to a real unsteered release using
+       ordinary inputs, rather than testing a second copied formula. */
+    for(int charge=1;charge<=GH_MAX_CHARGE;++charge) {
+        gh_init();
+        hit_barrier(GH_SHUTTER,&actor->shutter_hits);
+        climb_from_street();
+        walk_to(GH_SLING);
+        hold(GH_USE,charge);
+        CHECK(actor->mode==GH_CHARGE && actor->charge==charge);
+        GhSlingTrace trace;
+        gh_sling_trace(charge,&trace);
+        CHECK(trace.count>0 && trace.count<=GH_TRACE_MAX);
+        int ticks=0;
+        do {hold(0,1);++ticks;} while(!actor->grounded && ticks<64);
+        CHECK(actor->grounded && ticks==trace.ticks);
+        CHECK(actor->x==trace.x[trace.count-1] && actor->y==trace.y[trace.count-1]);
+        CHECK(trace.roof==(actor->y==GH_ROOF));
+        if(charge==1)CHECK(!trace.roof);
+        if(charge==GH_MAX_CHARGE)CHECK(trace.roof && actor->x>=GH_LANDING);
+    }
+}
+
+static void barrier_feedback(void)
+{
+    tap(GH_PUNCH);
+    CHECK(!actor->impact_ticks);
+    walk_to(GH_SHUTTER-20);
+    hold(GH_LEFT,1);
+    tap(GH_PUNCH);
+    CHECK(!actor->impact_ticks && !actor->shutter_hits);
+    hold(GH_RIGHT,12);
+    hold(0,1);
+    for(int n=1;n<=GH_WALL_HITS;++n) {
+        hold(GH_PUNCH,1);
+        CHECK(actor->shutter_hits==n && actor->impact_ticks==GH_IMPACT_TICKS);
+        CHECK(actor->impact_face==1 && actor->impact_y==GH_GROUND-22);
+        CHECK(actor->impact_break==(n==GH_WALL_HITS));
+        hold(0,GH_IMPACT_TICKS);
+        CHECK(!actor->impact_ticks);
+    }
+    tap(GH_PUNCH);
+    CHECK(!actor->impact_ticks && actor->shutter_hits==GH_WALL_HITS);
+    enter_bath();
+    hit_barrier(GH_BRICKS,&actor->brick_hits);
+    CHECK(!actor->impact_ticks);
+    tap(GH_RESTART);
+    CHECK(!actor->impact_ticks && !actor->impact_break);
+}
+
 static void sling_and_pot(void)
 {
     int charge;
@@ -507,7 +558,8 @@ int main(int argc, char **argv)
     } cases[] = {
         { "profile", profile_geometry }, { "stride", market_stride },
         { "jump_buffer", forgiving_jumps }, { "stalls", stalls }, { "shutter", shutter_and_roof },
-        { "sling", sling_and_pot }, { "bathhouse", bathhouse },
+        { "sling", sling_and_pot }, { "sling_preview", sling_preview },
+        { "barrier_feedback", barrier_feedback }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "bench", rare_bench }, { "skip", skip_bench }
     };

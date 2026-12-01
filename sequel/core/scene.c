@@ -1314,13 +1314,29 @@ static void actors(const GhState *s) {
     if(s->area==GH_MARKET && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
         flying(s,x,y);
     else standing(s,x,y,s->facing,0,kiss);
-    if(s->punch_ticks>4 && s->punch_ticks<=11) {
-        int wall=s->area==GH_MARKET?GH_SHUTTER:GH_BRICKS, dist=s->x-wall;
-        if(dist>=-26 && dist<=26) {
-            int impact=x+s->facing*19, yy=y-22;
-            rect(impact-1,yy-2,3,5,CREAM); rect(impact-3,yy,7,1,CREAM);
-            line(impact+3,yy-3,impact+5,yy-6,GOLD);
-            line(impact-2,yy-3,impact-4,yy-5,GOLD); plot(impact+5,yy+4,PEACH);
+    /* The impact is fixed to the wall, not the actor's current position.
+       A missed swing or a punch at an open doorway never creates a new hit. */
+    if(s->impact_ticks>0) {
+        int age=GH_IMPACT_TICKS-s->impact_ticks;
+        int ix=(s->area==GH_MARKET?GH_SHUTTER:GH_BRICKS)-s->camera;
+        int yy=s->impact_y;
+        if(sees(ix-32,65)) {
+            Color debris=s->area==GH_MARKET?STONE:BRASS;
+            if(age<5) {
+                int rad=5-age;
+                line(ix-rad,yy,ix+rad,yy,CREAM);
+                line(ix,yy-rad,ix,yy+rad,CREAM);
+            }
+            int count=s->impact_break?12:6;
+            for(int k=0;k<count;k++) {
+                int dx=(k%5+1)*age/5;
+                int drift=(k&1)?s->impact_face:-s->impact_face;
+                int px=ix+drift*(3+dx);
+                int py=yy-(k%4+2)*age/5+age*age/36;
+                if(py>=GH_GROUND)continue;
+                int size=s->impact_break && age<12 && k%3==0?2:1;
+                rect(px,py,size,size,k%3==0?CREAM:debris);
+            }
         }
     }
 }
@@ -1438,6 +1454,25 @@ static void hud(const GhState *s) {
     }
 }
 
+/* Dots follow the exact neutral-input foot trajectory, with a shape and
+   color distinction at the predicted landing. No persistent particle pool. */
+static void sling_guide(const GhState *s) {
+    GhSlingTrace trace;
+    gh_sling_trace(s->charge,&trace);
+    Color color=trace.roof?AQUA:PEACH;
+    for(int i=0;i<trace.count-1;++i)
+        rect(trace.x[i]-s->camera,trace.y[i]-2,2,2,color);
+    if(trace.count) {
+        int i=trace.count-1,x=trace.x[i]-s->camera,y=trace.y[i]-2;
+        if(trace.roof) {
+            line(x-4,y,x,y-4,color); line(x,y-4,x+4,y,color);
+            line(x+4,y,x,y+2,color); line(x,y+2,x-4,y,color);
+        } else {
+            line(x-3,y-3,x+3,y+3,color); line(x+3,y-3,x-3,y+3,color);
+        }
+    }
+}
+
 void gh_draw(void) {
     const GhState *s=gh_state();
     if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
@@ -1447,6 +1482,7 @@ void gh_draw(void) {
         close_dance(s);
     } else {
         if(s->area==GH_MARKET) market(s); else baths(s);
+        if(s->area==GH_MARKET && s->mode==GH_CHARGE) sling_guide(s);
         actors(s);
     }
     hud(s);

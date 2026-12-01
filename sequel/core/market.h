@@ -10,7 +10,9 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
        GH_STALL_A=78, GH_STALL_B=164, GH_STALL_C=288,
        GH_BATH_DOOR=227, GH_SHUTTER=362, GH_LADDER=397, GH_SLING=475,
        GH_LANDING=580, GH_POT=661, GH_BATH_EXIT=34, GH_TOWEL=82, GH_BATHER=140,
-       GH_BRICKS=207, GH_VENT=343, GH_BALCONY=401, GH_WALL_HITS=3 };
+       GH_BRICKS=207, GH_VENT=343, GH_BALCONY=401, GH_WALL_HITS=3,
+       GH_TAKEOFF_LEFT=374, GH_TAKEOFF_RIGHT=493, GH_LANDING_RIGHT=740,
+       GH_MAX_CHARGE=36, GH_IMPACT_TICKS=18 };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
 enum { GH_MARKET, GH_BATH };
 enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM, GH_CLIMB };
@@ -33,7 +35,52 @@ typedef struct {
   int walk_distance;
   /* Input forgiveness counters; appended after the observed state prefix. */
   int jump_buffer, ledge_grace;
+  /* World-anchored cosmetic feedback from the last actual barrier hit. */
+  int impact_ticks, impact_y, impact_face, impact_break;
 } GhState;
+
+/* A neutral-input launch preview, sharing speed, gravity and platform
+   bounds with live movement. Only computed while charging the sling. */
+enum { GH_TRACE_MAX=17 };
+typedef struct {
+  int x[GH_TRACE_MAX],y[GH_TRACE_MAX],count,ticks,roof;
+} GhSlingTrace;
+static inline int gh_market_roof_at(int x) {
+  return (x>=GH_TAKEOFF_LEFT && x<=GH_TAKEOFF_RIGHT) ||
+         (x>=GH_LANDING && x<=GH_LANDING_RIGHT);
+}
+static inline int gh_launch_speed(int charge) {
+  if(charge<0)charge=0;
+  if(charge>GH_MAX_CHARGE)charge=GH_MAX_CHARGE;
+  return 3+charge/12;
+}
+static inline void gh_gravity_tick(int *vy,int *phase) {
+  *phase^=1;
+  if(!*phase)++*vy;
+}
+static inline void gh_sling_trace(int charge,GhSlingTrace *out) {
+  int speed=gh_launch_speed(charge),x=GH_SLING,y=GH_ROOF,vy=-speed,phase=0;
+  out->count=out->ticks=out->roof=0;
+  for(int tick=1;tick<=64;++tick) {
+    int old_y=y;
+    x+=speed;
+    if(x>GH_MARKET_WIDTH-9)x=GH_MARKET_WIDTH-9;
+    y+=vy;
+    gh_gravity_tick(&vy,&phase);
+    int land=0;
+    if(vy>=0) {
+      if(old_y<=GH_ROOF && y>=GH_ROOF && gh_market_roof_at(x)) {
+        y=GH_ROOF;out->roof=1;land=1;
+      } else if(y>=GH_GROUND) {y=GH_GROUND;land=1;}
+    }
+    if(tick%4==0 || land) {
+      int i=out->count++;
+      out->x[i]=x;out->y[i]=y;
+    }
+    out->ticks=tick;
+    if(land)return;
+  }
+}
 void gh_init(void);
 void gh_step(unsigned buttons);
 const GhState *gh_state(void);

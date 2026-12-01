@@ -2,9 +2,8 @@
 
 enum {
     WALK_SPEED = 2, USE_REACH = 15, PUNCH_REACH = 26, WALL_CLEARANCE = 13,
-    MAX_CHARGE = 36, JUMP_BUFFER_TICKS = 6, LEDGE_GRACE_TICKS = 5,
-    TAKEOFF_LEFT = 374, TAKEOFF_RIGHT = 493,
-    LANDING_RIGHT = 740, GALLERY_LEFT = 72, GALLERY_RIGHT = 470
+    MAX_CHARGE = GH_MAX_CHARGE, JUMP_BUFFER_TICKS = 6, LEDGE_GRACE_TICKS = 5,
+    GALLERY_LEFT = 72, GALLERY_RIGHT = 470
 };
 
 enum Interest {
@@ -59,6 +58,7 @@ static void enter_street(int area, int x)
     state.grounded = 1;
     state.charge = 0;
     state.punch_ticks = 0;
+    state.impact_ticks = state.impact_y = state.impact_face = state.impact_break = 0;
     state.walk_distance = 0;
     state.jump_buffer = state.ledge_grace = 0;
     state.kiss_ticks = 0;
@@ -296,13 +296,16 @@ static void punch(void)
     hits = state.area == GH_BATH ? &state.brick_hits : &state.shutter_hits;
     say(state.area == GH_BATH ? bricks[*hits] : shutters[*hits]);
     ++*hits;
+    state.impact_ticks=GH_IMPACT_TICKS;
+    state.impact_y=clamp(state.y-22,GH_ROOF+4,GH_GROUND-5);
+    state.impact_face=state.facing;
+    state.impact_break=*hits==GH_WALL_HITS;
 }
 
 static int on_roof(void)
 {
     if (state.area == GH_BATH) return state.x >= GALLERY_LEFT && state.x <= GALLERY_RIGHT;
-    return (state.x >= TAKEOFF_LEFT && state.x <= TAKEOFF_RIGHT) ||
-           (state.x >= GH_LANDING && state.x <= LANDING_RIGHT);
+    return gh_market_roof_at(state.x);
 }
 
 static void horizontal(int velocity)
@@ -385,8 +388,7 @@ static void move_actor(int direction, int jump)
     if (state.jump_buffer > 0) --state.jump_buffer;
     if (state.ledge_grace > 0) --state.ledge_grace;
     state.y += state.vy;
-    gravity_phase ^= 1;
-    if (!gravity_phase) ++state.vy;
+    gh_gravity_tick(&state.vy,&gravity_phase);
     if (state.vy < 0) return;
     if (old_y <= GH_ROOF && state.y >= GH_ROOF && on_roof()) {
         touch_down(GH_ROOF);
@@ -411,6 +413,7 @@ void gh_step(unsigned buttons)
     state.frame = (state.frame + 1) & 0x7fff;
     if (state.message_ticks > 0 && --state.message_ticks == 0) state.message = "";
     if (state.punch_ticks > 0) --state.punch_ticks;
+    if (state.impact_ticks > 0) --state.impact_ticks;
     if (state.bench_ticks) {
         if (!(pressed & (GH_LEFT | GH_RIGHT | GH_USE | GH_PUNCH | GH_JUMP))) {
             bench_scene();
@@ -444,8 +447,8 @@ void gh_step(unsigned buttons)
         if (buttons & GH_USE) {
             if (was_charging && state.charge < MAX_CHARGE) ++state.charge;
         } else {
-            sling_speed = 3 + state.charge / 12;
-            state.vy = -3 - state.charge / 12;
+            sling_speed = gh_launch_speed(state.charge);
+            state.vy = -sling_speed;
             state.charge = 0;
             state.grounded = 0;
             state.mode = GH_AIR;

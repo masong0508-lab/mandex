@@ -44,6 +44,9 @@ assert.strictEqual(edge(-100,710,360,640,138,56).dir,1,
   'diagonal last target remains inside the safe inset');
 assert.strictEqual(edge(80,80,30,240,138,56).dir,0,
   'unusable tiny viewport does not draw edge cue');
+for(const w of [48,60,83])
+  assert.strictEqual(edge(-10,120,w,300,50,50).dir,0,'full marker cannot fit narrow viewport');
+assert.strictEqual(edge(0,-10,200,130,50,50).dir,0,'full marker cannot fit compressed action view');
 assert(web.includes('drawHUD();drawObjectiveEdge();drawToasts(frameDt)'),
   'draw the cue in screen coordinates above the action but below toasts');
 assert(web.includes('if(o.phase!==\'last\'||!o.target)return null;'),

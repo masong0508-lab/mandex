@@ -28,19 +28,25 @@ typedef struct { int dir, x, y; } MxObjectiveEdge;
 /* Small reusable screen-space navigation hint. The viewport rectangle
    excludes the top mission HUD and bottom action controls. A cue is drawn
    ONLY when the active locator is outside that playable rectangle. */
-static inline MxObjectiveEdge mx_objective_edge(int sx,int sy,int width,
-                                               int height,int top,int bottom){
+static inline MxObjectiveEdge mx_objective_edge_inset(int sx,int sy,int width,
+    int height,int top,int bottom,int mx,int mt,int mb){
   MxObjectiveEdge e={MX_EDGE_NONE,0,0};
-  if(width<48||height<48||top+bottom+28>=height)return e;
+  if(width<48||height<48||top+bottom+28>=height||
+     width<2*mx||top+bottom+mt+mb>=height)return e;
   int floor=height-bottom;
   if(sx>=0 && sx<width && sy>=top && sy<floor)return e;
   if(sx<0)e.dir=MX_EDGE_LEFT;
   else if(sx>=width)e.dir=MX_EDGE_RIGHT;
   else if(sy<top)e.dir=MX_EDGE_UP;
   else e.dir=MX_EDGE_DOWN;
-  e.x=sx<22?22:sx>width-22?width-22:sx;
-  e.y=sy<top+9?top+9:sy>floor-10?floor-10:sy;
+  e.x=sx<mx?mx:sx>width-mx?width-mx:sx;
+  e.y=sy<top+mt?top+mt:sy>floor-mb?floor-mb:sy;
   return e;
+}
+/* Keep the original DS inset; larger native markers declare their size. */
+static inline MxObjectiveEdge mx_objective_edge(int sx,int sy,int width,
+                                               int height,int top,int bottom){
+  return mx_objective_edge_inset(sx,sy,width,height,top,bottom,22,9,10);
 }
 
 static inline MxObjective mx_objective_snapshot(const MxWorld *w){

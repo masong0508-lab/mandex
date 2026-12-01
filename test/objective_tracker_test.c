@@ -55,6 +55,17 @@ int main(void){
   CHECK(e.dir==MX_EDGE_LEFT && e.y==170,"diagonal target clamps safely");
   e=mx_objective_edge(100,100,30,192,64,12);
   CHECK(e.dir==MX_EDGE_NONE,"very narrow screen disables unsafe locator");
+  /* The full native marker must not overlap mission text or controls. */
+  const int marker_sizes[][9]={{640,480,74,34,44,14,13,43,13},
+                               {400,240,54,30,30,10,10,29,9}};
+  for(int i=0;i<2;i++){
+    const int *q=marker_sizes[i];
+    for(int sy=-100;sy<=q[1]+100;sy+=20)for(int sx=-100;sx<=q[0]+100;sx+=20){
+      e=mx_objective_edge_inset(sx,sy,q[0],q[1],q[2],q[3],q[4],q[5],q[6]);
+      if(e.dir)CHECK(e.x-q[7]>=0 && e.x+q[7]<=q[0] &&
+        e.y-q[8]>=q[2] && e.y+q[8]<=q[1]-q[3],"entire large marker inside usable view");
+    }
+  }
   w.state=MX_PLAY;w.level=0;w.men=3;w.man.mode=MAN_AIM;
   w.targets[2].alive=1;
   CHECK(snap().target_index==2,"last landlord index points to actual live NPC");

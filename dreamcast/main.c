@@ -1195,8 +1195,8 @@ static void draw_all(void){
     if(objective.phase==MX_OBJ_LAST){
       real ox,oy;mx_target_offset(&world,&world.targets[objective.target_index],&ox,&oy);goal_x+=ox;goal_y+=oy;
     }
-    MxObjectiveEdge edge=mx_objective_edge(
-      (int)X(goal_x),(int)Y(goal_y),640,480,74,34);
+    MxObjectiveEdge edge=mx_objective_edge_inset(
+      (int)X(goal_x),(int)Y(goal_y),640,480,74,34,44,14,13);
     if(edge.dir){
       const char *hint=mx_objective_hint(objective.phase,edge.dir,0);
       const uint32_t color=objective.phase==MX_OBJ_SUMMIT?argb(255,210,63,255):argb(255,126,176,255);
