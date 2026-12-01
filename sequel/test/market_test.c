@@ -581,6 +581,27 @@ static void freight_sector(void)
     walk_to(GH_WORK_CONTACT_X);tap(GH_USE);
     CHECK(actor->work_finished && !gh_carrying_crate(actor));
 }
+static void jump_signal(int x,int height)
+{
+    walk_to(x-20);
+    hold(GH_RIGHT|GH_JUMP,10);
+    CHECK(actor->y<=GH_GROUND-height && actor->mode==GH_AIR);
+    hold(0,65);
+    CHECK(actor->grounded);
+}
+static void dispatch_sector(void)
+{
+    CHECK(gh_relay_site(actor) && !actor->work_tags);
+    /* Walking past a marker is never equivalent to jumping through it. */
+    walk_to(actor->site.terminal);tap(GH_USE);
+    CHECK(!actor->work_finished && !actor->work_tags);
+    for(int i=0;i<3;++i){
+        jump_signal(actor->site.tag[i],gh_relay_height(actor->site.theme,i));
+        CHECK(actor->work_tags==((1<<(i+1))-1));
+    }
+    walk_to(actor->site.terminal);tap(GH_USE);
+    CHECK(actor->work_finished);
+}
 static void story_campaign(void)
 {
     reach_worksites();
@@ -592,9 +613,10 @@ static void story_campaign(void)
             CHECK(actor->work_stage==stage && actor->story_stage==stage);
             if(stage==GH_SECTOR_REPAIR)repair_sector();
             else if(stage==GH_SECTOR_FREIGHT)freight_sector();
+            else if(stage==GH_SECTOR_RELAY)dispatch_sector();
             else finish_worksite();
             CHECK(actor->story_routes_done==++count && !actor->jobs_completed);
-            CHECK(actor->story_done==(stage==2?chapter:chapter-1));
+            CHECK(actor->story_done==(stage==GH_STORY_SECTORS-1?chapter:chapter-1));
             /* Checkpoint survives returning to the hub between sectors. */
             if(chapter==3 && stage==0){
                 walk_to(GH_WORK_EXIT_X);tap(GH_USE);
@@ -604,7 +626,7 @@ static void story_campaign(void)
         }
     }
     CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->won && actor->wharf_done);
-    CHECK(count==GH_STORY_ROUTE_COUNT && actor->story_routes_done==26);
+    CHECK(count==GH_STORY_ROUTE_COUNT && actor->story_routes_done==34);
     tap(GH_RESTART);CHECK(!actor->story_done && !actor->jobs_completed);
 }
 
@@ -635,6 +657,25 @@ static void contact_contracts(void)
     CHECK(actor->jobs_completed==10 && gh_contact_done(actor,last));
     tap(GH_USE);tap(GH_RESTART);
     CHECK(actor->jobs_completed==0 && !gh_contact_done(actor,last) && !actor->story_done);
+}
+static void contact_mastery(void)
+{
+    reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
+    for(int replay=0;replay<3;++replay){
+        break_work_gate(0);take_roof_tag();break_work_gate(1);
+        walk_to(actor->site.tag[1]);tap(GH_USE);
+        walk_to(gh_bonus_x(&actor->site));
+        CHECK(!actor->work_bonus);
+        if(replay){
+            jump_signal(gh_bonus_x(&actor->site),gh_bonus_height(&actor->site));
+            CHECK(actor->work_bonus);
+        }
+        walk_to(actor->site.terminal);tap(GH_USE);
+        CHECK(actor->work_finished && actor->jobs_completed==1);
+        CHECK(actor->jobs_mastered==!!replay && gh_contact_mastered(actor,0)==!!replay);
+        tap(GH_USE);tap(GH_USE);tap(GH_USE);
+    }
+    tap(GH_RESTART);CHECK(!actor->jobs_mastered && !gh_contact_mastered(actor,0));
 }
 
 static int find_bench_invitation(void)
@@ -765,7 +806,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery },
         { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;

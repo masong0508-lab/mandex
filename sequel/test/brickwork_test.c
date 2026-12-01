@@ -140,5 +140,18 @@ int main(int argc,char **argv){
   for(int i=0;i<GH_WIDTH*GH_HEIGHT;++i)themed+=samples[0][i]!=samples[1][i];
   if(themed<500)return EXIT_FAILURE;
   printf("District board: %d pixels; themed site: %d pixels\n",board,themed);
+  memset(&pose,0,sizeof pose);
+  pose.area=GH_WORKSITE;pose.work_story=3;pose.work_stage=GH_SECTOR_RELAY;
+  gh_story_sector_layout(3,GH_SECTOR_RELAY,&pose.site);
+  pose.x=pose.site.tag[0]-40;pose.camera=pose.x-110;
+  pose.y=GH_GROUND;pose.grounded=1;pose.facing=1;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.work_tags=1;
+  gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  int lit=0,x=pose.site.tag[0]-pose.camera,y=GH_GROUND-gh_relay_height(pose.site.theme,0)-15;
+  for(int dy=-12;dy<=12;++dy)for(int dx=-12;dx<=12;++dx)
+    lit+=samples[0][(y+dy)*GH_WIDTH+x+dx]!=samples[1][(y+dy)*GH_WIDTH+x+dx];
+  if(lit<30)return EXIT_FAILURE;
+  printf("Signal hoop activation: %d pixels\n",lit);
   return EXIT_SUCCESS;
 }

@@ -1062,6 +1062,23 @@ static void freight_crate(int x,int y) {
     rect(x-4,y-13,8,11,BRASS);
     rect(x-2,y-11,4,7,CREAM);
 }
+/* Signal hoops are visible above the ground, with a fixed target height
+   shared by rendering, simulation and host tests. */
+static void signal_hoop(int x,int height,int done,int frame,Color trim) {
+    if(!sees(x-14,29))return;
+    int y=GH_GROUND-height-15;
+    rect(x-12,y,3,GH_GROUND-y,SLATE);
+    rect(x+10,y,3,GH_GROUND-y,SLATE);
+    rect(x-12,GH_GROUND-3,25,3,BRASS);
+    disk(x,y,12,INK);disk(x,y,10,done?JADE:trim);disk(x,y,7,DEEP);
+    if(done){line(x-4,y,x-1,y+3,CREAM);line(x-1,y+3,x+5,y-4,CREAM);}
+    else{
+        int a=frame/5%4;
+        rect(x+(a==1?8:a==3?-10:-1),y+(a==0?-10:a==2?8:-1),3,3,GOLD);
+    }
+    rect(x-5,GH_GROUND-2,11,1,done?AQUA:GOLD);
+    if(!done){line(x-3,y+18,x,y+15,CREAM);line(x,y+15,x+3,y+18,CREAM);}
+}
 static void worksite(const GhState *s) {
     const GhDistrictLayout *p=&s->site;
     int cam=s->camera,theme=p->theme;
@@ -1092,6 +1109,10 @@ static void worksite(const GhState *s) {
         rect(x-21,145,43,5,BRASS);rect(x-19,150,39,9,WOOD);
         if(s->work_story)sign(x-24,105,gh_story_contact(s->work_story),CREAM);
     }
+    if(gh_relay_site(s)){
+        for(int i=0;i<3;++i)
+            signal_hoop(p->tag[i]-cam,gh_relay_height(theme,i),s->work_tags&(1<<i),s->frame,trim);
+    }else{
     for(int i=0;i<2;++i){
         int stage=s->work_hits[i]*3/p->strength[i];
         wharf_gate(p->gate[i]-cam,stage,(theme+i)&1);
@@ -1118,6 +1139,9 @@ static void worksite(const GhState *s) {
             else wharf_tag(p->tag[1]-cam,GH_GROUND,1);
         }else wharf_tag(p->tag[1]-cam,GH_GROUND,s->work_tags&2);
         if(p->required&4)wharf_tag(p->tag[2]-cam,GH_GROUND,s->work_tags&4);
+    }
+    if(!s->work_story)
+        signal_hoop(gh_bonus_x(p)-cam,gh_bonus_height(p),s->work_bonus,s->frame,GOLD);
     }
     x=p->terminal-cam;
     if(sees(x-20,41)){
@@ -1154,7 +1178,12 @@ static void contract_board(const GhState *s) {
     for(int i=0;i<3;++i)if(p.required&(1<<i))
         rect(19+p.tag[i]*216/p.width,i==0?103:113,3,3,GOLD);
     gh_text(surface,16,129,total,AQUA,1);
-    gh_text(surface,16,141,gh_contact_done(s,s->job_selected)?"CLEARED - REPLAY AVAILABLE":"NEW ASSIGNMENT",CREAM,1);
+    char mastered[]="MASTERED 0000 / 5000";
+    gh_four_digits(s->jobs_mastered,digits);
+    for(int i=0;i<4;++i)mastered[9+i]=digits[i];
+    gh_text(surface,16,141,mastered,GOLD,1);
+    gh_text(surface,140,37,gh_contact_mastered(s,s->job_selected)?"MASTERED":
+        gh_contact_done(s,s->job_selected)?"CLEARED":"NEW",CREAM,1);
     gh_text(surface,16,155,"L/R BROWSE (HOLD FOR FAST)",LILAC,1);
     gh_text(surface,16,166,"JUMP DISTRICT  USE TAKE  PUNCH BACK",CREAM,1);
 }
@@ -1793,7 +1822,7 @@ static void hud(const GhState *s) {
         gh_text(surface,180,7,s->wharf_done?"FERRY READY":cargo,AQUA,1);
     }
     if(s->area==GH_WORKSITE){
-        char job[]="JOB 0000",digits[5],chapter[]="CH 00 1/3",tags[]="TAGS 0/2";
+        char job[]="JOB 0000",digits[5],chapter[]="CH 00 1/4",tags[]="TAGS 0/2";
         int n=!!(s->work_tags&1)+!!(s->work_tags&2)+!!(s->work_tags&4);
         tags[5]=(char)('0'+n);tags[7]=s->site.required==7?'3':'2';
         if(s->work_story){
@@ -1811,6 +1840,9 @@ static void hud(const GhState *s) {
         if(s->work_story){
             rect(4,18,180,10,INK);
             gh_text(surface,7,19,gh_sector_name(s->work_story,s->work_stage),CREAM,1);
+        }else{
+            rect(4,18,110,10,INK);
+            gh_text(surface,7,19,s->work_bonus?"BONUS SECURED":"BONUS: JUMP HOOP",GOLD,1);
         }
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;

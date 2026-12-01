@@ -20,7 +20,7 @@ static unsigned previous_buttons;
 static int ladder_target, sling_speed, gravity_phase;
 static uint32_t visit_seed;
 static int visit_index, invitation_slot, invited;
-static uint8_t completed_jobs[GH_JOB_BYTES];
+static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES];
 static int board_dir, board_repeat;
 
 static int clamp(int n, int low, int high)
@@ -93,8 +93,9 @@ void gh_init(void)
     state.work_id=state.work_story=state.work_hits[0]=state.work_hits[1]=0;
     state.work_tags=state.work_finished=0;
     state.story_stage=state.work_stage=state.story_routes_done=0;
-    state.job_bits=completed_jobs;
-    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=0;
+    state.work_bonus=state.jobs_mastered=0;
+    state.job_bits=completed_jobs;state.master_bits=mastered_jobs;
+    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=mastered_jobs[i]=0;
     board_dir=board_repeat=0;
     visit_seed = 0;
     visit_index = 0;
@@ -113,6 +114,12 @@ static enum Interest nearby(void)
     if (!state.grounded) return NONE;
     if(state.area==GH_WORKSITE) {
         const GhDistrictLayout *p=&state.site;
+        if(gh_relay_site(&state)){
+            if(close_to(GH_WORK_EXIT_X,USE_REACH))return WORK_EXIT;
+            if(close_to(GH_WORK_CONTACT_X,USE_REACH))return WORK_CONTACT;
+            if(close_to(p->terminal,USE_REACH))return WORK_FINISH;
+            return NONE;
+        }
         if(close_to(p->ladder,USE_REACH))return WORK_LADDER;
         if(state.y==GH_ROOF)return close_to(p->tag[0],USE_REACH)?WORK_TAG_A:NONE;
         if(close_to(GH_WORK_EXIT_X,USE_REACH))return WORK_EXIT;
@@ -257,6 +264,7 @@ static void start_work(int id,int chapter)
     state.work_id=gh_job_wrap(id);
     state.work_story=chapter;
     state.work_hits[0]=state.work_hits[1]=state.work_tags=state.work_finished=0;
+    state.work_bonus=0;
     enter_street(GH_WORKSITE,GH_WORK_EXIT_X+24);
     state.facing=1;
     say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
@@ -287,7 +295,8 @@ static void complete_work(void)
         return;
     }
     if(!gh_work_ready(&state)){
-        say(gh_repair_site(&state)?"Restore main, roof and output relays.":
+        say(gh_relay_site(&state)?"Jump through all three hoops.":
+            gh_repair_site(&state)?"Restore main, roof and output relays.":
             gh_freight_site(&state)?"Secure the roof permit and supply crate.":gh_job_hint(state.site.mode));return;
     }
     state.work_finished=1;
@@ -296,7 +305,8 @@ static void complete_work(void)
         if(state.work_stage+1<GH_STORY_SECTORS){
             state.story_stage=state.work_stage+1;
             say(state.work_stage==GH_SECTOR_STREET?"Street clear. Next: control room.":
-                "Systems online. Next: freight depot.");
+                state.work_stage==GH_SECTOR_REPAIR?"Systems online. Next: freight depot.":
+                "Cargo delivered. Next: signal run.");
         }else{
             state.story_stage=0;
             if(state.story_done<state.work_story)state.story_done=state.work_story;
@@ -308,7 +318,11 @@ static void complete_work(void)
             completed_jobs[id>>3]|=(uint8_t)(1u<<(id&7));
             ++state.jobs_completed;
         }
-        say("Assignment complete. Use to return.");
+        if(state.work_bonus && !gh_contact_mastered(&state,id)){
+            mastered_jobs[id>>3]|=(uint8_t)(1u<<(id&7));
+            ++state.jobs_mastered;
+        }
+        say(state.work_bonus?"Mastery earned. Use to return.":"Assignment complete. Use to return.");
     }
 }
 
@@ -457,6 +471,7 @@ static void use(void)
         return_work();break;
     case WORK_CONTACT:
         if(state.site.mode==GH_JOB_RETURN && (gh_work_ready(&state)||state.work_finished))complete_work();
+        else if(gh_relay_site(&state))say("Jump through all three hoops.");
         else if(gh_repair_site(&state))say("Restore main, roof and output relays.");
         else if(gh_freight_site(&state))say("Get the roof permit, then carry the crate.");
         else say(gh_job_hint(state.site.mode));
@@ -661,6 +676,29 @@ static void move_actor(int direction, int jump)
     }
 }
 
+/* These aerial pickups use the true simulation foot position, not the
+   rendered frame or an RNG draw. No collision is added to normal jobs. */
+static void signal_pickups(void)
+{
+    if(state.area!=GH_WORKSITE || state.work_finished || state.grounded ||
+       state.mode!=GH_AIR)return;
+    if(gh_relay_site(&state)){
+        for(int i=0;i<3;++i){
+            int bit=1<<i;
+            if(!(state.work_tags&bit) && close_to(state.site.tag[i],9) &&
+               state.y<=GH_GROUND-gh_relay_height(state.site.theme,i)){
+                state.work_tags|=bit;
+                say(state.work_tags==7?"All signals lit. Reach the terminal.":"Signal registered!");
+            }
+        }
+    }else if(!state.work_story && !state.work_bonus &&
+             close_to(gh_bonus_x(&state.site),9) &&
+             state.y<=GH_GROUND-gh_bonus_height(&state.site)){
+        state.work_bonus=1;
+        say("Bonus seal! Finish to earn mastery.");
+    }
+}
+
 void gh_step(unsigned buttons)
 {
     unsigned pressed = buttons & ~previous_buttons;
@@ -723,5 +761,6 @@ void gh_step(unsigned buttons)
     } else if (!state.bench_ticks) {
         move_actor(direction, pressed & GH_JUMP);
     }
+    signal_pickups();
     update_camera();
 }

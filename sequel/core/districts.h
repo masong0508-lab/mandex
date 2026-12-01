@@ -8,9 +8,9 @@ enum {
     GH_JOB_COUNT=GH_CHAPTERS*GH_JOBS_PER_DISTRICT,
     GH_JOB_BYTES=(GH_JOB_COUNT+7)/8, GH_SITE_MAX_WIDTH=1072,
     GH_WORK_EXIT_X=34, GH_WORK_CONTACT_X=96,
-    GH_STORY_SECTORS=3, GH_STORY_ROUTE_COUNT=2+(GH_CHAPTERS-2)*GH_STORY_SECTORS
+    GH_STORY_SECTORS=4, GH_STORY_ROUTE_COUNT=2+(GH_CHAPTERS-2)*GH_STORY_SECTORS
 };
-enum { GH_SECTOR_STREET, GH_SECTOR_REPAIR, GH_SECTOR_FREIGHT };
+enum { GH_SECTOR_STREET, GH_SECTOR_REPAIR, GH_SECTOR_FREIGHT, GH_SECTOR_RELAY };
 enum {
     GH_JOB_SALVAGE, GH_JOB_ROOF_FIRST, GH_JOB_GROUND_FIRST,
     GH_JOB_INSPECT, GH_JOB_RETURN
@@ -80,9 +80,9 @@ static inline int gh_chapter_layout_id(int chapter) {
    site recipes per chapter use the shared compact geometry, with a
    different interactive objective and interior art in each sector. */
 static inline int gh_story_sector_id(int chapter,int sector) {
-    static const int added[8][2]={
-        {1168,1452},{1563,1931},{2164,2425},{2688,2944},
-        {3162,3431},{3685,3916},{4107,4473},{4672,4946}
+    static const int added[8][3]={
+        {1168,1452,1093},{1563,1931,1782},{2164,2425,2317},{2688,2944,2701},
+        {3162,3431,3278},{3685,3916,3792},{4107,4473,4391},{4672,4946,4758}
     };
     if(chapter<3||chapter>GH_CHAPTERS||sector<=0||sector>=GH_STORY_SECTORS)
         return gh_chapter_layout_id(chapter);
@@ -97,20 +97,38 @@ static inline void gh_story_sector_layout(int chapter,int sector,GhDistrictLayou
         p->tag[2]=p->gate[0]-42;
     }else if(sector==GH_SECTOR_FREIGHT){
         p->mode=GH_JOB_RETURN;p->required=3;
+    }else if(sector==GH_SECTOR_RELAY){
+        p->mode=GH_JOB_INSPECT;p->required=7;
+        p->strength[0]=p->strength[1]=0;
+        p->roof_l=p->roof_r=p->ladder=-100;
+        p->tag[0]=210+p->theme*4;
+        p->tag[1]=p->width/2+8*(p->theme%3);
+        p->tag[2]=p->width-188;
     }
 }
+/* The marker's target is the actor foot anchor: the sprite's hands pass
+   through the illustrated hoop. Heights stay below a normal jump apex. */
+static inline int gh_relay_height(int theme,int index) {
+    return 18+4*((theme+index)%4);
+}
+static inline int gh_bonus_x(const GhDistrictLayout *p) {
+    return p->width-104-4*(p->theme%4);
+}
+static inline int gh_bonus_height(const GhDistrictLayout *p) {
+    return 18+4*((p->theme+p->mode)%4);
+}
 static inline const char *gh_sector_name(int chapter,int sector) {
-    static const char *const names[8][3]={
-        {"COLD STORAGE YARD","REFRIGERATION PLANT","ICE FREIGHT DEPOT"},
-        {"GLASSWORKS APPROACH","KILN CONTROL ROOM","PACKING ANNEX"},
-        {"RAIL KITCHEN YARD","SWITCHING HALL","DINING CAR DEPOT"},
-        {"FLOODWORKS CHANNEL","PUMP CONTROL ROOM","FILTER WAREHOUSE"},
-        {"FURNACE APPROACH","BOILER CONTROL ROOM","COAL FREIGHT SHED"},
-        {"ROOF GARDENS WALK","IRRIGATION HOUSE","SEED STOREHOUSE"},
-        {"TOWER QUARTER ROAD","LIFT MACHINE ROOM","SERVICE DEPOT"},
-        {"BANQUET FORECOURT","GRAND KITCHEN","FINAL SUPPLY HALL"}
+    static const char *const names[8][4]={
+        {"COLD STORAGE YARD","REFRIGERATION PLANT","ICE FREIGHT DEPOT","FROST SIGNAL RUN"},
+        {"GLASSWORKS APPROACH","KILN CONTROL ROOM","PACKING ANNEX","GLASS SKYWALK"},
+        {"RAIL KITCHEN YARD","SWITCHING HALL","DINING CAR DEPOT","SIGNAL CROSSING"},
+        {"FLOODWORKS CHANNEL","PUMP CONTROL ROOM","FILTER WAREHOUSE","SPILLWAY RELAY"},
+        {"FURNACE APPROACH","BOILER CONTROL ROOM","COAL FREIGHT SHED","FOUNDRY BEACONS"},
+        {"ROOF GARDENS WALK","IRRIGATION HOUSE","SEED STOREHOUSE","LANTERN GARDENS"},
+        {"TOWER QUARTER ROAD","LIFT MACHINE ROOM","SERVICE DEPOT","SKYLINE DISPATCH"},
+        {"BANQUET FORECOURT","GRAND KITCHEN","FINAL SUPPLY HALL","GRAND LIGHT PARADE"}
     };
-    return names[chapter>=3&&chapter<=10?chapter-3:0][sector>=0&&sector<3?sector:0];
+    return names[chapter>=3&&chapter<=10?chapter-3:0][sector>=0&&sector<GH_STORY_SECTORS?sector:0];
 }
 static inline const char *gh_sector_intro(int chapter,int sector) {
     static const char *const lines[8][2]={
@@ -123,6 +141,7 @@ static inline const char *gh_sector_intro(int chapter,int sector) {
         {"Restore the service lift controls.","Return the tower supplies to Kit."},
         {"Power up the grand kitchen.","Bring the final crate to Chef Crown."}
     };
+    if(sector==GH_SECTOR_RELAY)return "Jump through three signal hoops.";
     return lines[chapter>=3&&chapter<=10?chapter-3:0][sector==GH_SECTOR_FREIGHT];
 }
 static inline const char *gh_story_contact(int chapter) {

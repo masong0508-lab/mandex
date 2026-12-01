@@ -57,7 +57,16 @@ typedef struct {
   /* New sector progress stays separate from contact completion and old
      emulator-observed field offsets. */
   int story_stage, work_stage, story_routes_done;
+  int work_bonus, jobs_mastered;
+  const uint8_t *master_bits;
 } GhState;
+static inline int gh_relay_site(const GhState *s) {
+  return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;
+}
+static inline int gh_contact_mastered(const GhState *s,int id) {
+  return s->master_bits && id>=0 && id<GH_JOB_COUNT &&
+         ((s->master_bits[id>>3]>>(id&7))&1);
+}
 static inline int gh_repair_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_REPAIR;
 }
