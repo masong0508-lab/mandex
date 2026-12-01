@@ -1309,7 +1309,8 @@ static void standing(const GhState *s,int x,int y,int facing,int partner,int kis
     /* Foot placement is independent from the breathing/striding torso. */
     for(int i=0;i<2;++i) {
         int side=(i?3:-5), delta=(i?shift:-shift);
-        int knee=side+delta+(air && i?2:0), foot=side+delta*2;
+        int recoil=!bath&&!partner?gh_phys_pose(&s->physics,i?GH_POSE_LEG_B:GH_POSE_LEG_A)*facing:0;
+        int knee=side+delta+(air && i?2:0)+recoil/2, foot=side+delta*2+(air?recoil:0);
         int lift=air && i?3:(!air&&delta>0?1:0);
         if(profile) profile_leg(x,y,facing,side,knee,foot,lift,bob,p,i);
         else {
@@ -1342,7 +1343,8 @@ static void standing(const GhState *s,int x,int y,int facing,int partner,int kis
         part(x,top,facing,-5,-12,12,3,RED); part(x,top,facing,-4,-11,6,1,VERMILION);
         part(x,top,facing,-3,-9,7,2,RED); part(x,top,facing,0,-8,3,1,WINE);
     }
-    int lean=kiss;
+    int react=!bath && !partner && !kiss;
+    int lean=kiss+(react?gh_phys_pose(&s->physics,GH_POSE_HEAD)*facing:0);
     int hx=x+facing*(-5+lean), hy=top-37+(kiss>0);
     cel(hx,hy,facing,partner?lover_head:head_cel,13,p);
     if(partner) {
@@ -1361,6 +1363,7 @@ static void standing(const GhState *s,int x,int y,int facing,int partner,int kis
         part(x,top,facing,reach,height-3,4,2,p[LIGHT]);
     } else {
         int hand=partner?4:(active?shift:0);
+        if(react)hand+=gh_phys_pose(&s->physics,GH_POSE_HAND)*facing;
         limb(x,top,facing,-8,-22,-9,-16,5,INK);
         limb(x,top,facing,-7,-23,-8,-17,4,p[MID]);
         limb(x,top,facing,-6,-22,-7,-17,2,p[LIGHT]);
@@ -1663,6 +1666,32 @@ static void bench_scene(const GhState *s) {
 
 #include "travel_poses.h"
 
+/* Draw actual world-space rigid fragments; rest positions persist until
+   the bounded lifetime expires. Culling occurs before any pixel work. */
+static void physics_bodies(const GhState *s){
+    static const Color base[]={C(0x926343),C(0x8493a0),C(0xb46148),C(0x58bbcf)};
+    static const Color edge[]={C(0xe6b46c),C(0xcbdde4),C(0xe7a177),C(0xd3f6ee)};
+    for(int pool=0;pool<2;++pool){
+        int n=pool?GH_SHARDS:s->physics.prop_count;
+        for(int i=0;i<n;++i){
+            const GhBody *b=pool?&s->physics.shards[i]:&s->physics.props[i];
+            if(pool?!b->life:!b->hp)continue;
+            int x=b->x/GH_PHYS_Q-s->camera,y=b->y/GH_PHYS_Q,k=b->size;
+            if(!sees(x-k,k*2+1)||y+k<0||y-k>=GH_HEIGHT)continue;
+            int mat=b->material&3;
+            if(!pool){
+                rect(x-k,y-k,k*2+1,k*2,INK);
+                rect(x-k+1,y-k+1,k*2-1,k*2-2,base[mat]);
+                line(x-k+1,y-k+1,x+k-1,y+k-2,edge[mat]);
+                if(b->hp==1)line(x,y-k,x-2,y+k-1,INK);
+            }else{
+                int slant=(b->angle&2)?1:-1;
+                line(x-k+1,y-slant*(k-1),x+k-1,y+slant*(k-1),base[mat]);
+                plot(x,y,edge[mat]);
+            }
+        }
+    }
+}
 static void actors(const GhState *s) {
     if(s->area==GH_BATH && s->bench_ticks>0) {
         bench_scene(s);
@@ -1701,7 +1730,8 @@ static void actors(const GhState *s) {
                 line(ix-rad,yy,ix+rad,yy,CREAM);
                 line(ix,yy-rad,ix,yy+rad,CREAM);
             }
-            int count=s->impact_break?12:6;
+            /* Old synthetic dust remains a fallback for isolated art tests. */
+            int count=s->physics.active?0:s->impact_break?12:6;
             for(int k=0;k<count;k++) {
                 int dx=(k%5+1)*age/5;
                 int drift=(k&1)?s->impact_face:-s->impact_face;
@@ -1892,6 +1922,7 @@ void gh_draw(void) {
         else if(s->area==GH_WHARF) wharf(s);
         else if(s->area==GH_WORKSITE) worksite(s);
         else baths(s);
+        physics_bodies(s);
         if(s->area==GH_MARKET && s->mode==GH_CHARGE) sling_guide(s);
         actors(s);
     }

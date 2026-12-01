@@ -42,4 +42,8 @@ The ordinary covered side-profile walk now uses tapered, connected thigh and cal
 
 </details>
 
+### Destruction simulation
+
+Every real punch on an ordinary barrier now launches a bounded pool of physical fragments: wood, metal, brick and glass have different restitution and friction. Wreckage bounces, settles, rotates and remains visible for several seconds instead of disappearing with the impact flash. Each worksite also has three optional loose cargo props: punch one to knock it into motion, hit it again to break it, or let a moving crate strike another. A sufficiently fast landing onto cargo also breaks it; normal jumps and walking do not. The existing gate and objective rules remain unchanged. Hard landings and barrier impacts drive damped head, arm and leg recovery on the covered player; this is a first articulated visual response, not a free-body ragdoll controller. Controls stay live. Physics is fixed-point, bounded to 24 fragments and three props, and skips integration while idle; transient objects reset on area changes. No new save fields, audio, or required tasks.
+
 Broken walls, discoveries and the rooftop ending carry between areas for the current session. To start fresh, choose **Restart** in the browser, press **Start + Select** on either Nintendo handheld, or press **Start + Y** on Dreamcast.

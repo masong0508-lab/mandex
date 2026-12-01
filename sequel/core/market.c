@@ -55,6 +55,7 @@ static void update_camera(void)
 
 static void enter_street(int area, int x)
 {
+    gh_phys_clear(&state.physics);
     state.area = area;
     state.x = x;
     state.y = GH_GROUND;
@@ -266,6 +267,10 @@ static void start_work(int id,int chapter)
     state.work_hits[0]=state.work_hits[1]=state.work_tags=state.work_finished=0;
     state.work_bonus=0;
     enter_street(GH_WORKSITE,GH_WORK_EXIT_X+24);
+    /* The first two are close enough for a launched crate to hit the next. */
+    gh_phys_prop(&state.physics,state.site.gate[0]+72,GH_GROUND,state.site.theme%4);
+    gh_phys_prop(&state.physics,state.site.gate[0]+88,GH_GROUND,(state.site.theme+1)%4);
+    gh_phys_prop(&state.physics,state.site.width-108,GH_GROUND,(state.site.theme+2)%4);
     state.facing=1;
     say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
         gh_job_hint(state.site.mode));
@@ -555,8 +560,12 @@ static void punch(void)
         "Rust flakes from the hinge.","The warped braces buckle.","The freight passage opens."
     };
     state.punch_ticks = 12;
-    if (wall < 0 || state.y <= GH_ROOF || !close_to(wall, PUNCH_REACH)) return;
-    if ((wall - state.x) * state.facing <= 0) return;
+    if (wall < 0 || state.y <= GH_ROOF || !close_to(wall, PUNCH_REACH) ||
+        (wall - state.x) * state.facing <= 0) {
+        if(gh_phys_punch_prop(&state.physics,state.x,state.y,state.facing))
+            say("Loose cargo takes the hit!");
+        return;
+    }
     if(gh_repair_site(&state)){say("Powered gate. Find its control relay.");return;}
     if(state.area==GH_WORKSITE){
         int i=wall==state.site.gate[0]?0:1;
@@ -575,6 +584,10 @@ static void punch(void)
     state.impact_y=clamp(state.y-22,GH_ROOF+4,GH_GROUND-5);
     state.impact_face=state.facing;
     state.impact_break=*hits==limit;
+    int mat=state.area==GH_BATH?GH_MAT_BRICK:
+        state.area==GH_WORKSITE?state.site.theme%4:GH_MAT_METAL;
+    gh_phys_burst(&state.physics,wall,state.impact_y,state.facing,mat,state.impact_break);
+    if(state.area!=GH_BATH)gh_phys_kick(&state.physics,-state.facing,state.impact_break?16:9);
 }
 
 static int on_roof(void)
@@ -600,6 +613,11 @@ static void horizontal(int velocity)
 
 static void touch_down(int y)
 {
+    if(state.mode==GH_AIR && state.vy>=8 && state.area!=GH_BATH){
+        gh_phys_kick(&state.physics,state.facing,gh_phys_clamp(state.vy,8,18));
+        if(y==GH_GROUND && gh_phys_stomp_prop(&state.physics,state.x,state.facing,state.vy))
+            say("Cargo smashed by the landing!");
+    }
     state.y = y;
     state.grounded = 1;
     state.mode = GH_WALK;
@@ -762,5 +780,17 @@ void gh_step(unsigned buttons)
         move_actor(direction, pressed & GH_JUMP);
     }
     signal_pickups();
+    /* Use the same roof and intact gate geometry as the live actor. */
+    if(state.physics.active){
+        int l=1,r=0;
+        if(state.area==GH_WORKSITE){l=state.site.roof_l;r=state.site.roof_r;}
+        else if(state.area==GH_WHARF){l=GH_CATWALK_LEFT;r=GH_CATWALK_RIGHT;}
+        else if(state.area==GH_BATH){l=GALLERY_LEFT;r=GALLERY_RIGHT;}
+        else if(state.area==GH_MARKET){
+            /* Market impacts occur at the shutter, below the kitchen roof. */
+            l=GH_TAKEOFF_LEFT;r=GH_TAKEOFF_RIGHT;
+        }
+        gh_phys_tick(&state.physics,gh_world_width(&state),GH_GROUND,GH_ROOF,l,r,wall_x());
+    }
     update_camera();
 }

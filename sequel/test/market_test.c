@@ -297,6 +297,58 @@ static void barrier_feedback(void)
     CHECK(!actor->impact_ticks && !actor->impact_break);
 }
 
+static void physical_wreckage(void)
+{
+    GhPhysics p={0};
+    CHECK(sizeof p<512);
+    gh_phys_prop(&p,100,GH_GROUND,GH_MAT_WOOD);
+    gh_phys_prop(&p,116,GH_GROUND,GH_MAT_METAL);
+    CHECK(!gh_phys_punch_prop(&p,80,GH_GROUND,-1));
+    CHECK(gh_phys_punch_prop(&p,80,GH_GROUND,1));
+    CHECK(p.props[0].hp==1 && p.props[0].vx>0);
+    int moved=0,transfer=0;
+    for(int i=0;i<20;++i){
+        gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+        moved|=p.props[0].x!=100*GH_PHYS_Q;
+        transfer|=p.props[1].hp<2 || p.props[1].vx!=0;
+    }
+    CHECK(moved && transfer);
+    for(int i=0;i<300;++i)gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+    CHECK(!p.active);
+    for(int i=0;i<GH_SHARDS;++i)CHECK(!p.shards[i].life);
+    for(int i=0;i<GH_POSE_JOINTS;++i)CHECK(!p.pose[i] && !p.pose_v[i]);
+    gh_phys_clear(&p);
+    for(int i=0;i<50;++i)gh_phys_burst(&p,100,120,1,GH_MAT_BRICK,1);
+    for(int i=0;i<GH_SHARDS;++i)CHECK(p.shards[i].life);
+    for(int i=0;i<260;++i){
+        gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+        for(int j=0;j<GH_SHARDS;++j)if(p.shards[j].life){
+            CHECK(p.shards[j].x>=0 && p.shards[j].x<GH_MARKET_WIDTH*GH_PHYS_Q);
+            CHECK(p.shards[j].y<=GH_GROUND*GH_PHYS_Q);
+        }
+    }
+    CHECK(!p.active);
+    /* Roof contacts and material-dependent restitution. */
+    GhBody wood={.x=100*GH_PHYS_Q,.y=88*GH_PHYS_Q,.vy=48,.size=2,.material=GH_MAT_WOOD};
+    GhBody metal=wood;metal.material=GH_MAT_METAL;
+    for(int i=0;i<2;++i){
+        gh_phys_integrate(&wood,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,80,120,-1);
+        gh_phys_integrate(&metal,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,80,120,-1);
+    }
+    CHECK(wood.y== (GH_ROOF-2)*GH_PHYS_Q && metal.y==wood.y);
+    CHECK(metal.vy<wood.vy && wood.vy<0);
+    gh_phys_clear(&p);
+    gh_phys_prop(&p,100,GH_GROUND,GH_MAT_GLASS);
+    CHECK(!gh_phys_stomp_prop(&p,100,1,7) && p.props[0].hp==2);
+    CHECK(gh_phys_stomp_prop(&p,100,1,9) && !p.props[0].hp && p.active);
+    walk_to(GH_SHUTTER-20);
+    hold(GH_RIGHT,3);tap(GH_PUNCH);
+    CHECK(actor->physics.active && actor->shutter_hits==1);
+    hold(0,GH_IMPACT_TICKS+10);
+    CHECK(!actor->impact_ticks && actor->physics.active);
+    tap(GH_RESTART);
+    CHECK(!actor->physics.active && !actor->physics.prop_count);
+}
 static void sling_and_pot(void)
 {
     int charge;
@@ -803,7 +855,7 @@ int main(int argc, char **argv)
         { "profile", profile_geometry }, { "stride", market_stride },
         { "jump_buffer", forgiving_jumps }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
-        { "barrier_feedback", barrier_feedback }, { "bathhouse", bathhouse },
+        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
         { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery },

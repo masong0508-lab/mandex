@@ -2,6 +2,7 @@
 #define GH_MARKET_H
 #include <stdint.h>
 #include "districts.h"
+#include "physics.h"
 
 /* World and actor coordinates are pixels, measured at the actor's feet.
    Each step advances one 60 Hz tick. All ports draw the same RGB555 image
@@ -59,6 +60,8 @@ typedef struct {
   int story_stage, work_stage, story_routes_done;
   int work_bonus, jobs_mastered;
   const uint8_t *master_bits;
+  /* Appended transient simulation; older observer offsets stay fixed. */
+  GhPhysics physics;
 } GhState;
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;
