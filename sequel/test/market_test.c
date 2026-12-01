@@ -925,7 +925,7 @@ static void rare_bench(void)
     /* Countdown at each visible beat: first dance, rocking dance, steam,
        farewell kiss, pat, and standing up. */
     static const int stages[] = {
-        GH_BENCH_GREETING, GH_BENCH_REPLY, GH_BENCH_CORE,
+        GH_BENCH_GREETING, GH_BENCH_REPLY, GH_BENCH_WELCOME, GH_BENCH_SETTLE, GH_BENCH_CORE,
         GH_BENCH_DANCE, GH_BENCH_ROCK, GH_BENCH_STEAM,
         GH_BENCH_KISS, GH_BENCH_PAT, GH_BENCH_STAND,
         GH_BENCH_OUTRO, GH_BENCH_RETURN
@@ -960,7 +960,7 @@ static void rare_bench(void)
     find_bench_invitation();
     hold(GH_USE, 1);
     CHECK(actor->bench_ticks == GH_BENCH_TOTAL && actor->bench_seen && !actor->kiss_ticks);
-    CHECK(GH_BENCH_TOTAL==852 && GH_BENCH_CORE-GH_BENCH_OUTRO==492);
+    CHECK(GH_BENCH_TOTAL==1092 && GH_BENCH_CORE-GH_BENCH_OUTRO==492);
     int invitation_x=actor->x;
     caption = actor->message;
     for (stage = 0; stage < sizeof stages / sizeof stages[0]; ++stage) {

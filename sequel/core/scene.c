@@ -1,6 +1,7 @@
 #include "market.h"
 #include "scene_text.h"
 #include "profile_leg.h"
+#include "support_pose.h"
 #include "../../art/manspr.h"
 
 #define C(rgb) ((uint16_t)(0x8000u | (((rgb) >> 19) & 31u) | (((rgb) >> 6) & 992u) | (((uint32_t)(rgb) << 7u) & 31744u)))
@@ -1841,6 +1842,70 @@ static void actors(const GhState *s) {
 /* Separate conversational framing beats. Reuse authored head cels;
    rounded covered shoulders, a nod, blink and small conversational gesture.
    No added framebuffer or new sprite atlas. */
+/* Reuse the original authored body cel at either street or portrait scale.
+   Its non-monotonic outline has real shoulders, belly and a tapered waist.
+   The guest is slightly narrower, retaining his own original palette.
+   A small row-wise shear follows the chest-to-hip line without changing
+   the silhouette's proportions or opening seams between rows. */
+static void invitation_body(int cx,int top,int facing,int guest,int sx,int sy,int shear,int bottom){
+    const Color *p=guest?lover_colors:man_colors;
+    for(int j=0;j<16;++j){
+        int yy=top+j*sy;
+        if(yy>=bottom)break;
+        int height=yy+sy>bottom?bottom-yy:sy;
+        int center=cx+shear*j/15;
+        for(int i=0;body_cel[j][i];++i){
+            char ch=body_cel[j][i];
+            if(ch==' ')continue;
+            int xx=center+facing*(i-7)*sx-(facing<0?sx-1:0);
+            rect(xx,yy,sx,height,p[ink_index(ch)]);
+        }
+    }
+}
+/* Continuous covered silhouette: outline both connected limb segments
+   first, then fill across their shared joints. The pelvis, chest and head
+   share one weight-transfer pose instead of independent rectangle stamps. */
+static void covered_support(const GhState *s,int x,int y,int facing,int guest,int tick,int duration,int gesture){
+    const Color *p=guest?lover_colors:man_colors;
+    GhSupportPose q=gh_support_pose(tick,duration,facing,gesture);
+    Color cloth=guest?TEAL:C(0xd7c6ab),trim=guest?JADE:MILK;
+    rect(x-9,y,19,1,PLUM);rect(x-7,y+1,15,1,WOOD);
+    for(int i=0;i<2;++i){
+        int hx=x+q.hip_x+(i?4:-4),hy=y+q.hip_y;
+        int kx=x+q.knee_x[i],ky=y+q.knee_y[i];
+        int fx=x+q.foot_x[i],fy=y+q.foot_y[i];
+        stroke(hx,hy,kx,ky,7,INK);stroke(kx,ky,fx,fy,5,INK);
+        brush(kx,ky,6,INK);
+        stroke(hx,hy,kx,ky,5,i?p[SKIN]:p[MID]);
+        stroke(kx,ky,fx,fy,3,i?p[SKIN]:p[MID]);
+        brush(kx,ky,4,i?p[SKIN]:p[MID]);
+        rect(fx-3,fy-1,7,3,INK);rect(fx-2,fy-1,5,2,p[MID]);
+        plot(fx,fy-1,p[LIGHT]);
+    }
+    int cx=x+q.chest_x,cy=y+q.chest_y;
+    int hx=x+q.hip_x,hy=y+q.hip_y;
+    /* The existing body cel provides the same round abdomen and chest
+       silhouette used during ordinary play, not a generic capsule. */
+    invitation_body(cx,cy-3,facing,guest,1,1,hx-cx,hy+3);
+    stroke(hx-5,hy,hx+5,hy,8,INK);
+    stroke(hx-5,hy,hx+5,hy,6,cloth);
+    line(hx-5,hy-3,hx+5,hy-3,trim);
+    for(int i=0;i<2;++i){
+        int ax=x+q.shoulder_x[i],ay=y+q.shoulder_y[i];
+        int bx=x+q.elbow_x[i],by=y+q.elbow_y[i];
+        int ex=x+q.hand_x[i],ey=y+q.hand_y[i];
+        stroke(cx,cy,ax,ay,7,INK);stroke(ax,ay,bx,by,7,INK);
+        stroke(bx,by,ex,ey,5,INK);brush(bx,by,6,INK);
+        stroke(cx,cy,ax,ay,5,p[MID]);stroke(ax,ay,bx,by,5,p[SKIN]);
+        stroke(bx,by,ex,ey,3,p[SKIN]);brush(bx,by,4,p[SKIN]);
+        hand_at(ex,ey,p[SKIN],p[LIGHT]);
+    }
+    int nx=x+q.head_x,ny=y+q.head_y;
+    stroke(cx,cy,nx,ny,7,INK);stroke(cx,cy,nx,ny,5,p[MID]);
+    cel(nx-5*facing,ny-6,facing,guest?lover_head:head_cel,13,p);
+    if((tick+13)%61<4)plot(nx+2*facing,ny,p[LOW]);
+    (void)s;
+}
 static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     const Color *p=guest?lover_colors:man_colors;
     const char *const *head=guest?lover_head:head_cel;
@@ -1857,15 +1922,23 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     sconce(guest?45:211,55,tick);
     arched_window(guest?33:177,72,43,65,TEAL,PLUM);
     int shoulder_y=hy+47;
-    for(int j=0;j<57;++j) {
-        int w=21+j/2;
-        rect(cx-w,shoulder_y+j,2*w+1,1,INK);
-        rect(cx-w+2,shoulder_y+j,2*w-3,1,guest?TEAL:WINE);
-        rect(cx-w+4,shoulder_y+j,2,1,guest?JADE:ROSE);
+    int scale_x=guest?3:4;
+    rect(cx-9,hy+43,18,12,INK);
+    rect(cx-7,hy+43,14,12,p[MID]);
+    invitation_body(cx,shoulder_y-1,direction,guest,scale_x,4,
+        direction*swell(tick,duration,3),160);
+    /* A rounded, bounded towel hem follows the waist rather than flaring
+       to the sides of the portrait. */
+    int hem=shoulder_y+51;
+    if(hem<160){
+        int w=guest?17:22,hh=160-hem;
+        if(hh>8)hh=8;
+        rect(cx-w,hem,2*w+1,hh,INK);
+        if(hh>2){
+            rect(cx-w+2,hem+1,2*w-3,hh-2,guest?TEAL:C(0xd7c6ab));
+            line(cx-w+3,hem+1,cx+w-3,hem+1,guest?JADE:MILK);
+        }
     }
-    rect(cx-9,hy+43,18,10,p[MID]);
-    line(cx-17,shoulder_y+3,cx,shoulder_y+18,guest?AQUA:PEACH);
-    line(cx+17,shoulder_y+3,cx,shoulder_y+18,guest?JADE:ROSE);
     int blink=(tick+17)%61<5;
     for(int y=0;y<13;++y)for(int i=0;head[y][i];++i) {
         char ch=head[y][i];
@@ -1876,8 +1949,13 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     }
     int gesture=swell(tick,duration,9);
     int hand=cx+direction*41, hand_y=119-gesture;
-    stroke(cx+direction*24,shoulder_y+25,hand,hand_y,8,INK);
-    stroke(cx+direction*24,shoulder_y+25,hand,hand_y,5,guest?JADE:ROSE);
+    int shoulder=cx+direction*(guest?13:18),sy=shoulder_y+8;
+    int elbow=cx+direction*(guest?25:30)+direction*gesture/3,ey=shoulder_y+29-gesture/2;
+    /* A single shoulder-elbow-hand chain, rounded at the bend. */
+    stroke(shoulder,sy,elbow,ey,12,INK);stroke(elbow,ey,hand,hand_y,9,INK);
+    brush(elbow,ey,10,INK);
+    stroke(shoulder,sy,elbow,ey,9,p[MID]);
+    stroke(elbow,ey,hand,hand_y,6,p[SKIN]);brush(elbow,ey,7,p[MID]);
     brush(hand,hand_y,9,INK); brush(hand,hand_y,6,p[SKIN]);
     rect(hand-2,hand_y-3,3,2,p[LIGHT]);
     if(farewell) {
@@ -1903,19 +1981,34 @@ static void invitation_interlude(const GhState *s) {
     } else if(t>GH_BENCH_REPLY) {
         baths(s);
         invitation_portrait(1,GH_BENCH_GREETING-t,90,0);
-    } else if(t>GH_BENCH_CORE) {
+    } else if(t>GH_BENCH_WELCOME) {
         baths(s);
         invitation_portrait(0,GH_BENCH_REPLY-t,90,0);
+    } else if(t>GH_BENCH_CORE) {
+        /* Two covered conversational beats in the standing room. Keep
+           the feet fixed within each shot and share the same joint anchors. */
+        int first=t>GH_BENCH_SETTLE;
+        int local=(first?GH_BENCH_WELCOME:GH_BENCH_SETTLE)-t;
+        baths(s);
+        int anchor=GH_BATHER-s->camera;
+        covered_support(s,anchor-19,GH_GROUND,1,0,local,120,first?3:8);
+        covered_support(s,anchor+19,GH_GROUND,-1,1,local,120,first?8:3);
     } else if(t>GH_BENCH_RETURN) {
         baths(s);
         invitation_portrait(1,GH_BENCH_OUTRO-t,60,1);
     } else {
-        /* Return to the actual standing world before handing back control. */
-        GhState shot=*s;
-        shot.bench_ticks=0; shot.vx=shot.vy=0;
-        shot.walk_distance=0;
-        baths(&shot);
-        actors(&shot);
+        /* Covered recovery shot: planted feet, connected knees/hips and
+           gentle breathing; transition to the exact ordinary pose near end. */
+        baths(s);
+        if(t>12){
+            int local=GH_BENCH_RETURN-t;
+            covered_support(s,s->x-s->camera,GH_GROUND,s->facing,0,local,GH_BENCH_RETURN,3);
+            covered_support(s,GH_BATHER+6-s->camera,GH_GROUND,-1,1,local,GH_BENCH_RETURN,2);
+        }else{
+            GhState shot=*s;
+            shot.bench_ticks=0;shot.vx=shot.vy=0;shot.walk_distance=0;
+            actors(&shot);
+        }
     }
 }
 

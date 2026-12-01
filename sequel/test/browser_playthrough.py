@@ -149,10 +149,10 @@ def accept_invitation(page):
     state = tap(page, "e")
     if "use to join" in invitation:
         elapsed = state["frame"] - start - 1  # Countdown begins one tick after Use.
-        assert state["bench"] + elapsed == 852 and state["seen"], state
+        assert state["bench"] + elapsed == 1092 and state["seen"], state
         views = []
         # New framing plus unchanged camera cuts shifted by the outro.
-        for remaining in (840, 792, 760, 702, 670, 612, 600, 556, 448, 424, 372, 346, 320, 296, 200, 168, 140, 120, 90, 60, 20, 0):
+        for remaining in (1080, 1032, 1000, 942, 910, 852, 792, 732, 672, 612, 600, 556, 448, 424, 372, 346, 320, 296, 200, 168, 140, 120, 90, 60, 20, 0):
             state = bench_checkpoint(page, remaining)
             if remaining in (424, 372, 346):
                 # The mirror and tiled wall change position with each camera.

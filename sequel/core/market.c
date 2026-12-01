@@ -340,7 +340,9 @@ static void complete_work(void)
             say(gh_story_finish(state.work_story));
         }
     }else{
-        int id=state.work_id;
+        /* Explicitly bound the index before all contact bitset writes. */
+        int id=gh_job_wrap(state.work_id);
+        if((unsigned)id>=GH_JOB_COUNT)return;
         if(!gh_contact_done(&state,id)){
             completed_jobs[id>>3]|=(uint8_t)(1u<<(id&7));
             ++state.jobs_completed;
@@ -551,6 +553,8 @@ static void bench_scene(void)
     switch (remaining) {
     case GH_BENCH_GREETING: say("A long night, isn't it?"); break;
     case GH_BENCH_REPLY: say("Mandex grins. Never a dull moment."); break;
+    case GH_BENCH_WELCOME: say("The lanterns are still burning outside."); break;
+    case GH_BENCH_SETTLE: say("Stay a little. The market can wait."); break;
     case GH_BENCH_CORE: say("He gestures toward the bench."); break;
     case GH_BENCH_DANCE: say("You rise, then settle into his lap."); break;
     case GH_BENCH_ROCK:  say("He holds your waist as your hips rock."); break;

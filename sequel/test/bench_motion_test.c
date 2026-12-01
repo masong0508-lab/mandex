@@ -1,4 +1,5 @@
 #include "../core/market.h"
+#include "../core/support_pose.h"
 #include <stdio.h>
 
 static GhState pose;
@@ -40,6 +41,25 @@ static int check_motion(const char *stage,int start,int end){
   return (unique<14 || longest>12 || settled_changes<2);
 }
 
+static int support_geometry(void){
+  for(int facing=-1;facing<=1;facing+=2)for(int gesture=0;gesture<=8;gesture+=2){
+    GhSupportPose first=gh_support_pose(0,120,facing,gesture),prev=first;
+    for(int tick=1;tick<=120;++tick){
+      GhSupportPose p=gh_support_pose(tick,120,facing,gesture);
+      if(p.hip_y<-12||p.hip_y>-10||p.chest_y!=p.hip_y-11||p.head_y!=p.chest_y-9)return 1;
+      for(int i=0;i<2;++i){
+        if(p.foot_x[i]!=first.foot_x[i]||p.foot_y[i]!=-2||
+           p.knee_y[i]<=p.hip_y||p.knee_y[i]>=p.foot_y[i]||
+           p.shoulder_y[i]!=p.chest_y+1)return 1;
+        if(gh_phys_abs(p.knee_x[i]-prev.knee_x[i])>2 ||
+           gh_phys_abs(p.hand_y[i]-prev.hand_y[i])>2)return 1;
+      }
+      prev=p;
+    }
+    if(prev.hip_x!=first.hip_x||prev.hip_y!=first.hip_y)return 1;
+  }
+  return 0;
+}
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -57,12 +77,18 @@ int main(void){
   pose.bath_bare=0;
   unsigned greeting=bench_pixels(GH_BENCH_GREETING-1);
   unsigned reply=bench_pixels(GH_BENCH_REPLY-1);
+  unsigned welcome=bench_pixels(GH_BENCH_WELCOME-1);
+  unsigned settle=bench_pixels(GH_BENCH_SETTLE-1);
   unsigned goodbye=bench_pixels(GH_BENCH_OUTRO-1);
   unsigned returned=bench_pixels(GH_BENCH_RETURN-1);
   int reaction_failure=(greeting==reply || goodbye==returned ||
       greeting==bench_pixels(GH_BENCH_GREETING-22) ||
       reply==bench_pixels(GH_BENCH_REPLY-22) ||
-      goodbye==bench_pixels(GH_BENCH_OUTRO-22));
+      goodbye==bench_pixels(GH_BENCH_OUTRO-22) ||
+      welcome==bench_pixels(GH_BENCH_WELCOME-60) ||
+      settle==bench_pixels(GH_BENCH_SETTLE-60));
   if(reaction_failure) puts("Invitation framing lacks a distinct animated reaction");
-  return wide || close || reaction_failure;
+  int geometry=support_geometry();
+  if(geometry)puts("Covered support geometry lost planted feet or a connected joint");
+  return wide || close || reaction_failure || geometry;
 }
