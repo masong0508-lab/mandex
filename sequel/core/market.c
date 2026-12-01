@@ -12,7 +12,7 @@ enum Interest {
     WHARF_DOOR, WHARF_EXIT, FOREMAN, GATE_A, GATE_B, WHARF_LADDER,
     TAG_A, TAG_B, SIGNAL, CONTACT_BOARD, STORY_GATE,
     WORK_EXIT, WORK_CONTACT, WORK_LADDER, WORK_GATE, WORK_TAG_A,
-    WORK_TAG_B, WORK_TAG_C, WORK_FINISH
+    WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY
 };
 
 static GhState state;
@@ -20,7 +20,7 @@ static unsigned previous_buttons;
 static int ladder_target, sling_speed, gravity_phase;
 static uint32_t visit_seed;
 static int visit_index, invitation_slot, invited;
-static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES];
+static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES], sky_jobs[GH_JOB_BYTES];
 static int board_dir, board_repeat;
 
 static int clamp(int n, int low, int high)
@@ -98,7 +98,8 @@ void gh_init(void)
     state.work_bonus=state.jobs_mastered=0;
     state.job_bits=completed_jobs;state.master_bits=mastered_jobs;
     state.jobs_wrecked=0;state.wreck_bits=wrecked_jobs;
-    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=mastered_jobs[i]=wrecked_jobs[i]=0;
+    state.jobs_sky=state.work_sky=0;state.sky_bits=sky_jobs;
+    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=mastered_jobs[i]=wrecked_jobs[i]=sky_jobs[i]=0;
     board_dir=board_repeat=0;
     visit_seed = 0;
     visit_index = 0;
@@ -123,8 +124,12 @@ static enum Interest nearby(void)
             if(close_to(p->terminal,USE_REACH))return WORK_FINISH;
             return NONE;
         }
-        if(close_to(p->ladder,USE_REACH))return WORK_LADDER;
+        if(!state.work_story && state.physics.loft.phase==GH_FRAME_STANDING &&
+           state.physics.frame.phase==GH_FRAME_STANDING && state.y==gh_phys_deck_y(&state.physics.loft) &&
+           close_to(state.physics.loft.x,12))return WORK_SKY;
+        if((state.y==GH_GROUND || state.y==GH_ROOF) && close_to(p->ladder,USE_REACH))return WORK_LADDER;
         if(state.y==GH_ROOF)return close_to(p->tag[0],USE_REACH)?WORK_TAG_A:NONE;
+        if(state.y!=GH_GROUND)return NONE;
         if(close_to(GH_WORK_EXIT_X,USE_REACH))return WORK_EXIT;
         if(close_to(GH_WORK_CONTACT_X,USE_REACH))return WORK_CONTACT;
         for(int i=0;i<2;++i)
@@ -223,6 +228,7 @@ const char *gh_prompt(void)
     case WORK_TAG_C:
         if(gh_repair_site(&state))return state.work_tags&4?"USE  Main power online":"USE  Restore main power";
         return state.work_tags&4?"USE  Inspection stamped":"USE  Stamp inspection";
+    case WORK_SKY:       return state.work_sky?"Cache secured":"USE  Recover sky cache";
     case WORK_FINISH:    return state.work_finished?"USE  Continue":
         state.site.mode==GH_JOB_RETURN?"USE  Check dispatch":"USE  Finish assignment";
     default:             return "";
@@ -267,7 +273,7 @@ static void start_work(int id,int chapter)
     state.work_id=gh_job_wrap(id);
     state.work_story=chapter;
     state.work_hits[0]=state.work_hits[1]=state.work_tags=state.work_finished=0;
-    state.work_bonus=0;
+    state.work_bonus=state.work_sky=0;
     enter_street(GH_WORKSITE,GH_WORK_EXIT_X+24);
     /* Two independent optional collapse sites. Vary span placement and
        material without changing the gates, tags or required roof geometry. */
@@ -282,6 +288,11 @@ static void start_work(int id,int chapter)
     gh_phys_prop(&state.physics,far_x,GH_GROUND,(mat+3)%4);
     gh_phys_prop(&state.physics,far_x+16,GH_GROUND,mat);
     gh_phys_prop(&state.physics,state.site.width-76,GH_GROUND,(mat+1)%4);
+    if(!chapter){
+        gh_phys_loft(&state.physics,(mat+2)%4);
+        gh_phys_prop(&state.physics,far_x-8,gh_phys_deck_y(&state.physics.frame),(mat+2)%4);
+        gh_phys_prop(&state.physics,far_x+8,gh_phys_deck_y(&state.physics.loft),(mat+3)%4);
+    }
     state.facing=1;
     say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
         gh_job_hint(state.site.mode));
@@ -343,7 +354,11 @@ static void complete_work(void)
             wrecked_jobs[id>>3]|=(uint8_t)(1u<<(id&7));
             ++state.jobs_wrecked;
         }
-        say(wreck?(state.work_bonus?"Mastery + wreck stamp! Use to return.":"Wreck stamp earned. Use to return."):
+        if(state.work_sky && !gh_contact_sky(&state,id)){
+            sky_jobs[id>>3]|=(uint8_t)(1u<<(id&7));++state.jobs_sky;
+        }
+        say(state.work_sky?(wreck?"Sky cache + wreck stamp! Use to return.":"Sky cache delivered. Use to return."):
+            wreck?(state.work_bonus?"Mastery + wreck stamp! Use to return.":"Wreck stamp earned. Use to return."):
             state.work_bonus?"Mastery earned. Use to return.":"Assignment complete. Use to return.");
     }
 }
@@ -504,6 +519,9 @@ static void use(void)
     case WORK_TAG_A: collect_work_tag(0);break;
     case WORK_TAG_B: collect_work_tag(1);break;
     case WORK_TAG_C: collect_work_tag(2);break;
+    case WORK_SKY:
+        if(!state.work_finished){state.work_sky=1;say("Sky cache secured. Finish the assignment.");}
+        break;
     case WORK_FINISH:
         if(state.site.mode==GH_JOB_RETURN)say("Bring the tags back to your contact.");
         else complete_work();
@@ -620,6 +638,16 @@ static int on_roof(void)
     return gh_market_roof_at(state.x);
 }
 
+static int optional_deck(int old_y,int new_y){
+    if(state.area!=GH_WORKSITE || state.work_story)return -1;
+    const GhFrame *f=gh_phys_deck(&state.physics,state.x*GH_PHYS_Q,
+        old_y*GH_PHYS_Q,new_y*GH_PHYS_Q);
+    return f?gh_phys_deck_y(f):-1;
+}
+static int standing_support(void){
+    return state.y==GH_GROUND || (state.y==GH_ROOF && on_roof()) ||
+        optional_deck(state.y,state.y)==state.y;
+}
 static void horizontal(int velocity)
 {
     int wall = wall_x();
@@ -693,7 +721,7 @@ static void move_actor(int direction, int jump)
         state.grounded = 0;
         gravity_phase = 0;
     } else if (state.grounded) {
-        if (state.y != GH_ROOF || on_roof()) {
+        if (standing_support()) {
             state.ledge_grace = 0;
             state.jump_buffer = 0;
             update_walk_distance();
@@ -710,9 +738,11 @@ static void move_actor(int direction, int jump)
     state.y += state.vy;
     gh_gravity_tick(&state.vy,&gravity_phase);
     if (state.vy < 0) return;
-    if (old_y <= GH_ROOF && state.y >= GH_ROOF && on_roof()) {
-        touch_down(GH_ROOF);
-    } else if (state.y >= GH_GROUND) {
+    int deck=optional_deck(old_y,state.y);
+    int roof=old_y<=GH_ROOF && state.y>=GH_ROOF && on_roof();
+    if(roof && (deck<0 || GH_ROOF<deck))touch_down(GH_ROOF);
+    else if(deck>=0)touch_down(deck);
+    else if (state.y >= GH_GROUND) {
         if (sling_speed) say("Short of the roof. Try a deeper pull.");
         touch_down(GH_GROUND);
     }
@@ -820,7 +850,8 @@ void gh_step(unsigned buttons)
             if(gh_r_cargo_contact(&state.ragdoll,&state.physics,state.x,state.y))
                 say("Moving cargo clips you!");
             else if(gh_r_beam_contact(&state.ragdoll,&state.physics.frame,state.x,state.y) ||
-                    gh_r_beam_contact(&state.ragdoll,&state.physics.frame_b,state.x,state.y))
+                    gh_r_beam_contact(&state.ragdoll,&state.physics.frame_b,state.x,state.y) ||
+                    gh_r_beam_contact(&state.ragdoll,&state.physics.loft,state.x,state.y))
                 say("Watch the falling span!");
         }
     }

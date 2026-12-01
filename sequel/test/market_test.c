@@ -300,7 +300,7 @@ static void barrier_feedback(void)
 static void physical_wreckage(void)
 {
     GhPhysics p={0};
-    CHECK(sizeof p<512);
+    CHECK(sizeof p<=560);
     gh_phys_prop(&p,100,GH_GROUND,GH_MAT_WOOD);
     gh_phys_prop(&p,116,GH_GROUND,GH_MAT_METAL);
     CHECK(!gh_phys_punch_prop(&p,80,GH_GROUND,-1));
@@ -849,7 +849,7 @@ static void contact_wrecking(void)
 {
     reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
     for(int replay=0;replay<3;++replay){
-        CHECK(actor->physics.prop_count==6);
+        CHECK(actor->physics.prop_count==8);
         CHECK(actor->physics.frame.phase==GH_FRAME_STANDING &&
               actor->physics.frame_b.phase==GH_FRAME_STANDING);
         break_work_gate(0);
@@ -870,6 +870,41 @@ static void contact_wrecking(void)
         tap(GH_USE);tap(GH_USE);tap(GH_USE);
     }
     tap(GH_RESTART);CHECK(!actor->jobs_wrecked && !gh_contact_wrecked(actor,0));
+}
+static void loft_traversal(void)
+{
+    reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
+    for(int replay=0;replay<3;++replay){
+        break_work_gate(0);take_roof_tag();break_work_gate(1);
+        int x=actor->physics.frame.x;
+        int lower=gh_phys_deck_y(&actor->physics.frame);
+        int upper=gh_phys_deck_y(&actor->physics.loft);
+        CHECK(GH_GROUND-lower<=42 && lower-upper<=42);
+        walk_to(x);tap(GH_USE);CHECK(!actor->work_sky);
+        tap(GH_JUMP);hold(0,70);
+        CHECK(actor->grounded && actor->y==lower);
+        if(replay!=1){
+            tap(GH_JUMP);hold(0,70);
+            CHECK(actor->grounded && actor->y==upper);
+            tap(GH_USE);CHECK(actor->work_sky);
+            hold(GH_RIGHT,30);hold(0,80);
+            CHECK(actor->grounded && actor->y==GH_GROUND);
+        }else{
+            /* Break the upper uprights from the first floor. The falling
+               upper beam overloads the lower floor, removing its support. */
+            hold(GH_RIGHT,1);hold(0,1);tap(GH_PUNCH);tap(GH_PUNCH);
+            hold(0,120);
+            CHECK(actor->physics.loft.phase==GH_FRAME_RUIN &&
+                  actor->physics.frame.phase==GH_FRAME_RUIN);
+            CHECK(actor->grounded && actor->y==GH_GROUND && !actor->work_sky);
+        }
+        walk_to(actor->site.tag[1]);tap(GH_USE);
+        walk_to(actor->site.terminal);tap(GH_USE);
+        CHECK(actor->work_finished && actor->jobs_completed==1);
+        CHECK(actor->jobs_sky==1 && gh_contact_sky(actor,0));
+        tap(GH_USE);tap(GH_USE);tap(GH_USE);
+    }
+    tap(GH_RESTART);CHECK(!actor->jobs_sky && !gh_contact_sky(actor,0));
 }
 static int find_bench_invitation(void)
 {
@@ -999,7 +1034,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery }, { "wreck", contact_wrecking },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
         { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;

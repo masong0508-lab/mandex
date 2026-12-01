@@ -5,7 +5,7 @@
 /* Small, deterministic Q4 physics pool shared by all four builds.
    World positions fit int16_t even at the widest 1072-pixel worksite.
    Debris never blocks an objective or becomes a new save dependency. */
-enum { GH_PHYS_Q=16, GH_SHARDS=24, GH_PROPS=6, GH_POSE_JOINTS=4 };
+enum { GH_PHYS_Q=16, GH_SHARDS=24, GH_PROPS=8, GH_POSE_JOINTS=4 };
 enum { GH_MAT_WOOD, GH_MAT_METAL, GH_MAT_BRICK, GH_MAT_GLASS };
 enum { GH_POSE_HEAD, GH_POSE_HAND, GH_POSE_LEG_A, GH_POSE_LEG_B };
 typedef struct {
@@ -23,7 +23,7 @@ typedef struct {
     GhBody shards[GH_SHARDS],props[GH_PROPS];
     int16_t pose[GH_POSE_JOINTS],pose_v[GH_POSE_JOINTS];
     uint8_t cursor,active,prop_count;
-    GhFrame frame, frame_b;
+    GhFrame frame, frame_b, loft;
     uint32_t shard_mask;
 } GhPhysics;
 static inline int gh_phys_abs(int n){return n<0?-n:n;}
@@ -43,6 +43,25 @@ static inline void gh_phys_frame_init(GhFrame *f,int x,int floor,int material){
 }
 static inline void gh_phys_frame(GhPhysics *p,int x,int floor,int material){
     gh_phys_frame_init(&p->frame,x,floor,material);
+}
+/* The far canopy carries a second deck. Its height is deliberately
+   reachable with the original 42-pixel jump, without changing gravity. */
+static inline int gh_phys_deck_y(const GhFrame *f){return f->y/GH_PHYS_Q-3;}
+static inline void gh_phys_loft(GhPhysics *p,int material){
+    int floor=gh_phys_deck_y(&p->frame);
+    gh_phys_frame_init(&p->loft,p->frame.x,floor,material);
+    p->loft.y=(int16_t)((floor-30)*GH_PHYS_Q);
+}
+static inline const GhFrame *gh_phys_deck(const GhPhysics *p,int xq,int oldq,int newq){
+    if(!p->loft.phase||p->frame.phase!=GH_FRAME_STANDING)return 0;
+    const GhFrame *best=0;
+    for(int i=0;i<2;++i){
+        const GhFrame *f=i?&p->loft:&p->frame;
+        int y=gh_phys_deck_y(f)*GH_PHYS_Q;
+        if(f->phase==GH_FRAME_STANDING && gh_phys_abs(xq-f->x*GH_PHYS_Q)<=22*GH_PHYS_Q &&
+           oldq<=y && newq>=y && (!best || y<gh_phys_deck_y(best)*GH_PHYS_Q))best=f;
+    }
+    return best;
 }
 static inline int gh_phys_ruins(const GhPhysics *p){
     return (p->frame.phase==GH_FRAME_RUIN)+(p->frame_b.phase==GH_FRAME_RUIN);
@@ -114,6 +133,8 @@ static inline int gh_phys_punch_one_frame(GhPhysics *p,GhFrame *f,int x,int y,in
     return 1;
 }
 static inline int gh_phys_punch_frame(GhPhysics *p,int x,int y,int floor,int face){
+    if(p->loft.phase && p->frame.phase==GH_FRAME_STANDING &&
+       gh_phys_punch_one_frame(p,&p->loft,x,y,gh_phys_deck_y(&p->frame),face))return 1;
     return gh_phys_punch_one_frame(p,&p->frame,x,y,floor,face) ||
            gh_phys_punch_one_frame(p,&p->frame_b,x,y,floor,face);
 }
@@ -187,6 +208,26 @@ static inline int gh_phys_frame_tick(GhPhysics *p,GhFrame *f,int floor){
     }
     return 1;
 }
+static inline int gh_phys_loft_tick(GhPhysics *p,int floor){
+    GhFrame *f=&p->loft;
+    if(!f->phase || f->phase==GH_FRAME_RUIN)return 0;
+    int supported=p->frame.phase==GH_FRAME_STANDING;
+    if(!supported && (f->phase==GH_FRAME_STANDING || f->phase==GH_FRAME_TIPPING)){
+        f->hp[0]=f->hp[1]=0;
+        f->phase=GH_FRAME_FALLING;
+        f->turn=p->frame.turn?p->frame.turn:1;
+    }
+    if(f->phase==GH_FRAME_STANDING)return 0;
+    int active=gh_phys_frame_tick(p,f,supported?gh_phys_deck_y(&p->frame):floor);
+    if(supported && f->phase==GH_FRAME_RUIN){
+        /* The upper beam has landed on the lower deck: load failure. */
+        GhFrame *base=&p->frame;
+        base->hp[0]=0;base->phase=GH_FRAME_TIPPING;
+        base->turn=-1;base->ticks=12;
+        gh_phys_burst(p,base->x-18,floor-20,-1,base->material,1);
+    }
+    return active;
+}
 static inline int gh_phys_supported(const GhBody *b,int floor,int roof,int l,int r){
     return b->y==(floor-b->size)*GH_PHYS_Q ||
         (l<=r && b->y==(roof-b->size)*GH_PHYS_Q &&
@@ -222,6 +263,17 @@ static inline void gh_phys_integrate(GhBody *b,int width,int floor,int roof,int 
     b->vx=(int16_t)vx;b->vy=(int16_t)vy;
     if(vx||vy)b->angle=(uint8_t)((b->angle+(vx<0?7:1))&7);
 }
+static inline int gh_phys_body_step(GhPhysics *p,GhBody *b,int width,int floor,int roof,int l,int r,int wall){
+    const GhFrame *f=gh_phys_deck(p,b->x+b->vx,b->y+b->size*GH_PHYS_Q,floor*GH_PHYS_Q);
+    if(f){
+        int deck=gh_phys_deck_y(f),nx=b->x+b->vx;
+        int normal=l<=r && nx>=l*GH_PHYS_Q && nx<=r*GH_PHYS_Q &&
+            b->y+b->size*GH_PHYS_Q<=roof*GH_PHYS_Q;
+        if(!normal || deck<roof){roof=deck;l=f->x-22;r=f->x+22;}
+    }
+    gh_phys_integrate(b,width,floor,roof,l,r,wall);
+    return !!(b->vx||b->vy||!gh_phys_supported(b,floor,roof,l,r));
+}
 static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall){
     if(!p->active)return;
     int active=0;
@@ -236,10 +288,9 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
     for(int i=0;i<p->prop_count;++i){
         GhBody *b=&p->props[i];
         if(!b->hp)continue;
-        gh_phys_integrate(b,width,floor,roof,l,r,wall);
-        active|=!!(b->vx||b->vy||!gh_phys_supported(b,floor,roof,l,r));
+        active|=gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
     }
-    /* Six bodies at most: transfer a closing impulse only once. */
+    /* Eight bodies at most: transfer a closing impulse only once. */
     for(int i=0;i<p->prop_count;++i)for(int j=i+1;j<p->prop_count;++j){
         GhBody *a=&p->props[i],*b=&p->props[j];
         if(!a->hp||!b->hp)continue;
@@ -257,12 +308,13 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
     }
     active|=gh_phys_frame_tick(p,&p->frame,floor);
     active|=gh_phys_frame_tick(p,&p->frame_b,floor);
+    active|=gh_phys_loft_tick(p,floor);
     /* Visit only occupied debris slots, in the original index order. */
     for(uint32_t bits=p->shard_mask;bits;bits&=bits-1){
         unsigned i=(unsigned)__builtin_ctz(bits);
         GhBody *b=&p->shards[i];
         if(--b->life==0){p->shard_mask&=~(1u<<i);continue;}
-        gh_phys_integrate(b,width,floor,roof,l,r,wall);
+        gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
         active=1;
     }
     p->active=(uint8_t)!!active;

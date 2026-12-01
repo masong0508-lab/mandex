@@ -1167,6 +1167,11 @@ static void contract_board(const GhState *s) {
     gh_text(surface,17,17,"CONTACT DIRECTORY",CREAM,2);
     gh_text(surface,16,37,label,trim,1);
     gh_text(surface,16,49,gh_chapter_name(p.theme+1),CREAM,1);
+    char sky[]="SKY 0000";
+    gh_four_digits(s->jobs_sky,digits);
+    for(int i=0;i<4;++i)sky[4+i]=digits[i];
+    gh_text(surface,184,49,sky,AQUA,1);
+    gh_text(surface,184,61,gh_contact_sky(s,s->job_selected)?"RECOVERED":"OPTIONAL",GOLD,1);
     gh_text(surface,16,63,name,AQUA,1);
     gh_text(surface,16,76,gh_job_mode_name(p.mode),GOLD,1);
     gh_text(surface,16,88,gh_job_hint(p.mode),CREAM,1);
@@ -1676,24 +1681,26 @@ static void bench_scene(const GhState *s) {
 static void physics_bodies(const GhState *s){
     static const Color base[]={C(0x926343),C(0x8493a0),C(0xb46148),C(0x58bbcf)};
     static const Color edge[]={C(0xe6b46c),C(0xcbdde4),C(0xe7a177),C(0xd3f6ee)};
-    for(int frame=0;frame<2;++frame){
-    const GhFrame *f=frame?&s->physics.frame_b:&s->physics.frame;
+    for(int frame=0;frame<3;++frame){
+    const GhFrame *f=frame==2?&s->physics.loft:frame?&s->physics.frame_b:&s->physics.frame;
+    int support=frame==2?GH_GROUND-41:GH_GROUND;
     int fx=f->x-s->camera;
     if(f->phase && sees(fx-24,49)){
         int mat=f->material&3;
         for(int i=0;i<2;++i){
             int x=fx+(i?18:-18);
             if(f->hp[i]){
-                rect(x-3,GH_GROUND-37,7,37,INK);
-                rect(x-2,GH_GROUND-36,5,35,base[mat]);
-                rect(x-1,GH_GROUND-36,1,35,edge[mat]);
+                int top=frame==2?support-29:support-37;
+                rect(x-3,top,7,support-top,INK);
+                rect(x-2,top+1,5,support-top-1,base[mat]);
+                rect(x-1,top+1,1,support-top-1,edge[mat]);
                 if(f->hp[i]==1){
-                    line(x-2,GH_GROUND-23,x+2,GH_GROUND-20,INK);
-                    line(x+2,GH_GROUND-20,x-1,GH_GROUND-14,INK);
+                    line(x-2,support-23,x+2,support-20,INK);
+                    line(x+2,support-20,x-1,support-14,INK);
                 }
-            }else{
-                rect(x-3,GH_GROUND-4,7,4,base[mat]);
-                plot(x-2,GH_GROUND-5,edge[mat]);
+            }else if(frame!=2 || s->physics.frame.phase==GH_FRAME_STANDING){
+                rect(x-3,support-4,7,4,base[mat]);
+                plot(x-2,support-5,edge[mat]);
             }
         }
         if(f->phase!=GH_FRAME_RUIN){
@@ -1702,7 +1709,12 @@ static void physics_bodies(const GhState *s){
                 line(fx-22,y-f->tilt+j,fx+22,y+f->tilt+j,
                      j==-2?edge[mat]:j==2?INK:base[mat]);
             line(fx-20,y-f->tilt-3,fx+20,y+f->tilt-3,INK);
-        }else{
+            if(frame==2 && f->phase==GH_FRAME_STANDING &&
+               s->physics.frame.phase==GH_FRAME_STANDING && !s->work_sky){
+                rect(fx-5,y-11,11,8,INK);rect(fx-4,y-10,9,6,GOLD);
+                rect(fx-1,y-10,3,6,CREAM);plot(fx,y-13,AQUA);
+            }
+        }else if(frame!=2){
             line(fx-22,GH_GROUND-3,fx-4,GH_GROUND-1,base[mat]);
             line(fx+2,GH_GROUND-2,fx+20,GH_GROUND-3,base[mat]);
         }
@@ -1961,6 +1973,10 @@ static void hud(const GhState *s) {
             wreck[14]=(char)('0'+gh_wreck_goal(s->work_id));
             rect(120,18,132,10,INK);
             gh_text(surface,123,19,gh_wreck_ready(s)?"WRECK READY":wreck,PEACH,1);
+            rect(4,29,130,9,INK);
+            gh_text(surface,7,30,s->work_sky?"SKY CACHE SECURED":
+                s->physics.loft.phase==GH_FRAME_STANDING && s->physics.frame.phase==GH_FRAME_STANDING?
+                "SKY CACHE: UPPER DECK":"SKY CACHE LOST",AQUA,1);
         }
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;

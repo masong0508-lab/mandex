@@ -66,9 +66,15 @@ typedef struct {
   int jobs_wrecked;
   const uint8_t *wreck_bits;
   GhRagdoll ragdoll;
+  int work_sky,jobs_sky;
+  const uint8_t *sky_bits;
 } GhState;
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;
+}
+static inline int gh_contact_sky(const GhState *s,int id){
+  return s->sky_bits && id>=0 && id<GH_JOB_COUNT &&
+         ((s->sky_bits[id>>3]>>(id&7))&1);
 }
 static inline int gh_contact_wrecked(const GhState *s,int id){
   return s->wreck_bits && id>=0 && id<GH_JOB_COUNT &&
