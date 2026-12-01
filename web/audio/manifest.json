@@ -73,6 +73,42 @@
       "channels": 1,
       "peak": 0.84,
       "rms": 0.158586631604117
+    },
+    {
+      "id": "harbor-heel",
+      "title": "Harbor Heel",
+      "bytes": 1512044,
+      "sha256": "1d077cb54d070b0307a22fd18a6b01d1cc8f3847eb3319d975474ace4b267736",
+      "durationSeconds": 34.285714285714285,
+      "bpm": 112,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.15060823632349368
+    },
+    {
+      "id": "gantry-groove",
+      "title": "Gantry Groove",
+      "bytes": 1144260,
+      "sha256": "e1e1cade54446e93b227932acb9cabdbca1f680d083d1bad1a087819ab329635",
+      "durationSeconds": 25.9459410430839,
+      "bpm": 148,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.16540053575498506
+    },
+    {
+      "id": "last-train-lanterns",
+      "title": "Last Train Lanterns",
+      "bytes": 1764044,
+      "sha256": "33e7188bd4c6b9e0e6e99314580af37d49af35329857c36347fe4e40bb0dde64",
+      "durationSeconds": 40,
+      "bpm": 96,
+      "rate": 22050,
+      "channels": 1,
+      "peak": 0.84,
+      "rms": 0.14159610345278437
     }
   ]
 }
