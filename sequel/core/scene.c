@@ -1671,6 +1671,36 @@ static void bench_scene(const GhState *s) {
 static void physics_bodies(const GhState *s){
     static const Color base[]={C(0x926343),C(0x8493a0),C(0xb46148),C(0x58bbcf)};
     static const Color edge[]={C(0xe6b46c),C(0xcbdde4),C(0xe7a177),C(0xd3f6ee)};
+    const GhFrame *f=&s->physics.frame;
+    int fx=f->x-s->camera;
+    if(f->phase && sees(fx-24,49)){
+        int mat=f->material&3;
+        for(int i=0;i<2;++i){
+            int x=fx+(i?18:-18);
+            if(f->hp[i]){
+                rect(x-3,GH_GROUND-37,7,37,INK);
+                rect(x-2,GH_GROUND-36,5,35,base[mat]);
+                rect(x-1,GH_GROUND-36,1,35,edge[mat]);
+                if(f->hp[i]==1){
+                    line(x-2,GH_GROUND-23,x+2,GH_GROUND-20,INK);
+                    line(x+2,GH_GROUND-20,x-1,GH_GROUND-14,INK);
+                }
+            }else{
+                rect(x-3,GH_GROUND-4,7,4,base[mat]);
+                plot(x-2,GH_GROUND-5,edge[mat]);
+            }
+        }
+        if(f->phase!=GH_FRAME_RUIN){
+            int y=f->y/GH_PHYS_Q;
+            for(int j=-2;j<=2;++j)
+                line(fx-22,y-f->tilt+j,fx+22,y+f->tilt+j,
+                     j==-2?edge[mat]:j==2?INK:base[mat]);
+            line(fx-20,y-f->tilt-3,fx+20,y+f->tilt-3,INK);
+        }else{
+            line(fx-22,GH_GROUND-3,fx-4,GH_GROUND-1,base[mat]);
+            line(fx+2,GH_GROUND-2,fx+20,GH_GROUND-3,base[mat]);
+        }
+    }
     for(int pool=0;pool<2;++pool){
         int n=pool?GH_SHARDS:s->physics.prop_count;
         for(int i=0;i<n;++i){

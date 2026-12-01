@@ -270,7 +270,10 @@ static void start_work(int id,int chapter)
     /* The first two are close enough for a launched crate to hit the next. */
     gh_phys_prop(&state.physics,state.site.gate[0]+72,GH_GROUND,state.site.theme%4);
     gh_phys_prop(&state.physics,state.site.gate[0]+88,GH_GROUND,(state.site.theme+1)%4);
-    gh_phys_prop(&state.physics,state.site.width-108,GH_GROUND,(state.site.theme+2)%4);
+    /* Optional canopy sits apart from the mastery seal and terminal. */
+    int frame_x=state.site.gate[1]+84;
+    gh_phys_prop(&state.physics,frame_x,GH_GROUND,(state.site.theme+2)%4);
+    gh_phys_frame(&state.physics,frame_x,GH_GROUND,state.site.theme%2);
     state.facing=1;
     say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
         gh_job_hint(state.site.mode));
@@ -562,7 +565,9 @@ static void punch(void)
     state.punch_ticks = 12;
     if (wall < 0 || state.y <= GH_ROOF || !close_to(wall, PUNCH_REACH) ||
         (wall - state.x) * state.facing <= 0) {
-        if(gh_phys_punch_prop(&state.physics,state.x,state.y,state.facing))
+        if(gh_phys_punch_frame(&state.physics,state.x,state.y,GH_GROUND,state.facing))
+            say(state.physics.frame.phase==GH_FRAME_STANDING?"The upright cracks.":"The canopy is losing support!");
+        else if(gh_phys_punch_prop(&state.physics,state.x,state.y,state.facing))
             say("Loose cargo takes the hit!");
         return;
     }
@@ -615,7 +620,7 @@ static void touch_down(int y)
 {
     if(state.mode==GH_AIR && state.vy>=8 && state.area!=GH_BATH){
         gh_phys_kick(&state.physics,state.facing,gh_phys_clamp(state.vy,8,18));
-        if(y==GH_GROUND && gh_phys_stomp_prop(&state.physics,state.x,state.facing,state.vy))
+        if(y==GH_GROUND && gh_phys_stomp_prop(&state.physics,state.x,GH_GROUND,state.facing,state.vy))
             say("Cargo smashed by the landing!");
     }
     state.y = y;

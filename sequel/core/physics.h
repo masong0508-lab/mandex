@@ -13,10 +13,17 @@ typedef struct {
     uint16_t life;
     uint8_t material,size,hp,angle;
 } GhBody;
+enum { GH_FRAME_NONE, GH_FRAME_STANDING, GH_FRAME_TIPPING, GH_FRAME_FALLING, GH_FRAME_RUIN };
+typedef struct {
+    int16_t x,y,vy;
+    int8_t tilt,turn;
+    uint8_t hp[2],phase,ticks,material;
+} GhFrame;
 typedef struct {
     GhBody shards[GH_SHARDS],props[GH_PROPS];
     int16_t pose[GH_POSE_JOINTS],pose_v[GH_POSE_JOINTS];
     uint8_t cursor,active,prop_count;
+    GhFrame frame;
 } GhPhysics;
 static inline int gh_phys_abs(int n){return n<0?-n:n;}
 static inline int gh_phys_clamp(int n,int lo,int hi){return n<lo?lo:n>hi?hi:n;}
@@ -28,6 +35,10 @@ static inline void gh_phys_prop(GhPhysics *p,int x,int floor,int material){
     GhBody *b=&p->props[p->prop_count++];
     *b=(GhBody){.x=x*GH_PHYS_Q,.y=(floor-5)*GH_PHYS_Q,.life=1,
         .material=(uint8_t)material,.size=5,.hp=2};
+}
+static inline void gh_phys_frame(GhPhysics *p,int x,int floor,int material){
+    p->frame=(GhFrame){.x=(int16_t)x,.y=(int16_t)((floor-38)*GH_PHYS_Q),
+        .hp={2,2},.phase=GH_FRAME_STANDING,.material=(uint8_t)material};
 }
 static inline void gh_phys_burst(GhPhysics *p,int x,int y,int face,int material,int broken){
     int n=broken?10:4;
@@ -63,6 +74,31 @@ static inline void gh_phys_break_prop(GhPhysics *p,GhBody *b,int face){
     b->hp=0;b->life=0;
     gh_phys_burst(p,x,y,face,mat,1);
 }
+/* Optional canopy uprights are hit only in range and facing. */
+static inline int gh_phys_punch_frame(GhPhysics *p,int x,int y,int floor,int face){
+    GhFrame *f=&p->frame;
+    if(f->phase!=GH_FRAME_STANDING && f->phase!=GH_FRAME_TIPPING)return 0;
+    if(y<floor-25 || y>floor)return 0;
+    int best=-1,dist=27;
+    for(int i=0;i<2;++i){
+        int sx=f->x+(i?18:-18),dx=(sx-x)*face;
+        if(f->hp[i] && dx>0 && dx<dist){best=i;dist=dx;}
+    }
+    if(best<0)return 0;
+    int sx=f->x+(best?18:-18);
+    --f->hp[best];
+    gh_phys_burst(p,sx,floor-20,face,f->material,!f->hp[best]);
+    gh_phys_kick(p,-face,10);
+    if(!f->hp[best]){
+        if(!f->hp[1-best])f->phase=GH_FRAME_FALLING;
+        else{
+            f->phase=GH_FRAME_TIPPING;
+            f->turn=(int8_t)(best?1:-1);
+            f->ticks=12;
+        }
+    }
+    return 1;
+}
 static inline int gh_phys_punch_prop(GhPhysics *p,int x,int y,int face){
     int best=-1,dist=27;
     for(int i=0;i<p->prop_count;++i){
@@ -82,22 +118,68 @@ static inline int gh_phys_punch_prop(GhPhysics *p,int x,int y,int face){
     gh_phys_kick(p,-face,10);
     return 1;
 }
-static inline int gh_phys_stomp_prop(GhPhysics *p,int x,int face,int speed){
+static inline int gh_phys_stomp_prop(GhPhysics *p,int x,int floor,int face,int speed){
     if(speed<8)return 0;
     for(int i=0;i<p->prop_count;++i){
         GhBody *b=&p->props[i];
-        if(!b->hp || gh_phys_abs(b->x/GH_PHYS_Q-x)>10)continue;
+        if(!b->hp || gh_phys_abs(b->x/GH_PHYS_Q-x)>10 ||
+           b->y/GH_PHYS_Q<floor-b->size-5)continue;
         gh_phys_break_prop(p,b,face);
         return 1;
     }
     return 0;
 }
+/* A failed upright tips the span. The surviving upright then buckles
+   under the load. During descent the span sweeps through cargo, and the
+   ground flattens the tilt before the beam breaks into fragments. */
+static inline int gh_phys_frame_tick(GhPhysics *p,int floor){
+    GhFrame *f=&p->frame;
+    if(f->phase==GH_FRAME_TIPPING){
+        f->tilt=(int8_t)(f->tilt+f->turn);
+        if(--f->ticks==0){
+            int i=f->hp[0]?0:1;
+            if(f->hp[i]){
+                f->hp[i]=0;
+                gh_phys_burst(p,f->x+(i?18:-18),floor-19,f->turn,f->material,1);
+            }
+            f->phase=GH_FRAME_FALLING;
+        }
+        return 1;
+    }
+    if(f->phase!=GH_FRAME_FALLING)return 0;
+    int old_y=f->y/GH_PHYS_Q,old_tilt=f->tilt;
+    f->vy=(int16_t)gh_phys_clamp(f->vy+4,0,96);
+    f->y=(int16_t)gh_phys_clamp(f->y+f->vy,0,(floor-2)*GH_PHYS_Q);
+    int y=f->y/GH_PHYS_Q;
+    int limit=gh_phys_clamp(floor-2-y,0,15);
+    f->tilt=(int8_t)gh_phys_clamp(f->tilt+f->turn,-limit,limit);
+    for(int i=0;i<p->prop_count;++i){
+        GhBody *b=&p->props[i];
+        int dx=b->x/GH_PHYS_Q-f->x;
+        if(!b->hp||gh_phys_abs(dx)>20+b->size)continue;
+        int top=b->y/GH_PHYS_Q-b->size;
+        int k=gh_phys_clamp(dx,-20,20);
+        if(old_y+k*old_tilt/20+2<=top && y+k*f->tilt/20+2>=top)
+            gh_phys_break_prop(p,b,f->turn?f->turn:1);
+    }
+    if(y>=floor-2){
+        f->phase=GH_FRAME_RUIN;
+        f->vy=0;
+        gh_phys_burst(p,f->x-12,floor-4,-1,f->material,1);
+        gh_phys_burst(p,f->x+12,floor-4,1,f->material,1);
+    }
+    return 1;
+}
+static inline int gh_phys_supported(const GhBody *b,int floor,int roof,int l,int r){
+    return b->y==(floor-b->size)*GH_PHYS_Q ||
+        (l<=r && b->y==(roof-b->size)*GH_PHYS_Q &&
+         b->x>=l*GH_PHYS_Q && b->x<=r*GH_PHYS_Q);
+}
 /* One-way roof and solid ground contacts. Integer restitution and friction
    depend on material; resting bodies stop doing integration work. */
 static inline void gh_phys_integrate(GhBody *b,int width,int floor,int roof,int l,int r,int wall){
     int radius=b->size*GH_PHYS_Q, bottom=(floor-b->size)*GH_PHYS_Q;
-    if(!b->vx&&!b->vy && (b->y==bottom ||
-        (b->y==(roof-b->size)*GH_PHYS_Q && b->x>=l*GH_PHYS_Q && b->x<=r*GH_PHYS_Q)))return;
+    if(!b->vx&&!b->vy && gh_phys_supported(b,floor,roof,l,r))return;
     int ox=b->x,oy=b->y;
     int nx=ox+b->vx,ny=oy+b->vy;
     int vy=gh_phys_clamp(b->vy+4,-96,96),vx=b->vx;
@@ -129,7 +211,8 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
     for(int i=0;i<GH_POSE_JOINTS;++i){
         int v=(p->pose_v[i]-p->pose[i]/4)*3/4;
         int x=gh_phys_clamp(p->pose[i]+v,-64,64);
-        if(gh_phys_abs(x)<=3 && gh_phys_abs(v)<=3)x=v=0;
+        /* Integer division can leave offsets 4..7 permanently awake. */
+        if(gh_phys_abs(x)<=7 && gh_phys_abs(v)<=3)x=v=0;
         p->pose[i]=(int16_t)x;p->pose_v[i]=(int16_t)v;
         active|=!!(x||v);
     }
@@ -137,7 +220,7 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
         GhBody *b=&p->props[i];
         if(!b->hp)continue;
         gh_phys_integrate(b,width,floor,roof,l,r,wall);
-        active|=!!(b->vx||b->vy);
+        active|=!!(b->vx||b->vy||!gh_phys_supported(b,floor,roof,l,r));
     }
     /* Three bodies at most: transfer a closing impulse only once. */
     for(int i=0;i<p->prop_count;++i)for(int j=i+1;j<p->prop_count;++j){
@@ -155,6 +238,7 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
         }
         active=1;
     }
+    active|=gh_phys_frame_tick(p,floor);
     for(int i=0;i<GH_SHARDS;++i){
         GhBody *b=&p->shards[i];
         if(!b->life)continue;

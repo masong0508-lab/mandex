@@ -339,8 +339,11 @@ static void physical_wreckage(void)
     CHECK(metal.vy<wood.vy && wood.vy<0);
     gh_phys_clear(&p);
     gh_phys_prop(&p,100,GH_GROUND,GH_MAT_GLASS);
-    CHECK(!gh_phys_stomp_prop(&p,100,1,7) && p.props[0].hp==2);
-    CHECK(gh_phys_stomp_prop(&p,100,1,9) && !p.props[0].hp && p.active);
+    CHECK(!gh_phys_stomp_prop(&p,100,GH_GROUND,1,7) && p.props[0].hp==2);
+    p.props[0].y=(GH_GROUND-30)*GH_PHYS_Q;
+    CHECK(!gh_phys_stomp_prop(&p,100,GH_GROUND,1,9) && p.props[0].hp==2);
+    p.props[0].y=(GH_GROUND-5)*GH_PHYS_Q;
+    CHECK(gh_phys_stomp_prop(&p,100,GH_GROUND,1,9) && !p.props[0].hp && p.active);
     walk_to(GH_SHUTTER-20);
     hold(GH_RIGHT,3);tap(GH_PUNCH);
     CHECK(actor->physics.active && actor->shutter_hits==1);
@@ -348,6 +351,40 @@ static void physical_wreckage(void)
     CHECK(!actor->impact_ticks && actor->physics.active);
     tap(GH_RESTART);
     CHECK(!actor->physics.active && !actor->physics.prop_count);
+}
+static void support_collapse(void)
+{
+    GhPhysics p={0};
+    /* Exhaust all bounded initial joint states, both signs. */
+    for(int x=-64;x<=64;++x)for(int v=-64;v<=64;++v){
+        gh_phys_clear(&p);p.pose[0]=(int16_t)x;p.pose_v[0]=(int16_t)v;p.active=1;
+        for(int k=0;k<100 && p.active;++k)
+            gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+        CHECK(!p.active && !p.pose[0] && !p.pose_v[0]);
+    }
+    gh_phys_clear(&p);gh_phys_prop(&p,200,GH_GROUND,GH_MAT_WOOD);
+    p.props[0].y=100*GH_PHYS_Q;p.active=1;
+    gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+    CHECK(p.active && p.props[0].vy>0);
+    for(int side=0;side<2;++side){
+        gh_phys_clear(&p);gh_phys_frame(&p,300,GH_GROUND,GH_MAT_WOOD);
+        gh_phys_prop(&p,300,GH_GROUND,GH_MAT_METAL);
+        int sx=300+(side?18:-18),face=side?-1:1,px=sx-face*20;
+        CHECK(!gh_phys_punch_frame(&p,px,GH_ROOF,GH_GROUND,face));
+        CHECK(!gh_phys_punch_frame(&p,px,GH_GROUND,GH_GROUND,-face));
+        CHECK(gh_phys_punch_frame(&p,px,GH_GROUND,GH_GROUND,face));
+        CHECK(p.frame.phase==GH_FRAME_STANDING && p.frame.hp[side]==1);
+        for(int k=0;k<30;++k)gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+        CHECK(p.frame.phase==GH_FRAME_STANDING);
+        CHECK(gh_phys_punch_frame(&p,px,GH_GROUND,GH_GROUND,face));
+        CHECK(p.frame.phase==GH_FRAME_TIPPING && !p.frame.hp[side]);
+        for(int k=0;k<100;++k)gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+        CHECK(p.frame.phase==GH_FRAME_RUIN && !p.frame.hp[0] && !p.frame.hp[1]);
+        CHECK(!p.props[0].hp);
+        CHECK(!gh_phys_punch_frame(&p,px,GH_GROUND,GH_GROUND,face));
+        for(int k=0;k<260;++k)gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+        CHECK(!p.active);
+    }
 }
 static void sling_and_pot(void)
 {
@@ -855,7 +892,7 @@ int main(int argc, char **argv)
         { "profile", profile_geometry }, { "stride", market_stride },
         { "jump_buffer", forgiving_jumps }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
-        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "bathhouse", bathhouse },
+        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
         { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery },
