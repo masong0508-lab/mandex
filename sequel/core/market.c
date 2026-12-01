@@ -20,7 +20,7 @@ static unsigned previous_buttons;
 static int ladder_target, sling_speed, gravity_phase;
 static uint32_t visit_seed;
 static int visit_index, invitation_slot, invited;
-static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES];
+static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES];
 static int board_dir, board_repeat;
 
 static int clamp(int n, int low, int high)
@@ -96,7 +96,8 @@ void gh_init(void)
     state.story_stage=state.work_stage=state.story_routes_done=0;
     state.work_bonus=state.jobs_mastered=0;
     state.job_bits=completed_jobs;state.master_bits=mastered_jobs;
-    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=mastered_jobs[i]=0;
+    state.jobs_wrecked=0;state.wreck_bits=wrecked_jobs;
+    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=mastered_jobs[i]=wrecked_jobs[i]=0;
     board_dir=board_repeat=0;
     visit_seed = 0;
     visit_index = 0;
@@ -267,13 +268,19 @@ static void start_work(int id,int chapter)
     state.work_hits[0]=state.work_hits[1]=state.work_tags=state.work_finished=0;
     state.work_bonus=0;
     enter_street(GH_WORKSITE,GH_WORK_EXIT_X+24);
-    /* The first two are close enough for a launched crate to hit the next. */
-    gh_phys_prop(&state.physics,state.site.gate[0]+72,GH_GROUND,state.site.theme%4);
-    gh_phys_prop(&state.physics,state.site.gate[0]+88,GH_GROUND,(state.site.theme+1)%4);
-    /* Optional canopy sits apart from the mastery seal and terminal. */
-    int frame_x=state.site.gate[1]+84;
-    gh_phys_prop(&state.physics,frame_x,GH_GROUND,(state.site.theme+2)%4);
-    gh_phys_frame(&state.physics,frame_x,GH_GROUND,state.site.theme%2);
+    /* Two independent optional collapse sites. Vary span placement and
+       material without changing the gates, tags or required roof geometry. */
+    int shift=4*(state.work_id%3);
+    int near_x=state.site.gate[0]+80+shift,far_x=state.site.gate[1]+84+shift;
+    int mat=state.site.theme%4;
+    gh_phys_frame_init(&state.physics.frame_b,near_x,GH_GROUND,mat);
+    gh_phys_frame(&state.physics,far_x,GH_GROUND,(mat+1)%4);
+    gh_phys_prop(&state.physics,near_x-8,GH_GROUND,mat);
+    gh_phys_prop(&state.physics,near_x+8,GH_GROUND,(mat+1)%4);
+    gh_phys_prop(&state.physics,far_x-16,GH_GROUND,(mat+2)%4);
+    gh_phys_prop(&state.physics,far_x,GH_GROUND,(mat+3)%4);
+    gh_phys_prop(&state.physics,far_x+16,GH_GROUND,mat);
+    gh_phys_prop(&state.physics,state.site.width-76,GH_GROUND,(mat+1)%4);
     state.facing=1;
     say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
         gh_job_hint(state.site.mode));
@@ -330,7 +337,13 @@ static void complete_work(void)
             mastered_jobs[id>>3]|=(uint8_t)(1u<<(id&7));
             ++state.jobs_mastered;
         }
-        say(state.work_bonus?"Mastery earned. Use to return.":"Assignment complete. Use to return.");
+        int wreck=gh_wreck_ready(&state);
+        if(wreck && !gh_contact_wrecked(&state,id)){
+            wrecked_jobs[id>>3]|=(uint8_t)(1u<<(id&7));
+            ++state.jobs_wrecked;
+        }
+        say(wreck?(state.work_bonus?"Mastery + wreck stamp! Use to return.":"Wreck stamp earned. Use to return."):
+            state.work_bonus?"Mastery earned. Use to return.":"Assignment complete. Use to return.");
     }
 }
 
@@ -566,7 +579,8 @@ static void punch(void)
     if (wall < 0 || state.y <= GH_ROOF || !close_to(wall, PUNCH_REACH) ||
         (wall - state.x) * state.facing <= 0) {
         if(gh_phys_punch_frame(&state.physics,state.x,state.y,GH_GROUND,state.facing))
-            say(state.physics.frame.phase==GH_FRAME_STANDING?"The upright cracks.":"The canopy is losing support!");
+            say(state.physics.frame.phase==GH_FRAME_TIPPING || state.physics.frame_b.phase==GH_FRAME_TIPPING?
+                "The canopy is losing support!":"The upright cracks.");
         else if(gh_phys_punch_prop(&state.physics,state.x,state.y,state.facing))
             say("Loose cargo takes the hit!");
         return;

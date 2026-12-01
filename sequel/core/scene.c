@@ -1178,10 +1178,15 @@ static void contract_board(const GhState *s) {
     for(int i=0;i<3;++i)if(p.required&(1<<i))
         rect(19+p.tag[i]*216/p.width,i==0?103:113,3,3,GOLD);
     gh_text(surface,16,129,total,AQUA,1);
+    char wrecked[]="WRECK 0000";
+    gh_four_digits(s->jobs_wrecked,digits);
+    for(int i=0;i<4;++i)wrecked[6+i]=digits[i];
+    gh_text(surface,170,129,wrecked,PEACH,1);
     char mastered[]="MASTERED 0000 / 5000";
     gh_four_digits(s->jobs_mastered,digits);
     for(int i=0;i<4;++i)mastered[9+i]=digits[i];
     gh_text(surface,16,141,mastered,GOLD,1);
+    gh_text(surface,170,141,gh_contact_wrecked(s,s->job_selected)?"STAMPED":"WRECK OPT",PEACH,1);
     gh_text(surface,140,37,gh_contact_mastered(s,s->job_selected)?"MASTERED":
         gh_contact_done(s,s->job_selected)?"CLEARED":"NEW",CREAM,1);
     gh_text(surface,16,155,"L/R BROWSE (HOLD FOR FAST)",LILAC,1);
@@ -1671,7 +1676,8 @@ static void bench_scene(const GhState *s) {
 static void physics_bodies(const GhState *s){
     static const Color base[]={C(0x926343),C(0x8493a0),C(0xb46148),C(0x58bbcf)};
     static const Color edge[]={C(0xe6b46c),C(0xcbdde4),C(0xe7a177),C(0xd3f6ee)};
-    const GhFrame *f=&s->physics.frame;
+    for(int frame=0;frame<2;++frame){
+    const GhFrame *f=frame?&s->physics.frame_b:&s->physics.frame;
     int fx=f->x-s->camera;
     if(f->phase && sees(fx-24,49)){
         int mat=f->material&3;
@@ -1701,9 +1707,11 @@ static void physics_bodies(const GhState *s){
             line(fx+2,GH_GROUND-2,fx+20,GH_GROUND-3,base[mat]);
         }
     }
+    }
     for(int pool=0;pool<2;++pool){
-        int n=pool?GH_SHARDS:s->physics.prop_count;
-        for(int i=0;i<n;++i){
+        uint32_t bits=pool?s->physics.shard_mask:((1u<<s->physics.prop_count)-1u);
+        for(;bits;bits&=bits-1){
+            unsigned i=(unsigned)__builtin_ctz(bits);
             const GhBody *b=pool?&s->physics.shards[i]:&s->physics.props[i];
             if(pool?!b->life:!b->hp)continue;
             int x=b->x/GH_PHYS_Q-s->camera,y=b->y/GH_PHYS_Q,k=b->size;
@@ -1903,6 +1911,12 @@ static void hud(const GhState *s) {
         }else{
             rect(4,18,110,10,INK);
             gh_text(surface,7,19,s->work_bonus?"BONUS SECURED":"BONUS: JUMP HOOP",GOLD,1);
+            char wreck[]="WRECK 0/2 + 0/0";
+            wreck[6]=(char)('0'+gh_phys_ruins(&s->physics));
+            wreck[12]=(char)('0'+gh_phys_destroyed(&s->physics));
+            wreck[14]=(char)('0'+gh_wreck_goal(s->work_id));
+            rect(120,18,132,10,INK);
+            gh_text(surface,123,19,gh_wreck_ready(s)?"WRECK READY":wreck,PEACH,1);
         }
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;

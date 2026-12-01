@@ -327,7 +327,7 @@ static void physical_wreckage(void)
             CHECK(p.shards[j].y<=GH_GROUND*GH_PHYS_Q);
         }
     }
-    CHECK(!p.active);
+    CHECK(!p.active && !p.shard_mask);
     /* Roof contacts and material-dependent restitution. */
     GhBody wood={.x=100*GH_PHYS_Q,.y=88*GH_PHYS_Q,.vy=48,.size=2,.material=GH_MAT_WOOD};
     GhBody metal=wood;metal.material=GH_MAT_METAL;
@@ -351,6 +351,32 @@ static void physical_wreckage(void)
     CHECK(!actor->impact_ticks && actor->physics.active);
     tap(GH_RESTART);
     CHECK(!actor->physics.active && !actor->physics.prop_count);
+}
+static void shard_fast_path(void)
+{
+    uint32_t seed=0x713b52u;
+    for(int k=0;k<4096;++k){
+        seed=seed*1664525u+1013904223u;
+        uint32_t mask=seed&((1u<<GH_SHARDS)-1u);
+        if(k==0)mask=0;
+        if(k==1)mask=(1u<<GH_SHARDS)-1u;
+        for(unsigned cursor=0;cursor<GH_SHARDS;++cursor){
+            unsigned old=cursor;
+            for(unsigned j=0;j<GH_SHARDS;++j){
+                unsigned q=(cursor+j)%GH_SHARDS;
+                if(!(mask&(1u<<q))){old=q;break;}
+            }
+            CHECK(gh_phys_slot(mask,cursor)==old);
+        }
+    }
+    GhPhysics p={0};
+    for(int k=0;k<400;++k){
+        if(k%7==0)gh_phys_burst(&p,100,120,1,k%4,1);
+        gh_phys_tick(&p,GH_MARKET_WIDTH,GH_GROUND,GH_ROOF,1,0,-1);
+        uint32_t mask=0;
+        for(unsigned i=0;i<GH_SHARDS;++i)if(p.shards[i].life)mask|=1u<<i;
+        CHECK(mask==p.shard_mask);
+    }
 }
 static void support_collapse(void)
 {
@@ -767,6 +793,39 @@ static void contact_mastery(void)
     tap(GH_RESTART);CHECK(!actor->jobs_mastered && !gh_contact_mastered(actor,0));
 }
 
+static void collapse_with_input(int center)
+{
+    walk_to(center-38);
+    hold(GH_RIGHT,1);hold(0,1);
+    tap(GH_PUNCH);tap(GH_PUNCH);
+    hold(0,100);
+}
+static void contact_wrecking(void)
+{
+    reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
+    for(int replay=0;replay<3;++replay){
+        CHECK(actor->physics.prop_count==6);
+        CHECK(actor->physics.frame.phase==GH_FRAME_STANDING &&
+              actor->physics.frame_b.phase==GH_FRAME_STANDING);
+        break_work_gate(0);
+        if(replay){
+            collapse_with_input(actor->physics.frame_b.x);
+            CHECK(actor->physics.frame_b.phase==GH_FRAME_RUIN);
+        }
+        take_roof_tag();break_work_gate(1);
+        if(replay){
+            collapse_with_input(actor->physics.frame.x);
+            CHECK(gh_wreck_ready(actor));
+        }
+        walk_to(actor->site.tag[1]);tap(GH_USE);
+        walk_to(actor->site.terminal);tap(GH_USE);
+        CHECK(actor->work_finished && actor->jobs_completed==1);
+        CHECK(actor->jobs_wrecked==!!replay && gh_contact_wrecked(actor,0)==!!replay);
+        CHECK(!actor->jobs_mastered);
+        tap(GH_USE);tap(GH_USE);tap(GH_USE);
+    }
+    tap(GH_RESTART);CHECK(!actor->jobs_wrecked && !gh_contact_wrecked(actor,0));
+}
 static int find_bench_invitation(void)
 {
     int visit;
@@ -892,10 +951,10 @@ int main(int argc, char **argv)
         { "profile", profile_geometry }, { "stride", market_stride },
         { "jump_buffer", forgiving_jumps }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
-        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
+        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery }, { "wreck", contact_wrecking },
         { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;

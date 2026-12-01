@@ -5,7 +5,7 @@
 /* Small, deterministic Q4 physics pool shared by all four builds.
    World positions fit int16_t even at the widest 1072-pixel worksite.
    Debris never blocks an objective or becomes a new save dependency. */
-enum { GH_PHYS_Q=16, GH_SHARDS=24, GH_PROPS=3, GH_POSE_JOINTS=4 };
+enum { GH_PHYS_Q=16, GH_SHARDS=24, GH_PROPS=6, GH_POSE_JOINTS=4 };
 enum { GH_MAT_WOOD, GH_MAT_METAL, GH_MAT_BRICK, GH_MAT_GLASS };
 enum { GH_POSE_HEAD, GH_POSE_HAND, GH_POSE_LEG_A, GH_POSE_LEG_B };
 typedef struct {
@@ -23,7 +23,8 @@ typedef struct {
     GhBody shards[GH_SHARDS],props[GH_PROPS];
     int16_t pose[GH_POSE_JOINTS],pose_v[GH_POSE_JOINTS];
     uint8_t cursor,active,prop_count;
-    GhFrame frame;
+    GhFrame frame, frame_b;
+    uint32_t shard_mask;
 } GhPhysics;
 static inline int gh_phys_abs(int n){return n<0?-n:n;}
 static inline int gh_phys_clamp(int n,int lo,int hi){return n<lo?lo:n>hi?hi:n;}
@@ -36,19 +37,33 @@ static inline void gh_phys_prop(GhPhysics *p,int x,int floor,int material){
     *b=(GhBody){.x=x*GH_PHYS_Q,.y=(floor-5)*GH_PHYS_Q,.life=1,
         .material=(uint8_t)material,.size=5,.hp=2};
 }
-static inline void gh_phys_frame(GhPhysics *p,int x,int floor,int material){
-    p->frame=(GhFrame){.x=(int16_t)x,.y=(int16_t)((floor-38)*GH_PHYS_Q),
+static inline void gh_phys_frame_init(GhFrame *f,int x,int floor,int material){
+    *f=(GhFrame){.x=(int16_t)x,.y=(int16_t)((floor-38)*GH_PHYS_Q),
         .hp={2,2},.phase=GH_FRAME_STANDING,.material=(uint8_t)material};
+}
+static inline void gh_phys_frame(GhPhysics *p,int x,int floor,int material){
+    gh_phys_frame_init(&p->frame,x,floor,material);
+}
+static inline int gh_phys_ruins(const GhPhysics *p){
+    return (p->frame.phase==GH_FRAME_RUIN)+(p->frame_b.phase==GH_FRAME_RUIN);
+}
+static inline int gh_phys_destroyed(const GhPhysics *p){
+    int count=0;
+    for(int i=0;i<p->prop_count;++i)count+=!p->props[i].hp;
+    return count;
+}
+static inline unsigned gh_phys_slot(uint32_t mask,unsigned cursor){
+    uint32_t free_mask=(~mask)&((1u<<GH_SHARDS)-1u);
+    uint32_t tail=free_mask&(~0u<<cursor);
+    return tail?(unsigned)__builtin_ctz(tail):
+           free_mask?(unsigned)__builtin_ctz(free_mask):cursor;
 }
 static inline void gh_phys_burst(GhPhysics *p,int x,int y,int face,int material,int broken){
     int n=broken?10:4;
     for(int i=0;i<n;++i){
-        /* Prefer free slots; when full replace oldest-by-ring, not allocate. */
-        unsigned k=p->cursor;
-        for(unsigned j=0;j<GH_SHARDS;++j){
-            unsigned q=(k+j)%GH_SHARDS;
-            if(!p->shards[q].life){k=q;break;}
-        }
+        /* Same circular free-slot policy without scanning all 24 slots. */
+        unsigned k=gh_phys_slot(p->shard_mask,p->cursor);
+        p->shard_mask|=1u<<k;
         p->cursor=(uint8_t)((k+1)%GH_SHARDS);
         GhBody *b=&p->shards[k];
         int side=(i%3==0?-face:face);
@@ -75,8 +90,7 @@ static inline void gh_phys_break_prop(GhPhysics *p,GhBody *b,int face){
     gh_phys_burst(p,x,y,face,mat,1);
 }
 /* Optional canopy uprights are hit only in range and facing. */
-static inline int gh_phys_punch_frame(GhPhysics *p,int x,int y,int floor,int face){
-    GhFrame *f=&p->frame;
+static inline int gh_phys_punch_one_frame(GhPhysics *p,GhFrame *f,int x,int y,int floor,int face){
     if(f->phase!=GH_FRAME_STANDING && f->phase!=GH_FRAME_TIPPING)return 0;
     if(y<floor-25 || y>floor)return 0;
     int best=-1,dist=27;
@@ -98,6 +112,10 @@ static inline int gh_phys_punch_frame(GhPhysics *p,int x,int y,int floor,int fac
         }
     }
     return 1;
+}
+static inline int gh_phys_punch_frame(GhPhysics *p,int x,int y,int floor,int face){
+    return gh_phys_punch_one_frame(p,&p->frame,x,y,floor,face) ||
+           gh_phys_punch_one_frame(p,&p->frame_b,x,y,floor,face);
 }
 static inline int gh_phys_punch_prop(GhPhysics *p,int x,int y,int face){
     int best=-1,dist=27;
@@ -132,8 +150,7 @@ static inline int gh_phys_stomp_prop(GhPhysics *p,int x,int floor,int face,int s
 /* A failed upright tips the span. The surviving upright then buckles
    under the load. During descent the span sweeps through cargo, and the
    ground flattens the tilt before the beam breaks into fragments. */
-static inline int gh_phys_frame_tick(GhPhysics *p,int floor){
-    GhFrame *f=&p->frame;
+static inline int gh_phys_frame_tick(GhPhysics *p,GhFrame *f,int floor){
     if(f->phase==GH_FRAME_TIPPING){
         f->tilt=(int8_t)(f->tilt+f->turn);
         if(--f->ticks==0){
@@ -222,7 +239,7 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
         gh_phys_integrate(b,width,floor,roof,l,r,wall);
         active|=!!(b->vx||b->vy||!gh_phys_supported(b,floor,roof,l,r));
     }
-    /* Three bodies at most: transfer a closing impulse only once. */
+    /* Six bodies at most: transfer a closing impulse only once. */
     for(int i=0;i<p->prop_count;++i)for(int j=i+1;j<p->prop_count;++j){
         GhBody *a=&p->props[i],*b=&p->props[j];
         if(!a->hp||!b->hp)continue;
@@ -238,11 +255,13 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
         }
         active=1;
     }
-    active|=gh_phys_frame_tick(p,floor);
-    for(int i=0;i<GH_SHARDS;++i){
+    active|=gh_phys_frame_tick(p,&p->frame,floor);
+    active|=gh_phys_frame_tick(p,&p->frame_b,floor);
+    /* Visit only occupied debris slots, in the original index order. */
+    for(uint32_t bits=p->shard_mask;bits;bits&=bits-1){
+        unsigned i=(unsigned)__builtin_ctz(bits);
         GhBody *b=&p->shards[i];
-        if(!b->life)continue;
-        if(--b->life==0)continue;
+        if(--b->life==0){p->shard_mask&=~(1u<<i);continue;}
         gh_phys_integrate(b,width,floor,roof,l,r,wall);
         active=1;
     }

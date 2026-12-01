@@ -62,9 +62,20 @@ typedef struct {
   const uint8_t *master_bits;
   /* Appended transient simulation; older observer offsets stay fixed. */
   GhPhysics physics;
+  int jobs_wrecked;
+  const uint8_t *wreck_bits;
 } GhState;
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;
+}
+static inline int gh_contact_wrecked(const GhState *s,int id){
+  return s->wreck_bits && id>=0 && id<GH_JOB_COUNT &&
+         ((s->wreck_bits[id>>3]>>(id&7))&1);
+}
+static inline int gh_wreck_goal(int id){return 3+gh_job_wrap(id)%3;}
+static inline int gh_wreck_ready(const GhState *s){
+  return gh_phys_ruins(&s->physics)==2 &&
+         gh_phys_destroyed(&s->physics)>=gh_wreck_goal(s->work_id);
 }
 static inline int gh_contact_mastered(const GhState *s,int id) {
   return s->master_bits && id>=0 && id<GH_JOB_COUNT &&
