@@ -16,7 +16,7 @@ One game, four builds: a browser version with its own JS physics, and three cons
 | Nintendo 3DS | `3ds/` (devkitARM + libctru, float, software rendering) | CI builds 3DSX with sprite art and NDSP synthesis; new SD journaling needs console/emulator validation |
 | Sega Dreamcast | `dreamcast/` (KallistiOS, float) | CI builds experimental CDI and ELF with audio; new VMU journaling needs emulator/hardware verification |
 
-The four builds share a campaign of **1,110 numbered levels** and **96 separate contracts**. The browser's creator includes 66 playable starter blueprints (18 originals plus 48 new district variations). The first 60 campaign levels cover the three original story chapters. The Trials include Secret City and the 18-sector finale. The recovered contracts include 24 Demolition and Overtime jobs and 72 district jobs across 18 districts. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
+The four builds share a campaign of **1,110 numbered levels** and **96 separate contracts**. The browser's creator includes 90 playable starter blueprints (18 originals plus 72 district variations). The first 60 campaign levels cover the three original story chapters. The Trials include Secret City and the 18-sector finale. The recovered contracts include 24 Demolition and Overtime jobs and 72 district jobs across 18 districts. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
 
 | Port | Open Contracts |
 | --- | --- |

@@ -36,9 +36,9 @@ for(let kind=0;kind<3;kind++){
   patterns.add(JSON.stringify(a.level.c));
 }
 assert.strictEqual(patterns.size,3,'starter designs are distinct');
-assert.strictEqual(create.E_STARTERS.length,66);
+assert.strictEqual(create.E_STARTERS.length,90);
 const expanded=new Set();
-for(let id=18;id<66;id++){
+for(let id=18;id<90;id++){
   const a=create.eStarterPattern(id),b=create.eStarterPattern(id);
   assert.deepStrictEqual(a.level,b.level);
   assert.deepStrictEqual(create.validateSharedLevel(a.level),a.level);
@@ -48,7 +48,7 @@ for(let id=18;id<66;id++){
   }
   const key=JSON.stringify(a.level.c);assert(!expanded.has(key),'unique expansion geometry');expanded.add(key);
 }
-assert.strictEqual(expanded.size,48);
+assert.strictEqual(expanded.size,72);
 create.eApplyStarter(0);
 assert.strictEqual(old.id,-1,'starter creates new level rather than overwriting loaded project');
 assert.strictEqual(old.name,'THREE-STOREY TOWER','starter name appears in editor');
@@ -94,4 +94,4 @@ assert(html.includes("'STARTER BUILDS'")&&html.includes("'STARTERS'")&&
 assert(html.includes("if(E.starters)return;"),'starter overlay blocks accidental edits');
 const a=html.indexOf('<script>'),b=html.indexOf('</script>',a);
 new Function(html.slice(a+8,b));
-console.log('BROWSER_STARTERS_PASS original=18 expansion=48 undo_redo=1 saved_id=1 memory_cap=24 mobile=1 men_undo=1 syntax=1');
+console.log('BROWSER_STARTERS_PASS original=18 expansion=72 undo_redo=1 saved_id=1 memory_cap=24 mobile=1 men_undo=1 syntax=1');
