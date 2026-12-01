@@ -762,6 +762,29 @@ static void dispatch_sector(void)
     walk_to(actor->site.terminal);tap(GH_USE);
     CHECK(actor->work_finished);
 }
+static void read_story_briefing(int chapter,int stage)
+{
+    walk_to(GH_WORK_CONTACT_X);
+    int x=actor->x,progress=actor->story_routes_done;
+    CHECK(strlen(gh_brief_context(chapter,stage))<=40);
+    tap(GH_USE);
+    CHECK(actor->briefing_ticks>0 && actor->x==x);
+    if(chapter==3 && stage==0){
+        int n=actor->briefing_ticks;
+        hold(0,n);
+        CHECK(!actor->briefing_ticks && actor->x==x);
+        CHECK(actor->briefings_seen&gh_brief_bit(chapter,stage));
+        tap(GH_USE);
+        hold(GH_PUNCH,1);
+        CHECK(!actor->briefing_ticks && !actor->punch_ticks && actor->x==x);
+        hold(0,1);
+    }else{
+        hold(GH_RIGHT,1);
+        CHECK(!actor->briefing_ticks && actor->x==x+2);
+        hold(0,1);
+    }
+    CHECK(actor->story_routes_done==progress && !actor->work_finished);
+}
 static void story_campaign(void)
 {
     reach_worksites();
@@ -771,6 +794,7 @@ static void story_campaign(void)
         for(int stage=0;stage<GH_STORY_SECTORS;++stage){
             CHECK(actor->work_story==chapter && actor->story_done==chapter-1);
             CHECK(actor->work_stage==stage && actor->story_stage==stage);
+            read_story_briefing(chapter,stage);
             if(stage==GH_SECTOR_REPAIR)repair_sector();
             else if(stage==GH_SECTOR_FREIGHT)freight_sector();
             else if(stage==GH_SECTOR_RELAY)dispatch_sector();
@@ -787,7 +811,7 @@ static void story_campaign(void)
     }
     CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->won && actor->wharf_done);
     CHECK(count==GH_STORY_ROUTE_COUNT && actor->story_routes_done==34);
-    tap(GH_RESTART);CHECK(!actor->story_done && !actor->jobs_completed);
+    tap(GH_RESTART);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
 }
 
 static void contact_contracts(void)

@@ -71,6 +71,7 @@ static void enter_street(int area, int x)
     state.jump_buffer = state.ledge_grace = 0;
     state.kiss_ticks = 0;
     state.bench_ticks = 0;
+    state.briefing_ticks = 0;
     state.board_open = 0;
     ladder_target = 0;
     sling_speed = 0;
@@ -90,6 +91,7 @@ void gh_init(void)
     state.bath_complete = 0;
     state.bath_bare = 0;
     state.bench_seen = 0;
+    state.briefings_seen = 0;
     state.wharf_gate_a=state.wharf_gate_b=state.wharf_tags=state.wharf_done=0;
     state.story_done=state.board_open=state.job_selected=state.jobs_completed=0;
     state.work_id=state.work_story=state.work_hits[0]=state.work_hits[1]=0;
@@ -182,6 +184,7 @@ static enum Interest nearby(void)
 const char *gh_prompt(void)
 {
     if(state.board_open)return "L/R browse. Jump district. Use accept. Punch back.";
+    if(state.briefing_ticks)return "Move or press USE to leave briefing";
     if (state.bench_ticks) return "Move or press USE to leave";
     if (state.kiss_ticks) return "Walk to step away";
     if (state.mode == GH_CHARGE)
@@ -214,8 +217,10 @@ const char *gh_prompt(void)
     case CONTACT_BOARD:  return state.wharf_done?"USE  Contact directory":"USE  Directory (ferry first)";
     case STORY_GATE:     return state.wharf_done?"USE  Continue campaign":"USE  Ferry gate (locked)";
     case WORK_EXIT:      return "USE  Return to Lantern Wharf";
-    case WORK_CONTACT:   return state.site.mode==GH_JOB_RETURN?
-        (state.work_finished?"USE  Continue": "USE  Deliver to contact"):"USE  Speak to contact";
+    case WORK_CONTACT:
+        if(state.site.mode==GH_JOB_RETURN && (state.work_finished||gh_work_ready(&state)))
+            return state.work_finished?"USE  Continue":"USE  Deliver to contact";
+        return state.work_story?"USE  Story briefing":"USE  Speak to contact";
     case WORK_LADDER:    return state.y==GH_ROOF?"USE  Climb down":"USE  Climb worksite ladder";
     case WORK_GATE:      return "PUNCH  Jammed gate";
     case WORK_TAG_A:
@@ -510,7 +515,11 @@ static void use(void)
         return_work();break;
     case WORK_CONTACT:
         if(state.site.mode==GH_JOB_RETURN && (gh_work_ready(&state)||state.work_finished))complete_work();
-        else if(gh_relay_site(&state))say("Jump through all three hoops.");
+        else if(state.work_story && !state.work_finished){
+            state.briefing_ticks=GH_BRIEF_TOTAL;
+            state.vx=state.vy=state.walk_distance=0;
+            say(gh_brief_context(state.work_story,state.work_stage));
+        }else if(gh_relay_site(&state))say("Jump through all three hoops.");
         else if(gh_repair_site(&state))say("Restore main, roof and output relays.");
         else if(gh_freight_site(&state))say("Get the roof permit, then carry the crate.");
         else say(gh_job_hint(state.site.mode));
@@ -793,6 +802,25 @@ void gh_step(unsigned buttons)
     if (state.punch_ticks > 0) --state.punch_ticks;
     if (state.impact_ticks > 0) --state.impact_ticks;
     if(state.board_open){board_step(buttons,pressed);return;}
+    if(state.briefing_ticks){
+        /* Direction cancels and resumes movement on this same tick.
+           A fresh action only dismisses; it cannot also punch or jump. */
+        if(direction || (pressed&(GH_USE|GH_PUNCH|GH_JUMP))){
+            state.briefing_ticks=0;
+            pressed&=~(GH_USE|GH_PUNCH|GH_JUMP);
+            say(gh_brief_plan(state.work_stage,state.site.mode));
+        }else{
+            --state.briefing_ticks;
+            if(!state.briefing_ticks){
+                state.briefings_seen|=gh_brief_bit(state.work_story,state.work_stage);
+                say(gh_brief_plan(state.work_stage,state.site.mode));
+            }else if(state.briefing_ticks==2*GH_BRIEF_BEAT)
+                say(gh_brief_plan(state.work_stage,state.site.mode));
+            else if(state.briefing_ticks==GH_BRIEF_BEAT)
+                say(gh_brief_finish(state.work_stage,state.site.mode));
+            return;
+        }
+    }
     if (state.bench_ticks) {
         if (!(pressed & (GH_LEFT | GH_RIGHT | GH_USE | GH_PUNCH | GH_JUMP))) {
             bench_scene();
@@ -817,7 +845,7 @@ void gh_step(unsigned buttons)
         if (pressed & GH_PUNCH) punch();
         if ((pressed & GH_USE) && !state.kiss_ticks) use();
     }
-    if(state.board_open)return;
+    if(state.board_open || state.briefing_ticks)return;
 
     if (ladder_target || state.mode == GH_STEAM) {
         state.jump_buffer = state.ledge_grace = 0;

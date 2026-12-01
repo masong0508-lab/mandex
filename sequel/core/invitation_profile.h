@@ -54,18 +54,28 @@ static inline int gh_inv_mix(int a,int b,int n,int d){
 /* At portrait scale interpolate the authored silhouette between row
    centers, instead of enlarging the outline into four-pixel stair steps.
    Preserve the original row at street scale and never extrapolate. */
-static inline GhInvSpan gh_inv_scan(const char *const *rows,int y,int sx,int sy){
-    int j=y/sy,sub=y%sy,half=sy/2;
-    GhInvSpan a=gh_inv_row(rows[j]);
-    if(sy==1)return (GhInvSpan){a.left*sx,a.right*sx};
-    int neighbor=j,n=0;
-    if(sub<half && j>0){neighbor=j-1;n=half-sub;}
-    else if(sub>=half && j+1<GH_INV_BODY_ROWS){neighbor=j+1;n=sub-half;}
-    GhInvSpan b=gh_inv_row(rows[neighbor]);
+static inline int gh_inv_neighbor(int j,int sub,int sy,int *n){
+    int half=sy/2,neighbor=j;
+    *n=0;
+    if(sub<half && j>0){neighbor=j-1;*n=half-sub;}
+    else if(sub>=half && j+1<GH_INV_BODY_ROWS){neighbor=j+1;*n=sub-half;}
+    return neighbor;
+}
+static inline GhInvSpan gh_inv_interpolate(GhInvSpan a,GhInvSpan b,int n,int sx,int sy){
     return (GhInvSpan){
         gh_inv_mix(a.left*sx,b.left*sx,n,sy),
         gh_inv_mix(a.right*sx,b.right*sx,n,sy)
     };
+}
+static inline GhInvSpan gh_inv_scan(const char *const *rows,int y,int sx,int sy){
+    int j=y/sy,n;
+    int neighbor=gh_inv_neighbor(j,y%sy,sy,&n);
+    return gh_inv_interpolate(gh_inv_row(rows[j]),gh_inv_row(rows[neighbor]),n,sx,sy);
+}
+static inline GhInvSpan gh_inv_scan_cached(const GhInvSpan *spans,int y,int sx,int sy){
+    int j=y/sy,n;
+    int neighbor=gh_inv_neighbor(j,y%sy,sy,&n);
+    return gh_inv_interpolate(spans[j],spans[neighbor],n,sx,sy);
 }
 /* Waist wrap is a rounded overlap across the two hip anchors, not a
    separate rectangular pelvis. Widths are in original street pixels. */

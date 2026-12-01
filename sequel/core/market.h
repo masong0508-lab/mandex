@@ -2,6 +2,7 @@
 #define GH_MARKET_H
 #include <stdint.h>
 #include "districts.h"
+#include "briefing.h"
 #include "physics.h"
 #include "ragdoll.h"
 
@@ -69,6 +70,8 @@ typedef struct {
   GhRagdoll ragdoll;
   int work_sky,jobs_sky;
   const uint8_t *sky_bits;
+  int briefing_ticks;
+  uint32_t briefings_seen;
 } GhState;
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;

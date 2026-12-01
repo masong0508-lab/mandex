@@ -1834,9 +1834,11 @@ static void invitation_body(int cx,int top,int facing,int guest,int sx,int sy,in
     const Color *p=guest?lover_colors:man_colors;
     const char *const *rows=guest?guest_body_cel:body_cel;
     int height=GH_INV_BODY_ROWS*sy;
+    GhInvSpan spans[GH_INV_BODY_ROWS];
+    for(int j=0;j<GH_INV_BODY_ROWS;++j)spans[j]=gh_inv_row(rows[j]);
     for(int yy=0;yy<height && top+yy<bottom;++yy){
         int j=yy/sy,center=cx+shear*yy/(height-1);
-        GhInvSpan src=gh_inv_row(rows[j]),dst=gh_inv_scan(rows,yy,sx,sy);
+        GhInvSpan src=spans[j],dst=gh_inv_scan_cached(spans,yy,sx,sy);
         int sw=src.right-src.left,dw=dst.right-dst.left;
         /* Coalesce same-colour cells into horizontal runs; keep authored
            interior shading and interpolate only the silhouette edges. */
@@ -1983,8 +1985,15 @@ static void invitation_interlude(const GhState *s) {
            the feet fixed within each shot and share the same joint anchors. */
         int first=t>GH_BENCH_SETTLE;
         int local=(first?GH_BENCH_WELCOME:GH_BENCH_SETTLE)-t;
-        baths(s);
-        int anchor=GH_BATHER-s->camera;
+        /* Pan as one connected shot. A continuous 240-tick camera arc
+           avoids jumping the backdrop between the two conversation beats. */
+        GhState shot=*s;
+        int whole=GH_BENCH_WELCOME-t;
+        int drift=gh_support_wave(whole,240,7);
+        shot.camera=s->camera+drift;
+        if(shot.camera>GH_BATH_WIDTH-GH_WIDTH)shot.camera=GH_BATH_WIDTH-GH_WIDTH;
+        baths(&shot);
+        int anchor=GH_BATHER-shot.camera;
         covered_support(s,anchor-19,GH_GROUND,1,0,local,120,first?3:8);
         covered_support(s,anchor+19,GH_GROUND,-1,1,local,120,first?8:3);
     } else if(t>GH_BENCH_RETURN) {
@@ -2100,9 +2109,56 @@ static void sling_guide(const GhState *s) {
     }
 }
 
+/* Optional in-world contact cinematic. First shot establishes the real
+   district, second previews the actual route, third returns to the office.
+   The copied camera never moves the live actor or changes simulation. */
+static void story_briefing(const GhState *s){
+    int elapsed=GH_BRIEF_TOTAL-s->briefing_ticks;
+    int beat=elapsed/GH_BRIEF_BEAT,local=elapsed%GH_BRIEF_BEAT;
+    const GhDistrictLayout *p=&s->site;
+    Color trim=work_trim[p->theme];
+    GhState shot=*s;
+    int limit=p->width-GH_WIDTH;
+    int target=(p->gate[1]+p->terminal)/2-128;
+    if(gh_relay_site(s))target=p->tag[1]-128;
+    target=gh_phys_clamp(target,0,limit);
+    if(beat==0)shot.camera=ease(s->camera,gh_phys_clamp(p->gate[0]-128,0,limit),local,GH_BRIEF_BEAT);
+    else if(beat==1)shot.camera=ease(gh_phys_clamp(p->gate[0]-128,0,limit),target,local,GH_BRIEF_BEAT);
+    else shot.camera=ease(target,s->camera,local,GH_BRIEF_BEAT);
+    worksite(&shot);physics_bodies(&shot);
+    if(beat!=1)actors(&shot);
+    rect(0,0,256,24,INK);rect(0,23,256,1,trim);
+    gh_text(surface,8,4,gh_chapter_name(s->work_story),trim,1);
+    gh_text(surface,8,14,gh_sector_name(s->work_story,s->work_stage),CREAM,1);
+    rect(0,145,256,47,INK);rect(0,145,256,1,trim);
+    gh_text(surface,8,150,gh_story_contact(s->work_story),GOLD,1);
+    const char *line=beat==0?gh_brief_context(s->work_story,s->work_stage):
+        beat==1?gh_brief_plan(s->work_stage,p->mode):gh_brief_finish(s->work_stage,p->mode);
+    gh_text(surface,8,161,line,CREAM,1);
+    gh_text(surface,8,175,"MOVE OR USE TO SKIP",LILAC,1);
+    rect(8,187,240,2,SHADE);rect(8,187,elapsed*240/GH_BRIEF_TOTAL,2,trim);
+    if(beat==1){
+        /* A small layout strip highlights real objective coordinates,
+           not a second invented map. */
+        rect(12,32,232,32,INK);rect(15,59,226,1,STONE);
+        if(!gh_relay_site(s)){
+            int l=16+p->roof_l*224/p->width,r=16+p->roof_r*224/p->width;
+            rect(l,44,r-l+1,2,trim);
+            for(int i=0;i<2;++i)
+                rect(16+p->gate[i]*224/p->width,47,2,12,s->work_hits[i]>=p->strength[i]?JADE:PEACH);
+        }
+        for(int i=0;i<3;++i)if(p->required&(1<<i)){
+            int tx=16+p->tag[i]*224/p->width;
+            int yy=gh_relay_site(s)?45-gh_relay_height(p->theme,i)/4:i==0?42:53;
+            rect(tx-2,yy,5,5,s->work_tags&(1<<i)?JADE:GOLD);
+        }
+        plot(16+p->terminal*224/p->width,54,CREAM);
+    }
+}
 void gh_draw(void) {
     const GhState *s=gh_state();
     if(s->board_open){contract_board(s);return;}
+    if(s->area==GH_WORKSITE && s->work_story && s->briefing_ticks){story_briefing(s);return;}
     if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
                             (s->bench_ticks>0 && s->bench_ticks<=GH_BENCH_OUTRO))) {
         invitation_interlude(s);

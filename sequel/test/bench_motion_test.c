@@ -67,6 +67,8 @@ static int body_profile_geometry(void){
     int cases=0;
     for(int guest=0;guest<2;++guest){
         const char *const *rows=guest?guest_body_cel:body_cel;
+        GhInvSpan spans[GH_INV_BODY_ROWS];
+        for(int i=0;i<GH_INV_BODY_ROWS;++i)spans[i]=gh_inv_row(rows[i]);
         for(int sx=1;sx<=4;++sx)for(int sy=1;sy<=4;++sy){
             GhInvSpan top=gh_inv_scan(rows,0,sx,sy);
             GhInvSpan mid=gh_inv_scan(rows,5*sy,sx,sy);
@@ -78,6 +80,8 @@ static int body_profile_geometry(void){
             GhInvSpan prev=top;
             for(int y=0;y<GH_INV_BODY_ROWS*sy;++y){
                 GhInvSpan r=gh_inv_scan(rows,y,sx,sy);
+                GhInvSpan fast=gh_inv_scan_cached(spans,y,sx,sy);
+                if(fast.left!=r.left||fast.right!=r.right)return 1;
                 if(r.left<0 || r.right>16*sx || r.left>=r.right ||
                    r.left>=prev.right || prev.left>=r.right)return 1;
                 if(sy==1){

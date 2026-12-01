@@ -153,5 +153,32 @@ int main(int argc,char **argv){
     lit+=samples[0][(y+dy)*GH_WIDTH+x+dx]!=samples[1][(y+dy)*GH_WIDTH+x+dx];
   if(lit<30)return EXIT_FAILURE;
   printf("Signal hoop activation: %d pixels\n",lit);
+  /* The cinematic must render the actual district route, with distinct
+     establishing, map and return shots, without mutating the live state. */
+  for(int chapter=3;chapter<=GH_CHAPTERS;++chapter)for(int stage=0;stage<GH_STORY_SECTORS;++stage){
+    memset(&pose,0,sizeof pose);
+    pose.area=GH_WORKSITE;pose.work_story=chapter;pose.work_stage=stage;
+    gh_story_sector_layout(chapter,stage,&pose.site);
+    pose.x=GH_WORK_CONTACT_X;pose.y=GH_GROUND;pose.facing=1;pose.grounded=1;
+    pose.briefing_ticks=GH_BRIEF_TOTAL-36;
+    GhState before=pose;
+    gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+    if(memcmp(&before,&pose,sizeof pose))return EXIT_FAILURE;
+    pose.briefing_ticks=GH_BRIEF_TOTAL-GH_BRIEF_BEAT-36;
+    before=pose;
+    gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+    if(memcmp(&before,&pose,sizeof pose))return EXIT_FAILURE;
+    pose.briefing_ticks=36;
+    before=pose;
+    gh_draw();memcpy(samples[2],gh_pixels(),sizeof samples[2]);
+    if(memcmp(&before,&pose,sizeof pose))return EXIT_FAILURE;
+    int map=0,ret=0;
+    for(int i=0;i<GH_WIDTH*GH_HEIGHT;++i){
+      map+=samples[0][i]!=samples[1][i];
+      ret+=samples[1][i]!=samples[2][i];
+    }
+    if(map<300||ret<300)return EXIT_FAILURE;
+  }
+  puts("All 32 story briefings have distinct route shots and preserve live state.");
   return EXIT_SUCCESS;
 }
