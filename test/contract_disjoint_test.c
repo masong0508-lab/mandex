@@ -55,7 +55,20 @@ int main(void){
     reset();build_trial(&world,i);
     if(!unique_against("Packed Trial index",i,0,MX_CONTRACT_COUNT))return 1;
   }
-  printf("CONTRACT_DISJOINT_PASS %d recovered, %d public stages and %d packed maps\n",
+  /* Every appended job is loaded using the real engine. Check that
+     its support geometry survives settling and no tenants vanish at spawn. */
+  for(int i=MX_RECOVERED_CONTRACTS;i<MX_CONTRACT_COUNT;i++){
+    int id=MX_CONTRACT_START+i;
+    reset();build(&world,id);
+    int tenants=world.ntargets;
+    if(tenants<2||tenants>12){fprintf(stderr,"bad tenant count %d\n",id);return 1;}
+    mx_load(&world,id);
+    if(world.level!=id||world.ntargets!=tenants||mx_targets_alive(&world)!=tenants||
+       memcmp(contracts[i],world.grid,sizeof world.grid)){
+      fprintf(stderr,"Contract %d differs after load or spawn settling\n",id);return 1;
+    }
+  }
+  printf("CONTRACT_DISJOINT_PASS %d contracts, %d public stages and %d packed maps\n",
          MX_CONTRACT_COUNT,public_maps,packed_maps);
   return public_maps!=1264||packed_maps!=1057;
 }

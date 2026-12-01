@@ -16,7 +16,7 @@ One game, four builds: a browser version with its own JS physics, and three cons
 | Nintendo 3DS | `3ds/` (devkitARM + libctru, float, software rendering) | CI builds 3DSX with sprite art and NDSP synthesis; new SD journaling needs console/emulator validation |
 | Sega Dreamcast | `dreamcast/` (KallistiOS, float) | CI builds experimental CDI and ELF with audio; new VMU journaling needs emulator/hardware verification |
 
-The four builds share a campaign of **1,110 numbered levels** and **96 separate contracts**. The browser's creator includes 90 playable starter blueprints (18 originals plus 72 district variations). The first 60 campaign levels cover the three original story chapters. The Trials include Secret City and the 18-sector finale. The recovered contracts include 24 Demolition and Overtime jobs and 72 district jobs across 18 districts. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
+The four builds share a campaign of **1,110 numbered levels** and **384 separate contracts**. The browser's creator includes 90 playable starter blueprints (18 originals plus 72 district variations). The first 60 campaign levels cover the three original story chapters. The Trials include Secret City and the 18-sector finale. The recovered contracts include 24 Demolition and Overtime jobs and 72 district jobs across 18 districts. The expansion adds 288 new built-in demolition jobs across 72 district groups, with multi-floor buildings, four tactical variants, different enemy roles and gadget bonuses. All 1,110 numbered campaign IDs and the 96 recovered contract IDs are unchanged. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
 
 | Port | Open Contracts |
 | --- | --- |
@@ -24,9 +24,9 @@ The four builds share a campaign of **1,110 numbered levels** and **96 separate 
 | Nintendo DS and 3DS | Press **Select** on the title screen. Up and Down change group. |
 | Sega Dreamcast | Hold **B** and press **D-pad Right** on the title screen. Up and Down change group. |
 
-Demolition starts with three open jobs. Overtime opens at its first job, and district jobs are available from the start. The browser's nine authored tracks play during Demolition, Overtime and district contracts when the optional `audio/` folder is beside the HTML. A standalone HTML copy plays the built-in theme. Choose **Options → Audio → Contract Music** to switch between Original and Synth.
+Demolition starts with three open jobs. Overtime opens at its first job, and district jobs are available from the start. The browser's existing nine authored tracks play during the 96 recovered Demolition, Overtime and district contracts when the optional `audio/` folder is beside the HTML. The 288 new jobs use the built-in theme; no music assets were added. A standalone HTML copy plays the built-in theme. Choose **Options → Audio → Contract Music** to switch between Original and Synth.
 
-Existing native saves keep their campaign records and settings. The next progress write upgrades the v4 payload from 5,628 to 6,108 bytes, adding empty contract records for a returning player. The 3DS and Dreamcast journals grow to 6,120 bytes, and Dreamcast pads each VMU slot to 6,144 bytes (12 blocks). The Nintendo DS still uses an 8,192-byte EEPROM. Use the upgraded saves with this release or later.
+Existing native saves keep their campaign records and settings. The next progress write upgrades the v4 payload to 7,548 bytes (including 288 empty expansion records for returning players). The 3DS and Dreamcast journals are 7,560 bytes, and Dreamcast pads each VMU slot to 7,680 bytes (15 blocks). The Nintendo DS still uses an 8,192-byte EEPROM. Use the upgraded saves with this release or later.
 
 If you know your **native DS, 3DS or Dreamcast save came from PR 58 or PR 59**, back it up and convert it **before the first save in the new build**. The all-port ZIP includes a Python 3 converter that creates a separate save with the original story, settings and contract progress. [Native archive save instructions](docs/NATIVE-ARCHIVE-SAVES.md)
 

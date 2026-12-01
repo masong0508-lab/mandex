@@ -113,7 +113,7 @@ def verify_raw_layouts(page):
         }
         LEVELS.forEach((layout, i) => check(raw(layout), 'Campaign ID ' + i));
         TRIAL_META.forEach((_, i) => check(raw(trialLayout(i)), 'Packed Trial index ' + i));
-        return LEVELS.length === 1110 && TRIAL_META.length === 1057;
+        return LEVELS.length === 1110 && TRIAL_META.length === 1057 && CONTRACTS.length === 384;
     }""")
 
 
@@ -141,7 +141,8 @@ def navigate(page):
         *((FIXTURES[i]["name"].split(" / ")[0], i, i + 4) for i in range(24, 96, 4)),
     ]
     assert page.evaluate("Array.from({length:24}, (_, i) => i).filter(contractUnlocked)") == [0, 1, 2, 16]
-    assert page.evaluate("Array.from({length:72}, (_, i) => i + 24).every(contractUnlocked)")
+    assert page.evaluate("Array.from({length:360}, (_, i) => i + 24).every(contractUnlocked)")
+    assert page.evaluate("CONTRACTS.length===384 && !contractUnlocked(384)")
     for name, first, end in groups:
         find_page(page, name)
         click(page, name)
@@ -174,6 +175,24 @@ def navigate(page):
         score=8791; men=2; state='win'; onWin(); nextAfterWin();
         return state==='select'&&PD.best[1205]===8791&&PD.stars[1205]===3&&LEVELS.length===1110;
     }""")
+    # Exercise real pagination beyond the recovered catalog and the final
+    # appended mission. Do not regenerate the immutable 96 archive fixtures.
+    click(page, "< CONTRACT DISTRICTS")
+    for i in (96, 239, 383):
+        name, men, walk = page.evaluate(
+            "i => [CONTRACTS[i].name, CONTRACTS[i].men, CONTRACTS[i].walk]", i)
+        group, mode = name.split(" / ")
+        find_page(page, group)
+        click(page, group)
+        find_page(page, mode)
+        click(page, mode)
+        assert page.evaluate("state==='play' && level===" + str(1110 + i))
+        actual = page.evaluate("() => [CL.name, men, !!CL.walk, targets.length]")
+        assert actual[:3] == [name, men, walk] and actual[3] >= 2, actual
+        page.evaluate("onWin()")
+        page.keyboard.press("Escape")
+        click(page, "< CONTRACT DISTRICTS")
+    assert page.evaluate("PD.stars[1493]>0 && PD.stars[1205]===3")
 
 
 with sync_playwright() as p:
@@ -186,4 +205,4 @@ with sync_playwright() as p:
         page.close()
     browser.close()
 
-print("CONTRACT_BROWSER_LIVE_PASS 192 public loads by pointer and touch, preflight and completion")
+print("CONTRACT_BROWSER_LIVE_PASS 192 recovered and 6 expanded public loads by pointer and touch, full catalog disjointness")

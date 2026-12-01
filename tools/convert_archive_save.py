@@ -9,7 +9,7 @@ import zlib
 # can select the mapping. The stored count must then match that choice.
 ARCHIVES = {'pr58': (84, 1110), 'pr59': (132, 1134)}
 STORY = 60
-CURRENT_LEVELS = 1206
+CURRENT_LEVELS = 1494
 CART_BYTES = 8192
 BLOCK_BYTES = 512
 

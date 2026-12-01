@@ -30,14 +30,14 @@ static inline int mx_menu_group_first(const MxStats *s,int group){
     return mx_ch4_unlocked(s)?MX_CH4_FIRST+(group-1-mx_menu_regular_groups())*MX_TRIAL_DISTRICT_SIZE:MX_CH4_GATE;
 }
 static inline int mx_visible_district_step(const MxStats *s,int level,int dir){
-    if(mx_is_contract(level))return mx_contract_first((mx_contract_group(level)+(dir>0?1:19))%20);
+    if(mx_is_contract(level))return mx_contract_first((mx_contract_group(level)+(dir>0?1:MX_CONTRACT_GROUPS-1))%MX_CONTRACT_GROUPS);
     const int n=mx_menu_group_count(s),g=mx_menu_group_index(s,level);
     return mx_menu_group_first(s,(g+(dir>0?1:n-1))%n);
 }
 static inline int mx_visible_level_step(const MxStats *s,int level,int dir){
     /* The visible catalogue is contiguous except for the one qualifier.
        Jump directly across the secret interval, even on a held D-pad. */
-    if(mx_is_contract(level))return MX_CONTRACT_START+(level-MX_CONTRACT_START+(dir>0?1:95))%96;
+    if(mx_is_contract(level))return MX_CONTRACT_START+(level-MX_CONTRACT_START+(dir>0?1:MX_CONTRACT_COUNT-1))%MX_CONTRACT_COUNT;
     if(level<0||level>=MX_NUM_LEVELS)level=0;
     const int l=(level+(dir>0?1:MX_NUM_LEVELS-1))%MX_NUM_LEVELS;
     if(!mx_ch4_available()||mx_ch4_unlocked(s)||l<MX_CH4_FIRST)return l;

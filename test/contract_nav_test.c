@@ -7,18 +7,20 @@ int main(void){
   MxStats s;
   mx_meta_init(&s);
   CHECK(mx_contract_toggle(0)==1110);
+  CHECK(MX_CONTRACT_COUNT==384 && MX_CONTRACT_GROUPS==92);
   CHECK(mx_contract_toggle(1205)==0);
+  CHECK(mx_contract_toggle(MX_TOTAL_LEVELS-1)==0);
 
   int selected=1110;
-  for(int i=1110;i<1206;i++){
+  for(int i=MX_CONTRACT_START;i<MX_TOTAL_LEVELS;i++){
     CHECK(selected==i);
     CHECK(mx_level_visible(&s,selected));
-    CHECK(mx_visible_level_step(&s,selected,-1)==(i==1110?1205:i-1));
+    CHECK(mx_visible_level_step(&s,selected,-1)==(i==MX_CONTRACT_START?MX_TOTAL_LEVELS-1:i-1));
     selected=mx_visible_level_step(&s,selected,1);
   }
   CHECK(selected==1110);
 
-  for(int g=0;g<20;g++){
+  for(int g=0;g<MX_CONTRACT_GROUPS;g++){
     int first=g==0?1110:g==1?1126:1134+(g-2)*4;
     int end=g==0?1126:g==1?1134:first+4;
     CHECK(selected==first);
@@ -28,7 +30,7 @@ int main(void){
     selected=mx_visible_district_step(&s,selected,1);
   }
   CHECK(selected==1110);
-  CHECK(mx_visible_district_step(&s,1110,-1)==1202);
+  CHECK(mx_visible_district_step(&s,1110,-1)==MX_TOTAL_LEVELS-4);
 
   s.stars[1110]=3;
   CHECK(mx_trial_next_unfinished(&s,1110)==1111);
@@ -36,6 +38,6 @@ int main(void){
   CHECK(!mx_level_unlocked(&s,1113));
   s.stars[1112]=1;
   CHECK(mx_level_unlocked(&s,1113));
-  puts("CONTRACT_NATIVE_NAV_PASS 96 jobs, 20 groups and independent completion routes");
+  puts("CONTRACT_NATIVE_NAV_PASS 384 jobs, 92 groups and independent completion routes");
   return 0;
 }

@@ -226,7 +226,7 @@ jobs:
           cat >> README.txt <<'TXT'
 
           RECOVERED CONTRACTS:
-            The existing 1,110 campaign levels remain, with 96 additional contracts.
+            The existing 1,110 campaign levels remain, with 384 separate contracts (96 recovered and 288 new).
             DS / 3DS: press SELECT on the title selector to switch catalogs.
             Dreamcast: hold B and press D-pad RIGHT on the title selector.
             Browser: open the Contracts tab in level selection.

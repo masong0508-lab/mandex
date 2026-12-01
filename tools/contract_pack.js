@@ -29,6 +29,10 @@ for(const f of descriptors[0])for(const [mode,m] of descriptors[1].entries()){
   levels.push({name:f.n+' / '+m.n,men:m.men,tip:m.tip||f.tip,brief:'',walk:false,power:0,paper:f.paper,ops});
 }
 assert.equal(levels.length,96);
+const expansion=new Function(read('content/contract_expansion.js')+'\nreturn expandedContracts();')();
+assert.equal(expansion.length,288);
+levels.push(...expansion);
+assert.equal(levels.length,384);
 const stream=[],records=[];
 for(const l of levels){
   const start=stream.length;
