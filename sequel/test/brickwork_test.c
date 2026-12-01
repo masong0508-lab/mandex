@@ -125,5 +125,20 @@ int main(int argc,char **argv){
   }
   if(signal<15)return EXIT_FAILURE;
   printf("Wharf signal: %d changed pixels\n",signal);
+  memset(&pose,0,sizeof pose);
+  pose.area=GH_WHARF;pose.board_open=1;pose.job_selected=0;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.job_selected=4999;
+  gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  int board=0;
+  for(int i=0;i<GH_WIDTH*GH_HEIGHT;++i)board+=samples[0][i]!=samples[1][i];
+  if(board<100)return EXIT_FAILURE;
+  pose.board_open=0;pose.area=GH_WORKSITE;pose.x=58;pose.y=GH_GROUND;pose.grounded=1;pose.facing=1;
+  gh_job_layout(0,&pose.site);gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  gh_job_layout(4999,&pose.site);gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  int themed=0;
+  for(int i=0;i<GH_WIDTH*GH_HEIGHT;++i)themed+=samples[0][i]!=samples[1][i];
+  if(themed<500)return EXIT_FAILURE;
+  printf("District board: %d pixels; themed site: %d pixels\n",board,themed);
   return EXIT_SUCCESS;
 }

@@ -19,7 +19,7 @@ WebAssembly.instantiate = async (...args) => {
   const result = await instantiate(...args);
   const e = result.instance.exports;
   const fields = ("x y vx vy camera area frame facing mode grounded shutter brick " +
-                  "visits won balcony charge punch messageTicks bare kiss bench seen messagePtr walkDistance jumpBuffer ledgeGrace impactTicks impactY impactFace impactBreak impactX gateA gateB tags wharfDone").split(" ");
+                  "visits won balcony charge punch messageTicks bare kiss bench seen messagePtr walkDistance jumpBuffer ledgeGrace impactTicks impactY impactFace impactBreak impactX gateA gateB tags wharfDone storyDone boardOpen jobSelected jobsCompleted workId workStory workHitA workHitB workTags workFinished").split(" ");
   window.readState = () => {
     const data = new Int32Array(e.memory.buffer, e.gh_state(), fields.length);
     return Object.fromEntries(fields.map((name, i) => [name, data[i]]));
@@ -256,6 +256,33 @@ def desktop_route(page):
     walk(page,690);tap(page,"e")
     walk(page,816);tap(page,"e")
     assert page.evaluate("readState().wharfDone")==1
+    assert page.evaluate("readState().storyDone")==2
+    walk(page,146);assert tap(page,"e")["boardOpen"]
+    assert "Contact directory" in page.locator("canvas").get_attribute("aria-label")
+    assert tap(page,"ArrowLeft")["jobSelected"]==4999
+    assert tap(page,"ArrowRight")["jobSelected"]==0
+    assert tap(page,"Space")["jobSelected"]==500
+    assert not tap(page,"x")["boardOpen"]
+    assert tap(page,"e")["boardOpen"]
+    for _ in range(9):tap(page,"Space")
+    assert page.evaluate("readState().jobSelected")==0
+    assert tap(page,"e")["area"]==3
+    assert page.evaluate("readState().workId")==0
+    # Job 1: actual neutral catalog layout, two gates and both cargo tags.
+    walk(page,172);hold(page,"d",20)
+    for _ in range(2):tap(page,"x")
+    walk(page,350);tap(page,"e");assert tick(page,40)["y"]==95
+    walk(page,404);tap(page,"e")
+    walk(page,350);tap(page,"e");assert tick(page,40)["y"]==159
+    walk(page,580);hold(page,"d",20)
+    for _ in range(2):tap(page,"x")
+    walk(page,758);tap(page,"e")
+    walk(page,890);state=tap(page,"e")
+    assert state["workFinished"] and state["jobsCompleted"]==1 and state["storyDone"]==2
+    assert tap(page,"e")["area"]==2
+    walk(page,869);state=tap(page,"e")
+    assert state["area"]==3 and state["workStory"]==3 and state["storyDone"]==2
+    walk(page,34);assert tap(page,"e")["area"]==2
     walk(page,34)
     state=tap(page,"e")
     assert state["area"]==0 and state["won"] and state["visits"]==7

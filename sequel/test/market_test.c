@@ -23,7 +23,7 @@ static void hold(unsigned buttons, int ticks)
     while (ticks-- > 0) {
         int world_width;
         gh_step(buttons);
-        world_width = gh_area_width(actor->area);
+        world_width = gh_world_width(actor);
         CHECK(actor->camera >= 0 && actor->camera + GH_WIDTH <= world_width);
         CHECK(actor->x >= actor->camera && actor->x < actor->camera + GH_WIDTH);
         CHECK(actor->y <= GH_GROUND);
@@ -39,7 +39,7 @@ static void tap(unsigned button)
 
 static void walk_to(int x)
 {
-    int timeout = 450;
+    int timeout = 700;
     while (abs(actor->x - x) > 1 && timeout-- > 0)
         hold(actor->x < x ? GH_RIGHT : GH_LEFT, 1);
     CHECK(abs(actor->x - x) <= 1);
@@ -464,6 +464,136 @@ static void wharf_route(void)
           !actor->wharf_gate_a && !actor->wharf_gate_b);
 }
 
+static int name_order(const void *a,const void *b)
+{
+    return strcmp((const char *)a,(const char *)b);
+}
+
+static void district_catalog(void)
+{
+    static char names[GH_JOB_COUNT][32];
+    static unsigned char seen[GH_JOB_COUNT];
+    memset(seen,0,sizeof seen);
+    for(int id=0;id<GH_JOB_COUNT;++id){
+        GhDistrictLayout p;gh_job_layout(id,&p);gh_contact_name(id,names[id]);
+        CHECK(p.width>=928 && p.width<=GH_SITE_MAX_WIDTH);
+        CHECK(p.gate[0]>GH_WORK_CONTACT_X+50 && p.gate[0]+26<p.tag[2]);
+        CHECK(p.tag[2]+30<p.ladder && p.roof_l<p.ladder && p.tag[0]>p.ladder+15);
+        CHECK(p.tag[0]+15<p.roof_r && p.roof_r+40<p.gate[1]);
+        CHECK(p.gate[1]+40<p.tag[1] && p.tag[1]+40<p.terminal && p.terminal<p.width-9);
+        CHECK(p.strength[0]>=2 && p.strength[0]<=4 && p.strength[1]>=2 && p.strength[1]<=4);
+        CHECK(p.required==(p.mode==GH_JOB_INSPECT?7:3));
+        int key=p.theme*500+(p.gate[1]-600)/8*100+(p.gate[0]-192)/8*10+(p.width-928)/16;
+        CHECK(key>=0 && key<GH_JOB_COUNT && !seen[key]);seen[key]=1;
+        CHECK(strlen(names[id])>4 && strlen(names[id])<32);
+    }
+    qsort(names,GH_JOB_COUNT,sizeof names[0],name_order);
+    for(int id=1;id<GH_JOB_COUNT;++id)CHECK(strcmp(names[id-1],names[id])!=0);
+    CHECK(gh_job_wrap(-1)==4999 && gh_job_wrap(5000)==0);
+    for(int ch=3;ch<=GH_CHAPTERS;++ch){
+        GhDistrictLayout p;gh_job_layout(gh_chapter_layout_id(ch),&p);
+        CHECK(p.theme==ch-1);
+    }
+    printf("DISTRICT_CATALOG_PASS 5000 distinct routes and named contacts\n");
+}
+
+static void reach_worksites(void)
+{
+    taste_broth();walk_to(GH_WHARF_DOOR);hold(0,50);tap(GH_USE);
+    CHECK(actor->area==GH_WHARF && actor->story_done==1);
+    hit_barrier(GH_GATE_A,&actor->wharf_gate_a);
+    walk_to(GH_WHARF_LADDER);tap(GH_USE);hold(0,40);
+    walk_to(GH_TAG_A);tap(GH_USE);
+    walk_to(GH_WHARF_LADDER);tap(GH_USE);hold(0,40);
+    hit_barrier(GH_GATE_B,&actor->wharf_gate_b);
+    walk_to(GH_TAG_B);tap(GH_USE);
+    walk_to(GH_SIGNAL);tap(GH_USE);
+    CHECK(actor->wharf_done && actor->story_done==2);
+}
+
+static void break_work_gate(int n)
+{
+    int x=actor->site.gate[n],limit=actor->site.strength[n];
+    walk_to(x-20);hold(GH_RIGHT,20);hold(0,1);
+    CHECK(actor->x<x && actor->work_hits[n]==0);
+    for(int hits=1;hits<=limit;++hits){
+        hold(GH_PUNCH,1);
+        CHECK(actor->work_hits[n]==hits && actor->impact_x==x);
+        CHECK(actor->impact_break==(hits==limit));
+        hold(0,1);
+    }
+}
+
+static void take_roof_tag(void)
+{
+    walk_to(actor->site.ladder);tap(GH_USE);hold(0,40);
+    CHECK(actor->y==GH_ROOF && actor->grounded);
+    walk_to(actor->site.tag[0]);tap(GH_USE);
+    walk_to(actor->site.ladder);tap(GH_USE);hold(0,40);
+    CHECK(actor->y==GH_GROUND && actor->grounded);
+}
+
+static void finish_worksite(void)
+{
+    CHECK(actor->area==GH_WORKSITE && !actor->work_finished);
+    break_work_gate(0);
+    if(actor->site.required&4){walk_to(actor->site.tag[2]);tap(GH_USE);}
+    if(actor->site.mode!=GH_JOB_GROUND_FIRST){
+        take_roof_tag();CHECK(actor->work_tags&1);
+    }else{
+        take_roof_tag();CHECK(!(actor->work_tags&1));
+    }
+    break_work_gate(1);
+    walk_to(actor->site.tag[1]);tap(GH_USE);CHECK(actor->work_tags&2);
+    if(actor->site.mode==GH_JOB_GROUND_FIRST)take_roof_tag();
+    CHECK(gh_work_ready(actor));
+    int finish=actor->site.mode==GH_JOB_RETURN?GH_WORK_CONTACT_X:actor->site.terminal;
+    walk_to(finish);tap(GH_USE);CHECK(actor->work_finished);
+}
+
+static void story_campaign(void)
+{
+    reach_worksites();
+    walk_to(GH_STORY_GATE);tap(GH_USE);
+    for(int chapter=3;chapter<=GH_CHAPTERS;++chapter){
+        CHECK(actor->work_story==chapter && actor->story_done==chapter-1);
+        finish_worksite();
+        CHECK(actor->story_done==chapter && !actor->jobs_completed);
+        tap(GH_USE);
+    }
+    CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->won && actor->wharf_done);
+    tap(GH_RESTART);CHECK(!actor->story_done && !actor->jobs_completed);
+}
+
+static void contact_contracts(void)
+{
+    reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);
+    CHECK(actor->board_open && actor->job_selected==0);
+    int x=actor->x;
+    tap(GH_LEFT);CHECK(actor->job_selected==4999 && actor->x==x);
+    tap(GH_RIGHT);CHECK(actor->job_selected==0);
+    tap(GH_JUMP);CHECK(actor->job_selected==500);
+    tap(GH_PUNCH);CHECK(!actor->board_open);
+    tap(GH_USE);CHECK(actor->board_open && actor->job_selected==500);
+    /* All ten themes and five objective modes, reached with actual input. */
+    for(int n=0;n<10;++n){
+        int target=n*500+(n%5)*100+n;
+        while(actor->job_selected/500!=target/500)tap(GH_JUMP);
+        while(actor->job_selected!=target)tap(actor->job_selected<target?GH_RIGHT:GH_LEFT);
+        tap(GH_USE);CHECK(actor->area==GH_WORKSITE && !actor->work_story && actor->work_id==target);
+        finish_worksite();
+        CHECK(actor->jobs_completed==n+1 && gh_contact_done(actor,target));
+        CHECK(actor->story_done==2);
+        tap(GH_USE);CHECK(actor->area==GH_WHARF);
+        tap(GH_USE);CHECK(actor->board_open);
+    }
+    int last=actor->job_selected;
+    tap(GH_USE);finish_worksite();
+    CHECK(actor->jobs_completed==10 && gh_contact_done(actor,last));
+    tap(GH_USE);tap(GH_RESTART);
+    CHECK(actor->jobs_completed==0 && !gh_contact_done(actor,last) && !actor->story_done);
+}
+
 static int find_bench_invitation(void)
 {
     int visit;
@@ -591,7 +721,9 @@ int main(int argc, char **argv)
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
         { "barrier_feedback", barrier_feedback }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
-        { "wharf", wharf_route }, { "bench", rare_bench }, { "skip", skip_bench }
+        { "wharf", wharf_route }, { "catalog", district_catalog },
+        { "campaign", story_campaign }, { "contacts", contact_contracts },
+        { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;
     int ran = 0;

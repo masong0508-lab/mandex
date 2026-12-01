@@ -896,6 +896,16 @@ static void wharf(const GhState *s) {
     rect(0,153,GH_WIDTH,6,DEEP);rect(0,153,GH_WIDTH,2,BRASS);
     for(int x=-(cam%23);x<GH_WIDTH;x+=23){rect(x,154,2,5,WOOD);plot(x+4,155,GOLD);}
     wharf_door(GH_WHARF_EXIT-cam,1);
+    int board=GH_CONTACT_BOARD-cam;
+    if(sees(board-16,33)){
+        rect(board-15,113,31,39,DEEP);rect(board-14,114,29,2,BRASS);
+        rect(board-11,119,23,22,WOOD);
+        for(int j=0;j<3;++j)rect(board-9,121+j*6,19,3,s->wharf_done?AQUA:STONE);
+        rect(board-9,152,3,7,WOOD);rect(board+7,152,3,7,WOOD);
+        sign(board-15,107,"CONTACTS",CREAM);
+    }
+    wharf_door(GH_STORY_GATE-cam,s->wharf_done);
+    sign(GH_STORY_GATE-cam-9,108,"NEXT",GOLD);
     int x=GH_FOREMAN-cam;
     if(sees(x-24,48)){
         rect(x-21,120,43,39,DEEP);rect(x-23,118,47,5,TEAL);
@@ -933,6 +943,159 @@ static void wharf(const GhState *s) {
         sign(x-12,149,"SIGNAL",CREAM);
     }
     pavement(cam,0);
+}
+
+/* The ten district palettes and landmark families share the same renderer.
+   Only visible props are emitted. Worksites contain no second image buffer. */
+static const Color work_wall[GH_CHAPTERS]={
+    C(0x775264),C(0x42626a),C(0x536d8a),C(0x5b7185),C(0x665d5b),
+    C(0x37676f),C(0x85534d),C(0x526b53),C(0x5c5475),C(0x925d70)
+};
+static const Color work_trim[GH_CHAPTERS]={
+    PEACH,JADE,AQUA,LILAC,BRASS,AQUA,VERMILION,JADE,LILAC,GOLD
+};
+static void district_prop(int x,int theme,int index,int frame) {
+    if(!sees(x-10,85))return;
+    Color base=work_wall[theme],trim=work_trim[theme];
+    int y=82+(index%3)*5;
+    rect(x,y,67,77-(y-82),DEEP);
+    rect(x+2,y+2,63,75-(y-82),base);
+    rect(x-2,y-2,71,4,INK);rect(x,y-1,67,1,trim);
+    switch(theme){
+    case 0: /* canvas market fronts */
+        for(int j=0;j<6;++j)rect(x+3+j*10,y+12,8,8,j%2?RED:trim);
+        break;
+    case 1: /* harbor sheds and crane silhouette */
+        rect(x+12,y-15,3,17,SLATE);line(x+13,y-15,x+47,y-24,SLATE);
+        rect(x+46,y-23,2,20,BRASS);
+        break;
+    case 2: /* refrigerated warehouse vents */
+        for(int j=0;j<3;++j){
+            int cx=x+13+j*19,cy=y+18;
+            disk(cx,cy,7,INK);disk(cx,cy,6,STONE);
+            int a=(frame/6+j)&3;
+            line(cx-4,cy+(a==0?-4:a==1?0:4),cx+4,cy+(a==0?4:a==1?0:-4),AQUA);
+        }
+        break;
+    case 3: /* tall glass bays */
+        for(int j=0;j<3;++j)arched_window(x+5+j*19,y+8,15,36,SLATE,AQUA);
+        break;
+    case 4: /* rail car windows and steel axle */
+        rect(x+4,y+8,59,34,SLATE);
+        for(int j=0;j<4;++j)rect(x+8+j*13,y+13,9,10,trim);
+        disk(x+15,y+44,5,INK);disk(x+51,y+44,5,INK);
+        break;
+    case 5: /* pipe network and pressure gauges */
+        rect(x+10,y+5,7,48,TEAL);rect(x+44,y+5,7,48,TEAL);
+        rect(x+10,y+24,41,6,TEAL);
+        disk(x+30,y+16,8,INK);disk(x+30,y+16,6,CREAM);
+        line(x+30,y+16,x+31+(frame/10)%4,y+12,RED);
+        break;
+    case 6: /* hot furnaces */
+        rect(x+12,y-18,9,20,STONE);rect(x+46,y-12,9,14,STONE);
+        for(int j=0;j<3;++j){
+            rect(x+5+j*20,y+14,17,31,INK);
+            rect(x+8+j*20,y+19,11,20,((frame/9+j)&1)?RUST:VERMILION);
+        }
+        break;
+    case 7: /* rooftop planting beds */
+        for(int j=0;j<4;++j){
+            int a=x+8+j*15;
+            rect(a,y+23,10,13,WOOD);rect(a+4,y+8,2,17,JADE);
+            disk(a+3,y+9,5,TEAL);disk(a+7,y+13,5,JADE);
+        }
+        break;
+    case 8: /* highrise facade */
+        rect(x+9,y-32,49,34,base);rect(x+11,y-33,45,2,trim);
+        for(int j=0;j<3;++j)for(int k=0;k<5;++k)
+            rect(x+13+j*15,y-27+k*13,8,8,(index+j+k)%3?SHADE:trim);
+        break;
+    default: /* banquet hall awnings and chandeliers */
+        for(int j=0;j<3;++j){
+            arched_window(x+5+j*20,y+5,17,36,BRASS,WINE);
+            disk(x+13+j*20,y+15,3,GOLD);
+        }
+        rect(x+4,y+44,59,3,trim);
+        break;
+    }
+    rect(x+4,y+52,59,3,INK);
+    for(int j=0;j<4;++j)rect(x+5+j*15,y+56,2,12,trim);
+}
+static void worksite(const GhState *s) {
+    const GhDistrictLayout *p=&s->site;
+    int cam=s->camera,theme=p->theme;
+    Color trim=work_trim[theme];
+    city(cam,s->frame);
+    /* Only iterate the visible span of the repeating midground. */
+    int first=cam/88-1;if(first<0)first=0;
+    for(int k=first;k<=first+5;++k)
+        district_prop(k*88+14-cam,theme,k,s->frame);
+    rect(0,150,GH_WIDTH,9,DEEP);rect(0,150,GH_WIDTH,2,trim);
+    wharf_door(GH_WORK_EXIT_X-cam,1);
+    int x=GH_WORK_CONTACT_X-cam;
+    if(sees(x-25,51)){
+        rect(x-24,113,49,46,DEEP);rect(x-24,112,49,3,trim);
+        sign(x-17,117,"OFFICE",CREAM);
+        rect(x-20,127,41,18,SHADE);
+        vendor(x,128,theme%3,s->frame);
+        rect(x-21,145,43,5,BRASS);rect(x-19,150,39,9,WOOD);
+    }
+    for(int i=0;i<2;++i){
+        int stage=s->work_hits[i]*3/p->strength[i];
+        wharf_gate(p->gate[i]-cam,stage,(theme+i)&1);
+    }
+    x=p->roof_l-cam;
+    int width=p->roof_r-p->roof_l+1;
+    if(sees(x,width)){
+        rect(x,GH_ROOF,width,4,INK);rect(x,GH_ROOF,width,1,trim);
+        rect(x+1,GH_ROOF+1,width-2,2,BRASS);
+        for(int j=0;j<width;j+=15){
+            rect(x+j,GH_ROOF+4,2,GH_GROUND-GH_ROOF-4,SHADOW_TEAL);
+            line(x+j,GH_ROOF+4,x+j+12,GH_ROOF+17,trim);
+        }
+    }
+    ladder(p->ladder-cam);
+    wharf_tag(p->tag[0]-cam,GH_ROOF,s->work_tags&1);
+    wharf_tag(p->tag[1]-cam,GH_GROUND,s->work_tags&2);
+    if(p->required&4)wharf_tag(p->tag[2]-cam,GH_GROUND,s->work_tags&4);
+    x=p->terminal-cam;
+    if(sees(x-20,41)){
+        rect(x-19,119,39,40,DEEP);rect(x-18,120,37,2,trim);
+        rect(x-14,127,29,19,INK);rect(x-12,129,25,15,s->work_finished?JADE:SLATE);
+        sign(x-10,132,s->work_finished?"DONE":"SEND",CREAM);
+        rect(x-16,150,33,4,WOOD);
+    }
+    pavement(cam,0);
+}
+static void contract_board(const GhState *s) {
+    GhDistrictLayout p;gh_job_layout(s->job_selected,&p);
+    Color trim=work_trim[p.theme];
+    char digits[5],name[32],label[]="JOB 0000 / 5000",total[]="COMPLETED 0000 / 5000";
+    gh_four_digits(s->job_selected+1,digits);
+    for(int i=0;i<4;++i)label[4+i]=digits[i];
+    gh_four_digits(s->jobs_completed,digits);
+    for(int i=0;i<4;++i)total[10+i]=digits[i];
+    gh_contact_name(s->job_selected,name);
+    rect(0,0,GH_WIDTH,GH_HEIGHT,DEEP);
+    rect(7,7,242,178,INK);rect(9,9,238,174,SHADE);
+    rect(9,9,238,2,trim);rect(9,181,238,2,trim);
+    gh_text(surface,17,17,"CONTACT DIRECTORY",CREAM,2);
+    gh_text(surface,16,37,label,trim,1);
+    gh_text(surface,16,49,gh_chapter_name(p.theme+1),CREAM,1);
+    gh_text(surface,16,63,name,AQUA,1);
+    gh_text(surface,16,76,gh_job_mode_name(p.mode),GOLD,1);
+    gh_text(surface,16,88,gh_job_hint(p.mode),CREAM,1);
+    /* The preview uses the same actual geometry as the playable worksite. */
+    rect(16,101,224,22,DEEP);rect(20,118,216,1,STONE);
+    int l=20+p.roof_l*216/p.width,r=20+p.roof_r*216/p.width;
+    rect(l,106,r-l+1,2,trim);
+    for(int i=0;i<2;++i)rect(20+p.gate[i]*216/p.width,107,2,12,PEACH);
+    for(int i=0;i<3;++i)if(p.required&(1<<i))
+        rect(19+p.tag[i]*216/p.width,i==0?103:113,3,3,GOLD);
+    gh_text(surface,16,129,total,AQUA,1);
+    gh_text(surface,16,141,gh_contact_done(s,s->job_selected)?"CLEARED - REPLAY AVAILABLE":"NEW ASSIGNMENT",CREAM,1);
+    gh_text(surface,16,155,"L/R BROWSE (HOLD FOR FAST)",LILAC,1);
+    gh_text(surface,16,166,"JUMP DISTRICT  USE TAKE  PUNCH BACK",CREAM,1);
 }
 
 /* Small cut-paper cels. Mirroring is around the actor's center, with the
@@ -1539,7 +1702,8 @@ static void invitation_interlude(const GhState *s) {
 }
 
 static void hud(const GhState *s) {
-    const char *loc=s->area==GH_WHARF?"LANTERN WHARF":
+    const char *loc=s->area==GH_WORKSITE?gh_chapter_name(s->site.theme+1):
+        s->area==GH_WHARF?"LANTERN WHARF":
         s->area==GH_MARKET?"MIDNIGHT MARKET":"AFTER HOURS BATHS";
     int locwidth=s->area==GH_MARKET?74:82;
     rect(4,5,locwidth,11,INK); rect(4,5,locwidth,1,s->area==GH_MARKET?BRASS:JADE);
@@ -1562,6 +1726,22 @@ static void hud(const GhState *s) {
         cargo[5]=(char)('0'+!!(s->wharf_tags&1)+!!(s->wharf_tags&2));
         rect(177,5,75,11,INK);rect(177,5,75,1,JADE);
         gh_text(surface,180,7,s->wharf_done?"FERRY READY":cargo,AQUA,1);
+    }
+    if(s->area==GH_WORKSITE){
+        char job[]="JOB 0000",digits[5],chapter[]="CH 00/10",tags[]="TAGS 0/2";
+        int n=!!(s->work_tags&1)+!!(s->work_tags&2)+!!(s->work_tags&4);
+        tags[5]=(char)('0'+n);tags[7]=s->site.required==7?'3':'2';
+        if(s->work_story){
+            chapter[3]=(char)('0'+s->work_story/10);
+            chapter[4]=(char)('0'+s->work_story%10);
+        }else{
+            gh_four_digits(s->work_id+1,digits);
+            for(int i=0;i<4;++i)job[4+i]=digits[i];
+        }
+        rect(92,5,65,11,INK);rect(92,5,65,1,JADE);
+        gh_text(surface,95,7,s->work_story?chapter:job,GOLD,1);
+        rect(177,5,75,11,INK);rect(177,5,75,1,JADE);
+        gh_text(surface,180,7,s->work_finished?"COMPLETE":tags,AQUA,1);
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;
     int has_prompt=prompt && *prompt, has_msg=msg && *msg;
@@ -1599,6 +1779,7 @@ static void sling_guide(const GhState *s) {
 
 void gh_draw(void) {
     const GhState *s=gh_state();
+    if(s->board_open){contract_board(s);return;}
     if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
                             (s->bench_ticks>0 && s->bench_ticks<=GH_BENCH_OUTRO))) {
         invitation_interlude(s);
@@ -1607,6 +1788,7 @@ void gh_draw(void) {
     } else {
         if(s->area==GH_MARKET) market(s);
         else if(s->area==GH_WHARF) wharf(s);
+        else if(s->area==GH_WORKSITE) worksite(s);
         else baths(s);
         if(s->area==GH_MARKET && s->mode==GH_CHARGE) sling_guide(s);
         actors(s);

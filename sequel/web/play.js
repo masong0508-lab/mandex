@@ -27,6 +27,7 @@
   let lastCaption = -1;
   let lastPrompt = -1;
   let lastArea = -1;
+  let lastBoard = -2;
   function readText(ptr) {
     return ptr ? decoder.decode(memory.subarray(ptr, memory.indexOf(0, ptr))) : "";
   }
@@ -36,16 +37,19 @@
     context.putImageData(frame, 0, 0);
     const ptr = game.gh_caption();
     const prompt = game.gh_prompt();
-    if (ptr !== lastCaption || prompt !== lastPrompt) {
+    const board = game.gh_board_selection();
+    if (ptr !== lastCaption || prompt !== lastPrompt || board !== lastBoard) {
       caption.textContent = [readText(ptr), readText(prompt)].filter(Boolean).join(" ");
       lastCaption = ptr;
       lastPrompt = prompt;
     }
     const area = game.gh_area();
-    if (area !== lastArea) {
-      screen.setAttribute("aria-label", area === 2 ? "Lantern Wharf" :
+    if (area !== lastArea || board !== lastBoard) {
+      screen.setAttribute("aria-label", board >= 0 ? "Contact directory" :
+        area === 3 ? "District worksite" : area === 2 ? "Lantern Wharf" :
         area === 1 ? "After Hours bathhouse" : "Midnight food market");
       lastArea = area;
+      lastBoard = board;
     }
   }
 

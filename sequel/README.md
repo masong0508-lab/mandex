@@ -25,6 +25,10 @@ Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS
 
 **Lantern Wharf.** After discovering the rooftop stew, walk off the far right roof and enter the PIER door at street level. Explore the 896-pixel waterfront, speak to the foreman, break the two freight gates, collect the manifest on the elevated catwalk and the cargo seal at ground level, then light the signal lantern. Return through the pier exit whenever you wish; cleared gates, tags and the ferry completion remain for the current session.
 
+**Campaign continuation.** Once the ferry signal is lit, the NEXT door near the far right of Lantern Wharf opens chapter 3. The initial ten-chapter campaign runs through Midnight Market, Lantern Wharf, Cold Storage, Glassworks, Rail Kitchen, Floodworks, Furnace District, Roof Gardens, Tower Quarter and Grand Banquet. Chapters 3–10 are initial district-based playable routes with their own objectives and dialogue; richer chapter-specific scenes and mechanics remain future expansion work. Finish each route and Use the completion point again to move on. The entrance of a worksite returns to the wharf.
+
+**Contact directory.** After completing the wharf, Use at the CONTACTS board near the foreman to browse 5,000 generated named contacts and their replayable assignments, 500 per district. Left/Right selects an entry (hold to accelerate), Jump changes district, Use accepts, Punch closes the directory. Five job modes vary recovery order, inspections and return delivery; positions, gate strength and routes vary deterministically. Completion is tracked separately from the campaign for the current session. Exiting a worksite abandons that unfinished assignment; restarting clears the session record. No additional soundtrack is required.
+
 **After Hours.** Enter the baths from the market street. Beyond the towel hook and the bather, look for pale mortar and staggered bricks inside the old dumbwaiter frame. The first two punches deepen the cracks; real hits kick out material-specific debris. The third opens a passage to the steam vent. Press Use at the vent to ride up to the balcony you saw from the entrance.
 
 <details>

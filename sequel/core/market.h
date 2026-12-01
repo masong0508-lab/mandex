@@ -1,6 +1,7 @@
 #ifndef GH_MARKET_H
 #define GH_MARKET_H
 #include <stdint.h>
+#include "districts.h"
 
 /* World and actor coordinates are pixels, measured at the actor's feet.
    Each step advances one 60 Hz tick. All ports draw the same RGB555 image
@@ -16,11 +17,13 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
        GH_WHARF_WIDTH=896, GH_WHARF_DOOR=748, GH_WHARF_EXIT=34,
        GH_FOREMAN=95, GH_GATE_A=254, GH_WHARF_LADDER=432,
        GH_CATWALK_LEFT=405, GH_CATWALK_RIGHT=520, GH_TAG_A=474,
-       GH_GATE_B=574, GH_TAG_B=690, GH_SIGNAL=816 };
+       GH_GATE_B=574, GH_TAG_B=690, GH_SIGNAL=816,
+       GH_CONTACT_BOARD=146, GH_STORY_GATE=869 };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
-enum { GH_MARKET, GH_BATH, GH_WHARF };
+enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE };
 static inline int gh_area_width(int area) {
-  return area==GH_WHARF?GH_WHARF_WIDTH:area==GH_BATH?GH_BATH_WIDTH:GH_MARKET_WIDTH;
+  return area==GH_WORKSITE?GH_SITE_MAX_WIDTH:area==GH_WHARF?GH_WHARF_WIDTH:
+         area==GH_BATH?GH_BATH_WIDTH:GH_MARKET_WIDTH;
 }
 enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM, GH_CLIMB };
 /* Remaining ticks at each beat, at 60 Hz. The central 492 ticks retain
@@ -46,7 +49,24 @@ typedef struct {
   int impact_ticks, impact_y, impact_face, impact_break;
   /* New district progress follows the existing observed state prefix. */
   int impact_x, wharf_gate_a, wharf_gate_b, wharf_tags, wharf_done;
+  /* Appended fields keep all previous console/browser observer offsets. */
+  int story_done, board_open, job_selected, jobs_completed;
+  int work_id, work_story, work_hits[2], work_tags, work_finished;
+  GhDistrictLayout site;
+  const uint8_t *job_bits;
 } GhState;
+static inline int gh_world_width(const GhState *s) {
+  return s->area==GH_WORKSITE && s->site.width>0?s->site.width:gh_area_width(s->area);
+}
+static inline int gh_contact_done(const GhState *s,int id) {
+  return s->job_bits && id>=0 && id<GH_JOB_COUNT &&
+         ((s->job_bits[id>>3]>>(id&7))&1);
+}
+static inline int gh_work_ready(const GhState *s) {
+  return s->work_hits[0]>=s->site.strength[0] &&
+         s->work_hits[1]>=s->site.strength[1] &&
+         (s->work_tags&s->site.required)==s->site.required;
+}
 
 /* A neutral-input launch preview, sharing speed, gravity and platform
    bounds with live movement. Only computed while charging the sling. */
