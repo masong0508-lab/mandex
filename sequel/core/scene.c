@@ -2,6 +2,7 @@
 #include "scene_text.h"
 #include "profile_leg.h"
 #include "support_pose.h"
+#include "invitation_profile.h"
 #include "../../art/manspr.h"
 
 #define C(rgb) ((uint16_t)(0x8000u | (((rgb) >> 19) & 31u) | (((rgb) >> 6) & 992u) | (((uint32_t)(rgb) << 7u) & 31744u)))
@@ -1240,24 +1241,6 @@ static const char *const lover_head[] = {
     "   #hrrhhd#  ",
     "   #dhhh#    "
 };
-static const char *const body_cel[] = {
-    "   ###dd###     ",
-    "  #mmsssssmm#   ",
-    " #mmssllsllsm#  ",
-    " #dmslsssssss#  ",
-    "#ddsssmsmsmsms# ",
-    "#dssssssssssss# ",
-    "#dsssdmbsmmbss# ",
-    "#dmssmssmsssss# ",
-    " #dmsssssssllss#",
-    " #dmsssssllllss#",
-    " #dmmssssllllss#",
-    " #dmmsssmsssss# ",
-    "  #dmsssdsssss# ",
-    "  #dmmssssssm#  ",
-    "   #ddmmssmd#   ",
-    "    ##dddd##    "
-};
 static int ink_index(char ch) {
     switch(ch) {
         case '#': return BODY_INK; case 'h': return HAIR; case 'd': return LOW;
@@ -1847,20 +1830,54 @@ static void actors(const GhState *s) {
    The guest is slightly narrower, retaining his own original palette.
    A small row-wise shear follows the chest-to-hip line without changing
    the silhouette's proportions or opening seams between rows. */
-static void invitation_body(int cx,int top,int facing,int guest,int sx,int sy,int shear,int bottom){
+static void invitation_body(int cx,int top,int facing,int guest,int sx,int sy,int shear,int bottom,int wrap){
     const Color *p=guest?lover_colors:man_colors;
-    for(int j=0;j<16;++j){
-        int yy=top+j*sy;
-        if(yy>=bottom)break;
-        int height=yy+sy>bottom?bottom-yy:sy;
-        int center=cx+shear*j/15;
-        for(int i=0;body_cel[j][i];++i){
-            char ch=body_cel[j][i];
-            if(ch==' ')continue;
-            int xx=center+facing*(i-7)*sx-(facing<0?sx-1:0);
-            rect(xx,yy,sx,height,p[ink_index(ch)]);
+    const char *const *rows=guest?guest_body_cel:body_cel;
+    int height=GH_INV_BODY_ROWS*sy;
+    for(int yy=0;yy<height && top+yy<bottom;++yy){
+        int j=yy/sy,center=cx+shear*yy/(height-1);
+        GhInvSpan src=gh_inv_row(rows[j]),dst=gh_inv_scan(rows,yy,sx,sy);
+        int sw=src.right-src.left,dw=dst.right-dst.left;
+        /* Coalesce same-colour cells into horizontal runs; keep authored
+           interior shading and interpolate only the silhouette edges. */
+        for(int i=src.left;i<src.right;){
+            char ch=rows[j][i];int k=i+1;
+            while(k<src.right && rows[j][k]==ch)++k;
+            int a=dst.left+(i-src.left)*dw/sw,b=dst.left+(k-src.left)*dw/sw;
+            Color c=p[ink_index(ch)];
+            if(wrap && j>=13 && ch!='#'){
+                c=j==13?(guest?JADE:MILK):
+                    ch=='d'?(guest?SHADOW_TEAL:STONE):(guest?TEAL:C(0xd7c6ab));
+            }
+            int xx=center+(facing>0?a-7*sx:7*sx-b+1);
+            if(ch!=' ' && b>a)rect(xx,top+yy,b-a,1,c);
+            i=k;
         }
     }
+}
+static void invitation_waist(int hx,int hy,int guest){
+    Color cloth=guest?TEAL:C(0xd7c6ab),trim=guest?JADE:MILK;
+    for(int row=0;row<7;++row){
+        int w=gh_inv_wrap_width(guest,row),left=hx-w/2,y=hy+row-3;
+        rect(left,y,w,1,INK);
+        if(row>0 && row<6){
+            rect(left+1,y,w-2,1,row==1?trim:cloth);
+            if(row>1)plot(left+2,y,trim);
+        }
+    }
+}
+static void invitation_arm(const GhSupportPose *q,int x,int y,int i,const Color *p,int near){
+    int ax=x+q->shoulder_x[i],ay=y+q->shoulder_y[i];
+    int bx=x+q->elbow_x[i],by=y+q->elbow_y[i];
+    int ex=x+q->hand_x[i],ey=y+q->hand_y[i];
+    /* Rear arm is painted behind the torso; front arm shares its true
+       shoulder anchor. No extra crossbar over the chest. */
+    stroke(ax,ay,bx,by,7,INK);stroke(bx,by,ex,ey,5,INK);
+    brush(ax,ay,7,INK);brush(bx,by,6,INK);
+    stroke(ax,ay,bx,by,5,near?p[SKIN]:p[MID]);
+    stroke(bx,by,ex,ey,3,near?p[SKIN]:p[MID]);
+    brush(ax,ay,5,near?p[SKIN]:p[MID]);brush(bx,by,4,near?p[SKIN]:p[MID]);
+    hand_at(ex,ey,p[SKIN],p[LIGHT]);
 }
 /* Continuous covered silhouette: outline both connected limb segments
    first, then fill across their shared joints. The pelvis, chest and head
@@ -1868,7 +1885,6 @@ static void invitation_body(int cx,int top,int facing,int guest,int sx,int sy,in
 static void covered_support(const GhState *s,int x,int y,int facing,int guest,int tick,int duration,int gesture){
     const Color *p=guest?lover_colors:man_colors;
     GhSupportPose q=gh_support_pose(tick,duration,facing,gesture);
-    Color cloth=guest?TEAL:C(0xd7c6ab),trim=guest?JADE:MILK;
     rect(x-9,y,19,1,PLUM);rect(x-7,y+1,15,1,WOOD);
     for(int i=0;i<2;++i){
         int hx=x+q.hip_x+(i?4:-4),hy=y+q.hip_y;
@@ -1884,24 +1900,14 @@ static void covered_support(const GhState *s,int x,int y,int facing,int guest,in
     }
     int cx=x+q.chest_x,cy=y+q.chest_y;
     int hx=x+q.hip_x,hy=y+q.hip_y;
-    /* The existing body cel provides the same round abdomen and chest
-       silhouette used during ordinary play, not a generic capsule. */
-    invitation_body(cx,cy-3,facing,guest,1,1,hx-cx,hy+3);
-    stroke(hx-5,hy,hx+5,hy,8,INK);
-    stroke(hx-5,hy,hx+5,hy,6,cloth);
-    line(hx-5,hy-3,hx+5,hy-3,trim);
-    for(int i=0;i<2;++i){
-        int ax=x+q.shoulder_x[i],ay=y+q.shoulder_y[i];
-        int bx=x+q.elbow_x[i],by=y+q.elbow_y[i];
-        int ex=x+q.hand_x[i],ey=y+q.hand_y[i];
-        stroke(cx,cy,ax,ay,7,INK);stroke(ax,ay,bx,by,7,INK);
-        stroke(bx,by,ex,ey,5,INK);brush(bx,by,6,INK);
-        stroke(cx,cy,ax,ay,5,p[MID]);stroke(ax,ay,bx,by,5,p[SKIN]);
-        stroke(bx,by,ex,ey,3,p[SKIN]);brush(bx,by,4,p[SKIN]);
-        hand_at(ex,ey,p[SKIN],p[LIGHT]);
-    }
     int nx=x+q.head_x,ny=y+q.head_y;
+    int near=facing>0?1:0;
+    invitation_arm(&q,x,y,1-near,p,0);
+    /* Neck and rear arm are behind the authored torso and pelvis. */
     stroke(cx,cy,nx,ny,7,INK);stroke(cx,cy,nx,ny,5,p[MID]);
+    invitation_body(cx,cy-3,facing,guest,1,1,hx-cx,hy+3,0);
+    invitation_waist(hx,hy,guest);
+    invitation_arm(&q,x,y,near,p,1);
     cel(nx-5*facing,ny-6,facing,guest?lover_head:head_cel,13,p);
     if((tick+13)%61<4)plot(nx+2*facing,ny,p[LOW]);
     (void)s;
@@ -1926,19 +1932,7 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     rect(cx-9,hy+43,18,12,INK);
     rect(cx-7,hy+43,14,12,p[MID]);
     invitation_body(cx,shoulder_y-1,direction,guest,scale_x,4,
-        direction*swell(tick,duration,3),160);
-    /* A rounded, bounded towel hem follows the waist rather than flaring
-       to the sides of the portrait. */
-    int hem=shoulder_y+51;
-    if(hem<160){
-        int w=guest?17:22,hh=160-hem;
-        if(hh>8)hh=8;
-        rect(cx-w,hem,2*w+1,hh,INK);
-        if(hh>2){
-            rect(cx-w+2,hem+1,2*w-3,hh-2,guest?TEAL:C(0xd7c6ab));
-            line(cx-w+3,hem+1,cx+w-3,hem+1,guest?JADE:MILK);
-        }
-    }
+        direction*swell(tick,duration,3),160,1);
     int blink=(tick+17)%61<5;
     for(int y=0;y<13;++y)for(int i=0;head[y][i];++i) {
         char ch=head[y][i];
@@ -1953,8 +1947,8 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     int elbow=cx+direction*(guest?25:30)+direction*gesture/3,ey=shoulder_y+29-gesture/2;
     /* A single shoulder-elbow-hand chain, rounded at the bend. */
     stroke(shoulder,sy,elbow,ey,12,INK);stroke(elbow,ey,hand,hand_y,9,INK);
-    brush(elbow,ey,10,INK);
-    stroke(shoulder,sy,elbow,ey,9,p[MID]);
+    brush(shoulder,sy,12,INK);brush(elbow,ey,10,INK);
+    stroke(shoulder,sy,elbow,ey,9,p[MID]);brush(shoulder,sy,9,p[MID]);
     stroke(elbow,ey,hand,hand_y,6,p[SKIN]);brush(elbow,ey,7,p[MID]);
     brush(hand,hand_y,9,INK); brush(hand,hand_y,6,p[SKIN]);
     rect(hand-2,hand_y-3,3,2,p[LIGHT]);

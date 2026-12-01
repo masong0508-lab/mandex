@@ -1,5 +1,6 @@
 #include "../core/market.h"
 #include "../core/support_pose.h"
+#include "../core/invitation_profile.h"
 #include <stdio.h>
 
 static GhState pose;
@@ -60,6 +61,44 @@ static int support_geometry(void){
   }
   return 0;
 }
+/* Both authored models must retain a curved chest/abdomen and a
+   narrower waist at all supported raster scales, without row gaps. */
+static int body_profile_geometry(void){
+    int cases=0;
+    for(int guest=0;guest<2;++guest){
+        const char *const *rows=guest?guest_body_cel:body_cel;
+        for(int sx=1;sx<=4;++sx)for(int sy=1;sy<=4;++sy){
+            GhInvSpan top=gh_inv_scan(rows,0,sx,sy);
+            GhInvSpan mid=gh_inv_scan(rows,5*sy,sx,sy);
+            GhInvSpan belly=gh_inv_scan(rows,9*sy,sx,sy);
+            GhInvSpan waist=gh_inv_scan(rows,15*sy,sx,sy);
+            int tw=top.right-top.left,mw=mid.right-mid.left;
+            int bw=belly.right-belly.left,ww=waist.right-waist.left;
+            if(mw<=tw || bw<=ww || mw<=ww || bw<8*sx)return 1;
+            GhInvSpan prev=top;
+            for(int y=0;y<GH_INV_BODY_ROWS*sy;++y){
+                GhInvSpan r=gh_inv_scan(rows,y,sx,sy);
+                if(r.left<0 || r.right>16*sx || r.left>=r.right ||
+                   r.left>=prev.right || prev.left>=r.right)return 1;
+                if(sy==1){
+                    GhInvSpan exact=gh_inv_row(rows[y]);
+                    if(r.left!=exact.left*sx||r.right!=exact.right*sx)return 1;
+                }else if(gh_phys_abs(r.left-prev.left)>sx ||
+                         gh_phys_abs(r.right-prev.right)>sx)return 1;
+                prev=r;++cases;
+            }
+        }
+        for(int row=1;row<7;++row){
+            if(gh_phys_abs(gh_inv_wrap_width(guest,row)-gh_inv_wrap_width(guest,row-1))>3)return 1;
+        }
+        if(gh_inv_wrap_width(guest,3)<=gh_inv_wrap_width(guest,0) ||
+           gh_inv_wrap_width(guest,3)<=gh_inv_wrap_width(guest,6))return 1;
+    }
+    if(gh_inv_row(body_cel[5]).right-gh_inv_row(body_cel[5]).left<=
+       gh_inv_row(guest_body_cel[5]).right-gh_inv_row(guest_body_cel[5]).left)return 1;
+    printf("Invitation body profiles: %d connected raster rows across both models\n",cases);
+    return 0;
+}
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -90,5 +129,7 @@ int main(void){
   if(reaction_failure) puts("Invitation framing lacks a distinct animated reaction");
   int geometry=support_geometry();
   if(geometry)puts("Covered support geometry lost planted feet or a connected joint");
-  return wide || close || reaction_failure || geometry;
+  int profiles=body_profile_geometry();
+  if(profiles)puts("Invitation body contour or waist shape regressed");
+  return wide || close || reaction_failure || geometry || profiles;
 }
