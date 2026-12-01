@@ -707,6 +707,9 @@ static void draw_contract_card(void){
   int power=mx_contract_power(level);
   snprintf(line,sizeof line,"%s   %d STARS   BEST %u   %s%s",mx_level_unlocked(&stats,level)?"OPEN":"LOCKED",stats.stars[level],(unsigned)stats.best[level],power?"2x ":"",power?mx_power_name(power):"");
   text(line,320,391,16,argb(255,210,63,255),1,Z_HUD);
+  int count=0,clear=mx_contract_summary(&stats,level,&count);
+  snprintf(line,sizeof line,"GROUP %d/%d    CLEARED %d/%d",mx_contract_group(level)+1,MX_CONTRACT_GROUPS,clear,count);
+  text(line,320,410,15,argb(126,255,168,255),1,Z_HUD);
   text("LEFT/RIGHT: JOB   UP/DOWN: GROUP   A: START",320,428,18,WHITE,1,Z_HUD);
   text("B: NEXT OPEN JOB   B+RIGHT: CAMPAIGN",320,456,16,WHITE,1,Z_HUD);
 }

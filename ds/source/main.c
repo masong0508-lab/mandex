@@ -1983,6 +1983,14 @@ static void title_contract_card(View *v){
   mx_contract_plan(&world,contract_rect,b);
   gfx_text(b,135,33,id<16?"DEMOLITION":id<24?"OVERTIME":"DISTRICT CONTRACT",C_GOLD,1);
   gfx_text(b,135,46,mx_level_unlocked(&stats,sel_level)?"OPEN":"LOCKED",C_WHITE,1);
+  int count=0,clear=mx_contract_summary(&stats,sel_level,&count);
+  char progress[]="GROUP 00/00 00/00";
+  int group=mx_contract_group(sel_level)+1;
+  progress[6]='0'+group/10;progress[7]='0'+group%10;
+  progress[9]='0'+MX_CONTRACT_GROUPS/10;progress[10]='0'+MX_CONTRACT_GROUPS%10;
+  progress[12]='0'+clear/10;progress[13]='0'+clear%10;
+  progress[15]='0'+count/10;progress[16]='0'+count%10;
+  gfx_text(b,135,82,progress,C_UILINE,1);
   if(mx_contract_power(sel_level)){gfx_text(b,135,60,"TWO CHARGES",C_UILINE,1);gfx_text(b,135,70,mx_power_name(mx_contract_power(sel_level)),C_GOO,1);}
   const char *brief=mx_contract_brief(sel_level);if(!*brief)brief=mx_level_tactic(sel_level);
   for(int y=90;*brief;y+=10){brief=mx_brief_line(brief,line,55);gfx_text(b,10,y,line,C_WHITE,1);}

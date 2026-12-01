@@ -143,6 +143,24 @@ def navigate(page):
     assert page.evaluate("Array.from({length:24}, (_, i) => i).filter(contractUnlocked)") == [0, 1, 2, 16]
     assert page.evaluate("Array.from({length:360}, (_, i) => i + 24).every(contractUnlocked)")
     assert page.evaluate("CONTRACTS.length===384 && !contractUnlocked(384)")
+    assert page.evaluate("contractResumeIndex(-1)===0 && contractGroupCleared(0)===0")
+    click(page, "NEXT OPEN JOB")
+    assert page.evaluate("contractReview===0 && !!contractPlan")
+    page.evaluate("goSelect();selTab=6;contractGroup=-1;contractPage=0")
+    # Read-only, cross-group wrap and fully cleared behavior; restore the
+    # original save object before the normal pointer tests.
+    assert page.evaluate("""() => {
+        const old=PD.stars;
+        try {
+            for (let i=0;i<CONTRACTS.length;i++) {
+                PD.stars={};
+                for(let j=0;j<CONTRACTS.length;j++)if(i!==j)PD.stars[CONTRACT_START+j]=3;
+                if(contractResumeIndex(91)!==i||contractResumeIndex(0)!==i)return false;
+            }
+            PD.stars={};for(let i=0;i<CONTRACTS.length;i++)PD.stars[CONTRACT_START+i]=3;
+            return contractResumeIndex(0)===-1&&contractGroupCleared(0)===16;
+        } finally {PD.stars=old}
+    }""")
     for name, first, end in groups:
         find_page(page, name)
         click(page, name)

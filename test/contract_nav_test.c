@@ -38,6 +38,23 @@ int main(void){
   CHECK(!mx_level_unlocked(&s,1113));
   s.stars[1112]=1;
   CHECK(mx_level_unlocked(&s,1113));
+  int count=0;
+  CHECK(mx_contract_summary(&s,1110,&count)==2&&count==16);
+  CHECK(mx_contract_summary(&s,0,&count)==0&&count==0);
+  /* Every possible lone remaining job is discoverable from any group.
+     All preceding unlock prerequisites are satisfied in this fixture. */
+  int checks=0;
+  for(int i=MX_CONTRACT_START;i<MX_TOTAL_LEVELS;++i){
+    memset(s.stars+MX_CONTRACT_START,3,MX_CONTRACT_COUNT);
+    s.stars[i]=0;
+    for(int g=0;g<MX_CONTRACT_GROUPS;++g){
+        CHECK(mx_trial_next_unfinished(&s,mx_contract_first(g))==i);
+        ++checks;
+    }
+  }
+  memset(s.stars+MX_CONTRACT_START,3,MX_CONTRACT_COUNT);
+  CHECK(mx_trial_next_unfinished(&s,1110)==-1);
   puts("CONTRACT_NATIVE_NAV_PASS 384 jobs, 92 groups and independent completion routes");
+  printf("CONTRACT_RESUME_PASS %d cross-group cases\n",checks);
   return 0;
 }

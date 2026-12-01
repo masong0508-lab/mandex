@@ -14,6 +14,14 @@ static inline int mx_contract_first(int g){
 }
 static inline int mx_contract_count(int g){return g==0?16:g==1?8:4;}
 static inline int mx_contract_toggle(int l){return mx_is_contract(l)?0:MX_CONTRACT_START;}
+/* Small bounded summaries, read only for the selected native card. */
+static inline int mx_contract_summary(const MxStats *s,int level,int *count){
+    if(!mx_is_contract(level)){if(count)*count=0;return 0;}
+    int g=mx_contract_group(level),first=mx_contract_first(g),n=mx_contract_count(g),clear=0;
+    for(int i=0;i<n;++i)clear+=s->stars[first+i]>0;
+    if(count)*count=n;
+    return clear;
+}
 static inline int mx_menu_regular_end(void){return mx_ch4_available()?MX_CH4_FIRST:MX_NUM_LEVELS;}
 static inline int mx_menu_regular_groups(void){return (mx_menu_regular_end()-MX_TRIAL_START+MX_TRIAL_DISTRICT_SIZE-1)/MX_TRIAL_DISTRICT_SIZE;}
 static inline int mx_menu_group_count(const MxStats *s){
@@ -82,8 +90,14 @@ static inline int mx_find_uncleared(const MxStats *s,int first,int end){
 }
 static inline int mx_trial_next_unfinished(const MxStats *s,int level){
     if(mx_is_contract(level)){
-        int group=mx_contract_group(level),first=mx_contract_first(group);
-        for(int i=first;i<first+mx_contract_count(group);i++)if(!s->stars[i]&&mx_level_unlocked(s,i))return i;
+        /* Prefer this group, then cycle through the remaining groups.
+           Fully cleared catalogs stop; never select a locked or private ID. */
+        int group=mx_contract_group(level);
+        for(int offset=0;offset<MX_CONTRACT_GROUPS;++offset){
+            int g=(group+offset)%MX_CONTRACT_GROUPS,first=mx_contract_first(g);
+            for(int i=first;i<first+mx_contract_count(g);i++)
+                if(!s->stars[i]&&mx_level_unlocked(s,i))return i;
+        }
         return -1;
     }
     int first=mx_menu_group_first(s,mx_menu_group_index(s,level));

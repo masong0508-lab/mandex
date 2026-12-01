@@ -7384,6 +7384,23 @@ const contractGroupSize=g=>g===0?16:g===1?8:4;
 const contractGroupOf=i=>i<16?0:i<24?1:2+Math.floor((i-24)/4);
 const contractNext=i=>i+1<contractGroupFirst(contractGroupOf(i))+contractGroupSize(contractGroupOf(i))?i+1:-1;
 function contractUnlocked(i){return i>=0&&i<CONTRACTS.length&&(PD.unlockAll||i<3||i===16||i>=24||PD.stars[CONTRACT_START+i-1]>0)}
+function contractGroupCleared(g){
+  const start=contractGroupFirst(g),n=contractGroupSize(g);let clear=0;
+  for(let i=start;i<start+n;i++)if(PD.stars[CONTRACT_START+i]>0)clear++;
+  return clear;
+}
+function contractResumeIndex(group){
+  const groups=2+(CONTRACTS.length-24)/4;
+  for(let d=0;d<groups;d++){
+    const g=((group<0?0:group)+d)%groups,start=contractGroupFirst(g);
+    for(let i=start;i<start+contractGroupSize(g);i++)
+      if(!PD.stars[CONTRACT_START+i]&&contractUnlocked(i))return i;
+  }
+  return -1;
+}
+function resumeContract(){
+  const id=contractResumeIndex(contractGroup);if(id>=0)openContract(id);
+}
 function startContract(i){
   if(!contractUnlocked(i))return false;
   contractReview=-1;contractPlan=null;testing=false;selTab=6;contractGroup=contractGroupOf(i);
@@ -7408,15 +7425,19 @@ function drawContracts(portrait){
     const label=directory?groupName(j):CONTRACTS[i].name.split(' / ').pop();
     const locked=!directory&&!contractUnlocked(i);
     btn(x,y,w,h,label,()=>{if(directory){contractGroup=j;contractPage=0}else openContract(i)},{size:portrait?15:16,disabled:locked});
-    if(!directory)txt(locked?'LOCKED':PD.stars[1110+i]?'★'.repeat(PD.stars[1110+i]):'',x+w/2,y+h-4,12,'#ffd23f','center');
+    if(directory)txt(contractGroupCleared(j)+'/'+contractGroupSize(j)+' CLEAR',x+w/2,y+h-4,11,'#ffd23f','center');
+    else txt(locked?'LOCKED':PD.stars[1110+i]?'★'.repeat(PD.stars[1110+i]):'',x+w/2,y+h-4,12,'#ffd23f','center');
   }
   if(pages>1){
     btn(margin,H-96,90,36,'< PAGE',()=>contractPage=Math.max(0,page-1),{disabled:page===0,size:14});
     txt((page+1)+' / '+pages,W/2,H-70,15,'#fff','center');
     btn(W-margin-90,H-96,90,36,'PAGE >',()=>contractPage=Math.min(pages-1,page+1),{disabled:page===pages-1,size:14});
   }
-  if(directory)btn(W/2-130,H-49,260,36,'IMPORT PR 58 SAVE',choosePr58Progress,{size:13});
-  else btn(W/2-130,H-49,260,36,'< CONTRACT DISTRICTS',()=>{contractGroup=-1;contractPage=0},{size:15});
+  const resume=contractResumeIndex(contractGroup);
+  const footerWidth=Math.min(260,(W-32)/2),left=W/2-footerWidth-5;
+  if(directory)btn(left,H-49,footerWidth,36,'IMPORT PR 58 SAVE',choosePr58Progress,{size:13});
+  else btn(left,H-49,footerWidth,36,'< CONTRACT DISTRICTS',()=>{contractGroup=-1;contractPage=0},{size:portrait?12:15});
+  btn(W/2+5,H-49,footerWidth,36,'NEXT OPEN JOB',resumeContract,{size:13,disabled:resume<0});
 }
 function drawContractReview(){
   const i=contractReview,q=CONTRACTS[i],d=CONTRACT_DATA[i],p=isPortrait(),margin=p?18:32;
