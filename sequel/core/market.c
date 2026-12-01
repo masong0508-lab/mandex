@@ -56,6 +56,7 @@ static void update_camera(void)
 static void enter_street(int area, int x)
 {
     gh_phys_clear(&state.physics);
+    gh_r_reset(&state.ragdoll);
     state.area = area;
     state.x = x;
     state.y = GH_GROUND;
@@ -607,6 +608,8 @@ static void punch(void)
         state.area==GH_WORKSITE?state.site.theme%4:GH_MAT_METAL;
     gh_phys_burst(&state.physics,wall,state.impact_y,state.facing,mat,state.impact_break);
     if(state.area!=GH_BATH)gh_phys_kick(&state.physics,-state.facing,state.impact_break?16:9);
+    if(state.area==GH_WORKSITE && state.impact_break)
+        gh_r_hit(&state.ragdoll,-state.facing*16,-10);
 }
 
 static int on_roof(void)
@@ -634,6 +637,8 @@ static void touch_down(int y)
 {
     if(state.mode==GH_AIR && state.vy>=8 && state.area!=GH_BATH){
         gh_phys_kick(&state.physics,state.facing,gh_phys_clamp(state.vy,8,18));
+        if(state.area==GH_WORKSITE && state.vy>=10)
+            gh_r_hit(&state.ragdoll,state.facing*8,16);
         if(y==GH_GROUND && gh_phys_stomp_prop(&state.physics,state.x,GH_GROUND,state.facing,state.vy))
             say("Cargo smashed by the landing!");
     }
@@ -741,6 +746,7 @@ void gh_step(unsigned buttons)
     unsigned pressed = buttons & ~previous_buttons;
     int direction = !!(buttons & GH_RIGHT) - !!(buttons & GH_LEFT);
     int was_charging = state.mode == GH_CHARGE;
+    int old_x=state.x,old_y=state.y,old_area=state.area;
     previous_buttons = buttons;
     if (pressed & GH_RESTART) {
         gh_init();
@@ -810,6 +816,18 @@ void gh_step(unsigned buttons)
             l=GH_TAKEOFF_LEFT;r=GH_TAKEOFF_RIGHT;
         }
         gh_phys_tick(&state.physics,gh_world_width(&state),GH_GROUND,GH_ROOF,l,r,wall_x());
+        if(state.area==GH_WORKSITE && !state.work_finished){
+            if(gh_r_cargo_contact(&state.ragdoll,&state.physics,state.x,state.y))
+                say("Moving cargo clips you!");
+            else if(gh_r_beam_contact(&state.ragdoll,&state.physics.frame,state.x,state.y) ||
+                    gh_r_beam_contact(&state.ragdoll,&state.physics.frame_b,state.x,state.y))
+                say("Watch the falling span!");
+        }
+    }
+    if(state.area==GH_WORKSITE){
+        int dx=old_area==state.area?state.x-old_x:0;
+        int dy=old_area==state.area?state.y-old_y:0;
+        gh_r_tick(&state.ragdoll,clamp(dx,-6,6),clamp(dy,-12,12),state.grounded?0:GH_GROUND-state.y);
     }
     update_camera();
 }

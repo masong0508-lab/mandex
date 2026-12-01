@@ -352,6 +352,50 @@ static void physical_wreckage(void)
     tap(GH_RESTART);
     CHECK(!actor->physics.active && !actor->physics.prop_count);
 }
+static void active_ragdoll(void)
+{
+    CHECK(sizeof(GhRagdoll)<=112);
+    for(int ix=-32;ix<=32;ix+=8)for(int iy=-24;iy<=24;iy+=8){
+        GhRagdoll r={0};
+        gh_r_hit(&r,ix,iy);
+        CHECK(r.ticks==GH_R_TICKS && r.cooldown>0);
+        for(int k=0;k<GH_R_TICKS;++k){
+            gh_r_tick(&r,k%3-1,k%5-2,k<12?20:0);
+            CHECK(r.j[GH_R_HIP].x==0 && r.j[GH_R_HIP].y==-12*GH_PHYS_Q);
+            for(int i=1;i<GH_R_COUNT;++i){
+                CHECK(gh_phys_abs(r.j[i].x)<=24*GH_PHYS_Q);
+                CHECK(r.j[i].y>=-49*GH_PHYS_Q);
+                CHECK(r.j[i].y<=(k<12?20:0)*GH_PHYS_Q-2*GH_PHYS_Q);
+                int parent=gh_r_parent[i];
+                int len=gh_r_norm(r.j[i].x-r.j[parent].x,r.j[i].y-r.j[parent].y);
+                int rest=gh_r_norm(gh_r_target[i][0]-gh_r_target[parent][0],
+                    gh_r_target[i][1]-gh_r_target[parent][1])*GH_PHYS_Q;
+                CHECK(gh_phys_abs(len-rest)<=8*GH_PHYS_Q);
+            }
+        }
+        CHECK(!r.ticks && !r.cooldown);
+        for(int i=0;i<GH_R_COUNT;++i)
+            CHECK(r.j[i].x==gh_r_target[i][0]*GH_PHYS_Q &&
+                  r.j[i].y==gh_r_target[i][1]*GH_PHYS_Q);
+    }
+    GhRagdoll r={0};GhPhysics p={0};
+    gh_phys_prop(&p,100,GH_GROUND,GH_MAT_WOOD);
+    CHECK(!gh_r_cargo_contact(&r,&p,109,GH_GROUND));
+    p.props[0].vx=-48;
+    CHECK(!gh_r_cargo_contact(&r,&p,109,GH_GROUND));
+    p.props[0].vx=48;
+    CHECK(!gh_r_cargo_contact(&r,&p,109,GH_ROOF));
+    CHECK(gh_r_cargo_contact(&r,&p,109,GH_GROUND));
+    CHECK(p.props[0].vx<0 && r.ticks==GH_R_TICKS);
+    CHECK(!gh_r_cargo_contact(&r,&p,109,GH_GROUND));
+    gh_r_reset(&r);
+    gh_phys_frame(&p,200,GH_GROUND,GH_MAT_METAL);
+    p.frame.phase=GH_FRAME_FALLING;p.frame.vy=48;
+    p.frame.y=(GH_GROUND-28)*GH_PHYS_Q;
+    CHECK(!gh_r_beam_contact(&r,&p.frame,240,GH_GROUND));
+    CHECK(gh_r_beam_contact(&r,&p.frame,200,GH_GROUND));
+    gh_r_reset(&r);CHECK(!r.ticks && !r.cooldown);
+}
 static void shard_fast_path(void)
 {
     uint32_t seed=0x713b52u;
@@ -652,6 +696,7 @@ static void finish_worksite(void)
 {
     CHECK(actor->area==GH_WORKSITE && !actor->work_finished);
     break_work_gate(0);
+    CHECK(actor->ragdoll.ticks>0);
     if(actor->site.required&4){walk_to(actor->site.tag[2]);tap(GH_USE);}
     if(actor->site.mode!=GH_JOB_GROUND_FIRST){
         take_roof_tag();CHECK(actor->work_tags&1);
@@ -951,7 +996,7 @@ int main(int argc, char **argv)
         { "profile", profile_geometry }, { "stride", market_stride },
         { "jump_buffer", forgiving_jumps }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
-        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
+        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
         { "campaign", story_campaign }, { "contacts", contact_contracts }, { "mastery", contact_mastery }, { "wreck", contact_wrecking },

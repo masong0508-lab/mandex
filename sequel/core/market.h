@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "districts.h"
 #include "physics.h"
+#include "ragdoll.h"
 
 /* World and actor coordinates are pixels, measured at the actor's feet.
    Each step advances one 60 Hz tick. All ports draw the same RGB555 image
@@ -64,6 +65,7 @@ typedef struct {
   GhPhysics physics;
   int jobs_wrecked;
   const uint8_t *wreck_bits;
+  GhRagdoll ragdoll;
 } GhState;
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;

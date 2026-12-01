@@ -1730,6 +1730,48 @@ static void physics_bodies(const GhState *s){
         }
     }
 }
+/* Reuse the authored head, cape palette and outlined body shapes. The
+   13 physical joints determine every connection during a strong impact. */
+static void impact_rig(const GhState *s,int x,int y){
+    const Color *p=man_colors;
+    int px[GH_R_COUNT],py[GH_R_COUNT];
+    for(int i=0;i<GH_R_COUNT;++i){
+        px[i]=x+s->ragdoll.j[i].x/GH_PHYS_Q;
+        py[i]=y+s->ragdoll.j[i].y/GH_PHYS_Q;
+    }
+    int hip=GH_R_HIP,chest=GH_R_CHEST,head=GH_R_HEAD;
+    stroke(px[chest]-s->facing*5,py[chest]+2,
+           px[hip]-s->facing*12,py[hip]+3,8,WINE);
+    stroke(px[chest]-s->facing*5,py[chest]+2,
+           px[hip]-s->facing*12,py[hip]+3,5,PINK);
+    for(int leg=0;leg<2;++leg){
+        int k=leg?GH_R_KNEE_B:GH_R_KNEE_A,f=k+1;
+        int hx=px[hip]+(leg?4:-4);
+        stroke(hx,py[hip],px[k],py[k],7,INK);
+        stroke(hx,py[hip],px[k],py[k],5,leg?p[SKIN]:p[MID]);
+        stroke(px[k],py[k],px[f],py[f],5,INK);
+        stroke(px[k],py[k],px[f],py[f],3,p[SKIN]);
+        rect(px[f]-3,py[f]-1,7,3,INK);
+        rect(px[f]-2,py[f]-1,5,2,WOOD);
+    }
+    stroke(px[hip],py[hip],px[chest],py[chest],15,INK);
+    stroke(px[hip],py[hip],px[chest],py[chest],12,p[MID]);
+    stroke(px[hip]+s->facing*2,py[hip]-2,px[chest]+s->facing*2,py[chest],9,p[SKIN]);
+    stroke(px[hip]-4,py[hip],px[hip]+4,py[hip],7,WINE);
+    stroke(px[hip]-4,py[hip],px[hip]+4,py[hip],5,RED);
+    for(int arm=0;arm<2;++arm){
+        int a=arm?GH_R_SHOULDER_B:GH_R_SHOULDER_A,b=a+1,c=a+2;
+        stroke(px[chest],py[chest],px[a],py[a],6,INK);
+        stroke(px[chest],py[chest],px[a],py[a],4,p[MID]);
+        stroke(px[a],py[a],px[b],py[b],6,INK);
+        stroke(px[a],py[a],px[b],py[b],4,p[SKIN]);
+        stroke(px[b],py[b],px[c],py[c],5,INK);
+        stroke(px[b],py[b],px[c],py[c],3,p[LIGHT]);
+        hand_at(px[c],py[c],p[SKIN],p[LIGHT]);
+    }
+    stroke(px[chest],py[chest],px[head],py[head],6,p[MID]);
+    cel(px[head]-5*s->facing,py[head]-6,s->facing,head_cel,13,p);
+}
 static void actors(const GhState *s) {
     if(s->area==GH_BATH && s->bench_ticks>0) {
         bench_scene(s);
@@ -1750,6 +1792,8 @@ static void actors(const GhState *s) {
     if(travel_pose(s,x,y)) return;
     if(s->area==GH_MARKET && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
         flying(s,x,y);
+    else if(s->area==GH_WORKSITE && s->ragdoll.ticks>3 && !s->punch_ticks && !gh_carrying_crate(s))
+        impact_rig(s,x,y);
     else standing(s,x,y,s->facing,0,kiss);
     if(gh_carrying_crate(s)){
         /* Keep the small box forward of the hands and above the foot anchor. */
