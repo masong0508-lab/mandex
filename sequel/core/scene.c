@@ -1021,15 +1021,66 @@ static void district_prop(int x,int theme,int index,int frame) {
     rect(x+4,y+52,59,3,INK);
     for(int j=0;j<4;++j)rect(x+5+j*15,y+56,2,12,trim);
 }
+/* Repair sectors are enterable industrial interiors. All effects use the
+   shared surface and visible span, rather than another texture or grid. */
+static void repair_room(const GhState *s,Color trim) {
+    int cam=s->camera,theme=s->site.theme,frame=s->frame;
+    rect(0,0,GH_WIDTH,GH_HEIGHT,DEEP);
+    rect(0,19,GH_WIDTH,4,SLATE);rect(0,24,GH_WIDTH,1,trim);
+    for(int y=29;y<149;y+=15){
+        rect(0,y,GH_WIDTH,1,SHADE);
+        int shift=(y/15&1)?16:0;
+        for(int x=-(cam+shift)%32;x<GH_WIDTH;x+=32)rect(x,y,1,15,SHADE);
+    }
+    for(int k=cam/72;k<cam/72+5;++k){
+        int x=k*72-cam+8;
+        if(!sees(x-8,65))continue;
+        rect(x,35,56,40,INK);rect(x+2,37,52,36,work_wall[theme]);
+        rect(x+4,39,48,2,trim);
+        for(int j=0;j<3;++j){
+            int cx=x+12+j*16;
+            disk(cx,52,6,INK);disk(cx,52,4,STONE);
+            line(cx,52,cx+(frame/7+j*2)%7-3,49,trim);
+            rect(cx-3,62,7,3,(s->work_tags&(1<<j))?AQUA:RUST);
+        }
+        rect(x+9,75,5,18,SLATE);rect(x+43,75,5,18,SLATE);
+    }
+    rect(0,146,GH_WIDTH,13,SHADE);rect(0,148,GH_WIDTH,2,trim);
+}
+static void control_relay(int x,int y,int active,int number,Color trim) {
+    if(!sees(x-11,23))return;
+    rect(x-9,y-24,19,24,INK);rect(x-7,y-22,15,20,SLATE);
+    rect(x-5,y-19,11,8,active?JADE:RUST);
+    rect(x-4,y-18,9,2,active?AQUA:PEACH);
+    rect(x-4,y-9,9,5,INK);
+    line(x,y-5,x+(active?4:-4),y-12,trim);
+    char label[2]={(char)('1'+number),0};
+    gh_text(surface,x-2,y-32,label,CREAM,1);
+}
+static void freight_crate(int x,int y) {
+    shipping_crate(x-10,y-15,21,15);
+    rect(x-4,y-13,8,11,BRASS);
+    rect(x-2,y-11,4,7,CREAM);
+}
 static void worksite(const GhState *s) {
     const GhDistrictLayout *p=&s->site;
     int cam=s->camera,theme=p->theme;
     Color trim=work_trim[theme];
-    city(cam,s->frame);
-    /* Only iterate the visible span of the repeating midground. */
-    int first=cam/88-1;if(first<0)first=0;
-    for(int k=first;k<=first+5;++k)
-        district_prop(k*88+14-cam,theme,k,s->frame);
+    if(gh_repair_site(s))repair_room(s,trim);
+    else{
+        city(cam,s->frame);
+        /* Only iterate the visible span of the repeating midground. */
+        int first=cam/88-1;if(first<0)first=0;
+        for(int k=first;k<=first+5;++k)
+            district_prop(k*88+14-cam,theme,k,s->frame);
+        if(gh_freight_site(s)){
+            for(int k=cam/90;k<cam/90+4;++k){
+                int a=k*90+28-cam;
+                if(sees(a-10,45)){shipping_crate(a,138,28,15);shipping_crate(a+5,127,19,11);}
+            }
+            rect(0,157,GH_WIDTH,2,BRASS);
+        }
+    }
     rect(0,150,GH_WIDTH,9,DEEP);rect(0,150,GH_WIDTH,2,trim);
     wharf_door(GH_WORK_EXIT_X-cam,1);
     int x=GH_WORK_CONTACT_X-cam;
@@ -1039,6 +1090,7 @@ static void worksite(const GhState *s) {
         rect(x-20,127,41,18,SHADE);
         vendor(x,128,theme%3,s->frame);
         rect(x-21,145,43,5,BRASS);rect(x-19,150,39,9,WOOD);
+        if(s->work_story)sign(x-24,105,gh_story_contact(s->work_story),CREAM);
     }
     for(int i=0;i<2;++i){
         int stage=s->work_hits[i]*3/p->strength[i];
@@ -1055,9 +1107,18 @@ static void worksite(const GhState *s) {
         }
     }
     ladder(p->ladder-cam);
-    wharf_tag(p->tag[0]-cam,GH_ROOF,s->work_tags&1);
-    wharf_tag(p->tag[1]-cam,GH_GROUND,s->work_tags&2);
-    if(p->required&4)wharf_tag(p->tag[2]-cam,GH_GROUND,s->work_tags&4);
+    if(gh_repair_site(s)){
+        control_relay(p->tag[2]-cam,GH_GROUND,s->work_tags&4,0,trim);
+        control_relay(p->tag[0]-cam,GH_ROOF,s->work_tags&1,1,trim);
+        control_relay(p->tag[1]-cam,GH_GROUND,s->work_tags&2,2,trim);
+    }else{
+        wharf_tag(p->tag[0]-cam,GH_ROOF,s->work_tags&1);
+        if(gh_freight_site(s)){
+            if(!(s->work_tags&2))freight_crate(p->tag[1]-cam,GH_GROUND);
+            else wharf_tag(p->tag[1]-cam,GH_GROUND,1);
+        }else wharf_tag(p->tag[1]-cam,GH_GROUND,s->work_tags&2);
+        if(p->required&4)wharf_tag(p->tag[2]-cam,GH_GROUND,s->work_tags&4);
+    }
     x=p->terminal-cam;
     if(sees(x-20,41)){
         rect(x-19,119,39,40,DEEP);rect(x-18,120,37,2,trim);
@@ -1594,6 +1655,10 @@ static void actors(const GhState *s) {
     if(s->area==GH_MARKET && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
         flying(s,x,y);
     else standing(s,x,y,s->facing,0,kiss);
+    if(gh_carrying_crate(s)){
+        /* Keep the small box forward of the hands and above the foot anchor. */
+        freight_crate(x+s->facing*13,y-15);
+    }
     /* The impact is fixed to the wall, not the actor's current position.
        A missed swing or a punch at an open doorway never creates a new hit. */
     if(s->impact_ticks>0) {
@@ -1728,12 +1793,13 @@ static void hud(const GhState *s) {
         gh_text(surface,180,7,s->wharf_done?"FERRY READY":cargo,AQUA,1);
     }
     if(s->area==GH_WORKSITE){
-        char job[]="JOB 0000",digits[5],chapter[]="CH 00/10",tags[]="TAGS 0/2";
+        char job[]="JOB 0000",digits[5],chapter[]="CH 00 1/3",tags[]="TAGS 0/2";
         int n=!!(s->work_tags&1)+!!(s->work_tags&2)+!!(s->work_tags&4);
         tags[5]=(char)('0'+n);tags[7]=s->site.required==7?'3':'2';
         if(s->work_story){
             chapter[3]=(char)('0'+s->work_story/10);
             chapter[4]=(char)('0'+s->work_story%10);
+            chapter[6]=(char)('1'+s->work_stage);
         }else{
             gh_four_digits(s->work_id+1,digits);
             for(int i=0;i<4;++i)job[4+i]=digits[i];
@@ -1741,7 +1807,11 @@ static void hud(const GhState *s) {
         rect(92,5,65,11,INK);rect(92,5,65,1,JADE);
         gh_text(surface,95,7,s->work_story?chapter:job,GOLD,1);
         rect(177,5,75,11,INK);rect(177,5,75,1,JADE);
-        gh_text(surface,180,7,s->work_finished?"COMPLETE":tags,AQUA,1);
+        gh_text(surface,180,7,s->work_finished?"COMPLETE":gh_carrying_crate(s)?"CARRYING":tags,AQUA,1);
+        if(s->work_story){
+            rect(4,18,180,10,INK);
+            gh_text(surface,7,19,gh_sector_name(s->work_story,s->work_stage),CREAM,1);
+        }
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;
     int has_prompt=prompt && *prompt, has_msg=msg && *msg;

@@ -54,7 +54,19 @@ typedef struct {
   int work_id, work_story, work_hits[2], work_tags, work_finished;
   GhDistrictLayout site;
   const uint8_t *job_bits;
+  /* New sector progress stays separate from contact completion and old
+     emulator-observed field offsets. */
+  int story_stage, work_stage, story_routes_done;
 } GhState;
+static inline int gh_repair_site(const GhState *s) {
+  return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_REPAIR;
+}
+static inline int gh_freight_site(const GhState *s) {
+  return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_FREIGHT;
+}
+static inline int gh_carrying_crate(const GhState *s) {
+  return gh_freight_site(s) && (s->work_tags&2) && !s->work_finished;
+}
 static inline int gh_world_width(const GhState *s) {
   return s->area==GH_WORKSITE && s->site.width>0?s->site.width:gh_area_width(s->area);
 }

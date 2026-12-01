@@ -39,7 +39,7 @@ static void tap(unsigned button)
 
 static void walk_to(int x)
 {
-    int timeout = 700;
+    int timeout = 1400;
     while (abs(actor->x - x) > 1 && timeout-- > 0)
         hold(actor->x < x ? GH_RIGHT : GH_LEFT, 1);
     CHECK(abs(actor->x - x) <= 1);
@@ -551,17 +551,60 @@ static void finish_worksite(void)
     walk_to(finish);tap(GH_USE);CHECK(actor->work_finished);
 }
 
+static void repair_sector(void)
+{
+    CHECK(gh_repair_site(actor) && !gh_work_ready(actor));
+    int wall=actor->site.gate[0];
+    walk_to(wall-20);hold(GH_RIGHT,20);hold(0,1);tap(GH_PUNCH);
+    CHECK(!actor->work_hits[0] && !actor->impact_ticks);
+    walk_to(actor->site.tag[2]);tap(GH_USE);
+    CHECK(actor->work_tags==4 && actor->work_hits[0]==actor->site.strength[0]);
+    tap(GH_USE);CHECK(actor->work_tags==4);
+    walk_to(actor->site.ladder);tap(GH_USE);hold(0,40);
+    walk_to(actor->site.tag[0]);tap(GH_USE);
+    CHECK(actor->work_tags==5 && actor->work_hits[1]==actor->site.strength[1]);
+    walk_to(actor->site.ladder);tap(GH_USE);hold(0,40);
+    walk_to(actor->site.tag[1]);tap(GH_USE);
+    CHECK(gh_work_ready(actor) && actor->work_tags==7);
+    walk_to(actor->site.terminal);tap(GH_USE);
+    CHECK(actor->work_finished);
+}
+static void freight_sector(void)
+{
+    CHECK(gh_freight_site(actor));
+    break_work_gate(0);take_roof_tag();break_work_gate(1);
+    walk_to(actor->site.tag[1]);tap(GH_USE);
+    CHECK(gh_carrying_crate(actor) && gh_work_ready(actor));
+    int x=actor->x;hold(GH_LEFT,4);
+    CHECK(actor->x==x-4);
+    hold(0,1);
+    walk_to(GH_WORK_CONTACT_X);tap(GH_USE);
+    CHECK(actor->work_finished && !gh_carrying_crate(actor));
+}
 static void story_campaign(void)
 {
     reach_worksites();
     walk_to(GH_STORY_GATE);tap(GH_USE);
+    int count=2;
     for(int chapter=3;chapter<=GH_CHAPTERS;++chapter){
-        CHECK(actor->work_story==chapter && actor->story_done==chapter-1);
-        finish_worksite();
-        CHECK(actor->story_done==chapter && !actor->jobs_completed);
-        tap(GH_USE);
+        for(int stage=0;stage<GH_STORY_SECTORS;++stage){
+            CHECK(actor->work_story==chapter && actor->story_done==chapter-1);
+            CHECK(actor->work_stage==stage && actor->story_stage==stage);
+            if(stage==GH_SECTOR_REPAIR)repair_sector();
+            else if(stage==GH_SECTOR_FREIGHT)freight_sector();
+            else finish_worksite();
+            CHECK(actor->story_routes_done==++count && !actor->jobs_completed);
+            CHECK(actor->story_done==(stage==2?chapter:chapter-1));
+            /* Checkpoint survives returning to the hub between sectors. */
+            if(chapter==3 && stage==0){
+                walk_to(GH_WORK_EXIT_X);tap(GH_USE);
+                CHECK(actor->area==GH_WHARF && actor->story_stage==1);
+                tap(GH_USE);
+            }else tap(GH_USE);
+        }
     }
     CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->won && actor->wharf_done);
+    CHECK(count==GH_STORY_ROUTE_COUNT && actor->story_routes_done==26);
     tap(GH_RESTART);CHECK(!actor->story_done && !actor->jobs_completed);
 }
 

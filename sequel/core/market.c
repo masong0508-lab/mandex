@@ -92,6 +92,7 @@ void gh_init(void)
     state.story_done=state.board_open=state.job_selected=state.jobs_completed=0;
     state.work_id=state.work_story=state.work_hits[0]=state.work_hits[1]=0;
     state.work_tags=state.work_finished=0;
+    state.story_stage=state.work_stage=state.story_routes_done=0;
     state.job_bits=completed_jobs;
     for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=0;
     board_dir=board_repeat=0;
@@ -202,9 +203,16 @@ const char *gh_prompt(void)
         (state.work_finished?"USE  Continue": "USE  Deliver to contact"):"USE  Speak to contact";
     case WORK_LADDER:    return state.y==GH_ROOF?"USE  Climb down":"USE  Climb worksite ladder";
     case WORK_GATE:      return "PUNCH  Jammed gate";
-    case WORK_TAG_A:     return state.work_tags&1?"USE  Roof tag secured":"USE  Recover roof tag";
-    case WORK_TAG_B:     return state.work_tags&2?"USE  Ground tag secured":"USE  Recover ground tag";
-    case WORK_TAG_C:     return state.work_tags&4?"USE  Inspection stamped":"USE  Stamp inspection";
+    case WORK_TAG_A:
+        if(gh_repair_site(&state))return state.work_tags&1?"USE  Relay online":"USE  Enable roof relay";
+        return state.work_tags&1?"USE  Roof tag secured":"USE  Recover roof tag";
+    case WORK_TAG_B:
+        if(gh_repair_site(&state))return state.work_tags&2?"USE  Output online":"USE  Enable output";
+        if(gh_freight_site(&state))return state.work_tags&2?"USE  Crate collected":"USE  Lift supply crate";
+        return state.work_tags&2?"USE  Ground tag secured":"USE  Recover ground tag";
+    case WORK_TAG_C:
+        if(gh_repair_site(&state))return state.work_tags&4?"USE  Main power online":"USE  Restore main power";
+        return state.work_tags&4?"USE  Inspection stamped":"USE  Stamp inspection";
     case WORK_FINISH:    return state.work_finished?"USE  Continue":
         state.site.mode==GH_JOB_RETURN?"USE  Check dispatch":"USE  Finish assignment";
     default:             return "";
@@ -243,13 +251,16 @@ static void choose_bath_visit(void)
 
 static void start_work(int id,int chapter)
 {
-    gh_job_layout(id,&state.site);
+    state.work_stage=chapter?state.story_stage:GH_SECTOR_STREET;
+    if(chapter)gh_story_sector_layout(chapter,state.work_stage,&state.site);
+    else gh_job_layout(id,&state.site);
     state.work_id=gh_job_wrap(id);
     state.work_story=chapter;
     state.work_hits[0]=state.work_hits[1]=state.work_tags=state.work_finished=0;
     enter_street(GH_WORKSITE,GH_WORK_EXIT_X+24);
     state.facing=1;
-    say(chapter?gh_story_intro(chapter):gh_job_hint(state.site.mode));
+    say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
+        gh_job_hint(state.site.mode));
 }
 
 static void return_work(void)
@@ -265,7 +276,7 @@ static void next_story(void)
     int chapter=state.story_done+1;
     if(chapter<3)chapter=3;
     if(chapter>GH_CHAPTERS){say("All ten chapters completed!");return;}
-    start_work(gh_chapter_layout_id(chapter),chapter);
+    start_work(gh_story_sector_id(chapter,state.story_stage),chapter);
 }
 
 static void complete_work(void)
@@ -275,11 +286,22 @@ static void complete_work(void)
         else return_work();
         return;
     }
-    if(!gh_work_ready(&state)){say(gh_job_hint(state.site.mode));return;}
+    if(!gh_work_ready(&state)){
+        say(gh_repair_site(&state)?"Restore main, roof and output relays.":
+            gh_freight_site(&state)?"Secure the roof permit and supply crate.":gh_job_hint(state.site.mode));return;
+    }
     state.work_finished=1;
     if(state.work_story){
-        if(state.story_done<state.work_story)state.story_done=state.work_story;
-        say(gh_story_finish(state.work_story));
+        ++state.story_routes_done;
+        if(state.work_stage+1<GH_STORY_SECTORS){
+            state.story_stage=state.work_stage+1;
+            say(state.work_stage==GH_SECTOR_STREET?"Street clear. Next: control room.":
+                "Systems online. Next: freight depot.");
+        }else{
+            state.story_stage=0;
+            if(state.story_done<state.work_story)state.story_done=state.work_story;
+            say(gh_story_finish(state.work_story));
+        }
     }else{
         int id=state.work_id;
         if(!gh_contact_done(&state,id)){
@@ -293,13 +315,26 @@ static void complete_work(void)
 static void collect_work_tag(int index)
 {
     int bit=1<<index;
-    if(state.work_tags&bit){say("Tag already secured.");return;}
+    if(state.work_tags&bit){say("Already secured.");return;}
+    if(gh_repair_site(&state)){
+        if(index==0 && !(state.work_tags&4)){say("Restore main power first.");return;}
+        if(index==1 && !(state.work_tags&1)){say("Enable the roof relay first.");return;}
+        state.work_tags|=bit;
+        if(index==2){state.work_hits[0]=state.site.strength[0];say("Main power on. First gate released.");}
+        else if(index==0){state.work_hits[1]=state.site.strength[1];say("Roof relay on. Second gate released.");}
+        else say("Output restored. Check the terminal.");
+        return;
+    }
+    if(gh_freight_site(&state) && index==1 && !(state.work_tags&1)){
+        say("Secure the roof permit before lifting cargo.");return;
+    }
     if((state.site.mode==GH_JOB_ROOF_FIRST && index==1 && !(state.work_tags&1)) ||
        (state.site.mode==GH_JOB_GROUND_FIRST && index==0 && !(state.work_tags&2))){
         say(gh_job_hint(state.site.mode));return;
     }
     state.work_tags|=bit;
-    say(index==2?"Inspection stamped.":"Cargo tag secured.");
+    say(gh_freight_site(&state)&&index==1?"Crate loaded. Return to the contact.":
+        index==2?"Inspection stamped.":"Cargo tag secured.");
 }
 
 static void board_step(unsigned buttons,unsigned pressed)
@@ -408,7 +443,9 @@ static void use(void)
         if(state.wharf_tags!=3 || state.wharf_gate_a!=GH_WALL_HITS ||
            state.wharf_gate_b!=GH_WALL_HITS){say("Need both cargo tags and both gates.");break;}
         say(state.wharf_done?"The signal is still shining.":"Lantern lit! The night ferry is saved.");
-        state.wharf_done=1;if(state.story_done<2)state.story_done=2;break;
+        state.wharf_done=1;
+        if(state.story_done<2){state.story_done=2;state.story_routes_done=2;}
+        break;
     case CONTACT_BOARD:
         if(!state.wharf_done){say("Light the ferry signal first.");break;}
         state.board_open=1;state.vx=state.vy=0;state.walk_distance=0;
@@ -420,6 +457,8 @@ static void use(void)
         return_work();break;
     case WORK_CONTACT:
         if(state.site.mode==GH_JOB_RETURN && (gh_work_ready(&state)||state.work_finished))complete_work();
+        else if(gh_repair_site(&state))say("Restore main, roof and output relays.");
+        else if(gh_freight_site(&state))say("Get the roof permit, then carry the crate.");
         else say(gh_job_hint(state.site.mode));
         break;
     case WORK_LADDER:
@@ -436,7 +475,7 @@ static void use(void)
         say(state.won ? "Something in the broth licks back." : "You lift the lid. The broth winks.");
         if (!state.won) visit_seed = (uint32_t)(state.frame + 1) * 2654435761u;
         state.won = 1;
-        if(state.story_done<1)state.story_done=1;
+        if(state.story_done<1){state.story_done=1;state.story_routes_done=1;}
         break;
     default:
         break;
@@ -503,6 +542,7 @@ static void punch(void)
     state.punch_ticks = 12;
     if (wall < 0 || state.y <= GH_ROOF || !close_to(wall, PUNCH_REACH)) return;
     if ((wall - state.x) * state.facing <= 0) return;
+    if(gh_repair_site(&state)){say("Powered gate. Find its control relay.");return;}
     if(state.area==GH_WORKSITE){
         int i=wall==state.site.gate[0]?0:1;
         hits=&state.work_hits[i];limit=state.site.strength[i];
@@ -583,13 +623,14 @@ static void ride(void)
 static void move_actor(int direction, int jump)
 {
     int old_y = state.y;
-    horizontal(sling_speed ? sling_speed + direction : direction * WALK_SPEED);
+    horizontal(sling_speed ? sling_speed + direction :
+        direction * (gh_carrying_crate(&state)?1:WALK_SPEED));
     if (jump && !sling_speed) state.jump_buffer = JUMP_BUFFER_TICKS;
     /* A fresh press shortly before landing survives until the next grounded
        tick; a short roof-edge grace window allows one late takeoff. */
     if (state.jump_buffer && (state.grounded || state.ledge_grace) && !sling_speed) {
         state.jump_buffer = state.ledge_grace = 0;
-        state.vy = -6;
+        state.vy = gh_carrying_crate(&state)?-4:-6;
         state.walk_distance = 0;
         state.mode = GH_AIR;
         state.grounded = 0;

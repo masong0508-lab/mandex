@@ -7,8 +7,10 @@ enum {
     GH_CHAPTERS=10, GH_JOBS_PER_DISTRICT=500,
     GH_JOB_COUNT=GH_CHAPTERS*GH_JOBS_PER_DISTRICT,
     GH_JOB_BYTES=(GH_JOB_COUNT+7)/8, GH_SITE_MAX_WIDTH=1072,
-    GH_WORK_EXIT_X=34, GH_WORK_CONTACT_X=96
+    GH_WORK_EXIT_X=34, GH_WORK_CONTACT_X=96,
+    GH_STORY_SECTORS=3, GH_STORY_ROUTE_COUNT=2+(GH_CHAPTERS-2)*GH_STORY_SECTORS
 };
+enum { GH_SECTOR_STREET, GH_SECTOR_REPAIR, GH_SECTOR_FREIGHT };
 enum {
     GH_JOB_SALVAGE, GH_JOB_ROOF_FIRST, GH_JOB_GROUND_FIRST,
     GH_JOB_INSPECT, GH_JOB_RETURN
@@ -73,6 +75,55 @@ static inline void gh_job_layout(int id,GhDistrictLayout *p) {
 static inline int gh_chapter_layout_id(int chapter) {
     static const int ids[8]={1026,1646,2238,2817,3455,3567,4182,4889};
     return chapter>=3 && chapter<=GH_CHAPTERS?ids[chapter-3]:0;
+}
+/* The existing route is always sector one. Two additional authored
+   site recipes per chapter use the shared compact geometry, with a
+   different interactive objective and interior art in each sector. */
+static inline int gh_story_sector_id(int chapter,int sector) {
+    static const int added[8][2]={
+        {1168,1452},{1563,1931},{2164,2425},{2688,2944},
+        {3162,3431},{3685,3916},{4107,4473},{4672,4946}
+    };
+    if(chapter<3||chapter>GH_CHAPTERS||sector<=0||sector>=GH_STORY_SECTORS)
+        return gh_chapter_layout_id(chapter);
+    return added[chapter-3][sector-1];
+}
+static inline void gh_story_sector_layout(int chapter,int sector,GhDistrictLayout *p) {
+    gh_job_layout(gh_story_sector_id(chapter,sector),p);
+    if(sector==GH_SECTOR_REPAIR) {
+        p->mode=GH_JOB_INSPECT;p->required=7;
+        /* A ground switch opens the first gate; a catwalk switch opens the
+           second. Put the first outside punch reach to keep Use unambiguous. */
+        p->tag[2]=p->gate[0]-42;
+    }else if(sector==GH_SECTOR_FREIGHT){
+        p->mode=GH_JOB_RETURN;p->required=3;
+    }
+}
+static inline const char *gh_sector_name(int chapter,int sector) {
+    static const char *const names[8][3]={
+        {"COLD STORAGE YARD","REFRIGERATION PLANT","ICE FREIGHT DEPOT"},
+        {"GLASSWORKS APPROACH","KILN CONTROL ROOM","PACKING ANNEX"},
+        {"RAIL KITCHEN YARD","SWITCHING HALL","DINING CAR DEPOT"},
+        {"FLOODWORKS CHANNEL","PUMP CONTROL ROOM","FILTER WAREHOUSE"},
+        {"FURNACE APPROACH","BOILER CONTROL ROOM","COAL FREIGHT SHED"},
+        {"ROOF GARDENS WALK","IRRIGATION HOUSE","SEED STOREHOUSE"},
+        {"TOWER QUARTER ROAD","LIFT MACHINE ROOM","SERVICE DEPOT"},
+        {"BANQUET FORECOURT","GRAND KITCHEN","FINAL SUPPLY HALL"}
+    };
+    return names[chapter>=3&&chapter<=10?chapter-3:0][sector>=0&&sector<3?sector:0];
+}
+static inline const char *gh_sector_intro(int chapter,int sector) {
+    static const char *const lines[8][2]={
+        {"Restart the three cooling stations.","Bring the ice crate back to Mara."},
+        {"Restore the kiln safety circuit.","Return the packed glass to Elias."},
+        {"Reset the rail signals in order.","Carry the dining supplies to Tess."},
+        {"Open the pumps in circuit order.","Deliver the filter crate to Nell."},
+        {"Restore the boiler controls.","Carry the coal shipment to Orin."},
+        {"Restart the irrigation circuit.","Bring the seed crate back to Ivy."},
+        {"Restore the service lift controls.","Return the tower supplies to Kit."},
+        {"Power up the grand kitchen.","Bring the final crate to Chef Crown."}
+    };
+    return lines[chapter>=3&&chapter<=10?chapter-3:0][sector==GH_SECTOR_FREIGHT];
 }
 static inline const char *gh_story_contact(int chapter) {
     static const char *const names[8]={
