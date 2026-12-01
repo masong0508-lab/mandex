@@ -92,7 +92,9 @@ def main():
         for(let d=0;d<18;d++){
           const meta=TRIAL_META[d<7?1050+d:1039+d-7];
           ok(level===1109&&CL.relayPhase===d&&CL.name===meta[0]&&targets.length===meta[7],'finale loads original sector '+d);
-          ok(finaleSource(d)===(d<7?1206+d:1099+d-7),'private Metro source space '+d);
+          const privateStart=CONTRACT_START+CONTRACTS.length;
+          ok(finaleSource(d)===(d<7?privateStart+d:1099+d-7),'private Metro source space '+d);
+          if(d<7)ok(finaleSource(d)>=privateStart&&!CONTRACTS[finaleSource(d)-CONTRACT_START],'no public job aliases private sector');
           if(d===17){
             ok(summitNeeded(),'last phase requires the summit');
             man.x=105*V;man.y=6*V;man.mode='fly';summitVisit();
@@ -109,7 +111,8 @@ def main():
           }
         }
         ok(state==='win'&&PD.stars[1109]>0,'finale writes its public record');
-        for(let i=1206;i<=1212;i++)ok(!PD.stars[i]&&!PD.best[i],'private Metro never receives progress');
+        for(let i=CONTRACT_START+CONTRACTS.length;i<CONTRACT_START+CONTRACTS.length+7;i++)
+          ok(!PD.stars[i]&&!PD.best[i],'private Metro never receives progress');
         nextAfterWin();ok(state==='ending','finale opens the ending');
       } finally {btn=savedBtn;}
       return {checks,transitions,finaleTransitions,walkPhases:walks,levels:LEVELS.length}
