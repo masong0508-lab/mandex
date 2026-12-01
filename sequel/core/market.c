@@ -8,7 +8,9 @@ enum {
 
 enum Interest {
     NONE, EEL_STALL, DUMPLING_STALL, BUTCHER_STALL, BATH_DOOR, MARKET_DOOR,
-    TOWEL, BATHER, SHUTTER, BRICKS, LADDER, SLING, VENT, POT
+    TOWEL, BATHER, SHUTTER, BRICKS, LADDER, SLING, VENT, POT,
+    WHARF_DOOR, WHARF_EXIT, FOREMAN, GATE_A, GATE_B, WHARF_LADDER,
+    TAG_A, TAG_B, SIGNAL
 };
 
 static GhState state;
@@ -43,7 +45,7 @@ static void say(const char *line)
 
 static void update_camera(void)
 {
-    int width = state.area == GH_MARKET ? GH_MARKET_WIDTH : GH_BATH_WIDTH;
+    int width = gh_area_width(state.area);
     state.camera = clamp(state.x - 110, 0, width - GH_WIDTH);
 }
 
@@ -58,7 +60,7 @@ static void enter_street(int area, int x)
     state.grounded = 1;
     state.charge = 0;
     state.punch_ticks = 0;
-    state.impact_ticks = state.impact_y = state.impact_face = state.impact_break = 0;
+    state.impact_ticks = state.impact_x = state.impact_y = state.impact_face = state.impact_break = 0;
     state.walk_distance = 0;
     state.jump_buffer = state.ledge_grace = 0;
     state.kiss_ticks = 0;
@@ -81,6 +83,7 @@ void gh_init(void)
     state.bath_complete = 0;
     state.bath_bare = 0;
     state.bench_seen = 0;
+    state.wharf_gate_a=state.wharf_gate_b=state.wharf_tags=state.wharf_done=0;
     visit_seed = 0;
     visit_index = 0;
     invited = 0;
@@ -96,6 +99,18 @@ const GhState *gh_state(void)
 static enum Interest nearby(void)
 {
     if (!state.grounded) return NONE;
+    if (state.area == GH_WHARF) {
+        if (close_to(GH_WHARF_LADDER,USE_REACH)) return WHARF_LADDER;
+        if (state.y==GH_ROOF)
+            return close_to(GH_TAG_A,USE_REACH)?TAG_A:NONE;
+        if (close_to(GH_WHARF_EXIT,USE_REACH)) return WHARF_EXIT;
+        if (close_to(GH_FOREMAN,USE_REACH)) return FOREMAN;
+        if (close_to(GH_GATE_A,PUNCH_REACH) && state.wharf_gate_a<GH_WALL_HITS) return GATE_A;
+        if (close_to(GH_GATE_B,PUNCH_REACH) && state.wharf_gate_b<GH_WALL_HITS) return GATE_B;
+        if (close_to(GH_TAG_B,USE_REACH)) return TAG_B;
+        if (close_to(GH_SIGNAL,USE_REACH)) return SIGNAL;
+        return NONE;
+    }
     if (state.area == GH_BATH) {
         if (state.y != GH_GROUND) return NONE;
         if (close_to(GH_BATH_EXIT, USE_REACH)) return MARKET_DOOR;
@@ -113,6 +128,7 @@ static enum Interest nearby(void)
         return NONE;
     }
 
+    if (close_to(GH_WHARF_DOOR,USE_REACH)) return WHARF_DOOR;
     if (close_to(GH_STALL_A, USE_REACH)) return EEL_STALL;
     if (close_to(GH_STALL_B, USE_REACH)) return DUMPLING_STALL;
     if (close_to(GH_STALL_C, USE_REACH)) return BUTCHER_STALL;
@@ -127,7 +143,7 @@ const char *gh_prompt(void)
     if (state.kiss_ticks) return "Walk to step away";
     if (state.mode == GH_CHARGE)
         return state.charge == MAX_CHARGE ? "Release USE to fly!" : "Hold USE to pull back";
-    if (ladder_target) return "Kitchen ladder";
+    if (ladder_target) return state.area==GH_WHARF?"Wharf catwalk ladder":"Kitchen ladder";
     switch (nearby()) {
     case EEL_STALL:      return "USE  Eel seller";
     case DUMPLING_STALL: return "USE  Dumpling stall";
@@ -142,6 +158,15 @@ const char *gh_prompt(void)
     case SLING:          return "Hold USE at the sling";
     case VENT:           return "USE  Ride the steam";
     case POT:            return state.won ? "USE  Taste again" : "USE  Lift the lid";
+    case WHARF_DOOR:     return state.won?"USE  Lantern Wharf":"USE  Wharf gate (locked)";
+    case WHARF_EXIT:     return "USE  Return to market";
+    case FOREMAN:        return "USE  Dock foreman";
+    case GATE_A:         return "PUNCH  Jammed freight gate";
+    case GATE_B:         return "PUNCH  Rusted flood gate";
+    case WHARF_LADDER:   return state.y==GH_ROOF?"USE  Climb down":"USE  Climb catwalk";
+    case TAG_A:          return state.wharf_tags&1?"USE  Manifest stamped":"USE  Stamp manifest";
+    case TAG_B:          return state.wharf_tags&2?"USE  Cargo seal recovered":"USE  Recover cargo seal";
+    case SIGNAL:         return state.wharf_done?"USE  Signal lit":"USE  Signal lantern";
     default:             return "";
     }
 }
@@ -235,6 +260,33 @@ static void use(void)
         state.facing = 1;
         say("Roast drippings hiss on the boiler.");
         break;
+    case WHARF_DOOR:
+        if(!state.won){say("Find the rooftop stew first.");break;}
+        enter_street(GH_WHARF,GH_WHARF_EXIT);state.facing=1;
+        say("Lantern Wharf. Find the missing cargo.");
+        break;
+    case WHARF_EXIT:
+        enter_street(GH_MARKET,GH_WHARF_DOOR);state.facing=-1;
+        say("Back under the market lanterns.");
+        break;
+    case FOREMAN:
+        say(state.wharf_done?"The boat is ready. Good work!":"Open both gates. Find both cargo tags.");
+        break;
+    case WHARF_LADDER:
+        ladder_target=state.y==GH_GROUND?GH_ROOF:GH_GROUND;
+        state.x=GH_WHARF_LADDER;state.grounded=0;state.mode=GH_CLIMB;
+        break;
+    case TAG_A:
+        say(state.wharf_tags&1?"Manifest already stamped.":"Manifest stamped. One of two tags.");
+        state.wharf_tags|=1;break;
+    case TAG_B:
+        say(state.wharf_tags&2?"Cargo seal already secured.":"Cargo seal recovered. Check the signal.");
+        state.wharf_tags|=2;break;
+    case SIGNAL:
+        if(state.wharf_tags!=3 || state.wharf_gate_a!=GH_WALL_HITS ||
+           state.wharf_gate_b!=GH_WALL_HITS){say("Need both cargo tags and both gates.");break;}
+        say(state.wharf_done?"The signal is still shining.":"Lantern lit! The night ferry is saved.");
+        state.wharf_done=1;break;
     case POT:
         say(state.won ? "Something in the broth licks back." : "You lift the lid. The broth winks.");
         if (!state.won) visit_seed = (uint32_t)(state.frame + 1) * 2654435761u;
@@ -275,6 +327,11 @@ static void bench_scene(void)
 
 static int wall_x(void)
 {
+    if(state.area==GH_WHARF){
+        if(state.wharf_gate_a<GH_WALL_HITS)return GH_GATE_A;
+        if(state.wharf_gate_b<GH_WALL_HITS)return GH_GATE_B;
+        return -1;
+    }
     if (state.area == GH_BATH) return state.brick_hits < GH_WALL_HITS ? GH_BRICKS : -1;
     return state.shutter_hits < GH_WALL_HITS ? GH_SHUTTER : -1;
 }
@@ -290,13 +347,22 @@ static void punch(void)
         "Mortar powders your knuckles.", "Hot gravy seeps through the crack.", "Bricks tumble into a dead kitchen."
     };
 
+    static const char *const gates[]={
+        "Rust flakes from the hinge.","The warped braces buckle.","The freight passage opens."
+    };
     state.punch_ticks = 12;
     if (wall < 0 || state.y <= GH_ROOF || !close_to(wall, PUNCH_REACH)) return;
     if ((wall - state.x) * state.facing <= 0) return;
-    hits = state.area == GH_BATH ? &state.brick_hits : &state.shutter_hits;
-    say(state.area == GH_BATH ? bricks[*hits] : shutters[*hits]);
+    if(state.area==GH_WHARF){
+        hits=wall==GH_GATE_A?&state.wharf_gate_a:&state.wharf_gate_b;
+        say(gates[*hits]);
+    }else{
+        hits=state.area==GH_BATH?&state.brick_hits:&state.shutter_hits;
+        say(state.area==GH_BATH?bricks[*hits]:shutters[*hits]);
+    }
     ++*hits;
     state.impact_ticks=GH_IMPACT_TICKS;
+    state.impact_x=wall;
     state.impact_y=clamp(state.y-22,GH_ROOF+4,GH_GROUND-5);
     state.impact_face=state.facing;
     state.impact_break=*hits==GH_WALL_HITS;
@@ -304,6 +370,7 @@ static void punch(void)
 
 static int on_roof(void)
 {
+    if(state.area==GH_WHARF)return state.x>=GH_CATWALK_LEFT && state.x<=GH_CATWALK_RIGHT;
     if (state.area == GH_BATH) return state.x >= GALLERY_LEFT && state.x <= GALLERY_RIGHT;
     return gh_market_roof_at(state.x);
 }
@@ -311,7 +378,7 @@ static int on_roof(void)
 static void horizontal(int velocity)
 {
     int wall = wall_x();
-    int width = state.area == GH_BATH ? GH_BATH_WIDTH : GH_MARKET_WIDTH;
+    int width = gh_area_width(state.area);
     int next = clamp(state.x + velocity, 8, width - 9);
     if (wall >= 0 && state.y > GH_ROOF) {
         if (state.x < wall && next > wall - WALL_CLEARANCE) next = wall - WALL_CLEARANCE;

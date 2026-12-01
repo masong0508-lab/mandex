@@ -12,9 +12,16 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
        GH_LANDING=580, GH_POT=661, GH_BATH_EXIT=34, GH_TOWEL=82, GH_BATHER=140,
        GH_BRICKS=207, GH_VENT=343, GH_BALCONY=401, GH_WALL_HITS=3,
        GH_TAKEOFF_LEFT=374, GH_TAKEOFF_RIGHT=493, GH_LANDING_RIGHT=740,
-       GH_MAX_CHARGE=36, GH_IMPACT_TICKS=18 };
+       GH_MAX_CHARGE=36, GH_IMPACT_TICKS=18,
+       GH_WHARF_WIDTH=896, GH_WHARF_DOOR=748, GH_WHARF_EXIT=34,
+       GH_FOREMAN=95, GH_GATE_A=254, GH_WHARF_LADDER=432,
+       GH_CATWALK_LEFT=405, GH_CATWALK_RIGHT=520, GH_TAG_A=474,
+       GH_GATE_B=574, GH_TAG_B=690, GH_SIGNAL=816 };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
-enum { GH_MARKET, GH_BATH };
+enum { GH_MARKET, GH_BATH, GH_WHARF };
+static inline int gh_area_width(int area) {
+  return area==GH_WHARF?GH_WHARF_WIDTH:area==GH_BATH?GH_BATH_WIDTH:GH_MARKET_WIDTH;
+}
 enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM, GH_CLIMB };
 /* Remaining ticks at each beat, at 60 Hz. The central 492 ticks retain
    their durations; new framing adds 240 lead-in and 120 outro ticks. */
@@ -37,6 +44,8 @@ typedef struct {
   int jump_buffer, ledge_grace;
   /* World-anchored cosmetic feedback from the last actual barrier hit. */
   int impact_ticks, impact_y, impact_face, impact_break;
+  /* New district progress follows the existing observed state prefix. */
+  int impact_x, wharf_gate_a, wharf_gate_b, wharf_tags, wharf_done;
 } GhState;
 
 /* A neutral-input launch preview, sharing speed, gravity and platform

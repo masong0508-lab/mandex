@@ -96,7 +96,7 @@ int main(int argc,char **argv){
   memset(&pose,0,sizeof pose);
   pose.area=GH_MARKET;pose.x=GH_SHUTTER-20;pose.y=GH_GROUND;
   pose.camera=pose.x-110;pose.facing=1;pose.grounded=1;
-  pose.shutter_hits=3;pose.impact_y=GH_GROUND-22;
+  pose.shutter_hits=3;pose.impact_x=GH_SHUTTER;pose.impact_y=GH_GROUND-22;
   pose.impact_face=1;pose.impact_break=1;
   gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
   pose.impact_ticks=GH_IMPACT_TICKS;
@@ -111,5 +111,19 @@ int main(int argc,char **argv){
   }
   if(first<8 || motion<8)return EXIT_FAILURE;
   printf("Barrier impact: %d changed pixels, %d animation changes\n",first,motion);
+  memset(&pose,0,sizeof pose);
+  pose.area=GH_WHARF;pose.x=GH_SIGNAL-25;pose.camera=GH_WHARF_WIDTH-GH_WIDTH;
+  pose.y=GH_GROUND;pose.grounded=1;pose.facing=1;
+  pose.wharf_tags=3;pose.wharf_gate_a=pose.wharf_gate_b=3;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.wharf_done=1;
+  gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  int signal=0;
+  for(int y=98;y<114;++y)for(int x=GH_SIGNAL-9;x<GH_SIGNAL+10;++x) {
+    int i=y*GH_WIDTH+x-pose.camera;
+    signal+=samples[0][i]!=samples[1][i];
+  }
+  if(signal<15)return EXIT_FAILURE;
+  printf("Wharf signal: %d changed pixels\n",signal);
   return EXIT_SUCCESS;
 }

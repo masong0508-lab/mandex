@@ -548,6 +548,17 @@ static void supply_cart(int x) {
     fish(x+7,132,BRASS,PEACH);
 }
 
+static void wharf_door(int x,int open) {
+    if(!sees(x-12,25))return;
+    rect(x-12,112,25,47,INK);rect(x-10,114,21,42,TEAL);
+    rect(x-7,118,15,38,DEEP);rect(x-10,111,21,9,BRASS);
+    sign(x-9,113,"PIER",INK);
+    if(!open){for(int j=0;j<5;++j)rect(x-6+j*3,121,1,35,SLATE);
+        rect(x-3,138,7,5,GOLD);}
+    else {line(x-5,132,x+4,132,AQUA);line(x+1,129,x+4,132,AQUA);
+        line(x+1,135,x+4,132,AQUA);}
+    rect(x-12,156,25,3,STONE);
+}
 static void market(const GhState *s) {
     int cam=s->camera;
     city(cam,s->frame); back_street(cam,s->frame); festoon(cam);
@@ -564,6 +575,7 @@ static void market(const GhState *s) {
     rect(x+2,67,2,28,BRASS); rect(x+4,67,17,9,TEAL);
     rect(x+4,67,18,1,JADE); sign(x+6,69,"LAND",CREAM);
     lantern(x+9,57,1); pot(GH_POT-cam,s->frame,s->won);
+    wharf_door(GH_WHARF_DOOR-cam,s->won);
     pavement(cam,0);
     /* Merchant's handcart and boxes frame the start of the street. */
     x=10-cam;
@@ -816,6 +828,111 @@ static void baths(const GhState *s) {
     kitchen_wall(239-cam,273,s->frame);
     gallery(s); dumbwaiter(GH_BRICKS-cam,s);
     steam_vent(GH_VENT-cam,s->frame); pavement(cam,1);
+}
+
+/* Lantern Wharf: a fully walkable harbor district. Clipped primitives
+   make the water and cranes animated without another framebuffer. */
+static void wharf_gate(int x,int hits,int variant) {
+    if(!sees(x-18,37))return;
+    Color trim=variant?TEAL:BRASS, metal=variant?SLATE:WOOD;
+    rect(x-18,101,37,6,INK);rect(x-17,101,35,2,trim);
+    rect(x-16,106,4,53,DEEP);rect(x+13,106,4,53,DEEP);
+    rect(x-15,108,1,49,trim);rect(x+14,108,1,49,trim);
+    if(hits<GH_WALL_HITS) {
+        rect(x-11,110,24,47,SHADE);
+        for(int i=0;i<6;++i) {
+            int a=x-10+i*4;
+            rect(a,111,3,45,metal);rect(a,112,1,43,STONE);
+        }
+        rect(x-11,129,24,3,INK);rect(x-10,130,22,1,trim);
+        if(hits>0){line(x-8,118,x+7,131,INK);line(x+7,131,x-5,145,INK);}
+        if(hits>1){rect(x-4,127,9,13,INK);line(x-7,147,x+8,140,GOLD);}
+    }else{
+        rect(x-11,110,24,4,metal);
+        for(int k=0;k<5;++k)rect(x-11+k*5,155-k%2,4,3,k%2?SLATE:metal);
+    }
+    lantern(x-15,93,variant);
+}
+static void wharf_tag(int x,int y,int found) {
+    if(!sees(x-9,19))return;
+    rect(x-8,y-13,17,13,INK);rect(x-6,y-12,13,10,WOOD);
+    rect(x-5,y-11,11,7,found?JADE:GOLD);
+    if(found){line(x-3,y-8,x-1,y-6,CREAM);line(x-1,y-6,x+4,y-10,CREAM);}
+    else{rect(x-3,y-9,7,1,INK);rect(x-3,y-7,5,1,INK);}
+    rect(x-9,y-2,19,2,BRASS);
+}
+static void wharf(const GhState *s) {
+    int cam=s->camera,frame=s->frame;
+    city(cam,frame);
+    rect(0,82,GH_WIDTH,77,C(0x354e62));
+    for(int j=0;j<9;++j) {
+        int y=88+j*8;
+        rect(0,y,GH_WIDTH,2,j%2?C(0x395f68):C(0x426b73));
+        for(int x=-((cam/3+frame/5+j*13)%37);x<GH_WIDTH;x+=37)
+            rect(x,y+3,8+j%5,1,j%3?JADE:SLATE);
+    }
+    /* Four distant freighters and gantry cranes. */
+    for(int k=0;k<4;++k) {
+        int x=35+k*160-cam/3;
+        if(!sees(x-35,120))continue;
+        rect(x-35,95,112,8,DEEP);rect(x-25,103,92,5,SHADOW_TEAL);
+        rect(x-16,83,30,12,SLATE);rect(x-13,85,22,2,STONE);
+        rect(x+22,68,3,27,INK);rect(x+21,68,38,3,DEEP);
+        line(x+23,68,x+44,54,DEEP);line(x+44,54,x+58,69,DEEP);
+        rect(x+56,72,1,14,INK);rect(x+54,85,5,3,WOOD);
+        for(int j=0;j<4;++j)rect(x-12+j*6,88,2,3,GOLD);
+    }
+    int beacon=GH_SIGNAL-cam;
+    if(sees(beacon-75,151)){
+        rect(beacon-8,44,17,39,DEEP);rect(beacon-10,42,21,4,BRASS);
+        rect(beacon-5,31,11,12,SLATE);rect(beacon-3,33,7,7,s->wharf_done?AQUA:GOLD);
+        rect(beacon-7,29,15,3,INK);
+        if(s->wharf_done){
+            int beam=(frame/5)%32;
+            line(beacon,36,beacon-35-beam,29,JADE);
+            line(beacon,36,beacon+35+beam,43,JADE);
+        }
+    }
+    rect(0,153,GH_WIDTH,6,DEEP);rect(0,153,GH_WIDTH,2,BRASS);
+    for(int x=-(cam%23);x<GH_WIDTH;x+=23){rect(x,154,2,5,WOOD);plot(x+4,155,GOLD);}
+    wharf_door(GH_WHARF_EXIT-cam,1);
+    int x=GH_FOREMAN-cam;
+    if(sees(x-24,48)){
+        rect(x-21,120,43,39,DEEP);rect(x-23,118,47,5,TEAL);
+        sign(x-16,120,"OFFICE",CREAM);
+        rect(x-16,126,33,15,SHADE);vendor(x,128,2,frame);
+        rect(x-19,146,39,4,BRASS);rect(x-17,150,35,9,WOOD);
+    }
+    for(int k=0;k<6;++k) {
+        int a=159+k*111-cam;
+        if(sees(a,35)){
+            shipping_crate(a,137,23,16);shipping_crate(a+9,125,20,12);
+        }
+    }
+    wharf_gate(GH_GATE_A-cam,s->wharf_gate_a,0);
+    wharf_gate(GH_GATE_B-cam,s->wharf_gate_b,1);
+    x=GH_CATWALK_LEFT-cam;
+    int width=GH_CATWALK_RIGHT-GH_CATWALK_LEFT+1;
+    if(sees(x,width)){
+        rect(x,GH_ROOF,width,4,INK);rect(x,GH_ROOF,width,1,CREAM);
+        rect(x+1,GH_ROOF+1,width-2,2,BRASS);
+        for(int j=0;j<width;j+=15){
+            rect(x+j,GH_ROOF+4,2,GH_GROUND-GH_ROOF-4,SHADOW_TEAL);
+            line(x+j,GH_ROOF+4,x+j+12,GH_ROOF+17,TEAL);
+        }
+    }
+    ladder(GH_WHARF_LADDER-cam);
+    wharf_tag(GH_TAG_A-cam,GH_ROOF,s->wharf_tags&1);
+    wharf_tag(GH_TAG_B-cam,GH_GROUND,s->wharf_tags&2);
+    x=GH_SIGNAL-cam;
+    if(sees(x-14,30)){
+        rect(x-13,145,27,14,WOOD);rect(x-12,145,25,2,BRASS);
+        rect(x-2,103,5,43,TEAL);rect(x-7,101,15,10,INK);
+        disk(x,105,5,s->wharf_done?AQUA:STONE);
+        disk(x,105,2,s->wharf_done?CREAM:SLATE);
+        sign(x-12,149,"SIGNAL",CREAM);
+    }
+    pavement(cam,0);
 }
 
 /* Small cut-paper cels. Mirroring is around the actor's center, with the
@@ -1318,10 +1435,10 @@ static void actors(const GhState *s) {
        A missed swing or a punch at an open doorway never creates a new hit. */
     if(s->impact_ticks>0) {
         int age=GH_IMPACT_TICKS-s->impact_ticks;
-        int ix=(s->area==GH_MARKET?GH_SHUTTER:GH_BRICKS)-s->camera;
+        int ix=s->impact_x-s->camera;
         int yy=s->impact_y;
         if(sees(ix-32,65)) {
-            Color debris=s->area==GH_MARKET?STONE:BRASS;
+            Color debris=s->area==GH_BATH?BRASS:STONE;
             if(age<5) {
                 int rad=5-age;
                 line(ix-rad,yy,ix+rad,yy,CREAM);
@@ -1422,7 +1539,8 @@ static void invitation_interlude(const GhState *s) {
 }
 
 static void hud(const GhState *s) {
-    const char *loc=s->area==GH_MARKET?"MIDNIGHT MARKET":"AFTER HOURS BATHS";
+    const char *loc=s->area==GH_WHARF?"LANTERN WHARF":
+        s->area==GH_MARKET?"MIDNIGHT MARKET":"AFTER HOURS BATHS";
     int locwidth=s->area==GH_MARKET?74:82;
     rect(4,5,locwidth,11,INK); rect(4,5,locwidth,1,s->area==GH_MARKET?BRASS:JADE);
     int ix=10, iy=10;
@@ -1438,6 +1556,12 @@ static void hud(const GhState *s) {
             rect(193,5,59,11,INK); rect(193,5,59,1,BRASS);
             gh_text(surface,196,7,label,count==3?AQUA:CREAM,1);
         }
+    }
+    if(s->area==GH_WHARF) {
+        char cargo[]="TAGS 0/2";
+        cargo[5]=(char)('0'+!!(s->wharf_tags&1)+!!(s->wharf_tags&2));
+        rect(177,5,75,11,INK);rect(177,5,75,1,JADE);
+        gh_text(surface,180,7,s->wharf_done?"FERRY READY":cargo,AQUA,1);
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;
     int has_prompt=prompt && *prompt, has_msg=msg && *msg;
@@ -1481,7 +1605,9 @@ void gh_draw(void) {
     } else if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_ROCK && s->bench_ticks>GH_BENCH_STEAM-20) {
         close_dance(s);
     } else {
-        if(s->area==GH_MARKET) market(s); else baths(s);
+        if(s->area==GH_MARKET) market(s);
+        else if(s->area==GH_WHARF) wharf(s);
+        else baths(s);
         if(s->area==GH_MARKET && s->mode==GH_CHARGE) sling_guide(s);
         actors(s);
     }

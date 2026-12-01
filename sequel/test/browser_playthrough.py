@@ -19,7 +19,7 @@ WebAssembly.instantiate = async (...args) => {
   const result = await instantiate(...args);
   const e = result.instance.exports;
   const fields = ("x y vx vy camera area frame facing mode grounded shutter brick " +
-                  "visits won balcony charge punch messageTicks bare kiss bench seen").split(" ");
+                  "visits won balcony charge punch messageTicks bare kiss bench seen messagePtr walkDistance jumpBuffer ledgeGrace impactTicks impactY impactFace impactBreak impactX gateA gateB tags wharfDone").split(" ");
   window.readState = () => {
     const data = new Int32Array(e.memory.buffer, e.gh_state(), fields.length);
     return Object.fromEntries(fields.map((name, i) => [name, data[i]]));
@@ -230,6 +230,35 @@ def desktop_route(page):
         state = tap(page, "e")
         assert state["area"] == 0
     assert saw_bench, "The optional bench invitation never appeared in eight eligible visits."
+
+    # Enter the new district through real controls, and return with the
+    # original ending and market discoveries still intact.
+    walk(page, 748)
+    assert tap(page, "e")["area"] == 2
+    assert "Lantern Wharf" in page.locator("canvas").get_attribute("aria-label")
+    walk(page, 95)
+    tap(page, "e")
+    assert "cargo tags" in page.locator("#caption").inner_text().lower()
+    for gate in (254,574):
+        walk(page,gate-20)
+        hold(page,"d",20)
+        for _ in range(3):
+            tap(page,"x")
+        if gate==254:
+            walk(page,432)
+            tap(page,"e")
+            assert tick(page,40)["y"]==95
+            walk(page,474)
+            tap(page,"e")
+            walk(page,432)
+            tap(page,"e")
+            assert tick(page,40)["y"]==159
+    walk(page,690);tap(page,"e")
+    walk(page,816);tap(page,"e")
+    assert page.evaluate("readState().wharfDone")==1
+    walk(page,34)
+    state=tap(page,"e")
+    assert state["area"]==0 and state["won"] and state["visits"]==7
 
     # A keyboard-accessible confirmation freezes the game until a choice is made.
     restart = page.get_by_role("button", name="Restart", exact=True).first

@@ -23,7 +23,7 @@ static void hold(unsigned buttons, int ticks)
     while (ticks-- > 0) {
         int world_width;
         gh_step(buttons);
-        world_width = actor->area == GH_MARKET ? GH_MARKET_WIDTH : GH_BATH_WIDTH;
+        world_width = gh_area_width(actor->area);
         CHECK(actor->camera >= 0 && actor->camera + GH_WIDTH <= world_width);
         CHECK(actor->x >= actor->camera && actor->x < actor->camera + GH_WIDTH);
         CHECK(actor->y <= GH_GROUND);
@@ -434,6 +434,36 @@ static void taste_broth(void)
     CHECK(actor->won);
 }
 
+static void wharf_route(void)
+{
+    hit_barrier(GH_SHUTTER,&actor->shutter_hits);
+    walk_to(GH_WHARF_DOOR);tap(GH_USE);
+    CHECK(actor->area==GH_MARKET && !actor->won);
+    climb_from_street();walk_to(GH_SLING);hold(GH_USE,40);hold(0,60);
+    walk_to(GH_POT);tap(GH_USE);CHECK(actor->won);
+    walk_to(GH_WHARF_DOOR);hold(0,50);tap(GH_USE);
+    CHECK(actor->area==GH_WHARF && actor->x==GH_WHARF_EXIT);
+    walk_to(GH_FOREMAN);tap(GH_USE);CHECK(strstr(actor->message,"cargo tags"));
+    hit_barrier(GH_GATE_A,&actor->wharf_gate_a);
+    walk_to(GH_WHARF_LADDER);tap(GH_USE);hold(0,40);
+    CHECK(actor->y==GH_ROOF && actor->grounded);
+    walk_to(GH_TAG_A);tap(GH_USE);tap(GH_USE);CHECK(actor->wharf_tags==1);
+    walk_to(GH_WHARF_LADDER);tap(GH_USE);hold(0,40);CHECK(actor->y==GH_GROUND);
+    hit_barrier(GH_GATE_B,&actor->wharf_gate_b);
+    walk_to(GH_SIGNAL);tap(GH_USE);CHECK(!actor->wharf_done);
+    walk_to(GH_TAG_B);tap(GH_USE);CHECK(actor->wharf_tags==3);
+    walk_to(GH_SIGNAL);tap(GH_USE);CHECK(actor->wharf_done);
+    CHECK(actor->won && actor->shutter_hits==3 && !actor->bath_complete);
+    walk_to(GH_WHARF_EXIT);tap(GH_USE);
+    CHECK(actor->area==GH_MARKET && actor->won && actor->wharf_done);
+    tap(GH_USE);CHECK(actor->area==GH_WHARF);
+    CHECK(actor->wharf_gate_a==3 && actor->wharf_gate_b==3 && actor->wharf_tags==3);
+    walk_to(GH_SIGNAL);tap(GH_USE);CHECK(actor->wharf_done);
+    tap(GH_RESTART);
+    CHECK(actor->area==GH_MARKET && !actor->wharf_done && !actor->wharf_tags &&
+          !actor->wharf_gate_a && !actor->wharf_gate_b);
+}
+
 static int find_bench_invitation(void)
 {
     int visit;
@@ -561,7 +591,7 @@ int main(int argc, char **argv)
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
         { "barrier_feedback", barrier_feedback }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
-        { "bench", rare_bench }, { "skip", skip_bench }
+        { "wharf", wharf_route }, { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;
     int ran = 0;

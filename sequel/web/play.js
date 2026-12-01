@@ -43,7 +43,8 @@
     }
     const area = game.gh_area();
     if (area !== lastArea) {
-      screen.setAttribute("aria-label", area === 1 ? "After Hours bathhouse" : "Midnight food market");
+      screen.setAttribute("aria-label", area === 2 ? "Lantern Wharf" :
+        area === 1 ? "After Hours bathhouse" : "Midnight food market");
       lastArea = area;
     }
   }
