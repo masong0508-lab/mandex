@@ -74,7 +74,9 @@ typedef struct {
   uint32_t briefings_seen;
   int work_elapsed,work_par,work_pace,jobs_paced;
   const uint8_t *pace_bits;
+  int slam_active,slam_ticks,slam_x,slam_y;
 } GhState;
+enum { GH_SLAM_FX_TICKS=14, GH_SLAM_SPEED=12 };
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;
 }
@@ -107,6 +109,10 @@ static inline int gh_freight_site(const GhState *s) {
 }
 static inline int gh_carrying_crate(const GhState *s) {
   return gh_freight_site(s) && (s->work_tags&2) && !s->work_finished;
+}
+static inline int gh_can_slam(const GhState *s){
+  return s->area==GH_WORKSITE && !s->work_finished && !s->grounded &&
+         s->mode==GH_AIR && s->y<=GH_GROUND-8 && !gh_carrying_crate(s);
 }
 static inline int gh_world_width(const GhState *s) {
   return s->area==GH_WORKSITE && s->site.width>0?s->site.width:gh_area_width(s->area);

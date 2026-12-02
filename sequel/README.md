@@ -17,7 +17,7 @@ Open a successful build and download `gastronomical-horrors.zip` from its **Arti
 | Nintendo 3DS | `gastronomical-horrors.3dsx` | D-pad or Circle Pad | A | B | X |
 | Dreamcast | `gastronomical-horrors.cdi` | D-pad or analog stick | A | B | X |
 
-Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS and 3DS also have touch controls. A fresh Jump press just before landing is buffered for the next grounded tick; briefly stepping off a roof still permits a late jump. Holding Jump never repeats it.
+Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS and 3DS also have touch controls. A fresh Jump press just before landing is buffered for the next grounded tick; briefly stepping off a roof still permits a late jump. Holding Jump never repeats it. In a worksite, hold Jump while airborne and press Punch for a deliberate ground slam. The shockwave smashes nearby loose cargo on the landing level and cracks the supports of optional salvage decks, leading to collapse after repeated hits. It does not open required gates, collect tags or damage cargo on other floors; the freight-carrying pose cannot use the slam.
 
 ## Finding your way
 

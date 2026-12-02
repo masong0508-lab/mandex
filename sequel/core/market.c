@@ -71,6 +71,7 @@ static void enter_street(int area, int x)
     state.jump_buffer = state.ledge_grace = 0;
     state.kiss_ticks = 0;
     state.bench_ticks = 0;
+    state.slam_active=state.slam_ticks=state.slam_x=state.slam_y=0;
     state.briefing_ticks = 0;
     state.board_open = 0;
     ladder_target = 0;
@@ -187,6 +188,7 @@ const char *gh_prompt(void)
 {
     if(state.board_open)return "L/R browse. Jump district. Jump+R new, Jump+L rewards. Use accept. Punch back.";
     if(state.briefing_ticks)return "Move or press USE to leave briefing";
+    if(gh_can_slam(&state))return state.slam_active?"Ground slam!":"Hold JUMP + PUNCH to slam";
     if (state.bench_ticks) return "Move or press USE to leave";
     if (state.kiss_ticks) return "Walk to step away";
     if (state.mode == GH_CHARGE)
@@ -694,11 +696,18 @@ static void horizontal(int velocity)
 
 static void touch_down(int y)
 {
+    int slammed=state.slam_active && state.area==GH_WORKSITE;
+    if(slammed){
+        int hits=gh_phys_slam(&state.physics,state.x,y,GH_GROUND,state.facing);
+        state.slam_active=0;state.slam_ticks=GH_SLAM_FX_TICKS;
+        state.slam_x=state.x;state.slam_y=y;
+        say(hits?"Ground slam: wreckage everywhere!":"Ground slam!");
+    }
     if(state.mode==GH_AIR && state.vy>=8 && state.area!=GH_BATH){
         gh_phys_kick(&state.physics,state.facing,gh_phys_clamp(state.vy,8,18));
         if(state.area==GH_WORKSITE && state.vy>=10)
             gh_r_hit(&state.ragdoll,state.facing*8,16);
-        if(y==GH_GROUND && gh_phys_stomp_prop(&state.physics,state.x,GH_GROUND,state.facing,state.vy))
+        if(!slammed && y==GH_GROUND && gh_phys_stomp_prop(&state.physics,state.x,GH_GROUND,state.facing,state.vy))
             say("Cargo smashed by the landing!");
     }
     state.y = y;
@@ -819,6 +828,7 @@ void gh_step(unsigned buttons)
     if (state.message_ticks > 0 && --state.message_ticks == 0) state.message = "";
     if (state.punch_ticks > 0) --state.punch_ticks;
     if (state.impact_ticks > 0) --state.impact_ticks;
+    if(state.slam_ticks>0)--state.slam_ticks;
     if(state.board_open){board_step(buttons,pressed);return;}
     if(state.briefing_ticks){
         /* Direction cancels and resumes movement on this same tick.
@@ -864,7 +874,17 @@ void gh_step(unsigned buttons)
        state.work_par>0 && state.work_elapsed<=state.work_par)++state.work_elapsed;
     if (!ladder_target && state.mode != GH_STEAM && !was_charging) {
         if (direction) state.facing = direction;
-        if (pressed & GH_PUNCH) punch();
+        if(pressed&GH_PUNCH){
+            if((buttons&GH_JUMP) && gh_can_slam(&state)){
+                if(!state.slam_active){
+                    state.slam_active=1;
+                    state.vy=state.vy<GH_SLAM_SPEED?GH_SLAM_SPEED:state.vy;
+                    state.jump_buffer=state.ledge_grace=state.punch_ticks=0;
+                    gravity_phase=0;
+                    gh_r_hit(&state.ragdoll,state.facing*5,12);
+                }
+            }else if(!state.slam_active)punch();
+        }
         if ((pressed & GH_USE) && !state.kiss_ticks) use();
     }
     if(state.board_open || state.briefing_ticks)return;
@@ -886,7 +906,7 @@ void gh_step(unsigned buttons)
             move_actor(direction, 0);
         }
     } else if (!state.bench_ticks) {
-        move_actor(direction, pressed & GH_JUMP);
+        move_actor(direction, state.slam_active?0:pressed & GH_JUMP);
     }
     signal_pickups();
     /* Use the same roof and intact gate geometry as the live actor. */

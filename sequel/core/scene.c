@@ -1667,6 +1667,22 @@ static void bench_scene(const GhState *s) {
 
 /* Draw actual world-space rigid fragments; rest positions persist until
    the bounded lifetime expires. Culling occurs before any pixel work. */
+static void slam_wave(const GhState *s){
+    if(!s->slam_ticks)return;
+    int x=s->slam_x-s->camera,y=s->slam_y-1;
+    int age=GH_SLAM_FX_TICKS-s->slam_ticks;
+    int r=4+age*2;
+    if(!sees(x-r-3,r*2+7))return;
+    Color c=age<5?CREAM:age<10?GOLD:BRASS;
+    line(x-r,y,x-r/2,y-2,c);line(x-r/2,y-2,x-2,y-2,c);
+    line(x+2,y-2,x+r/2,y-2,c);line(x+r/2,y-2,x+r,y,c);
+    if(age<8){
+        for(int side=-1;side<=1;side+=2){
+            plot(x+side*(r+2),y-3,c);
+            plot(x+side*(r/2+1),y-6+age/2,c);
+        }
+    }
+}
 static void physics_bodies(const GhState *s){
     static const Color base[]={C(0x926343),C(0x8493a0),C(0xb46148),C(0x58bbcf)};
     static const Color edge[]={C(0xe6b46c),C(0xcbdde4),C(0xe7a177),C(0xd3f6ee)};
@@ -2188,6 +2204,7 @@ void gh_draw(void) {
         else if(s->area==GH_WORKSITE) worksite(s);
         else baths(s);
         physics_bodies(s);
+        if(s->area==GH_WORKSITE)slam_wave(s);
         if(s->area==GH_MARKET && s->mode==GH_CHARGE) sling_guide(s);
         actors(s);
     }

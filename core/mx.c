@@ -1172,8 +1172,20 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       if(a->dead||!pair_contacts)continue;
       /* chunk vs chunk: circle-circle through the spatial buckets */
       int bx0 = gx + 1, by0 = gy + 1;
-      for(int by = by0; by <= by0 + 2 && !a->dead; by++) for(int bx = bx0; bx <= bx0 + 2 && !a->dead; bx++){
+      int bx1=bx0+2,by1=by0+2;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+      /* Hash rows outside the occupied span are empty: each build clears
+         the preceding span before inserting current cells. Clip once,
+         retaining exactly the original row/column order of all contacts. */
+      if(bx0<0)bx0=0;
+      if(bx1>MX_COLS+3)bx1=MX_COLS+3;
+      if(by0<w->bh_lo)by0=w->bh_lo;
+      if(by1>w->bh_hi)by1=w->bh_hi;
+#endif
+      for(int by = by0; by <= by1 && !a->dead; by++) for(int bx = bx0; bx <= bx1 && !a->dead; bx++){
+#ifdef MX_REFERENCE_BUCKET_BOUNDS
         if(bx < 0 || bx > MX_COLS + 3 || by < 0 || by > MX_ROWS + 3) continue;
+#endif
         for(int id = w->bhead[by * (MX_COLS + 4) + bx]; id >= 0 && !a->dead; id = w->bnext[id]){
           int oc = id / MX_CHUNK_CELLS;
           if(oc == c) continue;

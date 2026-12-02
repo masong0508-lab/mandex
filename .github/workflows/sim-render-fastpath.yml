@@ -46,7 +46,7 @@ jobs:
             test "$mode" = fixed && defs="-DMX_FIXED"
             for variant in before after; do
               ref=""
-              test "$variant" = before && ref="-DMX_WOB_JOINT_EARLY_REJECT=0 -DMX_WOB_JOINT_MASK=0 -DMX_LORD_AI_DIST_CULL=0 -DMX_LORD_RUBBLE_AABB=0 -DMX_LORD_DANGER_SPATIAL_FIRST=0"
+              test "$variant" = before && ref="-DMX_WOB_JOINT_EARLY_REJECT=0 -DMX_WOB_JOINT_MASK=0 -DMX_LORD_AI_DIST_CULL=0 -DMX_LORD_RUBBLE_AABB=0 -DMX_LORD_DANGER_SPATIAL_FIRST=0 -DMX_REFERENCE_BUCKET_BOUNDS"
               gcc -std=gnu99 -O2 $defs $ref -Icore core/mx.c test/wob_state_digest.c -lm -o /tmp/sim_${mode}_${variant}_digest
               gcc -std=gnu99 -O2 $defs $ref -Icore core/mx.c test/bench.c -lm -o /tmp/sim_${mode}_${variant}_bench
             done
@@ -181,6 +181,41 @@ jobs:
             print(f'LANDLORD_DANGER_AB mode={mode} old_ms={old:.2f} new_ms={new:.2f} improvement_pct={(old-new)*100/old:.2f} [host only]')
           PY
 
+  bucket-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Isolate occupied rubble bucket clipping in fixed and float simulation
+        run: |
+          set -eu
+          for mode in fixed float; do
+            defs=""
+            test "$mode" = fixed && defs="-DMX_FIXED"
+            for variant in reference clipped; do
+              ref=""
+              test "$variant" = reference && ref="-DMX_REFERENCE_BUCKET_BOUNDS"
+              gcc -std=gnu99 -O2 $defs $ref -Icore core/mx.c test/wob_state_digest.c -lm -o "/tmp/bucket_${mode}_${variant}"
+              gcc -std=gnu99 -O2 $defs $ref -Icore core/mx.c test/bench.c -lm -o "/tmp/bucket_${mode}_${variant}_bench"
+              "/tmp/bucket_${mode}_${variant}" > "/tmp/bucket_${mode}_${variant}.txt"
+            done
+            diff -u "/tmp/bucket_${mode}_reference.txt" "/tmp/bucket_${mode}_clipped.txt"
+          done
+          python3 - <<'PY'
+          import re,statistics,subprocess
+          for mode in ('fixed','float'):
+            times={v:[] for v in ('reference','clipped')}; hashes=set()
+            for turn in range(3):
+              for v in (('reference','clipped') if turn%2==0 else ('clipped','reference')):
+                result=subprocess.check_output([f'/tmp/bucket_{mode}_{v}_bench','--quiet','360'],text=True)
+                m=re.search(r'TOTAL ([0-9.]+) ms.*checksum (\d+)',result)
+                assert m,result
+                times[v].append(float(m.group(1))); hashes.add(m.group(2))
+            assert len(hashes)==1,(mode,hashes)
+            a,b=(statistics.median(times[v]) for v in ('reference','clipped'))
+            print(f'BUCKET_AB mode={mode} reference_ms={a:.2f} clipped_ms={b:.2f} gain_pct={(a-b)*100/a:.2f} [host only]')
+          PY
+
   ds-render:
     runs-on: ubuntu-latest
     timeout-minutes: 12
@@ -190,7 +225,7 @@ jobs:
         run: |
           for variant in before after; do
             defs=""
-            test "$variant" = before && defs="-DMX_DS_DAMAGE_THRESH=0 -DMX_DS_VOXEL_EMPTY4=0 -DMX_DS_ELLIPSE_SYMMETRY=0 -DMX_DS_ROT_INCREMENTAL=0 -DMX_WOB_JOINT_EARLY_REJECT=0 -DMX_WOB_JOINT_MASK=0 -DMX_LORD_AI_DIST_CULL=0 -DMX_LORD_RUBBLE_AABB=0 -DMX_LORD_DANGER_SPATIAL_FIRST=0"
+            test "$variant" = before && defs="-DMX_DS_DAMAGE_THRESH=0 -DMX_DS_VOXEL_EMPTY4=0 -DMX_DS_ELLIPSE_SYMMETRY=0 -DMX_DS_ROT_INCREMENTAL=0 -DMX_WOB_JOINT_EARLY_REJECT=0 -DMX_WOB_JOINT_MASK=0 -DMX_LORD_AI_DIST_CULL=0 -DMX_LORD_RUBBLE_AABB=0 -DMX_LORD_DANGER_SPATIAL_FIRST=0 -DMX_REFERENCE_BUCKET_BOUNDS"
             gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED -DMX_DS_PROFILE_HOST $defs \
               -Itest/stubs -Icore -Iart -Ids/source \
               test/ds_render.c ds/source/gfx.c ds/source/sfx.c ds/source/intro.c \

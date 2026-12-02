@@ -108,6 +108,22 @@ static inline void gh_phys_break_prop(GhPhysics *p,GhBody *b,int face){
     b->hp=0;b->life=0;
     gh_phys_burst(p,x,y,face,mat,1);
 }
+/* Shared upright damage transition: punch and landing-load damage
+   produce the same cracks, tipping, buckling and debris. */
+static inline void gh_phys_damage_upright(GhPhysics *p,GhFrame *f,int side,int floor,int face){
+    if(!f->hp[side])return;
+    int sx=f->x+(side?18:-18);
+    --f->hp[side];
+    gh_phys_burst(p,sx,floor-20,face,f->material,!f->hp[side]);
+    if(!f->hp[side]){
+        if(!f->hp[1-side])f->phase=GH_FRAME_FALLING;
+        else{
+            f->phase=GH_FRAME_TIPPING;
+            f->turn=(int8_t)(side?1:-1);
+            f->ticks=12;
+        }
+    }
+}
 /* Optional canopy uprights are hit only in range and facing. */
 static inline int gh_phys_punch_one_frame(GhPhysics *p,GhFrame *f,int x,int y,int floor,int face){
     if(f->phase!=GH_FRAME_STANDING && f->phase!=GH_FRAME_TIPPING)return 0;
@@ -118,18 +134,8 @@ static inline int gh_phys_punch_one_frame(GhPhysics *p,GhFrame *f,int x,int y,in
         if(f->hp[i] && dx>0 && dx<dist){best=i;dist=dx;}
     }
     if(best<0)return 0;
-    int sx=f->x+(best?18:-18);
-    --f->hp[best];
-    gh_phys_burst(p,sx,floor-20,face,f->material,!f->hp[best]);
+    gh_phys_damage_upright(p,f,best,floor,face);
     gh_phys_kick(p,-face,10);
-    if(!f->hp[best]){
-        if(!f->hp[1-best])f->phase=GH_FRAME_FALLING;
-        else{
-            f->phase=GH_FRAME_TIPPING;
-            f->turn=(int8_t)(best?1:-1);
-            f->ticks=12;
-        }
-    }
     return 1;
 }
 static inline int gh_phys_punch_frame(GhPhysics *p,int x,int y,int floor,int face){
@@ -167,6 +173,28 @@ static inline int gh_phys_stomp_prop(GhPhysics *p,int x,int floor,int face,int s
         return 1;
     }
     return 0;
+}
+/* Landing shockwave is optional scenery damage only. Never touch
+   mandatory mission gates, objective cargo, or props on other floors. */
+static inline int gh_phys_slam(GhPhysics *p,int x,int y,int ground,int face){
+    int hits=0;
+    for(int i=0;i<p->prop_count;++i){
+        GhBody *b=&p->props[i];
+        int dx=b->x/GH_PHYS_Q-x;
+        if(!b->hp || gh_phys_abs(dx)>24 ||
+           gh_phys_abs(b->y/GH_PHYS_Q+b->size-y)>7)continue;
+        gh_phys_break_prop(p,b,dx<0?-1:dx>0?1:face);
+        ++hits;
+    }
+    const GhFrame *deck=gh_phys_deck(p,x*GH_PHYS_Q,y*GH_PHYS_Q,y*GH_PHYS_Q);
+    if(deck){
+        GhFrame *f=deck==&p->loft?&p->loft:&p->frame;
+        int side=x>=f->x;
+        if(!f->hp[side])side=1-side;
+        int base=f==&p->loft?gh_phys_deck_y(&p->frame):ground;
+        if(f->hp[side]){gh_phys_damage_upright(p,f,side,base,face);++hits;}
+    }
+    return hits;
 }
 /* A failed upright tips the span. The surviving upright then buckles
    under the load. During descent the span sweeps through cargo, and the

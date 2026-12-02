@@ -905,6 +905,43 @@ static void cargo_idle_parity(void)
         }
     }
 }
+static void aerial_slam(void)
+{
+    GhPhysics p={0};
+    gh_phys_prop(&p,100,GH_GROUND,GH_MAT_WOOD);
+    gh_phys_prop(&p,124,GH_GROUND,GH_MAT_METAL);
+    gh_phys_prop(&p,125,GH_GROUND,GH_MAT_GLASS);
+    gh_phys_prop(&p,100,GH_ROOF,GH_MAT_BRICK);
+    CHECK(gh_phys_slam(&p,100,GH_GROUND,GH_GROUND,1)==2);
+    CHECK(!p.props[0].hp && !p.props[1].hp && p.props[2].hp && p.props[3].hp);
+    CHECK(gh_phys_slam(&p,100,GH_GROUND,GH_GROUND,1)==0);
+    gh_phys_clear(&p);
+    gh_phys_frame(&p,420,GH_GROUND,GH_MAT_WOOD);gh_phys_loft(&p,GH_MAT_METAL);
+    int deck=gh_phys_deck_y(&p.loft);
+    gh_phys_prop(&p,420,deck,GH_MAT_GLASS);
+    CHECK(gh_phys_slam(&p,420,deck,GH_GROUND,1)==2);
+    CHECK(!p.props[0].hp && p.loft.hp[1]==1 && p.frame.phase==GH_FRAME_STANDING);
+    CHECK(gh_phys_slam(&p,420,deck,GH_GROUND,1)==1);
+    CHECK(p.loft.phase==GH_FRAME_TIPPING);
+    for(int k=0;k<150;++k)gh_phys_tick(&p,928,GH_GROUND,GH_ROOF,1,0,-1);
+    CHECK(p.loft.phase==GH_FRAME_RUIN && p.frame.phase==GH_FRAME_RUIN);
+    /* Real controller path: jumping alone is unchanged; the held Jump
+       + fresh Punch chord accelerates a descent and smashes nearby cargo. */
+    reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
+    break_work_gate(0);
+    walk_to(actor->physics.frame_b.x);
+    int gates=actor->work_hits[0],tags=actor->work_tags;
+    hold(GH_JUMP,8);
+    CHECK(gh_can_slam(actor) && !actor->slam_active && !actor->grounded);
+    hold(GH_JUMP|GH_PUNCH,1);
+    CHECK(actor->slam_active && actor->vy>=GH_SLAM_SPEED);
+    hold(0,20);
+    CHECK(actor->grounded && !actor->slam_active);
+    CHECK(!actor->physics.props[0].hp && !actor->physics.props[1].hp);
+    CHECK(actor->work_hits[0]==gates && !actor->work_hits[1] && actor->work_tags==tags);
+    tap(GH_RESTART);
+    CHECK(!actor->slam_ticks && !actor->slam_active);
+}
 static void contact_contracts(void)
 {
     reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);
@@ -1149,7 +1186,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
         { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;
