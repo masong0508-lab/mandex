@@ -40,7 +40,7 @@ Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS
 
 Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join.
 
-The 22.6-second encounter opens with a room pan and a conversation under the lanterns. The bather turns his palm toward Mandex, who replies with a hand at his glasses. In the reverse angle, you see the bather across Mandex’s shoulder. The camera follows Mandex to the bench, cuts between the two faces, and moves behind the pair as the bather reaches for the towel. If Mandex kept his towel on, its hem widens as he settles. If he used the towel hook, the bather’s hands move outward along his waist before lifting the wet cloth by its corners.
+The 22.6-second encounter opens with a room pan and a conversation under the lanterns. The bather turns his palm toward Mandex, who replies with a hand at his glasses. In the reverse angle, you see the bather across Mandex’s shoulder. The camera follows Mandex to the bench, cuts between the two faces, and moves behind the pair as the bather reaches for the towel. If Mandex kept his towel on, its hem widens as he settles. If he used the towel hook, Mandex’s painted back and bare hips are visible in the rear view. The bather lifts the shared towel at the next beat.
 
 The towel dance lasts six seconds. After the pickup, a front view keeps both faces, shoulders and legs in the frame. Mandex leans into a slow sway, answers two quicker accents and settles back as the bather follows. Steam curls past the ends of the bench. The camera returns to the room before the farewell.
 

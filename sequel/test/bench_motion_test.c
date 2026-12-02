@@ -8,6 +8,7 @@
 typedef uint16_t Color;
 #define C(rgb) ((Color)(0x8000u|(((rgb)>>19)&31u)|(((rgb)>>6)&992u)|(((uint32_t)(rgb)<<7)&31744u)))
 #include "../core/conversation_art.h"
+static const Color wrap_cream=C(0xffdfa6), wrap_teal=C(0x416d70);
 #undef C
 
 static GhState pose;
@@ -173,11 +174,16 @@ static int fingertip_separation(int remaining) {
     }
     return tip[1]-tip[0];
 }
-/* During the medium two-shot count each actor's two cheek/chest skin
-   values above the towel. Hash only those pixels, so moving steam or cloth
+/* During the medium two-shot count each actor's distinct painted skin
+   tones above the towel. Hash only those pixels, so moving steam or cloth
    alone cannot pass the motion check. Coordinates are in the DS framebuffer. */
 static int towel_duet_visible(void) {
-    const uint16_t skin[2][2]={{0xc29d,0xcf3f},{0xb638,0xc2bc}};
+    static unsigned char owners[32768];
+    for(int actor=0;actor<2;++actor)for(int tone=1;tone<=60;++tone) {
+        unsigned c=portrait_palette[actor][tone]&32767;
+        if((c&31)>12 && (c&31)>((c>>5)&31)+3 && ((c>>5)&31)>=(c>>10))
+            owners[c]|=(unsigned char)(1<<actor);
+    }
     unsigned previous[2]={0,0};
     int changed[2]={0,0},minimum[2]={GH_WIDTH*GH_HEIGHT,GH_WIDTH*GH_HEIGHT};
     for(int tick=24;tick<=300;tick+=3) {
@@ -189,7 +195,7 @@ static int towel_duet_visible(void) {
         for(int i=0;i<2;++i) {
             for(int y=57;y<118;++y)for(int x=61;x<201;++x) {
                 uint16_t c=fb[y*GH_WIDTH+x];
-                if(c==skin[i][0] || c==skin[i][1]) {
+                if(owners[c&32767]==(1<<i)) {
                     hash[i]=(hash[i]^(unsigned)(y*GH_WIDTH+x))*16777619u;
                     ++count[i];
                     if(y<85)++faces[i];
@@ -209,6 +215,28 @@ static int towel_duet_visible(void) {
            minimum[0],minimum[1],changed[0],changed[1]);
     return changed[0]<45 || changed[1]<45;
 }
+/* The towel-hook choice must be visible on the character himself, on
+   both reverse cuts, before the separate pickup prop crosses the waist. */
+static int rear_costume(void) {
+    int ticks[]={GH_BENCH_ROCK-58,GH_BENCH_STEAM+14};
+    for(unsigned n=0;n<sizeof ticks/sizeof ticks[0];++n) {
+        int warmth[2]={0,0},fabric[2]={0,0};
+        for(int bare=0;bare<=1;++bare) {
+            pose.bench_ticks=ticks[n];pose.bath_bare=bare;
+            gh_draw();
+            for(int y=126;y<=136;++y)for(int x=128;x<=146;++x) {
+                unsigned c=gh_pixels()[y*GH_WIDTH+x];
+                int r=c&31,g=(c>>5)&31,b=(c>>10)&31;
+                if(r>=12 && r>g+4 && g>=b)++warmth[bare];
+                if(c==wrap_cream || c==wrap_teal)++fabric[bare];
+            }
+        }
+        printf("Rear costume at %d: fabric %d/%d, skin %d/%d\n",ticks[n],fabric[0],fabric[1],warmth[0],warmth[1]);
+        if(fabric[0]<25 || fabric[1]!=0 || warmth[1]<warmth[0]+60)return 1;
+    }
+    return 0;
+}
+
 static int connected_speaker(int guest) {
     static unsigned char palette[32768],seen[GH_WIDTH*GH_HEIGHT];
     static unsigned short queue[GH_WIDTH*GH_HEIGHT];
@@ -304,5 +332,6 @@ int main(void){
     puts("Missing shared towel during the lift");
     return 1;
   }
+  if(rear_costume()){ puts("Rear view lost the towel-hook costume choice");return 1; }
   return connected_speaker(1) || connected_speaker(0) || towel_duet_visible() || wide || close || reaction_failure || geometry || profiles || balance;
 }

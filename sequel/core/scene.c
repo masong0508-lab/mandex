@@ -1756,7 +1756,9 @@ static void towel_two_shot(const GhState *s) {
     /* Keep steam behind the performers and away from the centre of the shot. */
     drifting_steam(68,tick); drifting_steam(199,tick+23);
     front_shot(s,tick,&beat);
-    close_towel(front_towel_grip(&beat),tick,man_colors[LIGHT],lover_colors[LIGHT]);
+    close_towel(front_towel_grip(&beat),tick,0,0);
+    seated_paint(PORTRAIT_GUEST,157-beat.travel/3,132,0,&beat,tick,0,1);
+    seated_paint(PORTRAIT_MAN,114+beat.travel,131-beat.rise,0,&beat,tick,s->bath_bare,1);
 }
 
 static void bench_scene(const GhState *s) {
