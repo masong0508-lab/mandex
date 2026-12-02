@@ -223,12 +223,12 @@ static TowelGrip front_towel_grip(const CloseBeat *b) {
                        hip-2+b->hand/3,131+b->rise/3};
 }
 
-static void close_guest(int gx,int py,const CloseBeat *b,int tick) {
+static void close_guest(int gx,int py,const CloseBeat *b,int tick,int facing) {
     const Color *p=lover_colors;
     int lean=-b->shoulders,neck=py-48+b->rise/3;
     close_leg(gx+5,py-1,gx+18,py+7,gx+22,162,14,p,1);
     close_leg(gx-4,py,gx-18,py+8,gx-20,162,15,p,0);
-    portrait_torso(gx,neck,-1,2,lean,py+1,1,0,tick);
+    portrait_torso(gx,neck,facing,2,lean,py+1,1,0,tick);
     /* His ordinary teal wrap bunches across the hips onto the near thigh. */
     stroke(gx-12,py-2,gx+12,py-1,10,SHADOW_TEAL);
     stroke(gx-12,py-4,gx+12,py-3,6,TEAL);
@@ -242,7 +242,7 @@ static void front_shot(const GhState *s,int tick,const CloseBeat *b) {
     int guest=157-b->travel/3,guest_neck=84+b->rise/3;
     int covered_duet=s->bench_ticks<=GH_BENCH_STEAM;
     TowelGrip g=front_towel_grip(b);
-    close_guest(guest,132,b,tick);
+    close_guest(guest,132,b,tick,-1);
     portrait_forearm(guest+27,guest_neck+37,
                      covered_duet?g.right+3:guest+8,covered_duet?g.top_right:128,
                      7,-1,lover_colors);
@@ -294,7 +294,7 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     int hip=130-b->rise,hx=136-b->travel,chest=hx-b->shoulders;
     const Color *p=man_colors;
     int guest=settle<0?109:(s->bath_bare?hx-18:118);
-    close_guest(guest,132,b,tick);
+    close_guest(guest,132,b,tick,1);
     if(settle>=0) {
         /* The outer elbows sit just beyond Mandex. Both upper arms are on
            the far side of his torso, with only hands and forearms in front. */
@@ -346,15 +346,12 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
         close_hand(g.right,g.top_right,-1,0,lover_colors);
     }
 }
+#include "conversation.h"
+
 static void shoulder_shot(int tick,const CloseBeat *b) {
-    /* The lens is just behind Mandex. His near shoulder exits the bottom
-       of frame and the bather looks back across the same line of sight. */
-    int gx=166-b->travel/2,ny=86-b->rise/2;
-    portrait_forearm(gx+54,ny+74,gx+30,ny+77-b->hand,14,-1,lover_colors);
-    portrait_forearm(gx-52,ny+74,gx-40,ny+63-b->hand,14,1,lover_colors);
-    portrait_torso(gx,ny,-1,4,-b->shoulders,GH_HEIGHT,1,0,tick);
-    int cx=56+b->travel,cy=107+b->rise;
-    portrait_torso(cx,cy,1,6,b->shoulders,GH_HEIGHT,0,1,tick);
+    int local=tick-86;
+    conversation_actor(PORTRAIT_GUEST,89-b->travel/3,7,local,34,0);
+    conversation_actor(PORTRAIT_BACK,-17+b->travel/2,45,local,34,0);
 }
 static void small_turn_cel(int x,int y,const char *const *rows,int h,int w,const Color *p) {
     for(int j=0;j<h;++j) {

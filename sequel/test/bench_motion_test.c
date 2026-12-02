@@ -3,6 +3,13 @@
 #include "../core/invitation_profile.h"
 #include <stdio.h>
 
+/* Identify painted foreground pixels independently of the room, captions
+   and lamp animation. Only the native RGB555 palettes are used here. */
+typedef uint16_t Color;
+#define C(rgb) ((Color)(0x8000u|(((rgb)>>19)&31u)|(((rgb)>>6)&992u)|(((uint32_t)(rgb)<<7)&31744u)))
+#include "../core/conversation_art.h"
+#undef C
+
 static GhState pose;
 const GhState *gh_state(void){return &pose;}
 const char *gh_prompt(void){return "";}
@@ -202,6 +209,46 @@ static int towel_duet_visible(void) {
            minimum[0],minimum[1],changed[0],changed[1]);
     return changed[0]<45 || changed[1]<45;
 }
+static int connected_speaker(int guest) {
+    static unsigned char palette[32768],seen[GH_WIDTH*GH_HEIGHT];
+    static unsigned short queue[GH_WIDTH*GH_HEIGHT];
+    for(int i=0;i<32768;++i)palette[i]=0;
+    for(int i=1;i<=60;++i)palette[portrait_palette[guest][i]&32767]=1;
+    int min_hand=GH_WIDTH,max_hand=0;
+    for(int tick=2;tick<89;tick+=6) {
+        pose.bench_ticks=(guest?GH_BENCH_GREETING:GH_BENCH_REPLY)-tick;
+        gh_draw();
+        const Color *pixels=gh_pixels();
+        int left=guest?72:32;
+        int start=105*GH_WIDTH+left+85;
+        if(!palette[pixels[start]&32767])return 1;
+        for(int i=0;i<GH_WIDTH*GH_HEIGHT;++i)seen[i]=0;
+        int take=0,put=0;queue[put++]=(unsigned short)start;seen[start]=1;
+        int hand=GH_WIDTH,face_pixels=0,hip_pixels=0;
+        while(take<put) {
+            int at=queue[take++],x=at%GH_WIDTH,y=at/GH_WIDTH;
+            if(y>=73 && y<=114 && x<hand)hand=x;
+            if(y>=32 && y<53)++face_pixels;
+            if(y>=139 && y<154)++hip_pixels;
+            const int offsets[]={-1,1,-GH_WIDTH,GH_WIDTH};
+            for(int k=0;k<4;++k) {
+                int n=at+offsets[k];
+                if(n<(left+14*GH_WIDTH) || n>=164*GH_WIDTH || n%GH_WIDTH<left ||
+                   n%GH_WIDTH>=left+160 || seen[n] || !palette[pixels[n]&32767])continue;
+                seen[n]=1;queue[put++]=(unsigned short)n;
+            }
+        }
+        /* The palm or bent elbow is outside the rib cage. Only pixels
+           reached from the chest can extend this observed silhouette. */
+        if(hand>left+28 || face_pixels<350 || hip_pixels<700)return 1;
+        if(hand<min_hand)min_hand=hand;
+        if(hand>max_hand)max_hand=hand;
+    }
+    printf("Connected %s portrait: outer arm travels %d native pixels\n",
+           guest?"bather":"Mandex",max_hand-min_hand);
+    return max_hand-min_hand<(guest?4:2);
+}
+
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -257,5 +304,5 @@ int main(void){
     puts("Missing shared towel during the lift");
     return 1;
   }
-  return towel_duet_visible() || wide || close || reaction_failure || geometry || profiles || balance;
+  return connected_speaker(1) || connected_speaker(0) || towel_duet_visible() || wide || close || reaction_failure || geometry || profiles || balance;
 }

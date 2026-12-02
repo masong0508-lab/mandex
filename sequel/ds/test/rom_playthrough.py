@@ -151,19 +151,28 @@ def play(rom, state):
             walk(227)
         assert value("bench_seen") and value("bench_ticks") > 1300
 
-        # Sample the upper halves of the seated characters on the DS top
-        # display. The towel, feet, room steam and captions are outside the crop.
-        for _ in range(1700):
-            if value("bench_ticks") <= 505:
-                break
-            advance(0, 1)
-        assert 500 <= value("bench_ticks") <= 505
-        crops = []
-        for _ in range(12):
-            advance(0, 8)
-            buffer = emu.display_buffer_as_rgbx()
-            crops.append(b"".join(buffer[(y*256+90)*4:(y*256+180)*4] for y in range(57, 115)))
-        assert len(set(crops)) >= 9, "Missing upper-body motion on the DS display"
+        def wait_for_shot(remaining):
+            for _ in range(1700):
+                if value("bench_ticks") <= remaining:
+                    break
+                advance(0, 1)
+            assert remaining - 5 <= value("bench_ticks") <= remaining
+
+        def display_crops(bounds, count, interval):
+            x1,y1,x2,y2=bounds
+            unique=set()
+            for _ in range(count):
+                advance(0, interval)
+                buffer=emu.display_buffer_as_rgbx()
+                unique.add(b"".join(buffer[(y*256+x1)*4:(y*256+x2)*4] for y in range(y1,y2)))
+            return len(unique)
+
+        # These boxes exclude dialogue and the animated sconce. The bath
+        # portrait box captures the offered hand, elbow and rib cage.
+        wait_for_shot(1285)
+        assert display_crops((78,70,183,143),10,5)>=6, "Missing invitation gesture on the DS display"
+        wait_for_shot(505)
+        assert display_crops((90,57,180,115),12,8)>=9, "Missing upper-body motion on the DS display"
         for _ in range(900):
             if not value("bench_ticks"):
                 break

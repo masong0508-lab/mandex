@@ -1,0 +1,99 @@
+/* Draw the continuous painted silhouette on a 16-pixel deformation grid.
+   Sampling backwards keeps the artwork solid at the elbow and collar when
+   adjacent parts move by different amounts. All camera units are DS pixels. */
+#include "conversation_art.h"
+
+enum { PORTRAIT_MAN, PORTRAIT_GUEST, PORTRAIT_BACK };
+typedef struct { int x,y; } PortraitOffset;
+typedef struct { int rock,breath,nod,hand,voice,lids; } PortraitMotion;
+
+static int portrait_falloff(int value,int center,int radius) {
+    int distance=gh_phys_abs(value-center);
+    return distance<radius?(radius-distance)*16/radius:0;
+}
+
+/* Offsets in sixteenths of a pixel. The hips carry the weight. The palm
+   turns first, the elbow follows, and the collar and chin answer the gesture. */
+static PortraitOffset portrait_offset(int model,int x,int y,const PortraitMotion *m) {
+    int upper=16-ease(0,16,y-40,109);
+    int rib=portrait_falloff(y,83,65);
+    int head=portrait_falloff(y,30,46);
+    int toward=model==PORTRAIT_GUEST?-1:1;
+    PortraitOffset d={toward*(m->rock*upper+m->nod*head/2),-m->breath*rib+m->nod*head/2};
+    if(model==PORTRAIT_BACK) return d;
+
+    int guest=model==PORTRAIT_GUEST;
+    int palm=portrait_falloff(x,guest?19:52,guest?43:28)*
+             portrait_falloff(y,guest?84:50,guest?36:37)/16;
+    int elbow=portrait_falloff(x,guest?43:23,34)*portrait_falloff(y,105,47)/16;
+    d.x+=(guest?-1:1)*m->hand*palm/2;
+    d.y-=m->hand*palm+m->hand*elbow/3;
+    int mouth=portrait_falloff(x,guest?87:78,25)*portrait_falloff(y,49,17)/16;
+    d.y+=m->voice*mouth;
+    return d;
+}
+
+/* Keep the lash line when the bather blinks. The temple of Mandex's
+   sunglasses stays opaque as his hand and chin shift underneath it. */
+static char portrait_sample(int model,int x,int y,int lids) {
+    if((unsigned)x>=GH_PORTRAIT_W || (unsigned)y>=GH_PORTRAIT_H)return 0;
+    if(model==PORTRAIT_GUEST && lids>0) {
+        if(x>=93 && x<=100 && y>=32 && y<32+lids)y-=2;
+        if(x>=81 && x<=85 && y>=30 && y<30+lids)y-=2;
+    }
+    return portrait_art[model][y][x];
+}
+
+static void conversation_actor(int model,int left,int top,int tick,int duration,int farewell) {
+    int phase=tick+(model==PORTRAIT_GUEST?9:3);
+    int envelope=swell(tick,duration,model==PORTRAIT_GUEST?(farewell?8:10):5);
+    int blink=(phase+17)%77;
+    PortraitMotion m={
+        swell(phase,89,5)-2, swell(phase+17,73,3),
+        swell(phase+3,49,4)-2, envelope-2+swell(phase,49,2),
+        swell(phase,17,2)+swell(phase+6,27,1),
+        blink<6?(blink<3?blink:5-blink):0
+    };
+    enum { COLUMNS=GH_PORTRAIT_W/16, ROWS=GH_PORTRAIT_H/16 };
+    PortraitOffset grid[ROWS+1][COLUMNS+1];
+    for(int j=0;j<=ROWS;++j)for(int i=0;i<=COLUMNS;++i)
+        grid[j][i]=portrait_offset(model,i*16,j*16,&m);
+
+    for(int y=0;y<GH_PORTRAIT_H;++y) {
+        int screen_y=top+y;
+        if((unsigned)screen_y>=GH_HEIGHT)continue;
+        Color *row=surface+screen_y*GH_WIDTH;
+        int j=y/16,frac=y%16;
+        PortraitOffset edge[COLUMNS+1];
+        for(int i=0;i<=COLUMNS;++i) {
+            PortraitOffset a=grid[j][i],b=grid[j+1][i];
+            edge[i].x=(16-frac)*a.x+frac*b.x;
+            edge[i].y=(16-frac)*a.y+frac*b.y;
+        }
+        for(int i=0;i<COLUMNS;++i) {
+            int start=i*16,screen_x=left+start;
+            if(!(portrait_tiles[model][j] & (1u<<i)) || screen_x+16<=0 || screen_x>=GH_WIDTH)continue;
+            /* Most of a seated torso only translates by an integer pixel. If
+               both ends round alike the entire source span is contiguous. */
+            int shift_x=(edge[i].x+128)>>8,shift_y=(edge[i].y+128)>>8;
+            int src_x=start-shift_x,src_y=y-shift_y;
+            if(shift_x==((edge[i+1].x+128)>>8) && shift_y==((edge[i+1].y+128)>>8) &&
+               src_x>=0 && src_x+16<=GH_PORTRAIT_W && (unsigned)src_y<GH_PORTRAIT_H &&
+               screen_x>=0 && screen_x+16<=GH_WIDTH &&
+               !(model==PORTRAIT_GUEST && m.lids && src_y>=30 && src_y<=34)) {
+                const char *src=portrait_art[model][src_y]+src_x;
+                const Color *pal=portrait_palette[model];
+                for(int k=0;k<16;++k)if(src[k]>'@')row[screen_x+k]=pal[src[k]-'@'];
+                continue;
+            }
+            int dx=edge[i].x*16,dy=edge[i].y*16;
+            int step_x=edge[i+1].x-edge[i].x,step_y=edge[i+1].y-edge[i].y;
+            for(int k=0;k<16;++k,dx+=step_x,dy+=step_y) {
+                if((unsigned)(screen_x+k)>=GH_WIDTH)continue;
+                int sx=start+k-((dx+2048)>>12),sy=y-((dy+2048)>>12);
+                unsigned char ink=(unsigned char)portrait_sample(model,sx,sy,m.lids);
+                if(ink>'@')row[screen_x+k]=portrait_palette[model][ink-'@'];
+            }
+        }
+    }
+}

@@ -2130,18 +2130,9 @@ static void covered_support(const GhState *s,int x,int y,int facing,int guest,in
     (void)s;
 }
 static void invitation_portrait(int guest,int tick,int duration,int farewell) {
-    /* Frame down through both arms and the rib cage. Each reverse angle
-       gives the speaker looking room on the other side of the screen. */
-    const Color *p=guest?lover_colors:man_colors;
-    int dir=guest?-1:1,cx=guest?157:101;
-    int bob=swell(tick+5,47,3)+ease(6,0,tick,18);
-    int gesture=swell(tick,duration,farewell?12:8);
-    int neck=80+bob,lean=dir*(gesture/3);
     close_backdrop(guest?0:1,tick);
-    portrait_forearm(cx+dir*52,neck+74,cx+dir*(69+gesture),neck+61-gesture,
-                     14,dir,p);
-    portrait_forearm(cx-dir*54,neck+74,cx-dir*45,neck+92,15,dir,p);
-    portrait_torso(cx,neck,dir,4,lean,GH_HEIGHT,guest,0,tick);
+    int left=guest?72:32;
+    conversation_actor(guest?PORTRAIT_GUEST:PORTRAIT_MAN,left,9,tick,duration,farewell);
 }
 
 static void invitation_interlude(const GhState *s) {
