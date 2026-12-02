@@ -188,6 +188,60 @@ static inline int gh_phys_punch_prop(GhPhysics *p,int x,int y,int face){
     gh_phys_kick(p,-face,10);
     return 1;
 }
+/* An intentional launch preserves the crate's health. A stationary or
+   slowly moving prop can be used as a projectile without adding a pool. */
+static inline int gh_phys_launch_candidate(const GhPhysics *p,int x,int y,int face){
+    int best=-1,dist=23;
+    for(int i=0;i<p->prop_count;++i){
+        const GhBody *b=&p->props[i];
+        int dx=(b->x/GH_PHYS_Q-x)*face;
+        if(b->hp && dx>0 && dx<dist && gh_phys_abs(b->vx)<32 &&
+           gh_phys_abs(b->y/GH_PHYS_Q-(y-12))<=19){best=i;dist=dx;}
+    }
+    return best;
+}
+static inline int gh_phys_launch_prop(GhPhysics *p,int x,int y,int face){
+    int i=gh_phys_launch_candidate(p,x,y,face);
+    if(i<0)return 0;
+    static const int16_t speed[]={80,64,60,72};
+    GhBody *b=&p->props[i];
+    p->stacked[i]=0;
+    b->vx=(int16_t)(face*speed[b->material&3]);b->vy=-24;
+    gh_phys_kick(p,-face,12);
+    return 1;
+}
+/* Swept side contact with an OPTIONAL upright. Test the approaching
+   face, not merely a proximity radius, to avoid repeated overlap damage.
+   Ordinary punches launch at 48 Q4 units and cannot trip this path. */
+static inline int gh_phys_upright_contact(GhPhysics *p,GhFrame *f,GhBody *b,int ox,int ovx,int floor){
+    if((f->phase!=GH_FRAME_STANDING && f->phase!=GH_FRAME_TIPPING) ||
+       gh_phys_abs(ovx)<56)return 0;
+    int radius=b->size*GH_PHYS_Q,face=ovx>0?1:-1;
+    int top=f->y;
+    /* A tipping beam's surviving upright is still near its original
+       height, so use the actual supporting floor as the lower bound. */
+    if(b->y+radius<top || b->y-radius>floor*GH_PHYS_Q)return 0;
+    for(int n=0;n<2;++n){
+        int side=face>0?n:1-n;
+        int sx=(f->x+(side?18:-18))*GH_PHYS_Q;
+        int plane=sx-face*(radius+3*GH_PHYS_Q);
+        if(!f->hp[side] || (plane-ox)*face<0 || (b->x-plane)*face<0 ||
+           (b->x-ox)*face<=0)continue;
+        b->x=(int16_t)plane;b->vx=(int16_t)(-ovx/3);
+        gh_phys_damage_upright(p,f,side,floor,face);
+        /* Brittle containers can shatter; other materials rebound. */
+        if(b->material==GH_MAT_GLASS && --b->hp==0)gh_phys_break_prop(p,b,-face);
+        return 1;
+    }
+    return 0;
+}
+static inline int gh_phys_cargo_support_contact(GhPhysics *p,GhBody *b,int ox,int ovx,int ground){
+    if(!b->hp || gh_phys_abs(ovx)<56)return 0;
+    if(p->frame.phase==GH_FRAME_STANDING &&
+       gh_phys_upright_contact(p,&p->loft,b,ox,ovx,gh_phys_deck_y(&p->frame)))return 1;
+    if(gh_phys_upright_contact(p,&p->frame,b,ox,ovx,ground))return 1;
+    return gh_phys_upright_contact(p,&p->frame_b,b,ox,ovx,ground);
+}
 static inline int gh_phys_stomp_prop(GhPhysics *p,int x,int floor,int face,int speed){
     if(speed<8)return 0;
     for(int i=0;i<p->prop_count;++i){
@@ -348,8 +402,11 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
             if(gh_phys_stack_supported(p,i))continue;
             p->stacked[i]=0;
         }
+        int ox=b->x,ovx=b->vx;
         active|=gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
-        moving|=b->vx!=0;
+        if(gh_phys_abs(ovx)>=56)
+            active|=gh_phys_cargo_support_contact(p,b,ox,ovx,floor);
+        moving|=b->hp && b->vx!=0;
     }
     /* Every stationary pair fails the existing relative-speed test.
        Keep the exact original order when a transfer is possible. */

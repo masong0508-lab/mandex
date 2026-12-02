@@ -117,6 +117,10 @@ static inline int gh_can_slam(const GhState *s){
   return s->area==GH_WORKSITE && !s->work_finished && !s->grounded &&
          s->mode==GH_AIR && s->y<=GH_GROUND-8 && !gh_carrying_crate(s);
 }
+static inline int gh_can_launch_cargo(const GhState *s){
+  return s->area==GH_WORKSITE && !s->work_finished && s->grounded &&
+         s->mode==GH_WALK && !gh_carrying_crate(s);
+}
 static inline int gh_world_width(const GhState *s) {
   return s->area==GH_WORKSITE && s->site.width>0?s->site.width:gh_area_width(s->area);
 }

@@ -482,3 +482,5 @@ Nothing was moved on screen; only how a drag toward the valve behaves changed. N
 - Cutscene art (all three consoles, one code base): Gerald now has an outline, shading, blinking, drifting pupils, breathing, round hands, moustache and blush; the Brenda-visits scene was added to the wolfman cutscene.
 
 - Handheld speed pass: DS text drawing writes pixels directly (`gfx_text`/`gfx_text_o`: 2.5x faster on the host, output hash-identical, `test/text_hash.c`), `gfx_wall` copies rows like `gfx_tile`, 3DS `draw_cells` caches material colours per run and `rect` hoists the channel bytes (screenshots identical). A multiply-accumulate rewrite of `wobble_step` showed no host gain (x86-64 has no cheap-64-bit penalty) and changed results, so it was dropped; ARM9 numbers were not measured.
+
+The native rubble fast path also omits the per-cell transform/hash walk for a lone sleeping body and rejects disjoint axes before a sleeping-body wake-distance test. The reference flag `MX_REFERENCE_BUCKET_BOUNDS` retains the previous scan for fixed/float whole-world A-B parity and CPU timing.

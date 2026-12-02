@@ -249,7 +249,11 @@ const char *gh_prompt(void)
     case WORK_SKY:       return state.work_sky?"Cache secured":"USE  Recover sky cache";
     case WORK_FINISH:    return state.work_finished?"USE  Continue":
         state.site.mode==GH_JOB_RETURN?"USE  Check dispatch":"USE  Finish assignment";
-    default:             return "";
+    default:
+        return gh_can_launch_cargo(&state) &&
+            gh_phys_launch_candidate(&state.physics,state.x,state.y,state.facing)>=0?
+            "USE + PUNCH  Launch cargo":"";
+
     }
 }
 
@@ -916,6 +920,11 @@ void gh_step(unsigned buttons)
                     gravity_phase=0;
                     gh_r_hit(&state.ragdoll,state.facing*5,12);
                 }
+            }else if((buttons&GH_USE) && gh_can_launch_cargo(&state) &&
+                     gh_phys_launch_prop(&state.physics,state.x,state.y,state.facing)){
+                state.punch_ticks=12;
+                pressed&=~GH_USE;
+                say("Cargo launched! Aim for the supports.");
             }else if(!state.slam_active)punch();
         }
         if ((pressed & GH_USE) && !state.kiss_ticks) use();

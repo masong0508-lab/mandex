@@ -1136,6 +1136,11 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       ch->cs = rcos(ch->ang); ch->sn = rsin(ch->ang);
     }
     ch->cx = ch->cy = 0; ch->cn = 0;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+    /* An isolated sleeper needs neither transforms nor a contact hash.
+       Keep its age and the zero correction accumulator below. */
+    if(ch->rest && !pair_contacts)continue;
+#endif
     for(int i = 0; i < ch->count; i++){
       MxCell *a = &ch->cells[i];
       if(a->dead) continue;
@@ -1378,6 +1383,11 @@ static void clean_chunks(MxWorld *w, real dt){
         MxChunk *oc = &w->chunks[o];
         if(!oc->active || !oc->rest) continue;
         real dx = oc->x - ch->x, dy = oc->y - ch->y, reach = oc->rad + ch->rad + RI(2);
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+        /* Reject disjoint axes before squaring. Strict contact radius
+           and original wake iteration order remain unchanged. */
+        if(rabs(dx)>=reach || rabs(dy)>=reach)continue;
+#endif
         if(rmul(dx, dx) + rmul(dy, dy) < rmul(reach, reach)) wake_chunk(oc);
       }
     /* asleep = barely moved this frame (judge displacement, not velocity: resting contacts
