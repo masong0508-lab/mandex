@@ -125,6 +125,25 @@ int main(int argc,char **argv){
   }
   if(signal<15)return EXIT_FAILURE;
   printf("Wharf signal: %d changed pixels\n",signal);
+  /* The clapper leaves the rack, appears inside the bell, then swings. */
+  pose.camera=280;pose.x=408;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.wharf_bell=GH_BELL_CARRIED;
+  gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
+  pose.wharf_bell=GH_BELL_FITTED;
+  gh_draw();memcpy(samples[2],gh_pixels(),sizeof samples[2]);
+  pose.bell_ring_ticks=GH_BELL_RING_TICKS-4;
+  gh_draw();
+  int rack=0,fitted=0,swing=0;
+  for(int y=45;y<GH_ROOF;++y)for(int dx=-14;dx<=14;++dx){
+    int i=y*GH_WIDTH+GH_CLAPPER_RACK-pose.camera+dx;
+    rack+=samples[0][i]!=samples[1][i];
+    i=y*GH_WIDTH+GH_FOG_BELL-pose.camera+dx;
+    fitted+=samples[1][i]!=samples[2][i];
+    swing+=samples[2][i]!=gh_pixels()[i];
+  }
+  printf("Wharf rack, bell repair and swing: %d / %d / %d changed pixels\n",rack,fitted,swing);
+  if(rack<8 || fitted<6 || swing<12)return EXIT_FAILURE;
   memset(&pose,0,sizeof pose);
   pose.area=GH_WHARF;pose.board_open=1;pose.job_selected=0;
   gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);

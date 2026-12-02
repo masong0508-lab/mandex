@@ -10,7 +10,7 @@ enum Interest {
     NONE, EEL_STALL, DUMPLING_STALL, BUTCHER_STALL, BATH_DOOR, MARKET_DOOR,
     TOWEL, BATHER, SHUTTER, BRICKS, LADDER, SLING, VENT, POT,
     WHARF_DOOR, WHARF_EXIT, FOREMAN, GATE_A, GATE_B, WHARF_LADDER,
-    TAG_A, TAG_B, SIGNAL, CONTACT_BOARD, STORY_GATE,
+    TAG_A, TAG_B, SIGNAL, CLAPPER_RACK, FOG_BELL, CONTACT_BOARD, STORY_GATE,
     WORK_EXIT, WORK_CONTACT, WORK_LADDER, WORK_GATE, WORK_TAG_A,
     WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY
 };
@@ -74,6 +74,7 @@ static void enter_street(int area, int x)
     state.slam_active=state.slam_ticks=state.slam_x=state.slam_y=0;
     state.briefing_ticks = 0;
     state.board_open = 0;
+    state.bell_ring_ticks = 0;
     ladder_target = 0;
     sling_speed = 0;
     gravity_phase = 0;
@@ -94,6 +95,7 @@ void gh_init(void)
     state.bench_seen = 0;
     state.briefings_seen = 0;
     state.wharf_gate_a=state.wharf_gate_b=state.wharf_tags=state.wharf_done=0;
+    state.wharf_bell=GH_BELL_MISSING;
     state.story_done=state.board_open=state.job_selected=state.jobs_completed=0;
     state.work_id=state.work_story=state.work_hits[0]=state.work_hits[1]=0;
     state.work_tags=state.work_finished=0;
@@ -146,8 +148,11 @@ static enum Interest nearby(void)
     }
     if (state.area == GH_WHARF) {
         if (close_to(GH_WHARF_LADDER,USE_REACH)) return WHARF_LADDER;
-        if (state.y==GH_ROOF)
+        if (state.y==GH_ROOF) {
+            if (close_to(GH_CLAPPER_RACK,USE_REACH)) return CLAPPER_RACK;
+            if (close_to(GH_FOG_BELL,USE_REACH)) return FOG_BELL;
             return close_to(GH_TAG_A,USE_REACH)?TAG_A:NONE;
+        }
         if (close_to(GH_WHARF_EXIT,USE_REACH)) return WHARF_EXIT;
         if (close_to(GH_FOREMAN,USE_REACH)) return FOREMAN;
         if (close_to(GH_CONTACT_BOARD,USE_REACH)) return CONTACT_BOARD;
@@ -217,6 +222,10 @@ const char *gh_prompt(void)
     case WHARF_LADDER:   return state.y==GH_ROOF?"USE  Climb down":"USE  Climb catwalk";
     case TAG_A:          return state.wharf_tags&1?"USE  Manifest stamped":"USE  Stamp manifest";
     case TAG_B:          return state.wharf_tags&2?"USE  Cargo seal recovered":"USE  Recover cargo seal";
+    case CLAPPER_RACK:   return state.wharf_bell==GH_BELL_MISSING?"USE  Take brass clapper":"USE  Empty parts rack";
+    case FOG_BELL:
+        if(state.wharf_bell==GH_BELL_MISSING)return "USE  Inspect fog bell";
+        return state.wharf_bell==GH_BELL_CARRIED?"USE  Fit brass clapper":"USE  Ring fog bell";
     case SIGNAL:         return state.wharf_done?"USE  Signal lit":"USE  Signal lantern";
     case CONTACT_BOARD:  return state.wharf_done?"USE  Contact directory":"USE  Directory (ferry first)";
     case STORY_GATE:     return state.wharf_done?"USE  Continue campaign":"USE  Ferry gate (locked)";
@@ -521,6 +530,22 @@ static void use(void)
     case TAG_B:
         say(state.wharf_tags&2?"Cargo seal already secured.":"Cargo seal recovered. Check the signal.");
         state.wharf_tags|=2;break;
+    case CLAPPER_RACK:
+        if(state.wharf_bell==GH_BELL_MISSING){
+            state.wharf_bell=GH_BELL_CARRIED;
+            say("Brass clapper. The bell hangs east.");
+        }else say("Only an empty hook left on the rack.");
+        break;
+    case FOG_BELL:
+        if(state.wharf_bell==GH_BELL_MISSING){
+            say("No clapper. Try the parts rack out west.");
+        }else{
+            say(state.wharf_bell==GH_BELL_CARRIED?"Clapper fitted. The fog bell rings!":
+                "Across the fog, a trawler answers.");
+            state.wharf_bell=GH_BELL_FITTED;
+            state.bell_ring_ticks=GH_BELL_RING_TICKS;
+        }
+        break;
     case SIGNAL:
         if(state.wharf_tags!=3 || state.wharf_gate_a!=GH_WALL_HITS ||
            state.wharf_gate_b!=GH_WALL_HITS){say("Need both cargo tags and both gates.");break;}
@@ -670,7 +695,8 @@ static void punch(void)
 static int on_roof(void)
 {
     if(state.area==GH_WORKSITE)return state.x>=state.site.roof_l && state.x<=state.site.roof_r;
-    if(state.area==GH_WHARF)return state.x>=GH_CATWALK_LEFT && state.x<=GH_CATWALK_RIGHT;
+    if(state.area==GH_WHARF)return (state.x>=GH_CATWALK_LEFT && state.x<=GH_CATWALK_RIGHT) ||
+        close_to(GH_CLAPPER_RACK,GH_DECK_HALF_WIDTH) || close_to(GH_SLING_DECK,GH_DECK_HALF_WIDTH);
     if (state.area == GH_BATH) return state.x >= GALLERY_LEFT && state.x <= GALLERY_RIGHT;
     return gh_market_roof_at(state.x);
 }
@@ -832,6 +858,7 @@ void gh_step(unsigned buttons)
     if (state.message_ticks > 0 && --state.message_ticks == 0) state.message = "";
     if (state.punch_ticks > 0) --state.punch_ticks;
     if (state.impact_ticks > 0) --state.impact_ticks;
+    if (state.bell_ring_ticks > 0) --state.bell_ring_ticks;
     if(state.slam_ticks>0)--state.slam_ticks;
     if(state.board_open){board_step(buttons,pressed);return;}
     if(state.briefing_ticks){

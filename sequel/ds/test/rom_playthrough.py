@@ -14,8 +14,10 @@ from desmume.emulator import DeSmuME
 
 
 DS = Path(__file__).resolve().parents[1]
-# ARM9 int fields in the public GhState, up to the sling charge meter.
-FIELDS = "x y vx vy camera area frame facing mode grounded shutter_hits brick_hits visits won bath_complete charge".split()
+# The ARM9 int and pointer fields in the public GhState through its dialogue.
+FIELDS = ("x y vx vy camera area frame facing mode grounded shutter_hits brick_hits "
+          "visits won bath_complete charge punch_ticks message_ticks bath_bare kiss_ticks "
+          "bench_ticks bench_seen message").split()
 
 
 def play(rom, state):
@@ -98,7 +100,37 @@ def play(rom, state):
         walk(661)
         tap(x)
         assert value("won")
-        print(f"DS passed both routes, touch walking and restart. "
+        walk(748)
+        advance(0, 50)
+        tap(x)
+        assert value("area") == 2
+        walk(238)
+        for _ in range(3):
+            tap(b)
+        walk(432)
+        tap(x)
+        advance(0, 40)
+
+        def jump_gap(takeoff, landing):
+            walk(takeoff)
+            direction = right if landing > takeoff else left
+            advance(direction | a, 3)
+            walk(landing)
+            advance(0, 30)
+            assert value("grounded") and value("y") == 95, (value("x"), value("y"))
+
+        jump_gap(409, 360)
+        jump_gap(352, 308)
+        tap(x)
+        assert "Brass clapper" in emu.memory.read_string(value("message"))
+        jump_gap(316, 360)
+        jump_gap(372, 418)
+        walk(508)
+        tap(x)
+        assert "Clapper fitted" in emu.memory.read_string(value("message"))
+        tap(x)
+        assert "trawler" in emu.memory.read_string(value("message"))
+        print(f"DS passed the market, bathhouse and fog bell routes, touch walking and restart. "
               f"Measured {elapsed} simulation ticks in 120 VBlanks.")
     finally:
         emu.destroy()

@@ -147,6 +147,25 @@ static int lap_width(int remaining) {
     }
     return right>=left?right-left+1:0;
 }
+/* Each palm has a six-pixel highlight on its fingers. In these two
+   poses both hands sit at the same height relative to the seat. Measure
+   between them so the test ignores the couple's sideways movement. */
+static int fingertip_separation(int remaining) {
+    const uint16_t light=0xc2bc; /* Bather's RGB555 skin highlight. */
+    int tip[2]={-1,-1};
+    pose.bench_ticks=remaining;
+    gh_draw();
+    for(int hand=0;hand<2;++hand) {
+        const uint16_t *row=gh_pixels()+(125+hand)*GH_WIDTH;
+        int run=0;
+        for(int x=107;x<164;++x) {
+            run=row[x]==light?run+1:0;
+            if(run==6) {tip[hand]=x-5;break;}
+        }
+        if(tip[hand]<0)return -1;
+    }
+    return tip[1]-tip[0];
+}
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -186,6 +205,12 @@ int main(void){
   printf("Wrapped seat width at native resolution: %d to %d pixels\n",entry,seated);
   if(!entry || seated<entry+10)return 1;
   pose.bath_bare=1;
+  int first=fingertip_separation(GH_BENCH_ROCK-120);
+  int last=fingertip_separation(GH_BENCH_ROCK-146);
+  if(first<1 || last-first<6) {
+    puts("The two palms lost their outward movement in the rear three-quarter shot");
+    return 1;
+  }
   for(int t=GH_BENCH_ROCK-120;t>GH_BENCH_STEAM;--t) {
     if(lap_width(t)) {
       puts("Towel appeared before pickup on a bare visit");

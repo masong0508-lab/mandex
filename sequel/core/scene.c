@@ -863,6 +863,37 @@ static void wharf_tag(int x,int y,int found) {
     else{rect(x-3,y-9,7,1,INK);rect(x-3,y-7,5,1,INK);}
     rect(x-9,y-2,19,2,BRASS);
 }
+static void suspended_deck(int x) {
+    int left=x-GH_DECK_HALF_WIDTH,right=x+GH_DECK_HALF_WIDTH;
+    if(!sees(left,right-left+1))return;
+    line(x,GH_ROOF-35,left+2,GH_ROOF,BRASS);
+    line(x,GH_ROOF-35,right-2,GH_ROOF,BRASS);
+    rect(x-1,GH_ROOF-48,3,14,SHADOW_TEAL);
+    disk(x,GH_ROOF-35,3,INK);disk(x,GH_ROOF-35,1,GOLD);
+    rect(left,GH_ROOF,right-left+1,5,WOOD);
+    rect(left,GH_ROOF,right-left+1,1,CREAM);
+    rect(left,GH_ROOF+4,right-left+1,1,INK);
+    for(int bolt=left+2;bolt<right;bolt+=7)plot(bolt,GH_ROOF+2,GOLD);
+}
+static void fog_bell(const GhState *s,int x) {
+    if(!sees(x-18,37))return;
+    int y=GH_ROOF-49;
+    rect(x+10,y-3,4,GH_ROOF-y+3,WOOD);
+    rect(x-3,y-5,18,4,INK);
+    line(x+5,y-1,x+11,y+6,BRASS);
+    int swing=0;
+    if(s->bell_ring_ticks){
+        static const int arc[8]={0,2,3,2,0,-2,-3,-2};
+        int elapsed=GH_BELL_RING_TICKS-s->bell_ring_ticks;
+        swing=arc[(elapsed/2)%8]*s->bell_ring_ticks/GH_BELL_RING_TICKS;
+    }
+    line(x,y-1,x+swing,y+4,INK);
+    x+=swing;
+    disk(x,y+7,5,BRASS);rect(x-5,y+7,11,5,GOLD);
+    rect(x-3,y+5,2,5,CREAM);
+    rect(x-8,y+11,17,3,BRASS);rect(x-7,y+14,15,2,INK);
+    if(s->wharf_bell==GH_BELL_FITTED)disk(x+swing,y+16,2,GOLD);
+}
 static void wharf(const GhState *s) {
     int cam=s->camera,frame=s->frame;
     city(cam,frame);
@@ -923,6 +954,27 @@ static void wharf(const GhState *s) {
     }
     wharf_gate(GH_GATE_A-cam,s->wharf_gate_a,0);
     wharf_gate(GH_GATE_B-cam,s->wharf_gate_b,1);
+    int mast=GH_CLAPPER_RACK-27-cam,boom_end=GH_SLING_DECK+5-cam;
+    if(sees(mast-3,boom_end-mast+5)){
+        rect(mast-2,GH_ROOF-65,5,GH_GROUND-GH_ROOF+65,SHADOW_TEAL);
+        rect(mast-1,GH_ROOF-65,1,GH_GROUND-GH_ROOF+65,STONE);
+        line(mast,GH_ROOF-65,boom_end,GH_ROOF-51,SLATE);
+        rect(mast-3,GH_ROOF-51,boom_end-mast+5,4,INK);
+        rect(mast-3,GH_ROOF-51,boom_end-mast+5,1,BRASS);
+        line(mast+2,GH_ROOF-31,mast+17,GH_ROOF-47,SHADOW_TEAL);
+    }
+    suspended_deck(GH_SLING_DECK-cam);
+    x=GH_CLAPPER_RACK-cam;
+    suspended_deck(x);
+    if(sees(x-14,29)){
+        rect(x-12,GH_ROOF-20,3,20,WOOD);
+        rect(x-13,GH_ROOF-22,22,4,INK);
+        rect(x-1,GH_ROOF-18,3,3,BRASS);
+        if(s->wharf_bell==GH_BELL_MISSING){
+            rect(x,GH_ROOF-15,2,6,GOLD);
+            disk(x+1,GH_ROOF-9,3,GOLD);plot(x,GH_ROOF-10,CREAM);
+        }
+    }
     x=GH_CATWALK_LEFT-cam;
     int width=GH_CATWALK_RIGHT-GH_CATWALK_LEFT+1;
     if(sees(x,width)){
@@ -935,6 +987,7 @@ static void wharf(const GhState *s) {
     }
     ladder(GH_WHARF_LADDER-cam);
     wharf_tag(GH_TAG_A-cam,GH_ROOF,s->wharf_tags&1);
+    fog_bell(s,GH_FOG_BELL-cam);
     wharf_tag(GH_TAG_B-cam,GH_GROUND,s->wharf_tags&2);
     x=GH_SIGNAL-cam;
     if(sees(x-14,30)){
@@ -2095,6 +2148,10 @@ static void hud(const GhState *s) {
         cargo[5]=(char)('0'+!!(s->wharf_tags&1)+!!(s->wharf_tags&2));
         rect(177,5,75,11,INK);rect(177,5,75,1,JADE);
         gh_text(surface,180,7,s->wharf_done?"FERRY READY":cargo,AQUA,1);
+        if(s->wharf_bell!=GH_BELL_MISSING){
+            rect(92,5,82,11,INK);
+            gh_text(surface,95,7,s->wharf_bell==GH_BELL_FITTED?"BELL REPAIRED":"BRASS CLAPPER",GOLD,1);
+        }
     }
     if(s->area==GH_WORKSITE){
         char job[]="JOB 0000",digits[5],chapter[]="CH 00 1/4",tags[]="TAGS 0/2";

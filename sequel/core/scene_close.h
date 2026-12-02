@@ -105,9 +105,12 @@ static void close_cel(int x,int y,const char *const *rows,int h,int scale,
     for(int j=0;j<h;++j) {
         int xx=x+lean*(h-1-j)/h, yy=y+j*scale+j*squash/h;
         int hh=scale+((j+1)*squash/h-j*squash/h);
-        for(int i=0;rows[j][i];++i) {
-            char c=rows[j][i];
-            if(c!=' ') rect(xx+i*scale,yy,scale,hh,pal[ink_index(c)]);
+        const char *row=rows[j];
+        for(int i=0;row[i];) {
+            int start=i;
+            char c=row[i++];
+            while(row[i]==c)++i;
+            if(c!=' ')rect(xx+start*scale,yy,(i-start)*scale,hh,pal[ink_index(c)]);
         }
     }
 }
@@ -271,22 +274,38 @@ static void front_shot(const GhState *s,int tick,const CloseBeat *b) {
 typedef struct { int left, right, top_left, top_right; } TowelGrip;
 static TowelGrip towel_grip(int hx,int hip,int settle,int bare) {
     int steam=settle-(GH_BENCH_ROCK-GH_BENCH_STEAM-120);
-    int open=ease(0,10,settle,25)+ease(0,6,steam,17);
+    /* For the bare visit, let the two visible palms follow the original
+       outward gesture for 26 ticks, then carry the towel from those anchors. */
+    int open=bare?ease(0,4,settle,26)+ease(0,12,steam,17)
+                 :ease(0,10,settle,25)+ease(0,6,steam,17);
     int y=hip-4+swell(settle,27,1);
-    /* With the towel on its hook, the near arm steadies the waist in
-       the foreground. Both hands ease to the towel corners at pickup. */
-    int left=hx-10-open;
-    if(bare) {
-        left=ease(hx+4+swell(settle,45,2),left,steam,13);
-        y-=ease(4,0,steam,13);
-    }
-    return (TowelGrip){left,hx+10+open,
+    return (TowelGrip){hx-10-open,hx+10+open,
         y-ease(0,13,steam,16),y+1-ease(0,15,steam-2,17)};
+}
+/* Follow the outward hand beat down the silhouette. The waist stays
+   anchored while the lower rows settle a few ticks later. Positive and
+   negative pulses finish at zero, recovering the authored pose exactly. */
+static void seated_hips(int hx,int hip,int settle) {
+    for(int j=0;j<8;++j) {
+        int t=settle-gh_phys_abs(j-2);
+        int follow=ease(0,7,t,26)-ease(0,7,t-6,26);
+        int recoil=ease(0,3,t-8,26)-ease(0,3,t-14,26);
+        int half=16+gh_phys_clamp(follow-recoil,-1,2);
+        const char *row=hip_cel[j];
+        for(int i=0;row[i];) {
+            int start=i;
+            char c=row[i++];
+            while(row[i]==c)++i;
+            if(c==' ')continue;
+            int left=(start*half+4)/8,right=(i*half+4)/8;
+            rect(hx-half+left,hip-8+2*j,right-left,2,man_colors[ink_index(c)]);
+        }
+    }
 }
 static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     int hip=130-b->rise,hx=136-b->travel,chest=hx-b->shoulders;
     const Color *p=man_colors;
-    int guest=settle<0?109:118;
+    int guest=settle<0?109:(s->bath_bare?hx-18:118);
     close_guest(guest,132,b,tick);
     if(settle>=0) {
         /* The outer elbows sit just beyond Mandex. Both upper arms are on
@@ -303,7 +322,8 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     /* Swept rear hairline, outer ear and the reflected arm of his glasses. */
     rect(chest+13-b->shoulders,hip-46,4,2,INK);
     line(chest+7,hip-51,chest+14,hip-47,p[HAIR]);
-    close_cel(hx-16,hip-8,hip_cel,8,2,0,0,p);
+    if(s->bath_bare && settle>=0 && settle<46)seated_hips(hx,hip,settle);
+    else close_cel(hx-16,hip-8,hip_cel,8,2,0,0,p);
     if(!s->bath_bare) {
         /* Seen from behind, the lap towel takes the shape of the seated
            weight. Keep its upper edge at the waist as the base flattens. */
@@ -329,8 +349,15 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
         /* He guides the final turn with a hand on either outer hip. Present
            both palms in front, then pick up the towel by its two corners. */
         TowelGrip g=towel_grip(hx,hip,settle,s->bath_bare);
-        joint(hx-25,128,g.left,g.top_left,8,lover_colors[LOW],lover_colors[SKIN]);
-        joint(hx+22,124,g.right,g.top_right,8,lover_colors[LOW],lover_colors[SKIN]);
+        if(s->bath_bare) {
+            joint(hx-28,128,g.left-4,g.top_left,8,lover_colors[LOW],lover_colors[SKIN]);
+            joint(hx+19,124,g.right-2,g.top_right,8,lover_colors[LOW],lover_colors[SKIN]);
+            line(hx-24,126,g.left-1,g.top_left-2,lover_colors[LIGHT]);
+            line(hx+23,122,g.right+1,g.top_right-2,lover_colors[LIGHT]);
+        } else {
+            joint(hx-25,128,g.left,g.top_left,8,lover_colors[LOW],lover_colors[SKIN]);
+            joint(hx+22,124,g.right,g.top_right,8,lover_colors[LOW],lover_colors[SKIN]);
+        }
         close_hand(g.left,g.top_left,1,0,lover_colors);
         close_hand(g.right,g.top_right,-1,0,lover_colors);
     }

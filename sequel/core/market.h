@@ -21,7 +21,10 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
        GH_FOREMAN=95, GH_GATE_A=254, GH_WHARF_LADDER=432,
        GH_CATWALK_LEFT=405, GH_CATWALK_RIGHT=520, GH_TAG_A=474,
        GH_GATE_B=574, GH_TAG_B=690, GH_SIGNAL=816,
+       GH_CLAPPER_RACK=308, GH_SLING_DECK=360, GH_DECK_HALF_WIDTH=16,
+       GH_FOG_BELL=508, GH_BELL_RING_TICKS=48,
        GH_CONTACT_BOARD=146, GH_STORY_GATE=869 };
+enum { GH_BELL_MISSING, GH_BELL_CARRIED, GH_BELL_FITTED };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
 enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE };
 static inline int gh_area_width(int area) {
@@ -75,6 +78,7 @@ typedef struct {
   int work_elapsed,work_par,work_pace,jobs_paced;
   const uint8_t *pace_bits;
   int slam_active,slam_ticks,slam_x,slam_y;
+  int wharf_bell,bell_ring_ticks;
 } GhState;
 enum { GH_SLAM_FX_TICKS=14, GH_SLAM_SPEED=12 };
 static inline int gh_relay_site(const GhState *s) {

@@ -623,6 +623,49 @@ static void wharf_route(void)
           !actor->wharf_gate_a && !actor->wharf_gate_b);
 }
 
+static void cross_bell_gap(unsigned direction)
+{
+    hold(direction | GH_JUMP, 25);
+    hold(0, 15);
+    CHECK(actor->grounded && actor->y == GH_ROOF);
+}
+
+static void wharf_fog_bell(void)
+{
+    taste_broth();
+    walk_to(GH_WHARF_DOOR); hold(0,50); tap(GH_USE);
+    hit_barrier(GH_GATE_A,&actor->wharf_gate_a);
+    walk_to(308); tap(GH_USE); /* Directly below the spare clapper. */
+    walk_to(GH_WHARF_LADDER); tap(GH_USE); hold(0,40);
+    walk_to(508); tap(GH_USE);
+    CHECK(strstr(actor->message,"west") && strstr(gh_prompt(),"Inspect"));
+
+    /* A missed jump returns the player to the pier and the ladder. */
+    walk_to(390); hold(0,40);
+    CHECK(actor->grounded && actor->y == GH_GROUND);
+    walk_to(GH_WHARF_LADDER); tap(GH_USE); hold(0,40);
+    walk_to(408);
+    cross_bell_gap(GH_LEFT); cross_bell_gap(GH_LEFT);
+    tap(GH_USE);
+    CHECK(strstr(gh_prompt(),"Empty"));
+    cross_bell_gap(GH_RIGHT); cross_bell_gap(GH_RIGHT);
+
+    /* Carry the part through the hub exit and fit it on the next visit. */
+    walk_to(GH_WHARF_LADDER); tap(GH_USE); hold(0,40);
+    walk_to(GH_WHARF_EXIT); tap(GH_USE); tap(GH_USE);
+    walk_to(508); tap(GH_USE);
+    walk_to(GH_WHARF_LADDER); tap(GH_USE); hold(0,40);
+    walk_to(508);
+    CHECK(strstr(gh_prompt(),"Fit"));
+    tap(GH_USE); CHECK(strstr(gh_prompt(),"Ring") && actor->bell_ring_ticks > 0);
+    hold(0,GH_BELL_RING_TICKS); CHECK(!actor->bell_ring_ticks);
+    tap(GH_USE); CHECK(actor->bell_ring_ticks > 0);
+    CHECK(!actor->wharf_done && !actor->wharf_tags && !actor->wharf_gate_b);
+    CHECK(actor->story_routes_done == 1 && !actor->jobs_completed);
+    tap(GH_RESTART);
+    CHECK(actor->wharf_bell == GH_BELL_MISSING && !actor->bell_ring_ticks);
+}
+
 static int name_order(const void *a,const void *b)
 {
     return strcmp((const char *)a,(const char *)b);
@@ -1224,7 +1267,7 @@ int main(int argc, char **argv)
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
-        { "wharf", wharf_route }, { "catalog", district_catalog },
+        { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
         { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
         { "bench", rare_bench }, { "skip", skip_bench }
     };

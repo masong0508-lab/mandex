@@ -92,6 +92,14 @@ def break_wall(page, x, field):
         assert state[field] == hits and state["punch"] > 0, state
 
 
+def jump_wharf_gap(page, direction):
+    page.keyboard.down(direction)
+    hold(page, "Space", 25)
+    page.keyboard.up(direction)
+    state = tick(page, 15)
+    assert state["grounded"] and state["y"] == 95, state
+
+
 def on_screen(page):
     layout = page.evaluate("""() => {
       const controls = [...document.querySelectorAll("main button, canvas")].map(node => {
@@ -248,6 +256,17 @@ def desktop_route(page):
             walk(page,432)
             tap(page,"e")
             assert tick(page,40)["y"]==95
+            walk(page,408)
+            jump_wharf_gap(page,"ArrowLeft")
+            jump_wharf_gap(page,"ArrowLeft")
+            tap(page,"e")
+            assert "Empty parts rack" in page.locator("#caption").inner_text()
+            jump_wharf_gap(page,"ArrowRight")
+            jump_wharf_gap(page,"ArrowRight")
+            walk(page,508)
+            state=tap(page,"e")
+            assert "Ring fog bell" in page.locator("#caption").inner_text()
+            assert state["storyDone"]==1 and state["tags"]==0 and not state["wharfDone"]
             walk(page,474)
             tap(page,"e")
             walk(page,432)
@@ -420,7 +439,7 @@ def main():
         browser.close()
     assert not errors, errors
     print("Passed offline browser playthrough: stalls, sling retry and landing, kitchen, bath, bench, steam, "
-          "backtracking, restart, 60 Hz, keyboard and portrait/landscape multitouch.")
+          "wharf fog bell, backtracking, restart, 60 Hz, keyboard and portrait/landscape multitouch.")
 
 
 if __name__ == "__main__":
