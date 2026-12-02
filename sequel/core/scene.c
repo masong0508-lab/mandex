@@ -1563,16 +1563,24 @@ static void mist_pixel(int x,int y,Color color) {
     /* Channel-safe half blend leaves skin and embroidery showing through. */
     surface[y*GH_WIDTH+x]=(Color)(0x8000u+((old&0x7bdeu)>>1)+((color&0x7bdeu)>>1));
 }
+/* Stagger the jets so vapor forms at the towel before it reaches face
+   height. Widen each curl as it rises and thin its outer rim. */
 static void drifting_steam(int x,int tick) {
-    static const signed char curl[]={0,2,4,5,5,4,2,0,-1,-1,0,2,3};
+    static const signed char curl[]={0,1,2,4,5,5,4,2,0,-1,-1,0,2};
     for(int i=0;i<5;++i) {
-        int rise=(tick/2+i*13)%47, drift=swell(rise+i*3,24,4);
-        int px=x-19+(i%3)*12+drift, y=155-rise;
-        Color vapor=i%2?C(0xdfc8bd):C(0xc2c6c1);
-        for(int j=0;j<13;++j) {
-            int dx=curl[j]*(i%2?-1:1);
-            mist_pixel(px+dx,y-j,vapor); mist_pixel(px+dx+1,y-j,vapor);
-            if(j>3 && j<9) mist_pixel(px+dx+2,y-j,vapor);
+        int elapsed=tick-i*4;
+        if(elapsed<0)continue;
+        int age=elapsed%54;
+        int turn=(i&1)?1:-1;
+        int px=x-16+(i%3)*14+turn*swell(age,54,7);
+        int y=148-age, width=1+age/12;
+        for(int j=0;j<13 && j<=age;++j) {
+            int cx=px+turn*curl[j],cy=y+j;
+            int radius=j<3 || j>9?width/2:width;
+            for(int k=-radius;k<=radius;++k) {
+                if((k==-radius || k==radius || age>44) && ((cx+k+cy)&1))continue;
+                mist_pixel(cx+k,cy,i&1?C(0xe6d9cd):C(0xc5d5d4));
+            }
         }
     }
 }

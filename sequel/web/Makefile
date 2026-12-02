@@ -5,7 +5,7 @@ CORE := ../core
 ENGINE := build/market.wasm
 HTML := build/gastronomical-horrors.html
 EXPORTS := gh_init gh_step gh_draw gh_pixels gh_state gh_caption gh_area gh_prompt gh_board_selection
-CFLAGS := --target=wasm32 -std=c11 -Oz -Wall -Wextra -ffreestanding -nostdlib -I$(CORE)
+CFLAGS := --target=wasm32 -mbulk-memory -std=c11 -Oz -Wall -Wextra -ffreestanding -nostdlib -I$(CORE)
 LDFLAGS := -Wl,--no-entry -Wl,--export-memory -Wl,--strip-all $(foreach name,$(EXPORTS),-Wl,--export=$(name))
 
 all: $(HTML)

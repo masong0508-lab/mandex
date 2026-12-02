@@ -7457,7 +7457,7 @@ function drawContracts(portrait){
   const resume=contractResumeIndex(contractGroup),star=contractStarIndex(contractGroup);
   const footerWidth=Math.min(240,(W-32)/3),left=(W-3*footerWidth-16)/2;
   if(directory)btn(left,H-49,footerWidth,36,'IMPORT PR 58 SAVE',choosePr58Progress,{size:portrait?11:13,lines:2});
-  else btn(left,H-49,footerWidth,36,'< CONTRACT DISTRICTS',()=>{contractGroup=-1;contractPage=0},{size:portrait?11:14,lines:2});
+  else btn(left,H-49,footerWidth,36,'< CONTRACT DISTRICTS',()=>{contractPage=Math.floor(contractGroup/per);contractGroup=-1},{size:portrait?11:14,lines:2});
   btn(left+footerWidth+8,H-49,footerWidth,36,'NEXT OPEN JOB',resumeContract,{size:13,lines:2,disabled:resume<0});
   btn(left+2*footerWidth+16,H-49,footerWidth,36,'NEXT STAR JOB',replayContractStar,{size:13,lines:2,disabled:star<0});
 }

@@ -252,7 +252,7 @@ static void front_shot(const GhState *s,int tick,const CloseBeat *b) {
     const Color *p=man_colors;
     int hx=114+b->travel, hip=131-b->rise, chest=hx+b->shoulders;
     close_guest(146,132,b,tick);
-    close_leg(hx+9,hip,hx+24-b->rise,hip+6,hx+22,161,15,p,1);
+    close_leg(hx+9,hip,hx+24-b->rise,hip+6,136,161,15,p,1);
     close_leg(hx-8,hip,hx-21-b->rise,hip+7,88,159,17,p,0);
     close_cel(chest-23,hip-38,chest_close,19,2,b->shoulders,1-b->rise/3,p);
     portrait_face(chest-20+b->shoulders,hip-66,0,tick,2);
@@ -266,10 +266,20 @@ static void front_shot(const GhState *s,int tick,const CloseBeat *b) {
     close_arm(chest+17,hip-29,hx+25,hip-16,hx+11,hip-10+b->rise/3,p,8);
     hand_at(hx+17,hip-16,lover_colors[MID],lover_colors[LIGHT]);
 }
+/* The two top corners stay in the hands. The lower edge takes longer
+   to catch up, so the weight of the wet towel reads through the lift. */
+typedef struct { int left, right, top_left, top_right; } TowelGrip;
+static TowelGrip towel_grip(int hx,int hip,int settle) {
+    int steam=settle-(GH_BENCH_ROCK-GH_BENCH_STEAM-120);
+    int open=ease(0,10,settle,25)+ease(0,6,steam,17);
+    int y=hip-4+swell(settle,27,1);
+    return (TowelGrip){hx-10-open,hx+10+open,
+        y-ease(0,13,steam,16),y+1-ease(0,15,steam-2,17)};
+}
 static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     int hip=130-b->rise,hx=136-b->travel,chest=hx-b->shoulders;
     const Color *p=man_colors;
-    int guest=settle<0?109:hx-18;
+    int guest=settle<0?109:118;
     close_guest(guest,132,b,tick);
     if(settle>=0) {
         /* The outer elbows sit just beyond Mandex. Both upper arms are on
@@ -287,9 +297,22 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     rect(chest+13-b->shoulders,hip-46,4,2,INK);
     line(chest+7,hip-51,chest+14,hip-47,p[HAIR]);
     close_cel(hx-16,hip-8,hip_cel,8,2,0,0,p);
-    if(!s->bath_bare) {
-        rect(hx-12,hip-7,25,2,MILK); rect(hx-14,hip-5,28,8,CREAM);
-        rect(hx-12,hip+1,25,2,TEAL); rect(hx+8,hip-5,4,9,PEACH);
+    if(!s->bath_bare || settle>=0) {
+        /* Seen from behind, the lap towel takes the shape of the seated
+           weight. Keep its upper edge at the waist as the base flattens. */
+        int press=ease(0,8,settle,24);
+        int rows=13-press/3,fold=swell(tick+4,45,4);
+        for(int row=0;row<rows;++row) {
+            int arch=4*row*(rows-1-row);
+            int fullness=(4+press)*arch/((rows-1)*(rows-1));
+            int width=13+fullness;
+            int x=hx-width,y=hip-7+row+press/3;
+            rect(x,y,2*width+1,1,row<2?MILK:row>=rows-2?TEAL:CREAM);
+            if(row>=2 && row<rows-2) {
+                rect(hx+6+fold-row/3,y,3,1,PEACH);
+                plot(x+3+row/3,y,PEACH);
+            }
+        }
     }
     close_arm(chest+17,hip-29,chest+27,hip-13-b->hand,chest+24,hip-36-b->hand,p,10);
     close_arm(chest-17,hip-29,hx-22,hip-18,hx-13,hip-12,p,8);
@@ -298,14 +321,11 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     } else {
         /* He guides the final turn with a hand on either outer hip. Present
            both palms in front, then pick up the towel by its two corners. */
-        int out=ease(0,4,settle,26);
-        int left=hx-9-out, right=hx+9+out, contact=hip-4+swell(settle,27,1);
-        joint(hx-28,128,left-5,contact,8,lover_colors[LOW],lover_colors[SKIN]);
-        joint(hx+19,124,right-1,contact+1,8,lover_colors[LOW],lover_colors[SKIN]);
-        line(hx-24,126,left-2,contact-2,lover_colors[LIGHT]);
-        line(hx+23,122,right+2,contact-1,lover_colors[LIGHT]);
-        close_hand(left-1,contact,1,0,lover_colors);
-        close_hand(right+1,contact+1,-1,0,lover_colors);
+        TowelGrip g=towel_grip(hx,hip,settle);
+        joint(hx-25,128,g.left,g.top_left,8,lover_colors[LOW],lover_colors[SKIN]);
+        joint(hx+22,124,g.right,g.top_right,8,lover_colors[LOW],lover_colors[SKIN]);
+        close_hand(g.left,g.top_left,1,0,lover_colors);
+        close_hand(g.right,g.top_right,-1,0,lover_colors);
     }
 }
 static void shoulder_shot(int tick,const CloseBeat *b) {
@@ -337,17 +357,24 @@ static void approach_turn(int x,int hip,int tilt) {
     small_turn_cel(x-9+tilt,hip-17,chest_close,19,24,man_colors);
     small_turn_cel(x-9+tilt,hip-28,front_face,17,21,man_colors);
 }
-static void close_towel(int x,int tick) {
-    int raise=ease(0,15,tick,20);
-    for(int i=0;i<62;++i) {
-        int ripple=swell(i+tick,23,3), fold=swell(i+tick/4,16,4);
-        int end=(i<10?(10-i)/3:i>51?(i-51)/3:0);
-        int top=141-raise+end+ripple+fold/2, hem=top+7+fold;
-        rect(x+i,top,1,hem-top+1,fold>1?CREAM:PEACH);
-        plot(x+i,top,MILK); plot(x+i,hem-2,fold>1?JADE:TEAL);
-        if(i%5==0) rect(x+i,hem,1,3,CREAM);
+static void close_towel(TowelGrip g,int tick) {
+    int span=g.right-g.left;
+    int drop=4+ease(7,0,tick-5,14);
+    for(int i=0;i<=span;++i) {
+        /* Parabolic drape is zero at each hand and deepest at the centre. */
+        int curve=4*i*(span-i), sag=drop*curve/(span*span);
+        int fold=swell(i+tick/3,14,4);
+        int top=g.top_left+(g.top_right-g.top_left)*i/span+sag;
+        int hem=top+5+ease(0,5,tick,12)+fold;
+        rect(g.left+i,top,1,hem-top+1,fold>1?CREAM:PEACH);
+        plot(g.left+i,top,MILK); plot(g.left+i,hem-2,fold>1?JADE:TEAL);
+        if(i%5==0) rect(g.left+i,hem,1,2,CREAM);
     }
-    drifting_steam(x+18,tick); drifting_steam(x+38,tick+13);
+    /* Keep the thumbs on the near side of the cloth at each pin. */
+    line(g.left,g.top_left,g.left+3,g.top_left+1,lover_colors[LIGHT]);
+    line(g.right,g.top_right,g.right-3,g.top_right+1,lover_colors[LIGHT]);
+    int center=(g.left+g.right)/2;
+    drifting_steam(center-14,tick); drifting_steam(center+14,tick-3);
 }
 static void close_dance(const GhState *s) {
     int tick=GH_BENCH_ROCK-s->bench_ticks;
@@ -365,7 +392,6 @@ static void close_dance(const GhState *s) {
     else if(view==1) rear_shot(s,tick,&beat,settle);
     else shoulder_shot(tick,&beat);
     if(steam>=0) {
-        int trailing=settle>=6?swell(settle-6,45,8)-4:0;
-        close_towel(108-trailing,steam);
+        close_towel(towel_grip(136-beat.travel,130-beat.rise,settle),steam);
     }
 }

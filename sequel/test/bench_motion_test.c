@@ -132,6 +132,21 @@ static int body_profile_geometry(void){
     printf("Invitation body profiles: %d connected raster rows across both models\n",cases);
     return 0;
 }
+/* Measure visible fabric after the foreground hands have been painted.
+   The width should change with the seated weight even at native DS size. */
+static int lap_width(int remaining) {
+    pose.bench_ticks=remaining;
+    gh_draw();
+    const uint16_t cream=0x8000u | 31u | (27u<<5) | (20u<<10);
+    const uint16_t *pixels=gh_pixels();
+    int left=171,right=103;
+    for(int y=119;y<=140;++y)for(int x=104;x<=170;++x) {
+        if(pixels[y*GH_WIDTH+x]!=cream)continue;
+        if(x<left)left=x;
+        if(x>right)right=x;
+    }
+    return right>=left?right-left+1:0;
+}
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -166,5 +181,11 @@ int main(void){
   if(profiles)puts("Invitation body contour or waist shape regressed");
   int balance=balance_step_geometry();
   if(balance)puts("Covered balance step lost its planted foot or smooth return");
+  for(int bare=0;bare<=1;++bare) {
+    pose.bath_bare=bare;
+    int entry=lap_width(GH_BENCH_ROCK-120), seated=lap_width(GH_BENCH_STEAM+2);
+    printf("Covered seat width at native resolution: %d to %d pixels\n",entry,seated);
+    if(!entry || seated<entry+10)return 1;
+  }
   return wide || close || reaction_failure || geometry || profiles || balance;
 }

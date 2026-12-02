@@ -230,6 +230,8 @@ def navigate(page):
         page.evaluate("onWin()")
         page.keyboard.press("Escape")
         click(page, "< CONTRACT DISTRICTS")
+        assert page.evaluate("contractPage===Math.floor(contractGroupOf(" + str(i) + ")/(isPortrait()?8:16))")
+        assert button(page, group) is not None
     assert page.evaluate("PD.stars[1493]>0 && PD.stars[1205]===3")
 
 

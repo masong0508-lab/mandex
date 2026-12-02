@@ -308,7 +308,9 @@ static inline void gh_phys_integrate(GhBody *b,int width,int floor,int roof,int 
     if(ny>=bottom){
         ny=bottom;
         int restitution=b->material==GH_MAT_METAL?3:b->material==GH_MAT_GLASS?2:1;
-        vy=vy>14?-vy*restitution/5:0;
+        /* Rebound from the incoming speed. Adding the next gravity step
+           at contact can keep a metal prop bouncing at subpixel height. */
+        vy=b->vy>14?-b->vy*restitution/5:0;
         vx=vx*(b->material==GH_MAT_METAL?5:3)/6;
         if(gh_phys_abs(vx)<4)vx=0;
     }
