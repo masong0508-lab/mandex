@@ -41,6 +41,14 @@ int main(void){
   int count=0;
   CHECK(mx_contract_summary(&s,1110,&count)==2&&count==16);
   CHECK(mx_contract_summary(&s,0,&count)==0&&count==0);
+  int stars=0;
+  CHECK(mx_contract_summary_full(&s,1110,&count,&stars)==2&&count==16&&stars==4);
+  CHECK(mx_contract_summary_full(&s,0,&count,&stars)==0&&count==0&&stars==0);
+  for(int g=0;g<MX_CONTRACT_GROUPS;++g){
+    int first=mx_contract_first(g),n=mx_contract_count(g),expected=0;
+    for(int i=0;i<n;++i){s.stars[first+i]=(uint8_t)(i%5);expected+=i%5>3?3:i%5;}
+    CHECK(mx_contract_summary_full(&s,first,&count,&stars)==n-(n+4)/5&&count==n&&stars==expected);
+  }
   /* Every possible lone remaining job is discoverable from any group.
      All preceding unlock prerequisites are satisfied in this fixture. */
   int checks=0;

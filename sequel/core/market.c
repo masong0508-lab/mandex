@@ -183,7 +183,7 @@ static enum Interest nearby(void)
 
 const char *gh_prompt(void)
 {
-    if(state.board_open)return "L/R browse. Jump district. Use accept. Punch back.";
+    if(state.board_open)return "L/R browse. Jump district. Jump+R new, Jump+L rewards. Use accept. Punch back.";
     if(state.briefing_ticks)return "Move or press USE to leave briefing";
     if (state.bench_ticks) return "Move or press USE to leave";
     if (state.kiss_ticks) return "Walk to step away";
@@ -398,8 +398,17 @@ static void collect_work_tag(int index)
 static void board_step(unsigned buttons,unsigned pressed)
 {
     if(pressed&GH_PUNCH){state.board_open=0;say("Directory closed.");return;}
-    if(pressed&GH_JUMP)state.job_selected=gh_job_wrap(state.job_selected+GH_JOBS_PER_DISTRICT);
     int dir=!!(buttons&GH_RIGHT)-!!(buttons&GH_LEFT);
+    if((buttons&GH_JUMP)&&dir){
+        if(pressed&(GH_JUMP|GH_LEFT|GH_RIGHT)){
+            int id=gh_contact_seek(&state,state.job_selected,dir<0);
+            if(id>=0){state.job_selected=id;say(dir<0?"Contact with rewards left.":"Next unfinished contact.");}
+            else say(dir<0?"No cleared contact has rewards left.":"Every contact is complete.");
+        }
+        board_dir=dir;board_repeat=0;
+        return;
+    }
+    if(pressed&GH_JUMP)state.job_selected=gh_job_wrap(state.job_selected+GH_JOBS_PER_DISTRICT);
     if(!dir){board_dir=board_repeat=0;}
     else if(dir!=board_dir){
         board_dir=dir;board_repeat=0;

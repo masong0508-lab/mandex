@@ -1196,8 +1196,9 @@ static void contract_board(const GhState *s) {
     gh_text(surface,170,141,gh_contact_wrecked(s,s->job_selected)?"STAMPED":"WRECK OPT",PEACH,1);
     gh_text(surface,140,37,gh_contact_mastered(s,s->job_selected)?"MASTERED":
         gh_contact_done(s,s->job_selected)?"CLEARED":"NEW",CREAM,1);
-    gh_text(surface,16,155,"L/R BROWSE (HOLD FOR FAST)",LILAC,1);
-    gh_text(surface,16,166,"JUMP DISTRICT  USE TAKE  PUNCH BACK",CREAM,1);
+    gh_text(surface,16,152,"L/R BROWSE (HOLD FOR FAST)",LILAC,1);
+    gh_text(surface,16,163,"JUMP DISTRICT  USE TAKE  PUNCH BACK",CREAM,1);
+    gh_text(surface,16,174,"JUMP+R NEW   JUMP+L REWARDS",GOLD,1);
 }
 
 /* Small cut-paper cels. Mirroring is around the actor's center, with the

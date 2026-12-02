@@ -144,6 +144,19 @@ def navigate(page):
     assert page.evaluate("Array.from({length:360}, (_, i) => i + 24).every(contractUnlocked)")
     assert page.evaluate("CONTRACTS.length===384 && !contractUnlocked(384)")
     assert page.evaluate("contractResumeIndex(-1)===0 && contractGroupCleared(0)===0")
+    assert page.evaluate("""() => {
+      const old=PD.stars;
+      try {
+        PD.stars={};
+        for(let g=0;g<92;g++){
+          const first=contractGroupFirst(g),n=contractGroupSize(g);let expected=0;
+          for(let j=0;j<n;j++){PD.stars[CONTRACT_START+first+j]=j%5;expected+=Math.min(3,j%5)}
+          const p=contractGroupSummary(g);
+          if(p.n!==n||p.clear!==n-Math.ceil(n/5)||p.stars!==expected)return false;
+        }
+        return true;
+      } finally {PD.stars=old}
+    }""")
     click(page, "NEXT OPEN JOB")
     assert page.evaluate("contractReview===0 && !!contractPlan")
     page.evaluate("goSelect();selTab=6;contractGroup=-1;contractPage=0")

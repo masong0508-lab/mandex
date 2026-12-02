@@ -109,6 +109,23 @@ static inline int gh_contact_done(const GhState *s,int id) {
   return s->job_bits && id>=0 && id<GH_JOB_COUNT &&
          ((s->job_bits[id>>3]>>(id&7))&1);
 }
+/* A directory shortcut never changes a mission or any progress record.
+   Prefer the current district, then wrap across the remaining districts.
+   The current job is a valid fallback if it is the sole matching entry. */
+static inline int gh_contact_seek(const GhState *s,int selected,int rewards){
+  selected=gh_job_wrap(selected);
+  int district=selected/GH_JOBS_PER_DISTRICT,offset=selected%GH_JOBS_PER_DISTRICT;
+  for(int group=0;group<GH_CHAPTERS;++group){
+    int base=((district+group)%GH_CHAPTERS)*GH_JOBS_PER_DISTRICT;
+    for(int n=0;n<GH_JOBS_PER_DISTRICT;++n){
+      int id=base+(group?n:(offset+n+1)%GH_JOBS_PER_DISTRICT);
+      int done=gh_contact_done(s,id);
+      if(!rewards ? !done : done && !(gh_contact_mastered(s,id)&&gh_contact_wrecked(s,id)&&gh_contact_sky(s,id)))
+        return id;
+    }
+  }
+  return -1;
+}
 static inline int gh_work_ready(const GhState *s) {
   return s->work_hits[0]>=s->site.strength[0] &&
          s->work_hits[1]>=s->site.strength[1] &&

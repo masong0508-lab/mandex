@@ -704,11 +704,13 @@ static void contract_card(int level){
   if(power){snprintf(line,sizeof line,"2x %s",mx_power_name(power));text(&bot,246,28,line,1,RGB(126,255,168));}
   snprintf(line,sizeof line,"%d STARS",stats.stars[level]);text(&bot,246,42,line,1,RGB(255,210,63));
   text(&bot,246,56,mx_level_unlocked(&stats,level)?"OPEN":"LOCKED",1,RGB(255,210,63));
-  int count=0,clear=mx_contract_summary(&stats,level,&count);
+  int count=0,stars=0,clear=mx_contract_summary_full(&stats,level,&count,&stars);
   snprintf(line,sizeof line,"GROUP %d/%d",mx_contract_group(level)+1,MX_CONTRACT_GROUPS);
   text(&bot,246,69,line,1,RGB(232,238,255));
   snprintf(line,sizeof line,"CLEAR %d/%d",clear,count);
   text(&bot,246,81,line,1,RGB(126,255,168));
+  snprintf(line,sizeof line,"STAR %d/%d",stars,count*3);
+  text(&bot,246,93,line,1,RGB(255,210,63));
   rect(&bot,12,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
   rect(&bot,166,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
   textc(&bot,83,N3_CONTRACT_ACTION_Y+10,"A / TAP: START",1,RGB(255,255,255));

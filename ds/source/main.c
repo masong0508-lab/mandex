@@ -1983,7 +1983,7 @@ static void title_contract_card(View *v){
   mx_contract_plan(&world,contract_rect,b);
   gfx_text(b,135,33,id<16?"DEMOLITION":id<24?"OVERTIME":"DISTRICT CONTRACT",C_GOLD,1);
   gfx_text(b,135,46,mx_level_unlocked(&stats,sel_level)?"OPEN":"LOCKED",C_WHITE,1);
-  int count=0,clear=mx_contract_summary(&stats,sel_level,&count);
+  int count=0,stars=0,clear=mx_contract_summary_full(&stats,sel_level,&count,&stars);
   char progress[]="GROUP 00/00 00/00";
   int group=mx_contract_group(sel_level)+1;
   progress[6]='0'+group/10;progress[7]='0'+group%10;
@@ -1996,6 +1996,10 @@ static void title_contract_card(View *v){
   for(int y=90;*brief;y+=10){brief=mx_brief_line(brief,line,55);gfx_text(b,10,y,line,C_WHITE,1);}
   gfx_text(b,10,141,"STARS",C_UILINE,1);gfx_text(b,41,141,gfx_int(stats.stars[sel_level]),C_GOLD,1);
   gfx_text(b,75,141,"BEST",C_UILINE,1);gfx_text(b,101,141,gfx_int(stats.best[sel_level]),C_GOLD,1);
+  char medals[]="GROUP STAR 00/00";
+  medals[11]='0'+stars/10;medals[12]='0'+stars%10;
+  medals[14]='0'+count*3/10;medals[15]='0'+count*3%10;
+  gfx_text(b,158,141,medals,C_UILINE,1);
   panel(b,8,DS_CONTRACT_ACTION_Y,112,DS_CONTRACT_ACTION_H);
   panel(b,124,DS_CONTRACT_ACTION_Y,124,DS_CONTRACT_ACTION_H);
   gfx_text_c(b,64,DS_CONTRACT_ACTION_Y+6,"A / TAP: START",C_WHITE,C_UIBG,1);

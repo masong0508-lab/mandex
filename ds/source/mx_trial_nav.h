@@ -15,12 +15,18 @@ static inline int mx_contract_first(int g){
 static inline int mx_contract_count(int g){return g==0?16:g==1?8:4;}
 static inline int mx_contract_toggle(int l){return mx_is_contract(l)?0:MX_CONTRACT_START;}
 /* Small bounded summaries, read only for the selected native card. */
-static inline int mx_contract_summary(const MxStats *s,int level,int *count){
-    if(!mx_is_contract(level)){if(count)*count=0;return 0;}
-    int g=mx_contract_group(level),first=mx_contract_first(g),n=mx_contract_count(g),clear=0;
-    for(int i=0;i<n;++i)clear+=s->stars[first+i]>0;
+static inline int mx_contract_summary_full(const MxStats *s,int level,int *count,int *stars){
+    if(!mx_is_contract(level)){if(count)*count=0;if(stars)*stars=0;return 0;}
+    int g=mx_contract_group(level),first=mx_contract_first(g),n=mx_contract_count(g),clear=0,total=0;
+    for(int i=0;i<n;++i){
+        int v=s->stars[first+i];clear+=v>0;total+=v>3?3:v;
+    }
     if(count)*count=n;
+    if(stars)*stars=total;
     return clear;
+}
+static inline int mx_contract_summary(const MxStats *s,int level,int *count){
+    return mx_contract_summary_full(s,level,count,0);
 }
 static inline int mx_menu_regular_end(void){return mx_ch4_available()?MX_CH4_FIRST:MX_NUM_LEVELS;}
 static inline int mx_menu_regular_groups(void){return (mx_menu_regular_end()-MX_TRIAL_START+MX_TRIAL_DISTRICT_SIZE-1)/MX_TRIAL_DISTRICT_SIZE;}
