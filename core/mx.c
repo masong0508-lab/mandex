@@ -1101,6 +1101,9 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
 #endif
   if(w->bh_hi >= w->bh_lo) memset(&w->bhead[w->bh_lo * (MX_COLS + 4)], 0xff, (size_t)(w->bh_hi - w->bh_lo + 1) * (MX_COLS + 4) * sizeof w->bhead[0]);
   int blo = MX_ROWS + 4, bhi = -1;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+  int bleft=MX_COLS+4,bright=-1;
+#endif
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
     MxChunk *ch = &w->chunks[c];
     if(!ch->active) continue;
@@ -1127,6 +1130,10 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       int b = gy * (MX_COLS + 4) + gx, id = c * MX_CHUNK_CELLS + i;
       if(gy < blo) blo = gy;
       if(gy > bhi) bhi = gy;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+      if(gx<bleft)bleft=gx;
+      if(gx>bright)bright=gx;
+#endif
       w->bnext[id] = w->bhead[b]; w->bhead[b] = (int16_t)id;
     }
   }
@@ -1134,6 +1141,9 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
     MxChunk *ch = &w->chunks[c];
     if(!ch->active || ch->rest) continue;      /* sleepers do no work of their own: moving bodies test against them through the buckets */
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+    const int owner_first=c*MX_CHUNK_CELLS,owner_end=owner_first+MX_CHUNK_CELLS;
+#endif
     for(int i = 0; i < ch->count; i++){
       MxCell *a = &ch->cells[i];
       if(a->dead || !a->edge) continue;
@@ -1174,11 +1184,10 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       int bx0 = gx + 1, by0 = gy + 1;
       int bx1=bx0+2,by1=by0+2;
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
-      /* Hash rows outside the occupied span are empty: each build clears
-         the preceding span before inserting current cells. Clip once,
-         retaining exactly the original row/column order of all contacts. */
-      if(bx0<0)bx0=0;
-      if(bx1>MX_COLS+3)bx1=MX_COLS+3;
+      /* The current hash occupies only this rectangle. Clip each
+         search to it, retaining original row/column/contact order. */
+      if(bx0<bleft)bx0=bleft;
+      if(bx1>bright)bx1=bright;
       if(by0<w->bh_lo)by0=w->bh_lo;
       if(by1>w->bh_hi)by1=w->bh_hi;
 #endif
@@ -1187,8 +1196,15 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
         if(bx < 0 || bx > MX_COLS + 3 || by < 0 || by > MX_ROWS + 3) continue;
 #endif
         for(int id = w->bhead[by * (MX_COLS + 4) + bx]; id >= 0 && !a->dead; id = w->bnext[id]){
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+          /* Own cells occupy a contiguous ID interval; skip them
+             before decoding the candidate owner and cell index. */
+          if(id>=owner_first && id<owner_end)continue;
+#endif
           int oc = id / MX_CHUNK_CELLS;
+#ifdef MX_REFERENCE_BUCKET_BOUNDS
           if(oc == c) continue;
+#endif
           MxChunk *och = &w->chunks[oc];
           if(oc < c && !och->rest) continue;     /* moving pairs are tested once (from the lower index); a sleeper is tested from whichever moving body reaches it */
           MxCell *o = &och->cells[id % MX_CHUNK_CELLS];

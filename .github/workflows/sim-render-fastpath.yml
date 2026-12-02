@@ -186,7 +186,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
-      - name: Isolate occupied rubble bucket clipping in fixed and float simulation
+      - name: Isolate occupied rectangle clipping and same-owner rejection in fixed and float simulation
         run: |
           set -eu
           for mode in fixed float; do

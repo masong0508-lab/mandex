@@ -303,6 +303,10 @@ static void start_work(int id,int chapter)
         gh_phys_loft(&state.physics,(mat+2)%4);
         gh_phys_prop(&state.physics,far_x-8,gh_phys_deck_y(&state.physics.frame),(mat+2)%4);
         gh_phys_prop(&state.physics,far_x+8,gh_phys_deck_y(&state.physics.loft),(mat+3)%4);
+        /* The existing loading-yard crate supports two additional bodies.
+           Story geometry is untouched, and all contact IDs stay stable. */
+        gh_phys_stack(&state.physics,5,(mat+2)%4);
+        gh_phys_stack(&state.physics,8,(mat+3)%4);
     }
     state.facing=1;
     say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):

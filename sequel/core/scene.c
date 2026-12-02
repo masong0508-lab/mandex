@@ -1735,9 +1735,31 @@ static void physics_bodies(const GhState *s){
             if(!sees(x-k,k*2+1)||y+k<0||y-k>=GH_HEIGHT)continue;
             int mat=b->material&3;
             if(!pool){
-                rect(x-k,y-k,k*2+1,k*2,INK);
-                rect(x-k+1,y-k+1,k*2-1,k*2-2,base[mat]);
-                line(x-k+1,y-k+1,x+k-1,y+k-2,edge[mat]);
+                /* Material-specific silhouettes, all within the original
+                   collision extent. No large texture atlas is required. */
+                if(mat==GH_MAT_METAL){
+                    rect(x-k+1,y-k,2*k-1,2*k,INK);
+                    rect(x-k,y-k+2,2*k+1,2*k-4,INK);
+                    rect(x-k+1,y-k+1,2*k-1,2*k-2,base[mat]);
+                    rect(x-k+1,y-k+2,2*k-1,1,edge[mat]);
+                    rect(x-k+1,y+k-3,2*k-1,1,edge[mat]);
+                    rect(x-1,y-k+3,1,2*k-6,edge[mat]);
+                }else{
+                    rect(x-k,y-k,k*2+1,k*2,INK);
+                    rect(x-k+1,y-k+1,k*2-1,k*2-2,base[mat]);
+                    if(mat==GH_MAT_WOOD){
+                        line(x-k+1,y-k+1,x+k-1,y+k-2,edge[mat]);
+                        line(x-k+1,y+k-2,x+k-1,y-k+1,edge[mat]);
+                    }else if(mat==GH_MAT_BRICK){
+                        line(x-k+1,y-1,x+k-1,y-1,edge[mat]);
+                        line(x-1,y-k+1,x-1,y-1,edge[mat]);
+                        line(x+2,y,x+2,y+k-2,edge[mat]);
+                    }else{
+                        rect(x-k+1,y-k+1,2*k-1,1,edge[mat]);
+                        line(x-k+2,y+k-3,x+k-3,y-k+2,edge[mat]);
+                        plot(x-k+2,y-k+2,CREAM);
+                    }
+                }
                 if(b->hp==1)line(x,y-k,x-2,y+k-1,INK);
             }else{
                 int slant=(b->angle&2)?1:-1;
@@ -2088,10 +2110,12 @@ static void hud(const GhState *s) {
         }else{
             rect(4,18,110,10,INK);
             gh_text(surface,7,19,s->work_bonus?"BONUS SECURED":"BONUS: JUMP HOOP",GOLD,1);
-            char wreck[]="WRECK 0/2 + 0/0";
+            char wreck[]="WRECK 0/2 + 00/0";
+            int destroyed=gh_phys_destroyed(&s->physics);
             wreck[6]=(char)('0'+gh_phys_ruins(&s->physics));
-            wreck[12]=(char)('0'+gh_phys_destroyed(&s->physics));
-            wreck[14]=(char)('0'+gh_wreck_goal(s->work_id));
+            wreck[12]=(char)('0'+destroyed/10);
+            wreck[13]=(char)('0'+destroyed%10);
+            wreck[15]=(char)('0'+gh_wreck_goal(s->work_id));
             rect(120,18,132,10,INK);
             gh_text(surface,123,19,gh_wreck_ready(s)?"WRECK READY":wreck,PEACH,1);
             rect(4,29,130,9,INK);

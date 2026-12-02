@@ -905,6 +905,45 @@ static void cargo_idle_parity(void)
         }
     }
 }
+static void stacked_cargo(void)
+{
+    GhPhysics p={0};
+    CHECK(sizeof p<=576);
+    for(int material=0;material<4;++material){
+        gh_phys_clear(&p);
+        gh_phys_prop(&p,200,GH_GROUND,material);
+        CHECK(gh_phys_stack(&p,0,(material+1)%4));
+        CHECK(gh_phys_stack(&p,1,(material+2)%4));
+        CHECK(!gh_phys_stack(&p,-1,0) && !gh_phys_stack(&p,3,0));
+        CHECK(gh_phys_stack_supported(&p,1) && gh_phys_stack_supported(&p,2));
+        int y1=p.props[1].y,y2=p.props[2].y;
+        gh_phys_burst(&p,90,120,1,material,0);
+        for(int k=0;k<240;++k)gh_phys_tick(&p,928,GH_GROUND,GH_ROOF,1,0,-1);
+        CHECK(!p.active && p.props[1].y==y1 && p.props[2].y==y2);
+        CHECK(gh_phys_punch_prop(&p,180,GH_GROUND,1));
+        for(int k=0;k<12;++k)gh_phys_tick(&p,928,GH_GROUND,GH_ROOF,1,0,-1);
+        CHECK(!p.stacked[1] && !p.stacked[2]);
+        CHECK(p.props[1].y>y1 && p.props[2].y>y2);
+        for(int k=0;k<320;++k)gh_phys_tick(&p,928,GH_GROUND,GH_ROOF,1,0,-1);
+        CHECK(!p.active);
+        for(int i=0;i<3;++i)if(p.props[i].hp)
+            CHECK(p.props[i].y==(GH_GROUND-p.props[i].size)*GH_PHYS_Q);
+    }
+    reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
+    CHECK(actor->physics.prop_count==10 && actor->physics.stacked[8]==6 &&
+          actor->physics.stacked[9]==9);
+    break_work_gate(0);take_roof_tag();break_work_gate(1);
+    int x=actor->physics.props[5].x/GH_PHYS_Q;
+    walk_to(x-20);hold(GH_RIGHT,1);hold(0,1);
+    tap(GH_PUNCH);hold(0,40);
+    CHECK(!actor->physics.stacked[8] && !actor->physics.stacked[9]);
+    CHECK(actor->work_hits[0]==actor->site.strength[0] &&
+          actor->work_hits[1]==actor->site.strength[1]);
+    walk_to(actor->site.tag[1]);tap(GH_USE);
+    walk_to(actor->site.terminal);tap(GH_USE);
+    CHECK(actor->work_finished && actor->jobs_completed==1);
+    tap(GH_RESTART);CHECK(!actor->physics.prop_count && !actor->physics.stacked[8]);
+}
 static void aerial_slam(void)
 {
     GhPhysics p={0};
@@ -1001,7 +1040,7 @@ static void contact_wrecking(void)
 {
     reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
     for(int replay=0;replay<3;++replay){
-        CHECK(actor->physics.prop_count==8);
+        CHECK(actor->physics.prop_count==10);
         CHECK(actor->physics.frame.phase==GH_FRAME_STANDING &&
               actor->physics.frame_b.phase==GH_FRAME_STANDING);
         break_work_gate(0);
@@ -1186,7 +1225,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
         { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;

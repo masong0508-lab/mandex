@@ -5,7 +5,7 @@
 /* Small, deterministic Q4 physics pool shared by all four builds.
    World positions fit int16_t even at the widest 1072-pixel worksite.
    Debris never blocks an objective or becomes a new save dependency. */
-enum { GH_PHYS_Q=16, GH_SHARDS=24, GH_PROPS=8, GH_POSE_JOINTS=4 };
+enum { GH_PHYS_Q=16, GH_SHARDS=24, GH_PROPS=10, GH_POSE_JOINTS=4 };
 enum { GH_MAT_WOOD, GH_MAT_METAL, GH_MAT_BRICK, GH_MAT_GLASS };
 enum { GH_POSE_HEAD, GH_POSE_HAND, GH_POSE_LEG_A, GH_POSE_LEG_B };
 typedef struct {
@@ -25,6 +25,8 @@ typedef struct {
     uint8_t cursor,active,prop_count;
     GhFrame frame, frame_b, loft;
     uint32_t shard_mask;
+    /* Optional authored stacks: one-based support index, zero if free. */
+    uint8_t stacked[GH_PROPS];
 } GhPhysics;
 static inline int gh_phys_abs(int n){return n<0?-n:n;}
 static inline int gh_phys_clamp(int n,int lo,int hi){return n<lo?lo:n>hi?hi:n;}
@@ -36,6 +38,27 @@ static inline void gh_phys_prop(GhPhysics *p,int x,int floor,int material){
     GhBody *b=&p->props[p->prop_count++];
     *b=(GhBody){.x=x*GH_PHYS_Q,.y=(floor-5)*GH_PHYS_Q,.life=1,
         .material=(uint8_t)material,.size=5,.hp=2};
+}
+/* Add one real cargo body resting on a lower, existing prop. Parents
+   precede their children in the fixed pool, so failure propagates upward
+   in a single integration pass. No heap or new collision geometry. */
+static inline int gh_phys_stack(GhPhysics *p,int parent,int material){
+    if(parent<0||parent>=p->prop_count||p->prop_count>=GH_PROPS||
+       !p->props[parent].hp)return 0;
+    GhBody *a=&p->props[parent];
+    int i=p->prop_count;
+    gh_phys_prop(p,a->x/GH_PHYS_Q,a->y/GH_PHYS_Q-a->size,material);
+    p->props[i].x=a->x;
+    p->props[i].y=(int16_t)(a->y-(a->size+p->props[i].size)*GH_PHYS_Q);
+    p->stacked[i]=(uint8_t)(parent+1);
+    return 1;
+}
+static inline int gh_phys_stack_supported(const GhPhysics *p,int i){
+    int parent=p->stacked[i]-1;
+    if(parent<0||parent>=i)return 0;
+    const GhBody *b=&p->props[i],*a=&p->props[parent];
+    return a->hp&&!a->vx&&!a->vy&&!b->vx&&!b->vy &&
+        a->x==b->x && a->y-b->y==(a->size+b->size)*GH_PHYS_Q;
 }
 static inline void gh_phys_frame_init(GhFrame *f,int x,int floor,int material){
     *f=(GhFrame){.x=(int16_t)x,.y=(int16_t)((floor-38)*GH_PHYS_Q),
@@ -106,6 +129,7 @@ static inline int gh_phys_pose(const GhPhysics *p,int joint){
 static inline void gh_phys_break_prop(GhPhysics *p,GhBody *b,int face){
     int x=b->x/GH_PHYS_Q,y=b->y/GH_PHYS_Q,mat=b->material;
     b->hp=0;b->life=0;
+    p->stacked[b-p->props]=0;
     gh_phys_burst(p,x,y,face,mat,1);
 }
 /* Shared upright damage transition: punch and landing-load damage
@@ -155,6 +179,7 @@ static inline int gh_phys_punch_prop(GhPhysics *p,int x,int y,int face){
     }
     if(best<0)return 0;
     GhBody *b=&p->props[best];
+    p->stacked[best]=0;
     if(--b->hp==0)gh_phys_break_prop(p,b,face);
     else {
         b->vx=(int16_t)(face*48);b->vy=-22;
@@ -317,6 +342,10 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
     for(int i=0;i<p->prop_count;++i){
         GhBody *b=&p->props[i];
         if(!b->hp)continue;
+        if(p->stacked[i]){
+            if(gh_phys_stack_supported(p,i))continue;
+            p->stacked[i]=0;
+        }
         active|=gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
         moving|=b->vx!=0;
     }
