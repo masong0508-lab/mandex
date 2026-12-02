@@ -8,7 +8,8 @@
 typedef uint16_t Color;
 #define C(rgb) ((Color)(0x8000u|(((rgb)>>19)&31u)|(((rgb)>>6)&992u)|(((uint32_t)(rgb)<<7)&31744u)))
 #include "../core/conversation_art.h"
-static const Color wrap_cream=C(0xffdfa6), wrap_teal=C(0x416d70);
+#include "../core/bench_twist.h"
+static const Color pickup_cream=C(0xffdfa6);
 #undef C
 
 static GhState pose;
@@ -140,39 +141,85 @@ static int body_profile_geometry(void){
     printf("Invitation body profiles: %d connected raster rows across both models\n",cases);
     return 0;
 }
-/* Measure visible fabric after the foreground hands have been painted.
-   The width should change with the seated weight even at native DS size. */
-static int lap_width(int remaining) {
+/* Measure each fabric separately across the reverse shot. */
+static unsigned char wrap_color[32768];
+static int cloth_width(int remaining,int pickup) {
     pose.bench_ticks=remaining;
     gh_draw();
-    const uint16_t cream=0x8000u | 31u | (27u<<5) | (20u<<10);
+
     const uint16_t *pixels=gh_pixels();
-    int left=171,right=103;
-    for(int y=119;y<=140;++y)for(int x=104;x<=170;++x) {
-        if(pixels[y*GH_WIDTH+x]!=cream)continue;
+    int left=GH_WIDTH,right=0;
+    for(int y=111;y<=140;++y)for(int x=107;x<176;++x) {
+        Color c=pixels[y*GH_WIDTH+x];
+        if(pickup ? c!=pickup_cream : !wrap_color[c&32767])continue;
         if(x<left)left=x;
         if(x>right)right=x;
     }
     return right>=left?right-left+1:0;
 }
-/* Each palm has a six-pixel highlight on its fingers. In these two
-   poses both hands sit at the same height relative to the seat. Measure
-   between them so the test ignores the couple's sideways movement. */
-static int fingertip_separation(int remaining) {
-    const uint16_t light=0xc2bc; /* Bather's RGB555 skin highlight. */
-    int tip[2]={-1,-1};
-    pose.bench_ticks=remaining;
-    gh_draw();
-    for(int hand=0;hand<2;++hand) {
-        const uint16_t *row=gh_pixels()+(125+hand)*GH_WIDTH;
-        int run=0;
-        for(int x=107;x<164;++x) {
-            run=row[x]==light?run+1:0;
-            if(run==6) {tip[hand]=x-5;break;}
+/* Locate the painted fingers independently of their stage position, then
+   follow the forearm's actual pixels back from the wrist toward the elbow. */
+static int near_arm_reach(const Color *fb) {
+    for(int y=114;y<129;++y)for(int x=91;x<132;++x) {
+        int matches=1;
+        for(int v=3;v<9 && matches;++v)for(int u=0;u<13;++u) {
+            int ink=(unsigned char)bench_palm[v][u]-'@';
+            if(ink>0 && fb[(y+v)*GH_WIDTH+x+u]!=portrait_palette[1][ink]) {
+                matches=0;break;
+            }
         }
-        if(tip[hand]<0)return -1;
+        if(!matches)continue;
+        int near=x;
+        while(near>68) {
+            int found=0;
+            for(int row=y;row<y+16 && !found;++row)for(int k=0;k<17;++k) {
+                if(fb[row*GH_WIDTH+near-1]==bench_forearm_ramp[k]){found=1;break;}
+            }
+            if(!found)break;
+            --near;
+        }
+        return x-near;
     }
-    return tip[1]-tip[0];
+    return -1;
+}
+/* Both the supporting palm and the opposite foot touch the bench.
+   Their distinct painted marks should stay fixed as the torso sways. */
+static int bench_contacts(const Color *fb) {
+    for(int side=0;side<2;++side) {
+        int hits=0,marks=0;
+        for(int y=78;y<=79;++y)for(int x=side?96:1;x<(side?115:20);++x) {
+            int index=(unsigned char)twist_cel[y][x]-'@';
+            if(index<=0)continue;
+            Color c=twist_palette[index];
+            if((c&31)<=((c>>5)&31)+7)continue;
+            ++marks;
+            if(fb[(59+y)*GH_WIDTH+87+x]==c)++hits;
+        }
+        if(marks<14 || hits!=marks)return 0;
+    }
+    return 1;
+}
+static int seated_twist(void) {
+    for(int bare=0;bare<=1;++bare) {
+        int first=0,previous=0;
+        pose.bath_bare=bare;
+        for(int tick=0;tick<=26;++tick) {
+            pose.bench_ticks=GH_BENCH_ROCK-120-tick;
+            gh_draw();
+            const Color *fb=gh_pixels();
+            int reach=near_arm_reach(fb);
+            if(!bench_contacts(fb) || reach<22 || (tick && gh_phys_abs(reach-previous)>2)) {
+                printf("Lost seated support or continuous forearm at tick %d, reach %d, costume %d\n",
+                       tick,reach,bare);
+                return 1;
+            }
+            if(!tick)first=reach;
+            previous=reach;
+        }
+        printf("Connected forearm reaches %d to %d pixels, costume %d\n",first,previous,bare);
+        if(first-previous<(bare?3:7))return 1;
+    }
+    return 0;
 }
 /* During the medium two-shot count each actor's distinct painted skin
    tones above the towel. Hash only those pixels, so moving steam or cloth
@@ -228,7 +275,7 @@ static int rear_costume(void) {
                 unsigned c=gh_pixels()[y*GH_WIDTH+x];
                 int r=c&31,g=(c>>5)&31,b=(c>>10)&31;
                 if(r>=12 && r>g+4 && g>=b)++warmth[bare];
-                if(c==wrap_cream || c==wrap_teal)++fabric[bare];
+                if(wrap_color[c&32767])++fabric[bare];
             }
         }
         printf("Rear costume at %d: fabric %d/%d, skin %d/%d\n",ticks[n],fabric[0],fabric[1],warmth[0],warmth[1]);
@@ -312,23 +359,21 @@ int main(void){
   int balance=balance_step_geometry();
   if(balance)puts("Covered balance step lost its planted foot or smooth return");
   pose.bath_bare=0;
-  int entry=lap_width(GH_BENCH_ROCK-120),seated=lap_width(GH_BENCH_STEAM+2);
-  printf("Wrapped seat width at native resolution: %d to %d pixels\n",entry,seated);
-  if(!entry || seated<entry+10)return 1;
-  pose.bath_bare=1;
-  int first=fingertip_separation(GH_BENCH_ROCK-120);
-  int last=fingertip_separation(GH_BENCH_ROCK-146);
-  if(first<1 || last-first<6) {
-    puts("The two palms lost their outward movement in the rear three-quarter shot");
-    return 1;
+  for(int i=1;i<=60;++i) {
+    Color c=twist_palette[i];int r=c&31,g=(c>>5)&31,b=(c>>10)&31;
+    if(g>=r+2 && b>=r+1)wrap_color[c&32767]=1;
   }
+  int entry=cloth_width(GH_BENCH_ROCK-120,0),seated=cloth_width(GH_BENCH_STEAM+2,0);
+  printf("Wrapped seat width at native resolution: %d to %d pixels\n",entry,seated);
+  if(entry<30 || seated<entry+3 || seated_twist())return 1;
+  pose.bath_bare=1;
   for(int t=GH_BENCH_ROCK-120;t>GH_BENCH_STEAM;--t) {
-    if(lap_width(t)) {
+    if(cloth_width(t,1)) {
       puts("Towel appeared before pickup on a bare visit");
       return 1;
     }
   }
-  if(!lap_width(GH_BENCH_STEAM-8)) {
+  if(!cloth_width(GH_BENCH_STEAM-8,1)) {
     puts("Missing shared towel during the lift");
     return 1;
   }

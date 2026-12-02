@@ -42,27 +42,8 @@ static const char *const chest_close[] = {
     "     ##ddddmmdd###      "
 };
 #include "conversation.h"
+#include "bench_twist.h"
 
-static void close_hand(int x,int y,int side,int lifted,const Color *p) {
-    int dir=side<0?-1:1;
-    brush(x,y,7,p[LOW]); brush(x,y-1,6,p[SKIN]);
-    if(lifted) {
-        for(int i=0;i<3;++i) {
-            int fx=x+dir*(i-1), reach=i==1?6:4;
-            rect(fx,y-reach,1,reach-1,p[i==1?LIGHT:SKIN]);
-            plot(fx,y-reach-1,p[MID]);
-        }
-        line(x+dir*2,y+1,x+dir*5,y-2,p[MID]); plot(x+dir*5,y-3,p[LIGHT]);
-        plot(x-dir*2,y+2,p[LOW]);
-    } else {
-        for(int i=0;i<3;++i) {
-            int reach=i==1?5:4;
-            line(x,y+i-1,x+dir*reach,y+i-1,p[i==1?LIGHT:SKIN]);
-            plot(x+dir*(reach+1),y+i-1,p[MID]);
-        }
-        line(x,y-1,x+dir*3,y-4,p[SKIN]); plot(x+dir*3,y-4,p[LIGHT]);
-    }
-}
 /* Shade a tapered limb on the same warm ramp as the painted torso. The
    rounded ends overlap at the joint without a second outline at the knee. */
 static Color skin_mix(Color a,Color b,int t) {
@@ -170,11 +151,13 @@ static void seated_paint(int model,int x,int hip,int flip,const CloseBeat *b,int
                          int bare,int hand_only) {
     int guest=model==PORTRAIT_GUEST;
     int top=hip-67, sway=guest?-b->shoulders:b->shoulders;
-    for(int sy=hand_only?134:0;sy<170;sy+=2) {
+    int first_row=hand_only?134:(model==PORTRAIT_BACK?96:0);
+    int first_col=hand_only?(guest?65:128):(model==PORTRAIT_BACK?40:0);
+    int last_col=hand_only?(guest?110:157):(model==PORTRAIT_BACK?120:160);
+    for(int sy=first_row;sy<170;sy+=2) {
         int y=top+sy/2;
         int shear=sway*(140-sy)/140;
-        int first=hand_only?(guest?65:128):0,last=hand_only?(guest?110:157):160;
-        for(int sx=first;sx<last;sx+=2) {
+        for(int sx=first_col;sx<last_col;sx+=2) {
             int forearm=guest && sx<57 && sy>74 && sy<130;
             int lift=forearm?b->hand*(57-sx)/80:0;
             unsigned char ink=(unsigned char)portrait_sample(model,sx,sy,
@@ -217,93 +200,141 @@ static void front_shot(const GhState *s,int tick,const CloseBeat *b) {
    to catch up, so the weight of the wet towel reads through the lift. */
 static TowelGrip towel_grip(int hx,int hip,int settle,int bare) {
     int steam=settle-(GH_BENCH_ROCK-GH_BENCH_STEAM-120);
-    /* For the bare visit, let the two visible palms follow the original
-       outward gesture for 26 ticks, then carry the towel from those anchors. */
+    /* The near wrist follows the first corner before both corners lift. */
     int open=bare?ease(0,4,settle,26)+ease(0,12,steam,17)
                  :ease(0,10,settle,25)+ease(0,6,steam,17);
     int y=hip-4+swell(settle,27,1);
     return (TowelGrip){hx-10-open,hx+10+open,
         y-ease(0,13,steam,16),y+1-ease(0,15,steam-2,17)};
 }
-/* Follow the outward hand beat down the silhouette. The waist stays
-   anchored while the lower rows settle a few ticks later. Positive and
-   negative pulses finish at zero, recovering the authored pose exactly. */
 /* Keep the seated outline connected to the lower back. Width changes
    with the supported weight, and the highest rows share the back lighting. */
 static void seated_hips(int hx,int hip,int settle) {
-    static const unsigned char half_width[]={14,15,16,17,17,18,18,18,18,18,18,17,17,16,15,13,10};
+    static const signed char edge[][2]={
+        {-12,8},{-14,11},{-16,14},{-17,16},{-18,18},{-19,19},
+        {-19,20},{-19,21},{-19,21},{-19,21},{-19,20},{-18,19},
+        {-17,18},{-16,16},{-14,14},{-11,12},{-8,9}
+    };
     Color ramp[17];
-    for(int i=0;i<=16;++i)ramp[i]=skin_mix(C(0x74432f),C(0xd78b58),i);
-    int weight=ease(0,2,settle,26);
+    for(int i=0;i<=16;++i)ramp[i]=skin_mix(C(0x77432f),C(0xd18b60),i);
+    int load=ease(0,2,settle,26);
     for(int j=0;j<17;++j) {
-        int half=half_width[j]+weight*(j>2 && j<14);
-        for(int i=-half;i<=half;++i) {
-            int side=gh_phys_abs(i);
-            if(j>=14 && side<(j-13)*2)continue;
-            int plane=i+(i<0?11:-8);
-            int light=14-(plane+2)*(plane+2)/28-(j-6)*(j-6)/20-(i+half)/12;
-            if(side<3 && j>5)light-=(3-side)*(j-5)/7;
+        int weight=j>3 && j<14?load:0;
+        for(int i=edge[j][0]-weight;i<=edge[j][1]+weight;++i) {
+            int fold=2-j/4,plane=i<fold?i+10:i-9;
+            int light=14-(plane+2)*(plane+2)/30-(j-6)*(j-6)/19-(i+19)/10;
+            int middle=3-gh_phys_abs(i-fold);
+            if(middle>0 && j>7)light-=middle*(j-7)/6;
             if(light<0)light=0;
             if(light>16)light=16;
-            int x=hx+i,y=hip-5+j;
+            int x=hx+i,y=hip-7+j+(i+19)/13;
             Color color=ramp[light];
-            if(j<3 && (unsigned)x<GH_WIDTH && (unsigned)y<GH_HEIGHT) {
+            if(j<4 && (unsigned)x<GH_WIDTH && (unsigned)y<GH_HEIGHT) {
                 Color back=surface[y*GH_WIDTH+x];
-                if((back&31)>((back>>5)&31)+3)color=skin_mix(back,color,(j+1)*4);
+                if((back&31)>((back>>5)&31)+3)color=skin_mix(back,color,3+j*3);
             }
             plot(x,y,color);
         }
     }
 }
-static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
-    int hip=130-b->rise,hx=136-b->travel;
-    const Color *p=dance_skin;
-    int guest=settle<0?109:(s->bath_bare?hx-18:118);
-    close_guest(guest,132,b,tick,1);
-    if(settle>=0) {
-        /* The outer elbows sit just beyond Mandex. Both upper arms are on
-           the far side of his torso, with only hands and forearms in front. */
-        stroke(guest-14,106,hx-25,129,9,lover_colors[LOW]);
-        stroke(guest-14,105,hx-25,128,6,lover_colors[SKIN]);
-        stroke(guest+17,106,hx+22,125,9,lover_colors[LOW]);
-        stroke(guest+17,105,hx+22,124,6,lover_colors[SKIN]);
+/* The nearer surface of the raised thigh broadens below the knee. Its
+   long highlight follows the quadriceps into the light on the painted knee. */
+static void raised_thigh(int hx,int hip) {
+    static const unsigned char width[]={3,7,10,11,12,12,12,11,10,9,8};
+    Color ramp[17];
+    for(int i=0;i<=16;++i)ramp[i]=skin_mix(C(0x854630),C(0xd88851),i);
+    for(int y=0;y<40;++y) {
+        int i=y/4,part=y%4;
+        int span=(width[i]*(4-part)+width[i+1]*part)/4;
+        int center=hx+38-(y*35+19)/39;
+        for(int dx=-span;dx<=span;++dx) {
+            int plane=(dx+span/3)*12/span;
+            int value=14-plane*plane/22+(y%3==0 && (center+dx)%3==0);
+            if(y>24)value-=(y-24)/3;
+            if(value<0)value=0;
+            plot(center+dx,hip-34+y,ramp[value]);
+        }
     }
-    close_leg(hx-7,hip,hx-23+b->rise,hip+9,113,162,15,p,1);
-    close_leg(hx+8,hip,hx+22+b->rise,hip+7,157,161,16,p,0);
-    seated_paint(PORTRAIT_BACK,hx,hip,0,b,tick,s->bath_bare,0);
-    if(s->bath_bare)seated_hips(hx,hip,settle<0?0:settle);
-    if(!s->bath_bare) {
-        /* Seen from behind, the lap towel takes the shape of the seated
-           weight. Keep its upper edge at the waist as the base flattens. */
-        int press=ease(0,8,settle,24);
-        int rows=13-press/3,fold=swell(tick+4,45,4);
-        for(int row=0;row<rows;++row) {
-            int arch=4*row*(rows-1-row);
-            int fullness=(4+press)*arch/((rows-1)*(rows-1));
-            int width=13+fullness;
-            int x=hx-width,y=hip-7+row+press/3;
-            rect(x,y,2*width+1,1,row<2?MILK:row>=rows-2?TEAL:CREAM);
-            if(row>=2 && row<rows-2) {
-                rect(hx+6+fold-row/3,y,3,1,PEACH);
-                plot(x+3+row/3,y,PEACH);
+}
+/* One hand braces against the seat and the opposite arm lies over the
+   raised knee. Keep both support points steady as the spine changes angle. */
+static void twist_figure(const CloseBeat *beat,int limbs_only,int settle) {
+    int load=limbs_only?0:ease(0,4,settle,26);
+    for(int v=0;v<109;++v) {
+        int sy=v>85?85+(v-85)*4/3:v;
+        int body=sy<81?16:sy<109?(109-sy)*16/29:0;
+        int support=sy<59?16:sy<78?(78-sy)*16/20:0;
+        int dx[]={beat->travel*body/16,beat->travel*support/16};
+        int row[]={sy+beat->rise*body/16,sy+beat->rise*support/16};
+        for(int u=0;u<TWIST_W;++u) {
+            int fixed=u<22 || u>95;
+            int x=u+dx[fixed],y=row[fixed];
+            if(load && sy>=57 && sy<=84 && u>=32 && u<=88)
+                x-=(u-60)*load/28;
+            if((unsigned)x>=TWIST_W || (unsigned)y>=TWIST_H)continue;
+            unsigned char c=(unsigned char)twist_cel[y][x];
+            if(c<='@')continue;
+            Color shade=twist_palette[c-'@'];
+            if(limbs_only) {
+                /* The back and both shoulders share a continuous painting.
+                   The lower back meets the animated seated silhouette. */
+                int upper=x<71 && (y<49 || y<72-x/4);
+                if(y>=46 && x>=40 && (shade&31)<=((shade>>5)&31)+3)upper=0;
+                if(!upper && !(twist_limb_mask[y][x/8] & (1u<<(x%8))))continue;
+                if(x>=70 && x<88 && y>=45 && y<65) {
+                    Color under=surface[(59+v)*GH_WIDTH+87+u];
+                    int blend=2*(x-70)+52-y;
+                    if(blend<16 && (under&31)>((under>>5)&31)+4)
+                        shade=skin_mix(under,shade,blend<1?1:blend);
+                }
             }
+            plot(87+u,59+v,shade);
         }
     }
+}
+
+static void bather_forearm(int ex,int ey,int wrist_x,int wrist_y) {
+    skin_segment(ex,ey,wrist_x,wrist_y,4,2,bench_forearm_ramp);
+    /* The wrist goes under the palm, with the bather's original knuckle
+       shadows and curled fingertips visible across the end of the forearm. */
+    for(int y=0;y<9;++y)for(int x=0;x<13;++x) {
+        unsigned char c=(unsigned char)bench_palm[y][x];
+        if(c>'@')plot(wrist_x+x-1,wrist_y+y-7,portrait_palette[PORTRAIT_GUEST][c-'@']);
+    }
+}
+static void rear_shot(const GhState *s,int tick,const CloseBeat *beat,int settle) {
+    int hx=136-beat->travel,hip=130-beat->rise,guest=hx-23;
+    /* His far foot rests on the lower rung. The other foot sits on the
+       floor to the left of Mandex's supporting leg. */
+    close_leg(guest+6,131,guest-3,143,guest-7,150,12,guest_skin,1);
+    close_leg(guest-4,132,guest-21,142,guest-26,159,14,guest_skin,0);
+    seated_paint(PORTRAIT_GUEST,guest,132,1,beat,tick,0,0);
+
+    TowelGrip grip=towel_grip(hx,hip,settle,s->bath_bare);
+    int left_elbow=guest-25;
+    int left_y=hip-2;
     if(settle>=0) {
-        /* He guides the final turn with a hand on either outer hip. Present
-           both palms in front, then pick up the towel by its two corners. */
-        TowelGrip g=towel_grip(hx,hip,settle,s->bath_bare);
-        if(s->bath_bare) {
-            joint(hx-28,128,g.left-4,g.top_left,8,lover_colors[LOW],lover_colors[SKIN]);
-            joint(hx+19,124,g.right-2,g.top_right,8,lover_colors[LOW],lover_colors[SKIN]);
-            line(hx-24,126,g.left-1,g.top_left-2,lover_colors[LIGHT]);
-            line(hx+23,122,g.right+1,g.top_right-2,lover_colors[LIGHT]);
-        } else {
-            joint(hx-25,128,g.left,g.top_left,8,lover_colors[LOW],lover_colors[SKIN]);
-            joint(hx+22,124,g.right,g.top_right,8,lover_colors[LOW],lover_colors[SKIN]);
-        }
-        close_hand(g.left,g.top_left,1,0,lover_colors);
-        close_hand(g.right,g.top_right,-1,0,lover_colors);
+        Color ramp[17];
+        for(int i=0;i<=16;++i)ramp[i]=skin_mix(guest_skin[LOW],guest_skin[SKIN],i);
+        skin_segment(guest-18,102,left_elbow,left_y,6,5,ramp);
+        /* His far hand stays beyond the raised knee until it takes the cloth. */
+    }
+    if(s->bath_bare) {
+        /* The original uncovered model keeps its own body art. The two
+           thighs now leave its pelvis at separate angles in the twist. */
+        Color ramp[17];
+        for(int i=0;i<=16;++i)ramp[i]=skin_mix(C(0x854630),C(0xda8a54),i);
+        raised_thigh(hx,hip);
+        skin_segment(hx-3,hip+4,hx+19,hip+5,10,9,ramp);
+        skin_segment(hx+19,hip+5,hx+25,hip+10,9,7,ramp);
+        seated_paint(PORTRAIT_BACK,hx,hip,0,beat,tick,1,0);
+    }
+    twist_figure(beat,s->bath_bare,settle);
+    if(s->bath_bare)seated_hips(hx,hip,settle<0?0:settle);
+    if(settle>=0) {
+        bather_forearm(left_elbow,left_y,grip.left-8,grip.top_left+2);
+        /* The second arm goes behind the elevated thigh. Its fingertips
+           reappear at the far towel corner as the fabric lifts above it. */
     }
 }
 static void shoulder_shot(const GhState *s,int tick,const CloseBeat *b) {

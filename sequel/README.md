@@ -40,7 +40,11 @@ Use talks to vendors, enters doorways and climbs the kitchen ladder. Browser, DS
 
 Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join.
 
-The 22.6-second encounter opens with a room pan and a conversation under the lanterns. The bather turns his palm toward Mandex, who replies with a hand at his glasses. In the reverse angle, you see the bather across Mandex’s shoulder. The camera follows Mandex to the bench, cuts between the two faces, and moves behind the pair as the bather reaches for the towel. If Mandex kept his towel on, its hem widens as he settles. If he used the towel hook, Mandex’s painted back and bare hips are visible in the rear view. The bather lifts the shared towel at the next beat.
+The 22.6-second encounter opens with a room pan and a conversation under the lanterns. The bather turns his palm toward Mandex, who replies with a hand at his glasses. The camera follows Mandex to the bench and cuts between their faces. From behind, Mandex braces one palm on the seat and rests his other arm over a raised knee. His planted hand and foot stay put as his weight shifts. You can follow the bather’s near arm from shoulder to wrist. His far hand comes back into view at the corner of the shared towel as he lifts it.
+
+The conversation and bench close-ups use the same painted character designs on browser, DS, 3DS and Dreamcast. Warm lantern light falls across Mandex’s swept hair and teal glasses and catches the bather’s silver hair. The over-the-shoulder view carries those details through the turn.
+
+The reverse shot follows your choice at the hook. If Mandex kept his teal wrap, its folds widen against the seat as he settles. If he hung it up, his back and hips stay bare until the bather lifts the shared towel.
 
 The towel dance lasts six seconds. After the pickup, a front view keeps both faces, shoulders and legs in the frame. Mandex leans into a slow sway, answers two quicker accents and settles back as the bather follows. Steam curls past the ends of the bench. The camera returns to the room before the farewell.
 
