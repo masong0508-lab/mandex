@@ -1,6 +1,7 @@
 /* Native structural response regression: float and DS 20.12 fixed builds.
    Uses the production support traversal, wobble snapper and body contacts. */
 #include <stdio.h>
+#include <stddef.h>
 #include <string.h>
 #include "../core/mx.c"
 static MxWorld W;
@@ -55,6 +56,43 @@ static void reference_support(void){
 }
 static uint32_t rng=0x4e97b2e;
 static unsigned random_byte(void){rng=rng*1664525u+1013904223u;return rng>>24;}
+static void sand_parity(void){
+  static MxWorld full;
+  const int levels[]={0,21,38};
+  int probes=0, full_probes=0;
+  for(size_t i=0;i<sizeof levels/sizeof levels[0];i++){
+    mx_load(&W,levels[i]);
+    full=W;
+    for(int step=0;step<90;step++){
+      if(step==1){
+        /* Open the hourglass plug or the floor below the rooftop tank. */
+        int y=levels[i]==21?35:38;
+        blast(&W,79,y,7,R(95));
+        blast(&full,79,y,7,R(95));
+      }
+      if(step==60){
+        /* Weld a grain outside the rows and columns in the authored stage. */
+        MxChunk *c=body(0,RI(MX_COLS-1),RI(5),0);
+        c->cells[0].m=MX_SAND;
+        full.chunks[0]=*c;
+        settle(&W,c,1);
+        settle(&full,&full.chunks[0],1);
+      }
+      if(!W.sand_on)continue;
+      full_probes+=(MX_ROWS-1)*MX_COLS;
+      if(!W.sand_indexed)probes+=(MX_ROWS-1)*MX_COLS;
+      else for(int y=0;y<MX_ROWS-1;y++)if(W.sand_end[y])probes+=W.sand_end[y]-W.sand_left[y];
+      W.sand_t=full.sand_t=step*3;
+      full.sand_indexed=0; /* visit every column on every reference step */
+      sand_step(&W);
+      sand_step(&full);
+      CHECK(!memcmp(&W,&full,offsetof(MxWorld,sand_indexed)),
+            "bounded sand pass changed gameplay, event order or physics state");
+    }
+  }
+  CHECK(probes<full_probes/5,"sand passes must skip empty campaign terrain");
+  printf("SAND_SPANS_PASS stage_cases=3 candidate_tiles=%d->%d\n",full_probes,probes);
+}
 static void support_parity(void){
   const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
   for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++)for(int d=0;d<4;d++)
@@ -75,6 +113,7 @@ static void support_parity(void){
 }
 int main(void){
   support_parity();
+  sand_parity();
   CHECK(MX_CHUNK_CELLS==512,"the DS rigid-body memory ceiling changed");
   scene();
   for(int y=10;y<30;y++)for(int x=45;x<75;x++)put(x,y,MX_WOOD);

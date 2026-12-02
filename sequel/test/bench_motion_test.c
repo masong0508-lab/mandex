@@ -166,6 +166,42 @@ static int fingertip_separation(int remaining) {
     }
     return tip[1]-tip[0];
 }
+/* During the medium two-shot count each actor's two cheek/chest skin
+   values above the towel. Hash only those pixels, so moving steam or cloth
+   alone cannot pass the motion check. Coordinates are in the DS framebuffer. */
+static int towel_duet_visible(void) {
+    const uint16_t skin[2][2]={{0xc29d,0xcf3f},{0xb638,0xc2bc}};
+    unsigned previous[2]={0,0};
+    int changed[2]={0,0},minimum[2]={GH_WIDTH*GH_HEIGHT,GH_WIDTH*GH_HEIGHT};
+    for(int tick=24;tick<=300;tick+=3) {
+        unsigned hash[2]={2166136261u,2166136261u};
+        int count[2]={0,0},faces[2]={0,0},chests[2]={0,0};
+        pose.bench_ticks=GH_BENCH_STEAM-tick;
+        gh_draw();
+        const uint16_t *fb=gh_pixels();
+        for(int i=0;i<2;++i) {
+            for(int y=57;y<118;++y)for(int x=61;x<201;++x) {
+                uint16_t c=fb[y*GH_WIDTH+x];
+                if(c==skin[i][0] || c==skin[i][1]) {
+                    hash[i]=(hash[i]^(unsigned)(y*GH_WIDTH+x))*16777619u;
+                    ++count[i];
+                    if(y<85)++faces[i];
+                    if(y>=92)++chests[i];
+                }
+            }
+            if(faces[i]<45 || chests[i]<220) {
+                printf("Obscured face or chest for actor %d at towel tick %d\n",i,tick);
+                return 1;
+            }
+            if(count[i]<minimum[i])minimum[i]=count[i];
+            if(tick>24 && hash[i]!=previous[i])++changed[i];
+            previous[i]=hash[i];
+        }
+    }
+    printf("Towel duet at DS resolution: %d/%d exposed upper-body pixels, %d/%d moving samples\n",
+           minimum[0],minimum[1],changed[0],changed[1]);
+    return changed[0]<45 || changed[1]<45;
+}
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -221,5 +257,5 @@ int main(void){
     puts("Missing shared towel during the lift");
     return 1;
   }
-  return wide || close || reaction_failure || geometry || profiles || balance;
+  return towel_duet_visible() || wide || close || reaction_failure || geometry || profiles || balance;
 }

@@ -44,7 +44,8 @@ assert(!targetAfter(0,0,12,false,false).alive,'rotating slab must still hit');
 assert(!targetAfter(240,0,0,true,false).alive,'sleep flag must not suppress a fresh impulse');
 
 const sandHarness=String.raw`
-const ROWS=60,SAND=8;let COLS,grid,hp,anch,brk,ox,oy,ovx,ovy,sandT,sandOn,needSupport,seed;
+const ROWS=60,SAND=8,TNT=5,V=8;let COLS,grid,hp,anch,brk,ox,oy,ovx,ovy,sandT,sandOn,needSupport,seed;
+const idx=(x,y)=>y*COLS+x,inb=(x,y)=>x>=0&&x<COLS&&y>=0&&y<ROWS;
 const DX=[1,-1,0,0],DY=[0,0,1,-1];
 function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296}
 function wobZero(i){ox[i]=oy[i]=ovx[i]=ovy[i]=0}
@@ -58,13 +59,21 @@ function trial(cols,density,s){
   ox=new Float32Array(n);oy=new Float32Array(n);ovx=new Float32Array(n);ovy=new Float32Array(n);
   for(let i=0;i<n;i++)if(rnd()<density){grid[i]=rnd()<.6?SAND:1;hp[i]=rnd()*20;anch[i]=1;brk[i]=rnd()*16|0;ox[i]=oy[i]=ovx[i]=ovy[i]=.25}
   const trace=[];sandOn=true;needSupport=false;
-  for(sandT=0;sandT<8;sandT++){sandStep();trace.push([Array.from(grid),Array.from(hp),Array.from(anch),Array.from(brk),Array.from(ox),Array.from(oy),Array.from(ovx),Array.from(ovy),sandOn,needSupport]);}
+  for(sandT=0;sandT<8;sandT++){
+    if(!density&&sandT===3){
+      // The first three passes established that every row was empty.
+      settleRaw({x:(COLS-.5)*V,y:V/2,ang:0,cells:[{m:SAND,h:12,lx:0,ly:0}]},true);
+      if(!sandOn)throw Error('welded sand failed to wake');
+    }
+    sandStep();trace.push([Array.from(grid),Array.from(hp),Array.from(anch),Array.from(brk),Array.from(ox),Array.from(oy),Array.from(ovx),Array.from(ovy),sandOn,needSupport]);
+  }
   return JSON.stringify(trace);
 }`;
-const sandBefore=new Function(sandHarness+oldSand+'\nreturn trial;')();
-const sandAfter=new Function(sandHarness+section('function sandStep(){','// the floor under a landlord')+'\nreturn trial;')();
+const weld=section('const OFFS=[[0,0]', '// ---------- rigid body chunks');
+const sandBefore=new Function(sandHarness+weld+'function includeSand(){}\n'+oldSand+'\nreturn trial;')();
+const sandAfter=new Function(sandHarness+weld+section('const sandLeft=','// the floor under a landlord')+'\nreturn trial;')();
 let sandCases=0;
-for(const cols of [120,360])for(const density of [.01,.25,.75,.99])for(const seed of [7,91]){
+for(const cols of [120,360])for(const density of [0,.01,.25,.75,.99])for(const seed of [7,91]){
   assert.strictEqual(sandAfter(cols,density,seed),sandBefore(cols,density,seed),'sand diagonal or edge state changed');
   sandCases++;
 }

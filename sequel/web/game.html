@@ -3,15 +3,19 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#171518">
+<meta name="theme-color" content="#101819">
 <title>Gastronomical Horrors · A Mandex Misadventure</title>
 <style>
 :root {
   color-scheme: dark;
-  --paper: #f8e9c9;
-  --gold: #e1b46f;
-  --ink: #171518;
-  --rust: #9f4340;
+  --ink: #101819;
+  --panel: #192324;
+  --line: #394646;
+  --paper: #f2eee2;
+  --muted: #b1c0ba;
+  --mint: #9ed3bc;
+  --amber: #f4ba77;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
   font-family: "DM Sans", system-ui, sans-serif;
   color: var(--paper);
   background: var(--ink);
@@ -21,189 +25,323 @@ body {
   margin: 0;
   min-height: 100vh;
   min-height: 100svh;
+  display: grid;
+  place-items: center;
   background:
-    radial-gradient(ellipse at 50% 36%, #392527 0%, transparent 70%),
-    repeating-linear-gradient(90deg, #171518 0 31px, #1c191d 31px 32px);
+    radial-gradient(ellipse at 58% 31%, #32404644, transparent 64%),
+    repeating-linear-gradient(0deg, transparent 0 39px, #94b4a705 39px 40px),
+    repeating-linear-gradient(90deg, transparent 0 39px, #94b4a705 39px 40px), var(--ink);
 }
 main {
-  width: min(100%, 802px, calc(133.333svh - 223px));
-  margin: 0 auto;
-  padding: max(13px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
-           max(16px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  width: min(100%, 1080px, calc(133.333svh - 198px));
+  padding: max(9px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+           max(9px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
 }
-header {
+header, .brand, .tools, .pad, .navigator, .pad button, .utility, .rail, .controller {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 0 0 13px;
 }
-.series {
-  margin: 0 0 3px;
-  color: var(--gold);
-  font: bold 11px/1.15 "IBM Plex Mono", monospace;
-  letter-spacing: .15em;
-  text-transform: uppercase;
-}
-h1 {
-  margin: 0;
-  font: bold clamp(26px, 4.3vw, 44px)/1 "Baskervville", Georgia, serif;
-  letter-spacing: -.055em;
-}
-h1 em { color: #f6a095; }
-button {
-  font: inherit;
-  color: var(--paper);
-  cursor: pointer;
-  touch-action: manipulation;
-}
-button:focus-visible, canvas:focus-visible {
-  outline: 3px solid #fff0a4;
-  outline-offset: 3px;
-}
-.utility, dialog button {
-  border: 1px solid #896662;
-  border-radius: .35rem;
-  background: #2c2227;
-  font-size: 14px;
-  font-weight: 650;
-  padding: .55rem .8rem;
-  min-height: 44px;
-}
-.utility:hover, dialog button:hover { background: #4d3335; }
-.deck {
+header { justify-content: space-between; gap: 12px; padding-bottom: 12px; }
+.brand { gap: 11px; min-width: 0; }
+.mark {
+  flex: none;
   display: grid;
-  grid-template-columns: auto 1fr;
-  grid-template-areas: "screen screen" "walk action";
-  gap: 12px;
-  align-items: center;
+  place-items: center;
+  width: 37px;
+  height: 40px;
+  border-radius: 2px 8px 2px 8px;
+  background: var(--amber);
+  color: var(--ink);
 }
-figure {
-  grid-area: screen;
-  min-width: 0;
-  margin: 0;
-  padding: 8px 4px 4px;
-  border: 1px solid #976e58;
-  background: repeating-linear-gradient(90deg, #9e4846 0 13px, #cf927a 13px 26px);
-  box-shadow: 0 3px 0 #181014, 0 8px 24px #110d1288;
+/* A three-tined fork stamped into the market sign. */
+.fork {
+  position: relative;
+  width: 15px;
+  height: 11px;
+  border: solid currentColor;
+  border-width: 0 3px 3px;
+  border-radius: 0 0 5px 5px;
+  transform: translateY(-5px) rotate(18deg);
 }
-canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  aspect-ratio: 4 / 3;
-  image-rendering: pixelated;
-  background: #19141a;
-  touch-action: manipulation;
-}
-.pad {
-  display: flex;
-  gap: 6px;
-}
-.walk { grid-area: walk; }
-.actions { grid-area: action; justify-self: end; }
-.pad button {
-  min-width: 46px;
-  min-height: 48px;
-  padding: 4px clamp(6px, 1.3vw, 15px);
-  display: flex;
-  align-items: center;
+.fork::before, .fork::after { content: ""; position: absolute; left: 3px; width: 3px; background: currentColor; }
+.fork::before { height: 9px; }
+.fork::after { height: 14px; top: 8px; }
+.series, .eyebrow { margin: 0 0 3px; font: 650 10px/1.1 var(--mono); letter-spacing: .13em; text-transform: uppercase; color: var(--muted); }
+h1 { margin: 0; font: bold clamp(24px, 3.2vw, 38px)/1 "DM Serif Text", Georgia, serif; letter-spacing: -.055em; }
+h1 em { color: var(--amber); }
+button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; }
+button:focus-visible, canvas:focus-visible { outline: 3px solid #ffe2a7; outline-offset: 2px; z-index: 1; }
+.tools { gap: 6px; }
+.utility {
   justify-content: center;
   gap: 7px;
-  border: 1px solid #775953;
-  border-bottom: 3px solid #785d55;
-  border-radius: 6px;
-  background: #35282c;
+  padding: 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 13px;
   font-weight: 650;
-  font-size: 14px;
+}
+.utility:hover, .pad button:hover { border-color: var(--muted); }
+.pause-icon { width: 11px; height: 13px; border-inline: 4px solid currentColor; }
+.restart-icon { font: 23px/1 system-ui, sans-serif; }
+.deck { display: grid; }
+figure { position: relative; margin: 0; min-width: 0; background: #111719; box-shadow: 0 8px 28px #060b0c80; }
+canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; image-rendering: pixelated; touch-action: manipulation; }
+.controller { gap: clamp(12px, 2vw, 28px); justify-content: space-between; padding: 9px 0 0; }
+.pad { gap: 5px; }
+.pad button {
+  min-width: 44px;
+  min-height: 46px;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 5px 9px;
+  background: var(--panel);
+  font-size: 13px;
+  font-weight: 650;
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
 }
-.pad button[data-held] { background: #6c3c3e; border-color: var(--gold); }
-.arrow { font-size: 21px; line-height: 1; }
-kbd {
-  color: var(--gold);
-  font: bold 12px/1 "IBM Plex Mono", monospace;
-}
-.sr {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-dialog {
-  width: min(330px, calc(100% - 32px));
-  padding: 22px;
-  border: 1px solid var(--gold);
-  border-top: 5px solid var(--rust);
+.pad button[data-held] { background: #35483c; border-color: var(--mint); box-shadow: inset 0 2px 5px #091112; }
+.actions button[data-held] { background: #4b3829; border-color: var(--amber); }
+.key {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding-inline: 3px;
+  border: 1px solid #60746b;
   border-radius: 5px;
-  background: #302328;
-  color: var(--paper);
+  color: var(--mint);
+  font: 650 11px/1 var(--mono);
 }
-dialog::backdrop { background: #100b10ba; }
-dialog h2 { margin: 0; font: bold 26px/1.15 "Baskervville", Georgia, serif; }
-dialog p { margin: .7rem 0 1.2rem; font-size: 14px; }
-dialog form { display: flex; gap: .65rem; }
-dialog button[value="restart"] { background: #753b3d; }
+.actions .key { border-color: #786b55; color: var(--amber); }
+.arrow { color: var(--mint); font: bold 22px/1 system-ui, sans-serif; }
+.pad-icon { display: none; }
+.navigator { flex: 1; min-width: 0; max-width: 220px; flex-direction: column; align-items: stretch; gap: 7px; }
+#location { font: 650 10px/1.2 var(--mono); text-transform: uppercase; letter-spacing: .09em; color: var(--muted); text-align: center; }
+.rail {
+  position: relative;
+  height: 8px;
+  border-inline: 1px solid #70827b;
+  background: linear-gradient(#51625f, #51625f) center / 100% 1px no-repeat;
+}
+.rail::before {
+  content: "";
+  width: 100%;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 1px), #51625f calc(12.5% - 1px) 12.5%);
+}
+#position {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 8px;
+  width: 8px;
+  margin-left: -4px;
+  transform: rotate(45deg);
+  border: 1px solid var(--ink);
+  background: var(--mint);
+}
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+dialog {
+  width: min(355px, calc(100% - 24px));
+  max-height: calc(100svh - 16px);
+  overflow: auto;
+  padding: 19px 22px;
+  border: 1px solid #6c8177;
+  border-radius: 12px;
+  background: #1a2526;
+  color: var(--paper);
+  box-shadow: 0 18px 80px #040908aa;
+}
+dialog::backdrop { background: #071011ba; }
+dialog h2 { margin: 0; font: bold 30px/1.1 "DM Serif Text", Georgia, serif; letter-spacing: -.035em; }
+dialog p { margin: .65rem 0; font-size: 14px; }
+dialog .eyebrow { color: var(--mint); margin: 0 0 4px; }
+dialog dl { margin: 13px 0; }
+dialog dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  border-bottom: 1px solid var(--line);
+  padding: 5px 0;
+  font-size: 14px;
+}
+dialog dd { margin: 0; font: 650 12px/1.2 var(--mono); color: var(--amber); }
+#field-tip { color: var(--muted); }
+dialog form { margin-top: 15px; display: flex; gap: 8px; }
+dialog button {
+  min-height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #273435;
+  padding: 6px 12px;
+  font-size: 14px;
+  font-weight: 650;
+}
+dialog button[value="resume"] { background: var(--mint); color: var(--ink); }
 #error { font-weight: bold; }
-@media (max-width: 560px) {
-  main { width: 100%; padding-inline: 8px; }
-  .deck { gap: 8px; }
-  .pad { gap: 4px; }
-  .pad button { flex-direction: column; gap: 3px; }
-  .series { font-size: 10px; }
+@media (max-width: 760px), (pointer: coarse) {
+  .controller { display: grid; grid-template-columns: auto 1fr; grid-template-areas: "nav nav" "walk actions"; gap: 12px; padding-top: 12px; }
+  .navigator { grid-area: nav; max-width: none; flex-direction: row; align-items: center; gap: 12px; }
+  .rail { flex: 1; }
+  .walk { grid-area: walk; }
+  .actions { grid-area: actions; justify-self: end; }
 }
 @media (pointer: coarse) {
-  .pad button { font-size: 14px; }
-  .pad kbd { display: none; }
+  .pad { gap: 5px; }
+  .pad button { padding: 4px; min-width: clamp(45px, 14vw, 65px); min-height: clamp(56px, 17vw, 76px); }
+  .actions button { flex-direction: column; gap: 5px; font-size: 12px; }
+  .key { display: none; }
+  .pad-icon {
+    display: grid;
+    place-items: center;
+    width: 26px;
+    height: 26px;
+    border: 1px solid #836e53;
+    border-radius: 50%;
+    color: var(--amber);
+    font: bold 18px/1 system-ui, sans-serif;
+  }
+  .walk { gap: 0; }
+  .walk button { width: clamp(45px, 14vw, 68px); border-color: #526761; }
+  .walk button:first-child { border-radius: 35px 4px 4px 35px; }
+  .walk button:last-child { border-radius: 4px 35px 35px 4px; }
+  .arrow { position: relative; width: 18px; height: 3px; font-size: 0; background: var(--mint); }
+  .arrow::before {
+    content: "";
+    position: absolute;
+    width: 8px;
+    height: 8px;
+    top: -4px;
+    left: 0;
+    border: solid var(--mint);
+    border-width: 0 0 3px 3px;
+    transform: rotate(45deg);
+  }
+  .walk button:nth-child(2) .arrow { transform: rotate(180deg); }
+  .actions button { border-radius: 50%; border-color: #685c4b; background: #2a2c27; box-shadow: inset 0 -3px #0e1514; }
+  .actions button[data-held] { box-shadow: inset 0 2px 5px #14100e; }
+  .pad-icon { border: 0; font-size: 20px; height: 22px; }
+}
+@media (orientation: portrait) and (max-width: 760px) {
+  main { width: 100%; padding-inline: max(0px, env(safe-area-inset-left)) max(0px, env(safe-area-inset-right)); }
+  header { padding: 0 12px 13px; }
+  .brand { gap: 8px; }
+  .mark { width: 30px; height: 36px; }
+  h1 { font-size: clamp(20px, 5.4vw, 32px); }
+  .series { font-size: 9px; letter-spacing: .1em; }
+  .tools { gap: 3px; }
+  .utility { padding: 0; min-width: 44px; }
+  .tool-word { display: none; }
+  .controller { padding: 12px 12px 0; row-gap: clamp(18px, 4.2svh, 36px); }
+}
+@media (orientation: portrait) and (pointer: coarse) {
+  .actions { display: grid; grid-template-columns: auto auto; grid-template-rows: auto auto; gap: 5px 6px; }
+  .actions button { width: clamp(55px, 15vw, 76px); min-height: 0; aspect-ratio: 1; gap: 1px; }
+  .actions button:first-child { grid-row: 1 / 3; width: clamp(62px, 17vw, 84px); }
+  .walk { align-self: center; }
 }
 @media (orientation: landscape) and (max-height: 575px) {
-  main { width: min(100%, 1050px); padding-block: 4px; }
-  header { padding: 0 0 4px; }
-  h1 { font-size: clamp(20px, 4.5vh, 27px); }
-  .series { font-size: 9px; margin: 0; }
-  .utility { min-height: 44px; padding: 4px 10px; }
-  .deck {
-    grid-template-columns: minmax(88px, 1fr) minmax(0, min(133.333svh - 95px, 72%)) minmax(65px, 1fr);
-    grid-template-areas: "walk screen action";
-    gap: 6px;
+  body { align-content: center; }
+  main {
+    --left: 92px;
+    --right: 62px;
+    --top: max(4px, env(safe-area-inset-top));
+    --bottom: max(4px, env(safe-area-inset-bottom));
+    --available-height: calc(100svh - var(--top) - var(--bottom));
+    --available-width: calc(100% - var(--left) - var(--right) - 12px);
+    display: grid;
+    grid-template-columns: minmax(var(--left), 1fr)
+      minmax(0, min(calc(var(--available-height) * 4 / 3), var(--available-width)))
+      minmax(var(--right), 1fr);
+    grid-template-rows: minmax(44px, 1fr) auto minmax(44px, 1fr);
+    grid-template-areas: "brand screen ." "walk screen actions" "tools screen .";
+    column-gap: 6px;
+    width: min(100%, 1170px);
+    padding: var(--top) max(4px, env(safe-area-inset-right))
+             var(--bottom) max(4px, env(safe-area-inset-left));
+    align-items: center;
   }
-  .walk { justify-self: end; flex-wrap: wrap; justify-content: end; }
-  .actions { justify-self: start; flex-direction: column; }
-  .pad button { flex-direction: column; padding-inline: 5px; min-width: 44px; min-height: 45px; }
-  figure { padding-top: 5px; }
+  header, .deck, .controller { display: contents; }
+  .brand { grid-area: brand; justify-self: center; flex-direction: column; gap: 4px; text-align: center; }
+  .mark { width: 25px; height: 25px; border-radius: 2px 6px; }
+  .fork { scale: .7; }
+  h1 { font-size: clamp(10px, 1.85vw, 18px); }
+  h1 em { display: block; }
+  .series, .tool-word, .navigator, .key { display: none; }
+  .tools { grid-area: tools; justify-self: center; flex-wrap: wrap; justify-content: center; gap: 2px; }
+  .utility { padding: 0; min-width: 44px; min-height: 44px; }
+  figure { grid-area: screen; }
+  .walk, .actions { justify-self: center; justify-content: center; gap: 3px; }
+  .walk { gap: 0; }
+  .pad.walk button { width: 44px; min-width: 44px; }
+  .actions { flex-direction: column; }
+  .pad button { min-height: 46px; min-width: 48px; padding: 2px 6px; font-size: 11px; }
+  .actions button { flex-direction: column; width: 54px; min-height: 50px; gap: 1px; }
+  .pad-icon { height: 18px; font-size: 17px; }
+}
+@media (orientation: landscape) and (max-height: 575px) and (max-width: 620px) {
+  .actions button { flex-direction: column; gap: 2px; }
+  .brand .mark { display: none; }
 }
 </style>
 </head>
 <body>
 <main>
   <header>
-    <div>
-      <p class="series">A Mandex Misadventure</p>
-      <h1>Gastronomical <em>Horrors</em></h1>
+    <div class="brand"><span class="mark" aria-hidden="true"><i class="fork"></i></span>
+      <div><p class="series">A Mandex Misadventure</p><h1>Gastronomical <em>Horrors</em></h1></div>
     </div>
-    <button type="button" class="utility" id="restart">Restart</button>
+    <div class="tools">
+      <button type="button" class="utility" id="pause" aria-label="Pause" title="Pause (Esc)" aria-keyshortcuts="Escape">
+        <span class="pause-icon" aria-hidden="true"></span><span class="tool-word">Pause</span>
+      </button>
+      <button type="button" class="utility" id="restart" aria-label="Restart" title="Restart">
+        <span class="restart-icon" aria-hidden="true">↻</span><span class="tool-word">Restart</span>
+      </button>
+    </div>
   </header>
   <section class="deck" aria-label="Game">
-    <figure>
-      <canvas id="screen" width="256" height="192" tabindex="0" role="application" aria-roledescription="game" aria-label="Midnight food market" aria-describedby="guide caption">The game requires Canvas and WebAssembly.</canvas>
-    </figure>
-    <div class="pad walk" role="group" aria-label="Movement">
-      <button type="button" data-bit="1" aria-label="Walk left" aria-keyshortcuts="ArrowLeft A"><span class="arrow" aria-hidden="true">←</span><kbd>A</kbd></button>
-      <button type="button" data-bit="2" aria-label="Walk right" aria-keyshortcuts="ArrowRight D"><span class="arrow" aria-hidden="true">→</span><kbd>D</kbd></button>
-    </div>
-    <div class="pad actions" role="group" aria-label="Actions">
-      <button type="button" data-bit="4" aria-label="Jump" aria-keyshortcuts="Space"><kbd>Space</kbd>Jump</button>
-      <button type="button" data-bit="8" aria-label="Punch" aria-keyshortcuts="X"><kbd>X</kbd>Punch</button>
-      <button type="button" data-bit="16" aria-label="Use" aria-keyshortcuts="E"><kbd>E</kbd>Use</button>
+    <figure><canvas id="screen" width="256" height="192" tabindex="0" role="application" aria-roledescription="game" aria-label="Midnight food market" aria-describedby="guide caption">The game requires Canvas and WebAssembly.</canvas></figure>
+    <div class="controller">
+      <div class="pad walk" role="group" aria-label="Movement">
+        <button type="button" data-bit="1" aria-label="Walk left" aria-keyshortcuts="ArrowLeft A">
+          <span class="arrow" aria-hidden="true">←</span><kbd class="key">A</kbd>
+        </button>
+        <button type="button" data-bit="2" aria-label="Walk right" aria-keyshortcuts="ArrowRight D">
+          <span class="arrow" aria-hidden="true">→</span><kbd class="key">D</kbd>
+        </button>
+      </div>
+      <div class="navigator">
+        <span id="location">Midnight Market</span>
+        <div class="rail" role="meter" aria-labelledby="location" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <i id="position"></i>
+        </div>
+      </div>
+      <div class="pad actions" role="group" aria-label="Actions">
+        <button type="button" data-bit="4" aria-label="Jump" aria-keyshortcuts="Space">
+          <span class="pad-icon" aria-hidden="true">↑</span><kbd class="key">Space</kbd><span class="verb">Jump</span>
+        </button>
+        <button type="button" data-bit="8" aria-label="Punch" aria-keyshortcuts="X">
+          <span class="pad-icon" aria-hidden="true">✷</span><kbd class="key">X</kbd><span class="verb">Punch</span>
+        </button>
+        <button type="button" data-bit="16" aria-label="Use" aria-keyshortcuts="E">
+          <span class="pad-icon" aria-hidden="true">◇</span><kbd class="key">E</kbd><span class="verb">Use</span>
+        </button>
+      </div>
     </div>
   </section>
-  <p class="sr" id="guide">Walk with the arrow keys or A and D. Press Space to jump, X to punch and E to use. Hold Use to draw the slingshot, then release.</p>
+  <p class="sr" id="guide">Walk with the arrow keys or A and D. Press Space to jump, X to punch and E to use. Hold Use to draw the slingshot, then release. Press Escape to pause and review the controls.</p>
   <p class="sr" id="caption" role="status"></p>
   <p id="error" role="alert" hidden></p>
   <noscript>Enable JavaScript to play.</noscript>
@@ -211,10 +349,19 @@ dialog button[value="restart"] { background: #753b3d; }
 <dialog id="restart-dialog" aria-labelledby="restart-title" aria-describedby="restart-detail">
   <h2 id="restart-title">Restart this visit?</h2>
   <p id="restart-detail">Your discoveries from this visit will be cleared.</p>
-  <form method="dialog">
-    <button type="submit" value="resume" autofocus>Keep exploring</button>
-    <button type="submit" value="restart">Restart</button>
-  </form>
+  <form method="dialog"><button type="submit" value="resume" autofocus>Keep exploring</button><button type="submit" value="restart">Restart</button></form>
+</dialog>
+<dialog id="pause-dialog" aria-labelledby="pause-title">
+  <p class="eyebrow" id="paused-location"></p>
+  <h2 id="pause-title">Paused</h2>
+  <dl>
+    <div><dt id="move-help">Walk</dt><dd>← → / A D</dd></div>
+    <div><dt id="jump-help">Jump</dt><dd>Space</dd></div>
+    <div><dt id="punch-help">Punch</dt><dd>X</dd></div>
+    <div><dt id="use-help">Use / talk</dt><dd>E</dd></div>
+  </dl>
+  <p id="field-tip"></p>
+  <form method="dialog"><button type="submit" value="resume" autofocus>Resume</button></form>
 </dialog>
 <script id="engine" type="application/octet-stream">__WASM_BASE64__</script>
 <script>

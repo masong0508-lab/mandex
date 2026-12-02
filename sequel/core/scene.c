@@ -86,17 +86,27 @@ static const unsigned char lettering[][5] = {
     {54,73,73,73,54},{6,73,73,41,30},
     {0,0,96,96,0},{0,64,48,0,0},{0,0,3,0,0},{0,0,95,0,0},{2,1,81,9,6},
     {8,8,8,8,8},{0,0,54,54,0},{64,48,8,6,1},{0,1,0,1,0},
-    {0,8,20,34,0},{0,34,20,8,0},{0,0,0,0,0},{8,8,62,8,8}
+    {0,8,20,34,0},{0,34,20,8,0},{0,0,0,0,0},{8,8,62,8,8},
+    {0,64,54,0,0},{0,28,34,65,0},{0,65,34,28,0}
+};
+static const unsigned char lowercase[][5] = {
+    {32,84,84,84,120},{127,68,68,68,56},{56,68,68,68,40},{56,68,68,68,127},
+    {56,84,84,84,24},{8,126,9,1,2},{12,82,82,82,62},{127,8,4,4,120},
+    {0,68,125,64,0},{32,64,68,61,0},{127,16,40,68,0},{0,65,127,64,0},
+    {124,4,24,4,120},{124,8,4,4,120},{56,68,68,68,56},{126,18,18,18,12},
+    {12,18,18,18,126},{124,8,4,4,8},{72,84,84,84,36},{4,63,68,64,32},
+    {60,64,64,32,124},{28,32,64,32,28},{60,64,48,64,60},{68,40,16,40,68},
+    {14,80,80,80,62},{68,100,84,76,68}
 };
 static int glyph(unsigned char c) {
-    if (c >= 'a' && c <= 'z') c = (unsigned char)(c-32);
     if (c >= 'A' && c <= 'Z') return c-'A';
     if (c >= '0' && c <= '9') return 26+c-'0';
     switch (c) {
         case '.': return 36; case ',': return 37; case 39: return 38;
         case '!': return 39; case '?': return 40; case '-': return 41;
         case ':': return 42; case '/': return 43; case '"': return 44;
-        case '<': return 45; case '>': return 46; case '+': return 48;
+        case '<': return 45; case '>': return 46; case '+': return 48; case ';': return 49;
+        case '(': return 50; case ')': return 51;
         default: return 47;
     }
 }
@@ -105,7 +115,18 @@ void gh_text(uint16_t *dst, int x, int y, const char *text, Color color, int sca
     if (!dst || !text || scale < 1) return;
     for (; *text; ++text) {
         if (*text == '\n') { x = left; y += 8*scale; continue; }
-        const unsigned char *letter = lettering[glyph((unsigned char)*text)];
+        const unsigned char *letter = *text >= 'a' && *text <= 'z' ?
+            lowercase[*text-'a'] : lettering[glyph((unsigned char)*text)];
+        if (scale == 1 && x >= 0 && x <= GH_WIDTH-5 && y >= 0 && y <= GH_HEIGHT-7) {
+            for (int col=0; col<5; ++col) {
+                unsigned bits=letter[col];
+                for (int row=0; bits; ++row, bits>>=1) {
+                    if(bits&1)dst[(y+row)*GH_WIDTH+x+col]=color;
+                }
+            }
+            x+=6;
+            continue;
+        }
         for (int i=0; i<5; ++i) for (int j=0; j<7; ++j) {
             if (!(letter[i] & (1<<j))) continue;
             for (int oy=0; oy<scale; ++oy) for (int ox=0; ox<scale; ++ox) {
@@ -1207,55 +1228,115 @@ static void worksite(const GhState *s) {
     }
     pavement(cam,0);
 }
+enum {
+    UI_INK=C(0x182421), UI_SLATE=C(0x2a3934), UI_PAPER=C(0xf0eadc),
+    UI_TEXT=C(0xf5f1df), UI_MUTED=C(0xb5c2b6), UI_RULE=C(0xacb4a6),
+    UI_PRINT=C(0x414f46), UI_TEAL=C(0x31695a), UI_MINT=C(0xa7d6b7),
+    UI_AMBER=C(0xf1b968)
+};
+
+static int label_length(const char *s) {
+    int n=0;
+    while(s[n])++n;
+    return n;
+}
+
+/* The district and contact data are also used on signs in all capitals. */
+static void title_case(const char *src,char dst[32]) {
+    int initial=1,i=0;
+    for(;src[i] && i<31;++i){
+        char c=src[i];
+        dst[i]=!initial && c>='A' && c<='Z' ? (char)(c-'A'+'a') : c;
+        initial=c==' ';
+    }
+    dst[i]=0;
+}
+
+static void stamp_mark(int x,int y,int earned,Color ink) {
+    if(earned){
+        line(x,y+3,x+2,y+5,ink);line(x+2,y+5,x+6,y+1,ink);
+    }else{
+        rect(x+1,y+1,4,1,ink);rect(x+1,y+5,4,1,ink);
+        rect(x,y+2,1,3,ink);rect(x+5,y+2,1,3,ink);
+    }
+}
+
+static void board_stamp(int x,const char *name,int earned,int total) {
+    char count[5];
+    gh_four_digits(total,count);
+    gh_text(surface,x,126,name,UI_PRINT,1);
+    stamp_mark(x,137,earned,earned?UI_TEAL:UI_PRINT);
+    gh_text(surface,x+11,137,count,UI_INK,1);
+}
+
 static void contract_board(const GhState *s) {
-    GhDistrictLayout p;gh_job_layout(s->job_selected,&p);
-    Color trim=work_trim[p.theme];
-    char digits[5],name[32],label[]="JOB 0000 / 5000",total[]="COMPLETED 0000 / 5000";
-    gh_four_digits(s->job_selected+1,digits);
-    for(int i=0;i<4;++i)label[4+i]=digits[i];
-    gh_four_digits(s->jobs_completed,digits);
-    for(int i=0;i<4;++i)total[10+i]=digits[i];
-    gh_contact_name(s->job_selected,name);
-    rect(0,0,GH_WIDTH,GH_HEIGHT,DEEP);
-    rect(7,7,242,178,INK);rect(9,9,238,174,SHADE);
-    rect(9,9,238,2,trim);rect(9,181,238,2,trim);
-    gh_text(surface,17,17,"CONTACT DIRECTORY",CREAM,2);
-    gh_text(surface,16,37,label,trim,1);
-    gh_text(surface,16,49,gh_chapter_name(p.theme+1),CREAM,1);
-    char sky[]="SKY 0000";
-    gh_four_digits(s->jobs_sky,digits);
-    for(int i=0;i<4;++i)sky[4+i]=digits[i];
-    gh_text(surface,184,49,sky,AQUA,1);
-    gh_text(surface,184,61,gh_contact_sky(s,s->job_selected)?"RECOVERED":"OPTIONAL",GOLD,1);
-    gh_text(surface,16,63,name,AQUA,1);
-    gh_text(surface,16,76,gh_job_mode_name(p.mode),GOLD,1);
-    char pace[]="PACE 0000";
-    gh_four_digits(s->jobs_paced,digits);
-    for(int i=0;i<4;++i)pace[5+i]=digits[i];
-    gh_text(surface,184,76,pace,gh_contact_paced(s,s->job_selected)?GOLD:AQUA,1);
-    gh_text(surface,16,88,gh_job_hint(p.mode),CREAM,1);
-    /* The preview uses the same actual geometry as the playable worksite. */
-    rect(16,101,224,22,DEEP);rect(20,118,216,1,STONE);
-    int l=20+p.roof_l*216/p.width,r=20+p.roof_r*216/p.width;
-    rect(l,106,r-l+1,2,trim);
-    for(int i=0;i<2;++i)rect(20+p.gate[i]*216/p.width,107,2,12,PEACH);
-    for(int i=0;i<3;++i)if(p.required&(1<<i))
-        rect(19+p.tag[i]*216/p.width,i==0?103:113,3,3,GOLD);
-    gh_text(surface,16,129,total,AQUA,1);
-    char wrecked[]="WRECK 0000";
-    gh_four_digits(s->jobs_wrecked,digits);
-    for(int i=0;i<4;++i)wrecked[6+i]=digits[i];
-    gh_text(surface,170,129,wrecked,PEACH,1);
-    char mastered[]="MASTERED 0000 / 5000";
-    gh_four_digits(s->jobs_mastered,digits);
-    for(int i=0;i<4;++i)mastered[9+i]=digits[i];
-    gh_text(surface,16,141,mastered,GOLD,1);
-    gh_text(surface,170,141,gh_contact_wrecked(s,s->job_selected)?"STAMPED":"WRECK OPT",PEACH,1);
-    gh_text(surface,140,37,gh_contact_mastered(s,s->job_selected)?"MASTERED":
-        gh_contact_done(s,s->job_selected)?"CLEARED":"NEW",CREAM,1);
-    gh_text(surface,16,152,"L/R BROWSE (HOLD FOR FAST)",LILAC,1);
-    gh_text(surface,16,163,"JUMP DISTRICT  USE TAKE  PUNCH BACK",CREAM,1);
-    gh_text(surface,16,174,"JUMP+R NEW   JUMP+L REWARDS",GOLD,1);
+    int id=s->job_selected;
+    GhDistrictLayout p;
+    gh_job_layout(id,&p);
+    char name[32],label[32],number[5];
+    int done=gh_contact_done(s,id);
+
+    rect(0,0,GH_WIDTH,19,UI_INK);
+    rect(0,19,GH_WIDTH,131,UI_PAPER);
+    rect(0,150,GH_WIDTH,GH_HEIGHT-150,UI_INK);
+    gh_text(surface,8,6,"CONTACT DIRECTORY",UI_TEXT,1);
+    gh_four_digits(id+1,number);
+    gh_text(surface,183,6,number,UI_AMBER,1);
+    gh_text(surface,211,6,"/ 5000",UI_MUTED,1);
+    gh_contact_name(id,name);
+    title_case(name,label);
+    gh_text(surface,8,25,label,UI_INK,2);
+    title_case(gh_chapter_name(p.theme+1),label);
+    gh_text(surface,8,45,label,UI_TEAL,1);
+    const char *status=done?"Cleared":"Open";
+    gh_text(surface,248-label_length(status)*6,45,status,UI_PRINT,1);
+    rect(8,57,240,1,UI_RULE);
+    title_case(gh_job_mode_name(p.mode),label);
+    gh_text(surface,8,63,label,UI_INK,1);
+    gh_text(surface,8,75,gh_job_hint(p.mode),UI_PRINT,1);
+
+    /* The split-level route uses the same gate, tag and hand-in positions
+       as the playable site. Return jobs end at the office on the left. */
+    int base=101,span=236;
+    int left=10+p.roof_l*span/p.width,right=10+p.roof_r*span/p.width;
+    rect(10,base,span,1,UI_RULE);
+    rect(left,base-7,right-left+1,1,UI_PRINT);
+    int ladder_x=10+p.ladder*span/p.width;
+    rect(ladder_x-2,base-7,1,7,UI_RULE);rect(ladder_x+2,base-7,1,7,UI_RULE);
+    rect(ladder_x-1,base-3,3,1,UI_RULE);
+    for(int i=0;i<2;++i)rect(10+p.gate[i]*span/p.width,base-5,2,6,UI_PRINT);
+    for(int i=0;i<3;++i)if(p.required&(1<<i)){
+        int x=10+p.tag[i]*span/p.width,y=base-(i==0?10:3);
+        rect(x-1,y-1,3,3,UI_TEAL);
+    }
+    int finish=p.mode==GH_JOB_RETURN?GH_WORK_CONTACT_X:p.terminal;
+    int fx=10+finish*span/p.width;
+    rect(fx,base-9,1,10,UI_INK);rect(fx+1,base-9,4,3,UI_TEAL);
+    if(p.mode==GH_JOB_RETURN)sign(fx-9,base+2,"OFFICE",UI_PRINT);
+    else sign(fx-25,base+2,"DISPATCH",UI_PRINT);
+
+    gh_four_digits(s->jobs_completed,number);
+    gh_text(surface,8,111,"Cleared",UI_PRINT,1);
+    gh_text(surface,57,111,number,UI_INK,1);
+    gh_text(surface,86,111,"/ 5000",UI_PRINT,1);
+    int seconds=(gh_job_par_ticks(&p)+59)/60;
+    char target[]="Pace target 00s";
+    target[12]=(char)('0'+seconds/10);target[13]=(char)('0'+seconds%10);
+    gh_text(surface,158,111,target,UI_INK,1);
+    board_stamp(8,"Mastery",gh_contact_mastered(s,id),s->jobs_mastered);
+    board_stamp(69,"Wreck",gh_contact_wrecked(s,id),s->jobs_wrecked);
+    board_stamp(130,"Sky cache",gh_contact_sky(s,id),s->jobs_sky);
+    board_stamp(200,"Pace",gh_contact_paced(s,id),s->jobs_paced);
+
+    gh_text(surface,8,155,"USE",UI_AMBER,1);
+    gh_text(surface,34,155,"Accept job",UI_TEXT,1);
+    gh_text(surface,150,155,"PUNCH",UI_AMBER,1);
+    gh_text(surface,188,155,"Back",UI_TEXT,1);
+    gh_text(surface,8,168,"L/R Browse",UI_TEXT,1);
+    gh_text(surface,75,168,"Hold to scan",UI_MUTED,1);
+    gh_text(surface,164,168,"Jump District",UI_TEXT,1);
+    gh_text(surface,8,181,"Jump+R Unfinished",UI_MUTED,1);
+    gh_text(surface,150,181,"Jump+L Rewards",UI_MUTED,1);
 }
 
 /* Small cut-paper cels. Mirroring is around the actor's center, with the
@@ -1653,6 +1734,31 @@ static void lap_blanket(int x,int tick) {
 }
 #include "scene_close.h"
 
+enum { TOWEL_PICKUP_TICKS=20, TOWEL_WIDE_TICKS=54 };
+
+/* A long sway, two quicker answers, then a dip back toward the seat.
+   Sampling overlapping phrases lets shoulders anticipate the weight shift
+   and lets the free hand catch up after each change of direction. */
+static CloseBeat towel_duet(int tick) {
+    int quick=ease(0,4,tick-80,40)-ease(0,4,tick-218,52);
+    int short_accent=swell(tick+8,42,quick);
+    CloseBeat beat;
+    beat.travel=swell(tick,96,12)-6+short_accent;
+    beat.rise=swell(tick+15,96,4)+short_accent/2;
+    beat.shoulders=swell(tick+12,96,8)-4-short_accent;
+    beat.hand=swell(tick+73,96,9)+swell(tick+17,42,quick);
+    return beat;
+}
+static void towel_two_shot(const GhState *s) {
+    int tick=GH_BENCH_STEAM-s->bench_ticks;
+    CloseBeat beat=towel_duet(tick);
+    close_backdrop(0,tick);
+    /* Keep steam behind the performers and away from the centre of the shot. */
+    drifting_steam(68,tick); drifting_steam(199,tick+23);
+    front_shot(s,tick,&beat);
+    close_towel(front_towel_grip(&beat),tick,man_colors[LIGHT],lover_colors[LIGHT]);
+}
+
 static void bench_scene(const GhState *s) {
     int t=s->bench_ticks, elapsed=GH_BENCH_CORE-t;
     int anchor=GH_BATHER-s->camera, gx=anchor+6, hx=anchor-7;
@@ -1682,13 +1788,14 @@ static void bench_scene(const GhState *s) {
         seated_guest(gx,sink,head_dx,head_dy,hand_x,hand_y,elapsed);
     } else if(t>GH_BENCH_KISS) {
         int local=GH_BENCH_STEAM-t;
-        int sway=swell(local,38,2);
-        hx+=3+sway; hip=145+sway; flex=8; tilt=1; lift=7;
-        seated_guest(gx,1,-1-sway,1,gx-9,134+sway,elapsed);
+        CloseBeat beat=towel_duet(local);
+        hx+=4+beat.travel/3; hip=146-beat.rise/2; flex=6+beat.rise;
+        tilt=beat.shoulders/2; lift=4+beat.hand/2;
+        drifting_steam(anchor-20,local);
+        seated_guest(gx,1+beat.rise/3,-beat.travel/3,1-beat.rise/3,
+                     gx-8-beat.shoulders/2,135+beat.travel/3,elapsed);
         dancing_mandex(hx,hip,flex,tilt,lift,s->bath_bare,elapsed,0);
-        /* Woven hems catch the light as the shared towel is gathered. */
         lap_blanket(hx-12,local);
-        drifting_steam(anchor,local);
         return;
     } else if(t>GH_BENCH_PAT) {
         int local=GH_BENCH_KISS-t;
@@ -2023,51 +2130,18 @@ static void covered_support(const GhState *s,int x,int y,int facing,int guest,in
     (void)s;
 }
 static void invitation_portrait(int guest,int tick,int duration,int farewell) {
+    /* Frame down through both arms and the rib cage. Each reverse angle
+       gives the speaker looking room on the other side of the screen. */
     const Color *p=guest?lover_colors:man_colors;
-    const char *const *head=guest?lover_head:head_cel;
-    int direction=guest?-1:1, cx=guest?158:98;
-    int bob=swell(tick+5,47,4)+ease(5,0,tick,15);
-    int hx=cx-24, hy=44+bob;
-    rect(18,23,220,139,INK);
-    rect(20,25,216,135,DEEP);
-    for(int y=27;y<159;y+=12) {
-        rect(22,y,212,1,SHADE);
-        int shift=(y/12&1)?13:0;
-        for(int x=24+shift;x<230;x+=26) rect(x,y+1,1,11,SHADE);
-    }
-    sconce(guest?45:211,55,tick);
-    arched_window(guest?33:177,72,43,65,TEAL,PLUM);
-    int shoulder_y=hy+47;
-    int scale_x=guest?3:4;
-    rect(cx-9,hy+43,18,12,INK);
-    rect(cx-7,hy+43,14,12,p[MID]);
-    invitation_body(cx,shoulder_y-1,direction,guest,scale_x,4,
-        direction*swell(tick,duration,3),160,1);
-    int blink=(tick+17)%61<5;
-    for(int y=0;y<13;++y)for(int i=0;head[y][i];++i) {
-        char ch=head[y][i];
-        if(ch==' ') continue;
-        int xx=hx+(direction<0?12-i:i)*4;
-        Color color=blink && y>=6 && y<=7 && ch=='w'?p[LOW]:p[ink_index(ch)];
-        rect(xx,hy+y*4,4,4,color);
-    }
-    int gesture=swell(tick,duration,9);
-    int hand=cx+direction*41, hand_y=119-gesture;
-    int shoulder=cx+direction*(guest?13:18),sy=shoulder_y+8;
-    int elbow=cx+direction*(guest?25:30)+direction*gesture/3,ey=shoulder_y+29-gesture/2;
-    /* A single shoulder-elbow-hand chain, rounded at the bend. */
-    stroke(shoulder,sy,elbow,ey,12,INK);stroke(elbow,ey,hand,hand_y,9,INK);
-    brush(shoulder,sy,12,INK);brush(elbow,ey,10,INK);
-    stroke(shoulder,sy,elbow,ey,9,p[MID]);brush(shoulder,sy,9,p[MID]);
-    stroke(elbow,ey,hand,hand_y,6,p[SKIN]);brush(elbow,ey,7,p[MID]);
-    brush(hand,hand_y,9,INK); brush(hand,hand_y,6,p[SKIN]);
-    rect(hand-2,hand_y-3,3,2,p[LIGHT]);
-    if(farewell) {
-        plot(cx+direction*29,hy+14,CREAM);
-        plot(cx+direction*31,hy+12,GOLD);
-    }
-    rect(18,23,220,1,BRASS);
-    rect(18,161,220,1,TEAL);
+    int dir=guest?-1:1,cx=guest?157:101;
+    int bob=swell(tick+5,47,3)+ease(6,0,tick,18);
+    int gesture=swell(tick,duration,farewell?12:8);
+    int neck=80+bob,lean=dir*(gesture/3);
+    close_backdrop(guest?0:1,tick);
+    portrait_forearm(cx+dir*52,neck+74,cx+dir*(69+gesture),neck+61-gesture,
+                     14,dir,p);
+    portrait_forearm(cx-dir*54,neck+74,cx-dir*45,neck+92,15,dir,p);
+    portrait_torso(cx,neck,dir,4,lean,GH_HEIGHT,guest,0,tick);
 }
 
 static void invitation_interlude(const GhState *s) {
@@ -2083,10 +2157,8 @@ static void invitation_interlude(const GhState *s) {
         sign(15,126,"AFTER HOURS",CREAM);
         sign(15,138,"THE LAST LANTERNS",GOLD);
     } else if(t>GH_BENCH_REPLY) {
-        baths(s);
         invitation_portrait(1,GH_BENCH_GREETING-t,90,0);
     } else if(t>GH_BENCH_WELCOME) {
-        baths(s);
         invitation_portrait(0,GH_BENCH_REPLY-t,90,0);
     } else if(t>GH_BENCH_CORE) {
         /* Two covered conversational beats: the listener stays planted
@@ -2105,7 +2177,6 @@ static void invitation_interlude(const GhState *s) {
         covered_support(s,anchor-19,GH_GROUND,1,0,local,120,first?3:8,!first);
         covered_support(s,anchor+19,GH_GROUND,-1,1,local,120,first?8:3,first);
     } else if(t>GH_BENCH_RETURN) {
-        baths(s);
         invitation_portrait(1,GH_BENCH_OUTRO-t,60,1);
     } else {
         /* Covered recovery shot: planted feet, connected knees/hips and
@@ -2123,94 +2194,199 @@ static void invitation_interlude(const GhState *s) {
     }
 }
 
+typedef struct {
+    const char *label;
+    int x;
+} Destination;
+
+static Destination work_destination(const GhState *s) {
+    const GhDistrictLayout *p=&s->site;
+    if(gh_relay_site(s)){
+        for(int i=0;i<3;++i){
+            if(!(s->work_tags&(1<<i)))return (Destination){"Signal hoop",p->tag[i]};
+        }
+    }else{
+        if(gh_repair_site(s)){
+            if(!(s->work_tags&4))return (Destination){"Main power",p->tag[2]};
+            if(!(s->work_tags&1))return (Destination){"Roof relay",s->y==GH_ROOF?p->tag[0]:p->ladder};
+            if(!(s->work_tags&2))return (Destination){"Output switch",p->tag[1]};
+        }
+        if(s->work_hits[0]<p->strength[0])return (Destination){"First gate",p->gate[0]};
+        if((p->required&4) && !(s->work_tags&4))return (Destination){"Inspection point",p->tag[2]};
+        if(!(s->work_tags&1) && (p->mode!=GH_JOB_GROUND_FIRST || (s->work_tags&2))){
+            if(s->y!=GH_ROOF)return (Destination){"Roof ladder",p->ladder};
+            return (Destination){gh_freight_site(s)?"Roof permit":"Rooftop tag",p->tag[0]};
+        }
+        if(s->work_hits[1]<p->strength[1])return (Destination){"Second gate",p->gate[1]};
+        if(!(s->work_tags&2))return (Destination){gh_freight_site(s)?"Supply crate":"Ground tag",p->tag[1]};
+    }
+    if(p->mode==GH_JOB_RETURN)
+        return (Destination){s->work_finished?"Continue at office":"Return to office",GH_WORK_CONTACT_X};
+    return (Destination){s->work_finished?"Continue at terminal":"Dispatch terminal",p->terminal};
+}
+
+static Destination street_destination(const GhState *s) {
+    if(s->area==GH_WHARF){
+        if(s->wharf_done){
+            if(s->story_done>=GH_CHAPTERS)return (Destination){"Contact directory",GH_CONTACT_BOARD};
+            return (Destination){"Campaign ferry",GH_STORY_GATE};
+        }
+        if(s->wharf_gate_a<GH_WALL_HITS)return (Destination){"Freight gate",GH_GATE_A};
+        if(!(s->wharf_tags&1))return s->y==GH_ROOF ?
+            (Destination){"Cargo manifest",GH_TAG_A}:(Destination){"Catwalk ladder",GH_WHARF_LADDER};
+        if(s->wharf_gate_b<GH_WALL_HITS)return (Destination){"Flood gate",GH_GATE_B};
+        if(!(s->wharf_tags&2))return (Destination){"Cargo seal",GH_TAG_B};
+        return (Destination){"Signal lantern",GH_SIGNAL};
+    }
+    if(s->won)return (Destination){"Pier entrance",GH_WHARF_DOOR};
+    if(s->shutter_hits<GH_WALL_HITS){
+        if(!s->visits)return (Destination){"Explore the stalls",GH_STALL_A};
+        return (Destination){"Kitchen shutter",GH_SHUTTER};
+    }
+    if(s->y>GH_ROOF && s->mode!=GH_AIR)return (Destination){"Kitchen ladder",GH_LADDER};
+    if(s->x<GH_LANDING)return (Destination){"Rooftop sling",GH_SLING};
+    return (Destination){"Rooftop stew",GH_POT};
+}
+
+static void destination_label(const GhState *s,Destination goal) {
+    int width=19+label_length(goal.label)*6;
+    rect(3,16,width,12,UI_SLATE);
+    int x=9,y=21;
+    if(s->x+12<goal.x || s->x-12>goal.x){
+        int dir=s->x<goal.x?1:-1;
+        line(x-dir*2,y-3,x+dir,y,UI_AMBER);line(x+dir,y,x-dir*2,y+3,UI_AMBER);
+    }else{
+        rect(x-2,y-2,5,5,UI_AMBER);rect(x-1,y-1,3,3,UI_SLATE);
+    }
+    gh_text(surface,17,18,goal.label,UI_TEXT,1);
+}
+
+static void work_rewards(const GhState *s) {
+    int ruined=gh_phys_ruins(&s->physics),broken=gh_phys_destroyed(&s->physics);
+    char wreck[]="Wreck 0/2 00/0";
+    wreck[6]=(char)('0'+ruined);
+    wreck[10]=(char)('0'+broken/10);wreck[11]=(char)('0'+broken%10);
+    wreck[13]=(char)('0'+gh_wreck_goal(s->work_id));
+    rect(3,30,250,11,UI_SLATE);
+    stamp_mark(7,32,s->work_bonus,UI_MINT);
+    gh_text(surface,16,32,"Hoop",UI_TEXT,1);
+    if(s->work_sky || (s->physics.loft.phase==GH_FRAME_STANDING &&
+                       s->physics.frame.phase==GH_FRAME_STANDING)){
+        stamp_mark(50,32,s->work_sky,UI_MINT);
+    }else{
+        line(50,33,55,38,UI_AMBER);line(55,33,50,38,UI_AMBER);
+    }
+    gh_text(surface,59,32,"Sky deck",UI_TEXT,1);
+    gh_text(surface,110,32,gh_wreck_ready(s)?"Wreck ready":wreck,UI_MUTED,1);
+    if(s->work_par>0){
+        int left=s->work_par-s->work_elapsed;
+        int seconds=left>0?(left+59)/60:0;
+        char pace[]="Pace 00s";
+        pace[5]=(char)('0'+seconds/10);pace[6]=(char)('0'+seconds%10);
+        gh_text(surface,197,32,s->work_finished?(s->work_pace?"Pace met":"Pace late"):
+            left<0?"Pace late":pace,left<0?UI_AMBER:UI_MINT,1);
+    }
+}
+
+static void interaction(const GhState *s) {
+    const char *prompt=gh_prompt();
+    const char *msg=s->message_ticks?s->message:0;
+    int has_prompt=prompt && *prompt,has_msg=msg && *msg;
+    if(!has_prompt && !has_msg)return;
+    /* All authored messages fit two 40-character lines. Split the first at
+       a word boundary so the prompt can stay visible above the dialogue. */
+    enum { COLUMNS=40 };
+    char first[COLUMNS+1];
+    const char *tail=0;
+    if(has_msg && label_length(msg)>COLUMNS){
+        int split=COLUMNS;
+        while(split && msg[split]!=' ')--split;
+        if(!split)split=COLUMNS;
+        for(int i=0;i<split;++i)first[i]=msg[i];
+        first[split]=0;
+        tail=msg+split;
+        while(*tail==' ')++tail;
+        msg=first;
+    }
+    int top=GH_HEIGHT-4-(has_prompt+has_msg+!!tail)*11;
+    rect(3,top,250,GH_HEIGHT-2-top,UI_INK);
+    int y=top+3;
+    if(has_prompt){
+        /* Ordinary action prefixes ("USE  ", "PUNCH  ") share the actual
+           game prompt. Inline dialogue and special controls remain intact. */
+        int n=0;
+        while(prompt[n]>='A' && prompt[n]<='Z' && n<5)++n;
+        if(n && prompt[n]==' ' && prompt[n+1]==' '){
+            char key[6];
+            for(int i=0;i<n;++i)key[i]=prompt[i];
+            key[n]=0;
+            gh_text(surface,8,y,key,UI_AMBER,1);
+            gh_text(surface,13+n*6,y,prompt+n+2,UI_TEXT,1);
+        }else gh_text(surface,8,y,prompt,UI_TEXT,1);
+        if(s->mode==GH_CHARGE){
+            rect(183,y+2,64,3,UI_SLATE);
+            rect(183,y+2,s->charge*64/GH_MAX_CHARGE,3,s->charge==GH_MAX_CHARGE?UI_MINT:UI_AMBER);
+        }
+        y+=11;
+    }
+    if(has_msg){
+        gh_text(surface,8,y,msg,UI_MUTED,1);
+        if(tail)gh_text(surface,8,y+11,tail,UI_MUTED,1);
+    }
+}
+
 static void hud(const GhState *s) {
-    const char *loc=s->area==GH_WORKSITE?gh_chapter_name(s->site.theme+1):
-        s->area==GH_WHARF?"LANTERN WHARF":
-        s->area==GH_MARKET?"MIDNIGHT MARKET":"AFTER HOURS BATHS";
-    int locwidth=s->area==GH_MARKET?74:82;
-    rect(4,5,locwidth,11,INK); rect(4,5,locwidth,1,s->area==GH_MARKET?BRASS:JADE);
-    int ix=10, iy=10;
-    plot(ix,iy-2,PEACH); rect(ix-1,iy-1,3,3,s->area==GH_MARKET?GOLD:AQUA); plot(ix,iy+2,PEACH);
-    sign(16,8,loc,s->area==GH_MARKET?CREAM:AQUA);
-    if (s->area==GH_MARKET) {
-        if(s->won) {
-            rect(205,5,47,11,INK); sign(209,8,"STEW FOUND",GOLD);
-        } else {
-            int count=!!(s->visits&1)+!!(s->visits&2)+!!(s->visits&4);
-            char label[]="CLUES 0/3";
-            label[6]=(char)('0'+count);
-            rect(193,5,59,11,INK); rect(193,5,59,1,BRASS);
-            gh_text(surface,196,7,label,count==3?AQUA:CREAM,1);
-        }
-    }
-    if(s->area==GH_WHARF) {
-        char cargo[]="TAGS 0/2";
+    const char *location=s->area==GH_WORKSITE?(s->work_story?gh_sector_name(s->work_story,s->work_stage):
+        gh_chapter_name(s->site.theme+1)):s->area==GH_WHARF?"Lantern Wharf":
+        s->area==GH_MARKET?"Midnight Market":"After Hours Baths";
+    char title[32];
+    title_case(location,title);
+    int title_width=label_length(title)*6;
+    rect(3,3,title_width+10,12,UI_INK);
+    gh_text(surface,8,5,title,UI_TEXT,1);
+    if(s->area==GH_MARKET || s->area==GH_WHARF){
+        int market=s->area==GH_MARKET;
+        char progress[]="Clues 0/3",cargo[]="Tags 0/2";
+        progress[6]=(char)('0'+!!(s->visits&1)+!!(s->visits&2)+!!(s->visits&4));
         cargo[5]=(char)('0'+!!(s->wharf_tags&1)+!!(s->wharf_tags&2));
-        rect(177,5,75,11,INK);rect(177,5,75,1,JADE);
-        gh_text(surface,180,7,s->wharf_done?"FERRY READY":cargo,AQUA,1);
-        if(s->wharf_bell!=GH_BELL_MISSING){
-            rect(92,5,82,11,INK);
-            gh_text(surface,95,7,s->wharf_bell==GH_BELL_FITTED?"BELL REPAIRED":"BRASS CLAPPER",GOLD,1);
+        const char *status=market?(s->won?"Stew found":progress):(s->wharf_done?"Ferry ready":cargo);
+        int w=label_length(status)*6;
+        rect(248-w-5,3,w+10,12,UI_INK);
+        gh_text(surface,248-w,5,status,UI_MINT,1);
+        destination_label(s,street_destination(s));
+        if(!market && s->wharf_bell!=GH_BELL_MISSING){
+            const char *bell=s->wharf_bell==GH_BELL_FITTED?"Bell repaired":"Brass clapper";
+            rect(165,16,88,12,UI_SLATE);
+            gh_text(surface,170,18,bell,UI_MUTED,1);
         }
-    }
-    if(s->area==GH_WORKSITE){
-        char job[]="JOB 0000",digits[5],chapter[]="CH 00 1/4",tags[]="TAGS 0/2";
-        int n=!!(s->work_tags&1)+!!(s->work_tags&2)+!!(s->work_tags&4);
-        tags[5]=(char)('0'+n);tags[7]=s->site.required==7?'3':'2';
-        if(s->work_story){
-            chapter[3]=(char)('0'+s->work_story/10);
-            chapter[4]=(char)('0'+s->work_story%10);
-            chapter[6]=(char)('1'+s->work_stage);
+    }else if(s->area==GH_WORKSITE){
+        char job[]="Job 0000",chapter[]="Ch 00 - 1/4";
+        gh_four_digits(s->work_id+1,job+4);
+        chapter[3]=(char)('0'+s->work_story/10);chapter[4]=(char)('0'+s->work_story%10);
+        chapter[8]=(char)('1'+s->work_stage);
+        const char *context=s->work_story?chapter:job;
+        int w=label_length(context)*6;
+        rect(248-w-5,3,w+10,12,UI_INK);
+        gh_text(surface,248-w,5,context,UI_MUTED,1);
+        destination_label(s,work_destination(s));
+        int count=!!(s->work_tags&1)+!!(s->work_tags&2)+!!(s->work_tags&4);
+        char progress[]="0/2";
+        progress[0]=(char)('0'+count);progress[2]=s->site.required==7?'3':'2';
+        const char *unit=gh_relay_site(s)?"Hoops":gh_repair_site(s)?"Relays":"Tags";
+        if(s->work_finished || gh_carrying_crate(s)){
+            const char *status=s->work_finished?"Complete":"Carrying crate";
+            w=label_length(status)*6;
+            rect(248-w-5,16,w+10,12,UI_SLATE);
+            gh_text(surface,248-w,18,status,UI_MINT,1);
         }else{
-            gh_four_digits(s->work_id+1,digits);
-            for(int i=0;i<4;++i)job[4+i]=digits[i];
+            int x=248-24-label_length(unit)*6;
+            rect(x-5,16,253-x+5,12,UI_SLATE);
+            gh_text(surface,x,18,unit,UI_MINT,1);
+            gh_text(surface,230,18,progress,UI_MINT,1);
         }
-        rect(92,5,65,11,INK);rect(92,5,65,1,JADE);
-        gh_text(surface,95,7,s->work_story?chapter:job,GOLD,1);
-        rect(177,5,75,11,INK);rect(177,5,75,1,JADE);
-        gh_text(surface,180,7,s->work_finished?"COMPLETE":gh_carrying_crate(s)?"CARRYING":tags,AQUA,1);
-        if(s->work_story){
-            rect(4,18,180,10,INK);
-            gh_text(surface,7,19,gh_sector_name(s->work_story,s->work_stage),CREAM,1);
-        }else{
-            rect(4,18,110,10,INK);
-            gh_text(surface,7,19,s->work_bonus?"BONUS SECURED":"BONUS: JUMP HOOP",GOLD,1);
-            char wreck[]="WRECK 0/2 + 00/0";
-            int destroyed=gh_phys_destroyed(&s->physics);
-            wreck[6]=(char)('0'+gh_phys_ruins(&s->physics));
-            wreck[12]=(char)('0'+destroyed/10);
-            wreck[13]=(char)('0'+destroyed%10);
-            wreck[15]=(char)('0'+gh_wreck_goal(s->work_id));
-            rect(120,18,132,10,INK);
-            gh_text(surface,123,19,gh_wreck_ready(s)?"WRECK READY":wreck,PEACH,1);
-            rect(4,29,130,9,INK);
-            gh_text(surface,7,30,s->work_sky?"SKY CACHE SECURED":
-                s->physics.loft.phase==GH_FRAME_STANDING && s->physics.frame.phase==GH_FRAME_STANDING?
-                "SKY CACHE: UPPER DECK":"SKY CACHE LOST",AQUA,1);
-            if(s->work_par>0){
-                int left=s->work_par-s->work_elapsed;
-                int seconds=left>0?(left+59)/60:0;
-                char pace[]="PACE 00S";
-                pace[5]=(char)('0'+seconds/10);pace[6]=(char)('0'+seconds%10);
-                rect(140,29,112,9,INK);
-                gh_text(surface,143,30,s->work_finished?(s->work_pace?"PACE STAMP":"PACE MISSED"):
-                    left<0?"PACE MISSED":pace,left<0?PEACH:GOLD,1);
-            }
-        }
+        if(!s->work_story)work_rewards(s);
     }
-    const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;
-    int has_prompt=prompt && *prompt, has_msg=msg && *msg;
-    if(!has_prompt && !has_msg) return;
-    int top=has_prompt && has_msg?168:179;
-    rect(0,top,256,192-top,INK); rect(0,top,256,1,s->area==GH_MARKET?BRASS:TEAL);
-    if(has_prompt) {
-        rect(5,top+4,2,7,s->area==GH_MARKET?GOLD:JADE);
-        gh_text(surface,11,top+4,prompt,s->area==GH_MARKET?CREAM:AQUA,1);
-    }
-    if(has_msg) gh_text(surface,5,has_prompt?182:top+4,msg,LILAC,1);
-    if(s->mode==GH_CHARGE) {
-        rect(184,top+5,65,5,WOOD); rect(185,top+6,s->charge*63/36,3,s->charge==36?AQUA:GOLD);
-    }
+    interaction(s);
 }
 
 /* Dots follow the exact neutral-input foot trajectory, with a shape and
@@ -2285,8 +2461,11 @@ void gh_draw(void) {
     if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
                             (s->bench_ticks>0 && s->bench_ticks<=GH_BENCH_OUTRO))) {
         invitation_interlude(s);
-    } else if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_ROCK && s->bench_ticks>GH_BENCH_STEAM-20) {
+    } else if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_ROCK && s->bench_ticks>GH_BENCH_STEAM-TOWEL_PICKUP_TICKS) {
         close_dance(s);
+    } else if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_STEAM-TOWEL_PICKUP_TICKS &&
+              s->bench_ticks>GH_BENCH_KISS+TOWEL_WIDE_TICKS) {
+        towel_two_shot(s);
     } else {
         if(s->area==GH_MARKET) market(s);
         else if(s->area==GH_WHARF) wharf(s);

@@ -22,11 +22,18 @@
   }
 
   const caption = document.querySelector("#caption");
+  const location = document.querySelector("#location");
+  const position = document.querySelector("#position");
+  const ruler = document.querySelector(".rail");
+  const buttons = [...document.querySelectorAll("[data-bit]")];
+  const normalLabels = buttons.map(button => button.getAttribute("aria-label"));
+  const directoryLabels = ["Previous contact", "Next contact", "Next district", "Back", "Accept"];
   const memory = new Uint8Array(game.memory.buffer);
   const decoder = new TextDecoder();
   let lastCaption = -1;
   let lastPrompt = -1;
-  let lastArea = -1;
+  let lastLocation = -1;
+  let lastPercent = -1;
   let lastBoard = -2;
   function readText(ptr) {
     return ptr ? decoder.decode(memory.subarray(ptr, memory.indexOf(0, ptr))) : "";
@@ -43,18 +50,31 @@
       lastCaption = ptr;
       lastPrompt = prompt;
     }
-    const area = game.gh_area();
-    if (area !== lastArea || board !== lastBoard) {
-      screen.setAttribute("aria-label", board >= 0 ? "Contact directory" :
-        area === 3 ? "District worksite" : area === 2 ? "Lantern Wharf" :
-        area === 1 ? "After Hours bathhouse" : "Midnight food market");
-      lastArea = area;
-      lastBoard = board;
+    const name = game.gh_location_name();
+    if (name !== lastLocation) {
+      location.textContent = readText(name);
+      screen.setAttribute("aria-label", location.textContent);
+      lastLocation = name;
     }
+    const percent = game.gh_route_percent();
+    if (percent !== lastPercent) {
+      position.style.left = percent + "%";
+      ruler.setAttribute("aria-valuenow", percent);
+      lastPercent = percent;
+    }
+    if ((board >= 0) !== (lastBoard >= 0)) {
+      const labels = board >= 0 ? directoryLabels : normalLabels;
+      buttons.forEach((button, i) => {
+        button.setAttribute("aria-label", labels[i]);
+        const verb = button.querySelector(".verb");
+        if (verb) verb.textContent = board >= 0 && i === 2 ? "District" : labels[i];
+      });
+    }
+    lastBoard = board;
   }
 
-  const buttons = [...document.querySelectorAll("[data-bit]")];
-  const dialog = document.querySelector("#restart-dialog");
+  const restartDialog = document.querySelector("#restart-dialog");
+  const pauseDialog = document.querySelector("#pause-dialog");
   const keys = { ArrowLeft: 1, KeyA: 1, ArrowRight: 2, KeyD: 2, Space: 4, KeyX: 8, KeyE: 16 };
   const inputs = new Map();
   const presses = new Map();
@@ -139,8 +159,15 @@
     button.addEventListener("contextmenu", event => event.preventDefault());
   }
   window.addEventListener("keydown", event => {
+    if (event.defaultPrevented || restartDialog.open || pauseDialog.open ||
+        event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.code === "Escape") {
+      event.preventDefault();
+      if (!event.repeat) pause();
+      return;
+    }
     const bit = keys[event.code];
-    if (!bit || event.defaultPrevented || dialog.open || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!bit) return;
     if (event.target.closest?.("button") && ["Space", "Enter"].includes(event.code)) return;
     event.preventDefault();
     if (!event.repeat) press(event.code, bit);
@@ -150,20 +177,39 @@
   window.addEventListener("pagehide", clear);
   document.addEventListener("visibilitychange", clear);
 
-  document.querySelector("#restart").addEventListener("click", () => {
+  function show(dialog) {
     clear();
     dialog.returnValue = "";
     dialog.showModal();
-  });
-  dialog.addEventListener("close", () => {
-    clear();
-    if (dialog.returnValue === "restart") restartPending = true;
-    screen.focus({ preventScroll: true });
-  });
+  }
+
+  function pause() {
+    const directory = game.gh_board_selection() >= 0;
+    document.querySelector("#paused-location").textContent = location.textContent;
+    document.querySelector("#move-help").textContent = directory ? "Browse contacts" : "Walk";
+    document.querySelector("#jump-help").textContent = directory ? "Next district" : "Jump";
+    document.querySelector("#punch-help").textContent = directory ? "Back" : "Punch";
+    document.querySelector("#use-help").textContent = directory ? "Accept assignment" : "Use / talk";
+    document.querySelector("#field-tip").textContent = directory
+      ? "Jump + Right finds unfinished work. Jump + Left finds unclaimed rewards."
+      : game.gh_area() === 3 ? "Hold Jump in midair and press Punch to slam down."
+      : game.gh_area() === 0 ? "At the rooftop sling, hold Use to draw, then release to launch."
+      : "Use opens doors, climbs ladders and starts conversations.";
+    show(pauseDialog);
+  }
+  document.querySelector("#pause").addEventListener("click", pause);
+  document.querySelector("#restart").addEventListener("click", () => show(restartDialog));
+  for (const dialog of [restartDialog, pauseDialog]) {
+    dialog.addEventListener("close", () => {
+      clear();
+      if (dialog === restartDialog && dialog.returnValue === "restart") restartPending = true;
+      screen.focus({ preventScroll: true });
+    });
+  }
 
   const step = 1000 / 60;
   function animate(now) {
-    if (!document.hidden && !dialog.open) {
+    if (!document.hidden && !restartDialog.open && !pauseDialog.open) {
       if (previous !== null) elapsed += Math.min(100, now - previous);
       let changed = false;
       while (elapsed >= step) {

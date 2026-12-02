@@ -740,11 +740,25 @@ static void wobble_check(MxWorld *w){
 }
 
 /* ---- sand: no cohesion, so it falls straight down and slides off slopes steeper than 45 degrees ---- */
+static void include_sand(MxWorld *w, int x, int y){
+  if(x < w->sand_left[y]) w->sand_left[y] = (uint8_t)x;
+  if(x >= w->sand_end[y]) w->sand_end[y] = (uint8_t)(x + 1);
+}
 static void sand_step(MxWorld *w){
   int moved = 0, par = w->sand_t & 1;
+  /* Discover the authored sand on the first step. Destruction can only
+     narrow these spans; falling and welded sand explicitly extend them. */
+  if(!w->sand_indexed){
+    memset(w->sand_left, 0, sizeof w->sand_left);
+    memset(w->sand_end, MX_COLS, sizeof w->sand_end);
+    w->sand_indexed=1;
+  }
   for(int y = MX_ROWS - 2; y >= 0; y--){
+    if(!w->sand_end[y]) continue;
     const int row=y*MX_COLS;
-    for(int x = 0; x < MX_COLS; x++){
+    const int end=w->sand_end[y];
+    int first=MX_COLS, last=0;
+    for(int x = w->sand_left[y]; x < end; x++){
       int i=row+x;
       if(w->grid[i] != MX_SAND) continue;
       int dst = -1;
@@ -753,12 +767,20 @@ static void sand_step(MxWorld *w){
         int dx=(k^par)?1:-1,nx=x+dx;
         if(nx>=0&&nx<MX_COLS&&!w->grid[i+dx]&&!w->grid[i+MX_COLS+dx])dst=i+MX_COLS+dx;
       }
-      if(dst < 0) continue;
+      if(dst < 0){
+        if(!last) first=x;
+        last=x+1;
+        continue;
+      }
       w->grid[dst] = MX_SAND; w->hp[dst] = w->hp[i]; w->anch[dst] = 0;
       w->grid[i] = 0; w->hp[i] = 0; w->anch[i] = 0;
       wob_zero(w, i); wob_zero(w, dst); clear_links(w, i); clear_links(w, dst);
+      /* The destination row has already taken its turn this step. */
+      include_sand(w, dst - row - MX_COLS, y + 1);
       moved = 1;
     }
+    w->sand_left[y]=(uint8_t)first;
+    w->sand_end[y]=(uint8_t)last;
   }
   w->sand_on = moved;
   if(moved) w->need_support = 1;
@@ -1318,7 +1340,8 @@ static void settle(MxWorld *w, MxChunk *ch, int keep_upright){
       int X = gx + OFFS[o][0], Y = gy + OFFS[o][1];
       if(INB(X, Y) && !w->grid[IDX(X, Y)]){
         int j = IDX(X, Y); w->grid[j] = a->m; w->hp[j] = a->h; w->anch[j] = 1; w->vis[j] = 1; ok = 1;
-        wob_zero(w, j); clear_links(w, j); if(a->m == MX_SAND) w->sand_on = 1;
+        wob_zero(w, j); clear_links(w, j);
+        if(a->m == MX_SAND){ include_sand(w, X, Y); w->sand_on = 1; }
       }
     }
   }

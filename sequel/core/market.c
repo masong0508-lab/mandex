@@ -617,6 +617,8 @@ static void bench_scene(void)
     case GH_BENCH_DANCE: say("You rise, then settle into his lap."); break;
     case GH_BENCH_ROCK:  say("He holds your waist as your hips rock."); break;
     case GH_BENCH_STEAM: say("A towel slips. Steam curls around you."); break;
+    case GH_BENCH_STEAM-132: say("Two knocks in the pipes. You sway back."); break;
+    case GH_BENCH_STEAM-264: say("He dips a shoulder. You follow."); break;
     case GH_BENCH_KISS:  say("He plants a kiss on your backside."); break;
     case GH_BENCH_PAT:   say("A playful swat. You both laugh."); break;
     case GH_BENCH_STAND: say("His hand steadies you as you rise."); break;

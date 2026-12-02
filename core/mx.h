@@ -404,6 +404,7 @@ typedef struct {
      Never run another render-time chunk/cell search on small consoles. */
   int tnt_live;               /* number of separately armed moving TNT voxels */
   uint8_t tnt_soonest;        /* ticks to earliest blast, zero when none */
+  uint8_t sand_indexed, sand_left[MX_ROWS], sand_end[MX_ROWS]; /* possible sand columns [left,end) in each row */
 } MxWorld;
 
 /* Presentation-only helpers: no cached pad geometry or extra render buffers.

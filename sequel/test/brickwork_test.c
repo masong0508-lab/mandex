@@ -9,7 +9,8 @@ static GhState pose;
 static uint16_t samples[GH_WALL_HITS+1][GH_WIDTH*GH_HEIGHT];
 
 const GhState *gh_state(void){ return &pose; }
-const char *gh_prompt(void){ return ""; }
+static const char *prompt="";
+const char *gh_prompt(void){ return prompt; }
 
 static int brightness(uint16_t color){
   return 3*(color&31) + 6*((color>>5)&31) + ((color>>10)&31);
@@ -87,7 +88,7 @@ int main(int argc,char **argv){
   pose.visits=7;
   gh_draw();memcpy(samples[1],gh_pixels(),sizeof samples[1]);
   int hud_changes=0;
-  for(int y=7;y<14;y++)for(int x=232;x<238;x++)
+  for(int y=5;y<12;y++)for(int x=230;x<235;x++)
     hud_changes+=samples[0][y*GH_WIDTH+x]!=samples[1][y*GH_WIDTH+x];
   if(hud_changes<3)return EXIT_FAILURE;
   printf("Clue counter changes %d pixels\n",hud_changes);
@@ -159,6 +160,27 @@ int main(int argc,char **argv){
   for(int i=0;i<GH_WIDTH*GH_HEIGHT;++i)themed+=samples[0][i]!=samples[1][i];
   if(themed<500)return EXIT_FAILURE;
   printf("District board: %d pixels; themed site: %d pixels\n",board,themed);
+  /* The first gate is offscreen. Its release must still advance the visible
+     objective, even when the number of recovered tags has not changed. */
+  pose.work_story=3;pose.work_stage=GH_SECTOR_STREET;
+  gh_story_sector_layout(3,GH_SECTOR_STREET,&pose.site);
+  pose.x=pose.site.terminal;pose.camera=pose.site.width-GH_WIDTH;
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.work_hits[0]=pose.site.strength[0];gh_draw();
+  if(!memcmp(samples[0],gh_pixels(),GH_WIDTH*38*sizeof(uint16_t))){
+    puts("Offscreen gate completion did not advance worksite directions");return EXIT_FAILURE;
+  }
+  /* The native screen has room for about 40 letters per line. Check that
+     text at the end of a freight instruction survives beside a Use prompt. */
+  prompt="USE  Lift supply crate";pose.message_ticks=120;
+  pose.message="Secure the roof permit before lifting cargo.";
+  gh_draw();memcpy(samples[0],gh_pixels(),sizeof samples[0]);
+  pose.message="Secure the roof permit before lifting cargx.";gh_draw();
+  if(!memcmp(samples[0]+GH_WIDTH*160,gh_pixels()+GH_WIDTH*160,GH_WIDTH*32*sizeof(uint16_t))){
+    puts("Long interaction caption lost its ending");return EXIT_FAILURE;
+  }
+  puts("Worksite directions advance with the route; long captions retain their final word.");
+  prompt="";
   memset(&pose,0,sizeof pose);
   pose.area=GH_WORKSITE;pose.work_story=3;pose.work_stage=GH_SECTOR_RELAY;
   gh_story_sector_layout(3,GH_SECTOR_RELAY,&pose.site);

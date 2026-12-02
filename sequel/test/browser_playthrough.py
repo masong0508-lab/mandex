@@ -157,12 +157,12 @@ def accept_invitation(page):
     state = tap(page, "e")
     if "use to join" in invitation:
         elapsed = state["frame"] - start - 1  # Countdown begins one tick after Use.
-        assert state["bench"] + elapsed == 1092 and state["seen"], state
+        assert state["bench"] + elapsed == 1356 and state["seen"], state
         views = []
-        # New framing plus unchanged camera cuts shifted by the outro.
-        for remaining in (1080, 1032, 1000, 942, 910, 852, 792, 732, 672, 612, 600, 556, 448, 424, 372, 346, 320, 296, 200, 168, 140, 120, 90, 60, 20, 0):
+        # Sample every cut, including the towel pickup, seated duet and return to the room.
+        for remaining in (1344, 1296, 1264, 1206, 1174, 1116, 1056, 996, 936, 876, 864, 820, 712, 688, 636, 610, 584, 560, 540, 462, 362, 260, 220, 200, 168, 140, 120, 90, 60, 20, 0):
             state = bench_checkpoint(page, remaining)
-            if remaining in (424, 372, 346):
+            if remaining in (688, 636, 610):
                 # The mirror and tiled wall change position with each camera.
                 # Sampling above the actors excludes both movement and captions.
                 view = page.locator("canvas").evaluate("""screen => {
@@ -186,12 +186,25 @@ def accept_invitation(page):
 
 def desktop_route(page):
     on_screen(page)
+    # The field guide pauses the simulation and drops any pending movement.
+    start = tick(page, 3)
+    page.keyboard.down("d")
+    page.keyboard.press("Escape")
+    assert page.get_by_role("dialog").is_visible(), "Escape should open the pause guide"
+    assert tick(page, 40)["frame"] == start["frame"]
+    page.keyboard.up("d")
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.activeElement === document.querySelector('canvas')", polling=10)
+    assert tick(page, 8)["x"] == start["x"]
     frame = tick(page, 1)["frame"]
     elapsed = page.evaluate("advance(120, 1000 / 120).frame") - frame
     assert 59 <= elapsed <= 61, elapsed
 
     for x, visits in [(288, 4), (78, 5), (164, 7)]:
         walk(page, x)
+        # The ruler tracks the street, independent of the camera and viewport.
+        percent = int(page.get_by_role("meter").get_attribute("aria-valuenow"))
+        assert abs(percent - x * 100 / 767) < 2, (x, percent)
         assert tap(page, "e")["visits"] == visits
     break_wall(page, 362, "shutter")
     walk(page, 397)
@@ -278,7 +291,19 @@ def desktop_route(page):
     assert page.evaluate("readState().storyDone")==2
     walk(page,146);assert tap(page,"e")["boardOpen"]
     assert "Contact directory" in page.locator("canvas").get_attribute("aria-label")
+    page.get_by_role("button", name="Next district", exact=True).focus()
+    page.keyboard.press("Enter")
+    assert tick(page,3)["jobSelected"]==500
+    page.get_by_role("button", name="Back", exact=True).focus()
+    page.keyboard.press("Enter")
+    assert not tick(page,3)["boardOpen"]
+    assert page.get_by_role("button", name="Punch", exact=True).is_visible()
+    page.locator("canvas").focus()
+    assert tap(page,"e")["boardOpen"]
+    assert page.evaluate("readState().jobSelected")==500
+    for _ in range(9): tap(page,"Space")
     assert tap(page,"ArrowLeft")["jobSelected"]==4999
+    assert page.get_by_role("meter").get_attribute("aria-valuenow") == "100"
     assert tap(page,"ArrowRight")["jobSelected"]==0
     assert tap(page,"Space")["jobSelected"]==500
     assert not tap(page,"x")["boardOpen"]
@@ -418,7 +443,13 @@ def main():
         for width, height in [(360, 640), (640, 360), (320, 568), (568, 320)]:
             page.set_viewport_size({"width": width, "height": height})
             on_screen(page)
+            if width > height:
+                assert page.locator("canvas").bounding_box()["height"] >= height * .9
             touch_pair(page)
+        page.get_by_role("button", name="Pause", exact=True).tap(force=True)
+        assert page.get_by_role("dialog").is_visible()
+        page.get_by_role("button", name="Resume", exact=True).tap(force=True)
+        page.wait_for_function("document.activeElement === document.querySelector('canvas')", polling=10)
         page.keyboard.down("ArrowRight")
         tick(page, 3)
         page.evaluate("window.dispatchEvent(new Event('blur'))")

@@ -1344,13 +1344,33 @@ function wobStep(dt){
       if(s>WOB_MIN_JOINT&&s>jointBreakLimit(i,j,m,mj)){brk[i]|=1<<d;brk[j]|=1<<(d^1);needSupport=true;if(crackEv<4){crackEv++;crackFx(x,y,m,d)}}}}
   if(maxv<.6&&maxo<.03){if(++wobQuiet>20){ox.fill(0);oy.fill(0);ovx.fill(0);ovy.fill(0);wobOn=false;wobQuiet=0}}else wobQuiet=0}
 // sand: no cohesion - falls straight down and slides off slopes steeper than 45 degrees
-function sandStep(){let moved=false;const par=sandT&1;
-  for(let y=ROWS-2;y>=0;y--){const row=y*COLS;for(let x=0;x<COLS;x++){const i=row+x;if(grid[i]!==SAND)continue;
-    let dst=-1;if(!grid[i+COLS])dst=i+COLS;
-    else for(let k=0;k<2&&dst<0;k++){const dx=(k^par)?1:-1,nx=x+dx;if(nx>=0&&nx<COLS&&!grid[i+dx]&&!grid[i+COLS+dx])dst=i+COLS+dx}
-    if(dst<0)continue;
-    grid[dst]=SAND;hp[dst]=hp[i];anch[dst]=0;grid[i]=0;hp[i]=0;anch[i]=0;wobZero(i);wobZero(dst);clearLinks(i);clearLinks(dst);moved=true}}
-  sandOn=moved;if(moved)needSupport=true}
+const sandLeft=new Int32Array(ROWS),sandEnd=new Int32Array(ROWS);
+let sandGrid=null;
+function includeSand(x,y){
+  if(x<sandLeft[y])sandLeft[y]=x;
+  if(x>=sandEnd[y])sandEnd[y]=x+1;
+}
+function sandStep(){
+  let moved=false;const par=sandT&1;
+  // A new level needs one full scan. Falling or welded grains extend each row's span afterward.
+  if(sandGrid!==grid){sandLeft.fill(0);sandEnd.fill(COLS);sandGrid=grid}
+  for(let y=ROWS-2;y>=0;y--){
+    const end=sandEnd[y];if(!end)continue;
+    const row=y*COLS;
+    let first=COLS,last=0;
+    for(let x=sandLeft[y];x<end;x++){
+      const i=row+x;if(grid[i]!==SAND)continue;
+      let dst=-1;if(!grid[i+COLS])dst=i+COLS;
+      else for(let k=0;k<2&&dst<0;k++){const dx=(k^par)?1:-1,nx=x+dx;if(nx>=0&&nx<COLS&&!grid[i+dx]&&!grid[i+COLS+dx])dst=i+COLS+dx}
+      if(dst<0){if(!last)first=x;last=x+1;continue}
+      grid[dst]=SAND;hp[dst]=hp[i];anch[dst]=0;grid[i]=0;hp[i]=0;anch[i]=0;wobZero(i);wobZero(dst);clearLinks(i);clearLinks(dst);
+      // The destination row has already taken its turn this step.
+      includeSand(dst-row-COLS,y+1);moved=true;
+    }
+    sandLeft[y]=first;sandEnd[y]=last;
+  }
+  sandOn=moved;if(moved)needSupport=true;
+}
 // the floor under a landlord: he rides its wobble
 function targetOffset(t){if(!wobOn)return[0,0];const gx=Math.floor(t.x/V);let gy=Math.floor((t.y+t.r+1)/V);
   for(let k=0;k<3;k++,gy++){if(!inb(gx,gy))break;const i=idx(gx,gy);if(grid[i])return[ox[i]*V,oy[i]*V]}return[0,0]}
@@ -1411,7 +1431,7 @@ function settleRaw(ch,keep){
   for(const a of ch.cells){if(a.dead)continue;
     if(a.m===TNT&&a.fuse){movedTntBoom(a);continue}
     const wx=ch.x+cs*a.lx-sn*a.ly,wy=ch.y+sn*a.lx+cs*a.ly,gx=Math.floor(wx/V),gy=Math.floor(wy/V);let ok=false;
-    for(const[ox,oy]of OFFS){const X=gx+ox,Y=gy+oy;if(inb(X,Y)&&!grid[idx(X,Y)]){const i=idx(X,Y);grid[i]=a.m;hp[i]=a.h;anch[i]=1;wobZero(i);clearLinks(i);if(a.m===SAND)sandOn=true;ok=true;break}}
+    for(const[ox,oy]of OFFS){const X=gx+ox,Y=gy+oy;if(inb(X,Y)&&!grid[idx(X,Y)]){const i=idx(X,Y);grid[i]=a.m;hp[i]=a.h;anch[i]=1;wobZero(i);clearLinks(i);if(a.m===SAND){includeSand(X,Y);sandOn=true}ok=true;break}}
     if(!ok)dust(wx,wy,1,6)}
   needSupport=true}
 

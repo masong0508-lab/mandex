@@ -181,6 +181,8 @@ fart A/B.  Each frame also carries belly and rear "blob" centres and radii for t
 | **rubber** (new) | pink; the man **bounces** off it (e=0.92) and it jiggles for seconds |
 | **sand** (new) | no cohesion: falls, piles at 45 degrees, slumps when dug out, never becomes a chunk |
 
+The browser and native sand solvers keep the first and last possible sand columns for each row. Dropping a grain or welding sand from a chunk extends the destination row. Each sweep shrinks the bounds again. The fall order and the choice of diagonal on a blocked fall stay consistent across the ports. The native collapse regression compares the simulation with a full-width scan after each step.
+
 - Two new levels: **6 Bouncy Castle** (rubber walls) and **7 Sandcastle Shakedown** (sand mounds + houses).
 
 **Core changes**: `MatProp` table, lattice (`wob_*`, `wobble_step`, `wobble_check`, active-cell list), `sand_step`, `bounce_rubber`,

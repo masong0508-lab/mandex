@@ -130,7 +130,49 @@ def play(rom, state):
         assert "Clapper fitted" in emu.memory.read_string(value("message"))
         tap(x)
         assert "trawler" in emu.memory.read_string(value("message"))
-        print(f"DS passed the market, bathhouse and fog bell routes, touch walking and restart. "
+        walk(34)
+        tap(x)
+        assert value("area") == 0
+        walk(227)
+        for visit in range(8):
+            tap(x)
+            assert value("area") == 1
+            if visit == 0:
+                walk(82)
+                tap(x)
+                assert value("bath_bare")
+            walk(140)
+            tap(x)
+            if value("bench_ticks"):
+                break
+            walk(34)
+            tap(x)
+            assert value("area") == 0
+            walk(227)
+        assert value("bench_seen") and value("bench_ticks") > 1300
+
+        # Sample the upper halves of the seated characters on the DS top
+        # display. The towel, feet, room steam and captions are outside the crop.
+        for _ in range(1700):
+            if value("bench_ticks") <= 505:
+                break
+            advance(0, 1)
+        assert 500 <= value("bench_ticks") <= 505
+        crops = []
+        for _ in range(12):
+            advance(0, 8)
+            buffer = emu.display_buffer_as_rgbx()
+            crops.append(b"".join(buffer[(y*256+90)*4:(y*256+180)*4] for y in range(57, 115)))
+        assert len(set(crops)) >= 9, "Missing upper-body motion on the DS display"
+        for _ in range(900):
+            if not value("bench_ticks"):
+                break
+            advance(0, 1)
+        assert value("bench_ticks") == 0 and value("won") and value("bench_seen")
+        walk(34)
+        tap(x)
+        assert value("area") == 0
+        print(f"DS passed the market, bathhouse, fog bell and return from the bench, touch walking and restart. "
               f"Measured {elapsed} simulation ticks in 120 VBlanks.")
     finally:
         emu.destroy()
