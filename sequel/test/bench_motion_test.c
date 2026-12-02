@@ -61,6 +61,35 @@ static int support_geometry(void){
   }
   return 0;
 }
+/* The ordinary covered balance step keeps one foot planted and
+   returns both feet to the exact starting position. */
+static int balance_step_geometry(void){
+    int cases=0;
+    for(int facing=-1;facing<=1;facing+=2)for(int gesture=0;gesture<=8;gesture+=2){
+        int outer=facing>0?0:1,planted=1-outer;
+        GhSupportPose start=gh_support_step_pose(0,120,facing,gesture),prev=start;
+        int peak=0,lift=0;
+        for(int tick=1;tick<=120;++tick){
+            GhSupportPose p=gh_support_step_pose(tick,120,facing,gesture);
+            int span=p.foot_x[1]-p.foot_x[0];
+            if(span<12||span>17||p.foot_x[planted]!=start.foot_x[planted]||
+               p.foot_y[planted]!=-2||p.foot_y[outer]<-4||p.foot_y[outer]>-2)return 1;
+            if(gh_phys_abs(p.foot_x[outer]-prev.foot_x[outer])>1||
+               gh_phys_abs(p.foot_y[outer]-prev.foot_y[outer])>1)return 1;
+            if(tick>=36&&tick<=84&&(span!=17||p.foot_y[outer]!=-2))return 1;
+            for(int i=0;i<2;++i)
+                if(p.knee_y[i]<=p.hip_y||p.knee_y[i]>=p.foot_y[i]||
+                   p.shoulder_y[i]!=p.chest_y+1)return 1;
+            if(span>peak)peak=span;
+            if(p.foot_y[outer]<-2)lift=1;
+            prev=p;++cases;
+        }
+        if(peak!=17||!lift||prev.hip_x!=start.hip_x||prev.hip_y!=start.hip_y||
+           prev.foot_x[outer]!=start.foot_x[outer]||prev.foot_y[outer]!=-2)return 1;
+    }
+    printf("Covered balance step: %d checked poses\n",cases);
+    return 0;
+}
 /* Both authored models must retain a curved chest/abdomen and a
    narrower waist at all supported raster scales, without row gaps. */
 static int body_profile_geometry(void){
@@ -135,5 +164,7 @@ int main(void){
   if(geometry)puts("Covered support geometry lost planted feet or a connected joint");
   int profiles=body_profile_geometry();
   if(profiles)puts("Invitation body contour or waist shape regressed");
-  return wide || close || reaction_failure || geometry || profiles;
+  int balance=balance_step_geometry();
+  if(balance)puts("Covered balance step lost its planted foot or smooth return");
+  return wide || close || reaction_failure || geometry || profiles || balance;
 }

@@ -1857,14 +1857,16 @@ static void invitation_body(int cx,int top,int facing,int guest,int sx,int sy,in
         }
     }
 }
-static void invitation_waist(int hx,int hy,int guest){
+static void invitation_waist(int hx,int hy,int guest,int fold){
     Color cloth=guest?TEAL:C(0xd7c6ab),trim=guest?JADE:MILK;
     for(int row=0;row<7;++row){
         int w=gh_inv_wrap_width(guest,row),left=hx-w/2,y=hy+row-3;
         rect(left,y,w,1,INK);
         if(row>0 && row<6){
             rect(left+1,y,w-2,1,row==1?trim:cloth);
-            if(row>1)plot(left+2,y,trim);
+            /* Fabric highlight follows the bend; the garment's outline
+               stays opaque and retains the same coverage. */
+            if(row>1)plot(left+2+(row>=3?fold:0),y,trim);
         }
     }
 }
@@ -1884,10 +1886,12 @@ static void invitation_arm(const GhSupportPose *q,int x,int y,int i,const Color 
 /* Continuous covered silhouette: outline both connected limb segments
    first, then fill across their shared joints. The pelvis, chest and head
    share one weight-transfer pose instead of independent rectangle stamps. */
-static void covered_support(const GhState *s,int x,int y,int facing,int guest,int tick,int duration,int gesture){
+static void covered_support(const GhState *s,int x,int y,int facing,int guest,int tick,int duration,int gesture,int balance_step){
     const Color *p=guest?lover_colors:man_colors;
-    GhSupportPose q=gh_support_pose(tick,duration,facing,gesture);
-    rect(x-9,y,19,1,PLUM);rect(x-7,y+1,15,1,WOOD);
+    GhSupportPose q=balance_step?gh_support_step_pose(tick,duration,facing,gesture):
+        gh_support_pose(tick,duration,facing,gesture);
+    int left=x+q.foot_x[0]-4,right=x+q.foot_x[1]+4;
+    rect(left,y,right-left+1,1,PLUM);rect(left+2,y+1,right-left-3,1,WOOD);
     for(int i=0;i<2;++i){
         int hx=x+q.hip_x+(i?4:-4),hy=y+q.hip_y;
         int kx=x+q.knee_x[i],ky=y+q.knee_y[i];
@@ -1908,7 +1912,7 @@ static void covered_support(const GhState *s,int x,int y,int facing,int guest,in
     /* Neck and rear arm are behind the authored torso and pelvis. */
     stroke(cx,cy,nx,ny,7,INK);stroke(cx,cy,nx,ny,5,p[MID]);
     invitation_body(cx,cy-3,facing,guest,1,1,hx-cx,hy+3,0);
-    invitation_waist(hx,hy,guest);
+    invitation_waist(hx,hy,guest,balance_step?gh_support_wave(tick,duration,2):0);
     invitation_arm(&q,x,y,near,p,1);
     cel(nx-5*facing,ny-6,facing,guest?lover_head:head_cel,13,p);
     if((tick+13)%61<4)plot(nx+2*facing,ny,p[LOW]);
@@ -1981,8 +1985,8 @@ static void invitation_interlude(const GhState *s) {
         baths(s);
         invitation_portrait(0,GH_BENCH_REPLY-t,90,0);
     } else if(t>GH_BENCH_CORE) {
-        /* Two covered conversational beats in the standing room. Keep
-           the feet fixed within each shot and share the same joint anchors. */
+        /* Two covered conversational beats: the listener stays planted
+           while the speaker takes one ordinary lateral balance step. */
         int first=t>GH_BENCH_SETTLE;
         int local=(first?GH_BENCH_WELCOME:GH_BENCH_SETTLE)-t;
         /* Pan as one connected shot. A continuous 240-tick camera arc
@@ -1994,8 +1998,8 @@ static void invitation_interlude(const GhState *s) {
         if(shot.camera>GH_BATH_WIDTH-GH_WIDTH)shot.camera=GH_BATH_WIDTH-GH_WIDTH;
         baths(&shot);
         int anchor=GH_BATHER-shot.camera;
-        covered_support(s,anchor-19,GH_GROUND,1,0,local,120,first?3:8);
-        covered_support(s,anchor+19,GH_GROUND,-1,1,local,120,first?8:3);
+        covered_support(s,anchor-19,GH_GROUND,1,0,local,120,first?3:8,!first);
+        covered_support(s,anchor+19,GH_GROUND,-1,1,local,120,first?8:3,first);
     } else if(t>GH_BENCH_RETURN) {
         baths(s);
         invitation_portrait(1,GH_BENCH_OUTRO-t,60,1);
@@ -2005,8 +2009,8 @@ static void invitation_interlude(const GhState *s) {
         baths(s);
         if(t>12){
             int local=GH_BENCH_RETURN-t;
-            covered_support(s,s->x-s->camera,GH_GROUND,s->facing,0,local,GH_BENCH_RETURN,3);
-            covered_support(s,GH_BATHER+6-s->camera,GH_GROUND,-1,1,local,GH_BENCH_RETURN,2);
+            covered_support(s,s->x-s->camera,GH_GROUND,s->facing,0,local,GH_BENCH_RETURN,3,0);
+            covered_support(s,GH_BATHER+6-s->camera,GH_GROUND,-1,1,local,GH_BENCH_RETURN,2,0);
         }else{
             GhState shot=*s;
             shot.bench_ticks=0;shot.vx=shot.vy=0;shot.walk_distance=0;
