@@ -799,7 +799,7 @@ static void dispatch_sector(void)
     walk_to(actor->site.terminal);tap(GH_USE);
     CHECK(!actor->work_finished && !actor->work_tags);
     for(int i=0;i<3;++i){
-        jump_signal(actor->site.tag[i],gh_relay_height(actor->site.theme,i));
+        jump_signal(actor->site.tag[i],gh_site_signal_height(actor,i));
         CHECK(actor->work_tags==((1<<(i+1))-1));
     }
     walk_to(actor->site.terminal);tap(GH_USE);
@@ -868,7 +868,22 @@ static void story_campaign(void)
     CHECK((actor->chapters_watched&0x3fcu)==0x3fcu);
     tap(GH_USE);watch_chapter(10);
     CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->jobs_completed==0);
-    tap(GH_RESTART);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
+    /* Unlock, play and replay every new district patrol. The campaign
+       progress and original contact catalogue remain independent. */
+    walk_to(GH_WATCH_BOARD);
+    for(int i=0;i<GH_WATCH_COUNT;++i){
+        tap(GH_USE);
+        CHECK(actor->area==GH_WORKSITE && actor->work_watch && actor->watch_selected==i);
+        CHECK(actor->site.required==7 && actor->story_routes_done==34);
+        dispatch_sector();
+        CHECK(actor->watch_done==((1u<<(i+1))-1u));
+        CHECK(actor->story_done==10 && actor->jobs_completed==0);
+        tap(GH_USE);CHECK(actor->area==GH_WHARF && !actor->work_watch);
+    }
+    tap(GH_USE);CHECK(actor->work_watch && actor->watch_selected==0);
+    dispatch_sector();CHECK(actor->watch_done==255 && actor->story_routes_done==34);
+    tap(GH_USE);CHECK(actor->area==GH_WHARF);
+    tap(GH_RESTART);CHECK(!actor->watch_done && !actor->work_watch && actor->watch_selected==-1);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
 }
 
 static int seek_reference(const GhState *s,int selected,int rewards){

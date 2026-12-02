@@ -1369,11 +1369,24 @@ static void clean_chunks(MxWorld *w, real dt){
     MxChunk *ch = &w->chunks[c];
     if(!ch->active) continue;
     int lost = 0, n = 0;
+#ifdef MX_REFERENCE_BUCKET_BOUNDS
     for(int i = 0; i < ch->count; i++){
       if(ch->cells[i].dead){ lost = 1; w->score += 5; continue; }
       if(n != i) ch->cells[n] = ch->cells[i];
       n++;
     }
+#else
+    /* Intact rubble is common. The leading live cells already occupy
+       their final slots: only compact after finding the first dead cell. */
+    while(n<ch->count && !ch->cells[n].dead)++n;
+    if(n<ch->count){
+      lost=1;w->score+=5;
+      for(int i=n+1;i<ch->count;++i){
+        if(ch->cells[i].dead){w->score+=5;continue;}
+        ch->cells[n++]=ch->cells[i];
+      }
+    }
+#endif
     if(lost){
       ch->count = n; if(!n){ ch->active = 0; continue; }
       for(int i = 0; i < n; i++) ch->cells[i].edge = 1;   /* interior may now be exposed */

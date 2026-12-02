@@ -1010,6 +1010,17 @@ static void wharf(const GhState *s) {
     wharf_tag(GH_TAG_A-cam,GH_ROOF,s->wharf_tags&1);
     fog_bell(s,GH_FOG_BELL-cam);
     wharf_tag(GH_TAG_B-cam,GH_GROUND,s->wharf_tags&2);
+    if(s->story_done==GH_CHAPTERS){
+        int wx=GH_WATCH_BOARD-cam;
+        if(sees(wx-23,47)){
+            rect(wx-19,115,39,38,DEEP);rect(wx-20,114,41,3,TEAL);
+            sign(wx-19,106,"WATCH",GOLD);
+            rect(wx-15,121,31,22,WOOD);
+            for(int i=0;i<GH_WATCH_COUNT;++i)
+                rect(wx-12+(i%4)*7,124+(i/4)*8,5,5,(s->watch_done&(1u<<i))?AQUA:STONE);
+            rect(wx-13,153,3,6,WOOD);rect(wx+10,153,3,6,WOOD);
+        }
+    }
     x=GH_SIGNAL-cam;
     if(sees(x-14,30)){
         rect(x-13,145,27,14,WOOD);rect(x-12,145,25,2,BRASS);
@@ -1187,7 +1198,7 @@ static void worksite(const GhState *s) {
     }
     if(gh_relay_site(s)){
         for(int i=0;i<3;++i)
-            signal_hoop(p->tag[i]-cam,gh_relay_height(theme,i),s->work_tags&(1<<i),s->frame,trim);
+            signal_hoop(p->tag[i]-cam,gh_site_signal_height(s,i),s->work_tags&(1<<i),s->frame,trim);
     }else{
     for(int i=0;i<2;++i){
         int stage=s->work_hits[i]*3/p->strength[i];
@@ -2221,7 +2232,8 @@ static Destination work_destination(const GhState *s) {
 static Destination street_destination(const GhState *s) {
     if(s->area==GH_WHARF){
         if(s->wharf_done){
-            if(s->story_done>=GH_CHAPTERS)return (Destination){"Contact directory",GH_CONTACT_BOARD};
+            if(s->story_done>=GH_CHAPTERS)return s->watch_done==255?
+                (Destination){"Contact directory",GH_CONTACT_BOARD}:(Destination){"Night watch",GH_WATCH_BOARD};
             return (Destination){"Campaign ferry",GH_STORY_GATE};
         }
         if(s->wharf_gate_a<GH_WALL_HITS)return (Destination){"Freight gate",GH_GATE_A};
@@ -2329,7 +2341,7 @@ static void interaction(const GhState *s) {
 }
 
 static void hud(const GhState *s) {
-    const char *location=s->area==GH_WORKSITE?(s->work_story?gh_sector_name(s->work_story,s->work_stage):
+    const char *location=s->area==GH_WORKSITE?(s->work_watch?gh_watch_name(s->watch_selected):s->work_story?gh_sector_name(s->work_story,s->work_stage):
         gh_chapter_name(s->site.theme+1)):s->area==GH_WHARF?"Lantern Wharf":
         s->area==GH_MARKET?"Midnight Market":"After Hours Baths";
     char title[32];
@@ -2357,7 +2369,8 @@ static void hud(const GhState *s) {
         gh_four_digits(s->work_id+1,job+4);
         chapter[3]=(char)('0'+s->work_story/10);chapter[4]=(char)('0'+s->work_story%10);
         chapter[8]=(char)('1'+s->work_stage);
-        const char *context=s->work_story?chapter:job;
+        char watch[]="Watch 0/8";watch[6]=(char)('1'+s->watch_selected);
+        const char *context=s->work_watch?watch:s->work_story?chapter:job;
         int w=label_length(context)*6;
         rect(248-w-5,3,w+10,12,UI_INK);
         gh_text(surface,248-w,5,context,UI_MUTED,1);

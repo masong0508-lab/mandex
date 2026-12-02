@@ -486,3 +486,5 @@ Nothing was moved on screen; only how a drag toward the valve behaves changed. N
 The native rubble fast path also omits the per-cell transform/hash walk for a lone sleeping body and rejects disjoint axes before a sleeping-body wake-distance test. The reference flag `MX_REFERENCE_BUCKET_BOUNDS` retains the previous scan for fixed/float whole-world A-B parity and CPU timing.
 
 Native single-chunk substeps now visit only the known active slot in the three transform/contact/correction passes, preserving the hash, state and accumulation order. The existing reference build retains the full scans for whole-world fixed/float A-B checks.
+
+The native and browser rubble cleanup now bypasses writes and copy checks in the intact live-cell prefix, compacting only after the first broken fragment. The native reference build and existing browser cleanup parity harness retain the previous full compaction for comparison.

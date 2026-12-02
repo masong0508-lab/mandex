@@ -12,7 +12,7 @@ enum Interest {
     WHARF_DOOR, WHARF_EXIT, FOREMAN, GATE_A, GATE_B, WHARF_LADDER,
     TAG_A, TAG_B, SIGNAL, CLAPPER_RACK, FOG_BELL, CONTACT_BOARD, STORY_GATE,
     WORK_EXIT, WORK_CONTACT, WORK_LADDER, WORK_GATE, WORK_TAG_A,
-    WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY
+    WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY, WATCH_BOARD
 };
 
 static GhState state;
@@ -96,6 +96,7 @@ void gh_init(void)
     state.bench_seen = 0;
     state.briefings_seen = 0;
     state.chapters_watched=0;
+    state.work_watch=state.watch_done=0;state.watch_selected=-1;
     state.wharf_gate_a=state.wharf_gate_b=state.wharf_tags=state.wharf_done=0;
     state.wharf_bell=GH_BELL_MISSING;
     state.story_done=state.board_open=state.job_selected=state.jobs_completed=0;
@@ -159,6 +160,7 @@ static enum Interest nearby(void)
         if (close_to(GH_FOREMAN,USE_REACH)) return FOREMAN;
         if (close_to(GH_CONTACT_BOARD,USE_REACH)) return CONTACT_BOARD;
         if (close_to(GH_STORY_GATE,USE_REACH)) return STORY_GATE;
+        if (state.story_done==GH_CHAPTERS && close_to(GH_WATCH_BOARD,USE_REACH)) return WATCH_BOARD;
         if (close_to(GH_GATE_A,PUNCH_REACH) && state.wharf_gate_a<GH_WALL_HITS) return GATE_A;
         if (close_to(GH_GATE_B,PUNCH_REACH) && state.wharf_gate_b<GH_WALL_HITS) return GATE_B;
         if (close_to(GH_TAG_B,USE_REACH)) return TAG_B;
@@ -231,7 +233,8 @@ const char *gh_prompt(void)
         return state.wharf_bell==GH_BELL_CARRIED?"USE  Fit brass clapper":"USE  Ring fog bell";
     case SIGNAL:         return state.wharf_done?"USE  Signal lit":"USE  Signal lantern";
     case CONTACT_BOARD:  return state.wharf_done?"USE  Contact directory":"USE  Directory (ferry first)";
-    case STORY_GATE:     return state.wharf_done?"USE  Continue campaign":"USE  Ferry gate (locked)";
+    case STORY_GATE:     return state.story_done==GH_CHAPTERS?"USE  Replay finale":state.wharf_done?"USE  Continue campaign":"USE  Ferry gate (locked)";
+    case WATCH_BOARD:    return "USE  Night watch patrol";
     case WORK_EXIT:      return "USE  Return to Lantern Wharf";
     case WORK_CONTACT:
         if(state.site.mode==GH_JOB_RETURN && (state.work_finished||gh_work_ready(&state)))
@@ -290,10 +293,12 @@ static void choose_bath_visit(void)
     visit_index = (visit_index + 1) & 7;
 }
 
-static void start_work(int id,int chapter)
+static void start_work_route(int id,int chapter,int stage,int watch)
 {
-    state.work_stage=chapter?state.story_stage:GH_SECTOR_STREET;
-    if(chapter)gh_story_sector_layout(chapter,state.work_stage,&state.site);
+    state.work_stage=stage;
+    state.work_watch=watch;
+    if(watch)gh_watch_layout(state.watch_selected,&state.site);
+    else if(chapter)gh_story_sector_layout(chapter,state.work_stage,&state.site);
     else gh_job_layout(id,&state.site);
     state.work_id=gh_job_wrap(id);
     state.work_story=chapter;
@@ -325,14 +330,26 @@ static void start_work(int id,int chapter)
         gh_phys_stack(&state.physics,8,(mat+3)%4);
     }
     state.facing=1;
-    say(chapter?(state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
+    say(watch?"Night watch: renew all three signals.":chapter?
+        (state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
         gh_job_hint(state.site.mode));
+}
+static void start_work(int id,int chapter)
+{
+    start_work_route(id,chapter,chapter?state.story_stage:GH_SECTOR_STREET,0);
+}
+static void start_watch(void)
+{
+    state.watch_selected=gh_watch_next(state.watch_done,state.watch_selected);
+    int chapter=state.watch_selected+3;
+    start_work_route(gh_story_sector_id(chapter,GH_SECTOR_RELAY),chapter,GH_SECTOR_RELAY,1);
 }
 
 static void return_work(void)
 {
-    int story=state.work_story;
-    enter_street(GH_WHARF,story?GH_STORY_GATE:GH_CONTACT_BOARD);
+    int story=state.work_story,watch=state.work_watch;
+    enter_street(GH_WHARF,watch?GH_WATCH_BOARD:story?GH_STORY_GATE:GH_CONTACT_BOARD);
+    state.work_watch=0;
     state.facing=-1;
     say("Back at Lantern Wharf.");
 }
@@ -357,7 +374,7 @@ static void next_story(void)
 static void complete_work(void)
 {
     if(state.work_finished) {
-        if(state.work_story && state.story_done<GH_CHAPTERS)next_story();
+        if(state.work_story && !state.work_watch && state.story_done<GH_CHAPTERS)next_story();
         else return_work();
         return;
     }
@@ -367,6 +384,11 @@ static void complete_work(void)
             gh_freight_site(&state)?"Secure the roof permit and supply crate.":gh_job_hint(state.site.mode));return;
     }
     state.work_finished=1;
+    if(state.work_watch){
+        state.watch_done|=(uint8_t)(1u<<state.watch_selected);
+        say(state.watch_done==255?"All eight night watches complete!":"Patrol complete. Use to return.");
+        return;
+    }
     if(state.work_story){
         ++state.story_routes_done;
         if(state.work_stage+1<GH_STORY_SECTORS){
@@ -577,9 +599,13 @@ static void use(void)
     case STORY_GATE:
         if(!state.wharf_done){say("Finish the wharf chapter first.");break;}
         next_story();break;
+    case WATCH_BOARD:
+        if(state.story_done==GH_CHAPTERS)start_watch();
+        break;
     case WORK_EXIT:
         return_work();break;
     case WORK_CONTACT:
+        if(state.work_watch){say("Light all three night-watch signals.");break;}
         if(state.site.mode==GH_JOB_RETURN && (gh_work_ready(&state)||state.work_finished))complete_work();
         else if(state.work_story && !state.work_finished){
             state.briefing_ticks=GH_BRIEF_TOTAL;
@@ -847,7 +873,7 @@ static void signal_pickups(void)
         for(int i=0;i<3;++i){
             int bit=1<<i;
             if(!(state.work_tags&bit) && close_to(state.site.tag[i],9) &&
-               state.y<=GH_GROUND-gh_relay_height(state.site.theme,i)){
+               state.y<=GH_GROUND-gh_site_signal_height(&state,i)){
                 state.work_tags|=bit;
                 say(state.work_tags==7?"All signals lit. Reach the terminal.":"Signal registered!");
             }

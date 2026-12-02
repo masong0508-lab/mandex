@@ -1539,9 +1539,13 @@ function syncChunkPoses(){
 }
 function cleanChunks(dt){
   for(let k=chunks.length-1;k>=0;k--){const ch=chunks[k];let n=0;
-    // Compact and score in one traversal; preserve fragment identity/order.
-    for(let i=0;i<ch.cells.length;i++){const a=ch.cells[i];if(a.dead){score+=5;continue}if(n!==i)ch.cells[n]=a;n++}
+    // Skip the already-compacted live prefix. Only copy after a dead
+    // fragment appears, preserving the identity and order of survivors.
+    while(n<ch.cells.length&&!ch.cells[n].dead)n++;
     if(n!==ch.cells.length){
+      score+=5;
+      for(let i=n+1;i<ch.cells.length;i++){const a=ch.cells[i];if(a.dead){score+=5;continue}ch.cells[n++]=a}
+
       ch.cells.length=n;
       if(!n){chunks.splice(k,1);continue}recompute(ch)
     }

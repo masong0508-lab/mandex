@@ -115,6 +115,33 @@ static inline void gh_story_sector_layout(int chapter,int sector,GhDistrictLayou
         p->tag[2]=p->width-188;
     }
 }
+/* Separate post-banquet patrols; no contact or campaign IDs are consumed. */
+enum { GH_WATCH_COUNT=8 };
+static inline const char *gh_watch_name(int index){
+    static const char *const names[GH_WATCH_COUNT]={
+        "ICE PATROL","LENS PATROL","MIDNIGHT EXPRESS","CANAL WATCH",
+        "BOILER WATCH","GARDEN EXPRESS","TOWER PATROL","LAST LANTERNS"
+    };
+    return names[index>=0 && index<GH_WATCH_COUNT?index:0];
+}
+static inline void gh_watch_layout(int index,GhDistrictLayout *p){
+    static const int ids[GH_WATCH_COUNT]={1198,1753,2249,2806,3448,3727,4359,4968};
+    if(index<0 || index>=GH_WATCH_COUNT)index=0;
+    gh_job_layout(ids[index],p);
+    p->mode=GH_JOB_INSPECT;p->required=7;
+    p->strength[0]=p->strength[1]=0;
+    p->roof_l=p->roof_r=p->ladder=-100;
+    p->tag[0]=164+8*index;
+    p->tag[1]=p->width/2+((index&1)?34:-26);
+    p->tag[2]=p->width-136-4*(index%3);
+}
+static inline int gh_watch_next(unsigned completed,int previous){
+    for(int n=1;n<=GH_WATCH_COUNT;++n){
+        int i=(previous+n+GH_WATCH_COUNT)%GH_WATCH_COUNT;
+        if(!(completed&(1u<<i)))return i;
+    }
+    return (previous+1+GH_WATCH_COUNT)%GH_WATCH_COUNT;
+}
 /* The marker's target is the actor foot anchor: the sprite's hands pass
    through the illustrated hoop. Heights stay below a normal jump apex. */
 static inline int gh_relay_height(int theme,int index) {
