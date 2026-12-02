@@ -73,6 +73,7 @@ static void enter_street(int area, int x)
     state.bench_ticks = 0;
     state.slam_active=state.slam_ticks=state.slam_x=state.slam_y=0;
     state.briefing_ticks = 0;
+    state.chapter_scene=state.chapter_ticks=0;
     state.board_open = 0;
     state.bell_ring_ticks = 0;
     ladder_target = 0;
@@ -94,6 +95,7 @@ void gh_init(void)
     state.bath_bare = 0;
     state.bench_seen = 0;
     state.briefings_seen = 0;
+    state.chapters_watched=0;
     state.wharf_gate_a=state.wharf_gate_b=state.wharf_tags=state.wharf_done=0;
     state.wharf_bell=GH_BELL_MISSING;
     state.story_done=state.board_open=state.job_selected=state.jobs_completed=0;
@@ -193,6 +195,7 @@ const char *gh_prompt(void)
 {
     if(state.board_open)return "L/R browse. Jump district. Jump+R new, Jump+L rewards. Use accept. Punch back.";
     if(state.briefing_ticks)return "Move or press USE to leave briefing";
+    if(state.chapter_ticks)return "CHAPTER COMPLETE - MOVE OR USE TO CONTINUE";
     if(gh_can_slam(&state))return state.slam_active?"Ground slam!":"Hold JUMP + PUNCH to slam";
     if (state.bench_ticks) return "Move or press USE to leave";
     if (state.kiss_ticks) return "Walk to step away";
@@ -334,11 +337,20 @@ static void return_work(void)
     say("Back at Lantern Wharf.");
 }
 
+/* Start a narrative resolution only after a real chapter completes.
+   No new progression dependency. Direction or a fresh action leaves
+   the cinematic and performs the normal requested action. */
+static void chapter_resolution(int chapter)
+{
+    state.chapter_scene=chapter;
+    state.chapter_ticks=gh_chapter_duration(chapter);
+    state.vx=state.vy=state.walk_distance=0;
+}
 static void next_story(void)
 {
     int chapter=state.story_done+1;
     if(chapter<3)chapter=3;
-    if(chapter>GH_CHAPTERS){say("All ten chapters completed!");return;}
+    if(chapter>GH_CHAPTERS){say("All ten chapters completed!");chapter_resolution(GH_CHAPTERS);return;}
     start_work(gh_story_sector_id(chapter,state.story_stage),chapter);
 }
 
@@ -366,6 +378,7 @@ static void complete_work(void)
             state.story_stage=0;
             if(state.story_done<state.work_story)state.story_done=state.work_story;
             say(gh_story_finish(state.work_story));
+            chapter_resolution(state.work_story);
         }
     }else{
         /* Explicitly bound the index before all contact bitset writes. */
@@ -555,7 +568,7 @@ static void use(void)
            state.wharf_gate_b!=GH_WALL_HITS){say("Need both cargo tags and both gates.");break;}
         say(state.wharf_done?"The signal is still shining.":"Lantern lit! The night ferry is saved.");
         state.wharf_done=1;
-        if(state.story_done<2){state.story_done=2;state.story_routes_done=2;}
+        if(state.story_done<2){state.story_done=2;state.story_routes_done=2;chapter_resolution(2);}
         break;
     case CONTACT_BOARD:
         if(!state.wharf_done){say("Light the ferry signal first.");break;}
@@ -594,7 +607,7 @@ static void use(void)
         say(state.won ? "Something in the broth licks back." : "You lift the lid. The broth winks.");
         if (!state.won) visit_seed = (uint32_t)(state.frame + 1) * 2654435761u;
         state.won = 1;
-        if(state.story_done<1){state.story_done=1;state.story_routes_done=1;}
+        if(state.story_done<1){state.story_done=1;state.story_routes_done=1;chapter_resolution(1);}
         break;
     default:
         break;
@@ -867,6 +880,19 @@ void gh_step(unsigned buttons)
     if (state.bell_ring_ticks > 0) --state.bell_ring_ticks;
     if(state.slam_ticks>0)--state.slam_ticks;
     if(state.board_open){board_step(buttons,pressed);return;}
+    if(state.chapter_ticks){
+        if(direction || (pressed&(GH_USE|GH_JUMP|GH_PUNCH))){
+            /* The chapter is already credited. A new Use at its hand-in
+               point continues normally, avoiding an extra required tap. */
+            state.chapter_ticks=state.chapter_scene=0;
+        }else{
+            if(--state.chapter_ticks==0){
+                state.chapters_watched|=(uint16_t)(1u<<(state.chapter_scene-1));
+                state.chapter_scene=0;
+            }
+            return;
+        }
+    }
     if(state.briefing_ticks){
         /* Direction cancels and resumes movement on this same tick.
            A fresh action only dismisses; it cannot also punch or jump. */
@@ -929,7 +955,7 @@ void gh_step(unsigned buttons)
         }
         if ((pressed & GH_USE) && !state.kiss_ticks) use();
     }
-    if(state.board_open || state.briefing_ticks)return;
+    if(state.board_open || state.briefing_ticks || state.chapter_ticks)return;
 
     if (ladder_target || state.mode == GH_STEAM) {
         state.jump_buffer = state.ledge_grace = 0;

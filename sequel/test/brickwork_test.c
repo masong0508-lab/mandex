@@ -221,5 +221,27 @@ int main(int argc,char **argv){
     if(map<300||ret<300)return EXIT_FAILURE;
   }
   puts("All 32 story briefings have distinct route shots and preserve live state.");
+  int chapter_shots=0;
+  for(int chapter=1;chapter<=GH_CHAPTERS;++chapter){
+    memset(&pose,0,sizeof pose);
+    pose.area=chapter==1?GH_MARKET:chapter==2?GH_WHARF:GH_WORKSITE;
+    pose.work_story=chapter>2?chapter:0;pose.work_stage=GH_SECTOR_RELAY;
+    if(chapter>2)gh_story_sector_layout(chapter,GH_SECTOR_RELAY,&pose.site);
+    pose.x=chapter==1?GH_POT:chapter==2?GH_SIGNAL:pose.site.terminal;
+    pose.camera=gh_phys_clamp(pose.x-110,0,gh_world_width(&pose)-GH_WIDTH);
+    pose.y=chapter==1?GH_ROOF:GH_GROUND;pose.grounded=1;pose.facing=1;
+    pose.won=1;pose.wharf_done=chapter>=2;pose.work_finished=chapter>2;
+    pose.chapter_scene=chapter;
+    for(int beat=0;beat<gh_chapter_beats(chapter);++beat){
+      pose.chapter_ticks=gh_chapter_duration(chapter)-beat*GH_CHAPTER_BEAT-30;
+      GhState before=pose;
+      gh_draw();
+      if(memcmp(&before,&pose,sizeof pose))return EXIT_FAILURE;
+      memcpy(samples[beat&1],gh_pixels(),sizeof samples[0]);
+      if(beat&&!memcmp(samples[0],samples[1],sizeof samples[0]))return EXIT_FAILURE;
+      ++chapter_shots;
+    }
+  }
+  printf("CHAPTER_STORY_PASS %d distinct narrative beats\n",chapter_shots);
   return EXIT_SUCCESS;
 }

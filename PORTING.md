@@ -484,3 +484,5 @@ Nothing was moved on screen; only how a drag toward the valve behaves changed. N
 - Handheld speed pass: DS text drawing writes pixels directly (`gfx_text`/`gfx_text_o`: 2.5x faster on the host, output hash-identical, `test/text_hash.c`), `gfx_wall` copies rows like `gfx_tile`, 3DS `draw_cells` caches material colours per run and `rect` hoists the channel bytes (screenshots identical). A multiply-accumulate rewrite of `wobble_step` showed no host gain (x86-64 has no cheap-64-bit penalty) and changed results, so it was dropped; ARM9 numbers were not measured.
 
 The native rubble fast path also omits the per-cell transform/hash walk for a lone sleeping body and rejects disjoint axes before a sleeping-body wake-distance test. The reference flag `MX_REFERENCE_BUCKET_BOUNDS` retains the previous scan for fixed/float whole-world A-B parity and CPU timing.
+
+Native single-chunk substeps now visit only the known active slot in the three transform/contact/correction passes, preserving the hash, state and accumulation order. The existing reference build retains the full scans for whole-world fixed/float A-B checks.

@@ -9,6 +9,8 @@ const char *gh_caption(void) {
         gh_contact_name(state->job_selected,contact);
         return contact;
     }
+    if(state->chapter_ticks)return gh_chapter_beat(state->chapter_scene,
+        gh_chapter_beat_index(state->chapter_scene,state->chapter_ticks)).line;
     return state->message_ticks > 0 ? state->message : 0;
 }
 

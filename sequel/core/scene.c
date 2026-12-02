@@ -2447,8 +2447,44 @@ static void story_briefing(const GhState *s){
         plot(16+p->terminal*224/p->width,54,CREAM);
     }
 }
+/* Chapter endings share the real environments and the same authored
+   art as gameplay. A short camera move and a ten-light route strip
+   connect each resolution to the rest of the night. */
+static void chapter_cinematic(const GhState *s){
+    int chapter=s->chapter_scene;
+    int beat=gh_chapter_beat_index(chapter,s->chapter_ticks);
+    int elapsed=gh_chapter_duration(chapter)-s->chapter_ticks;
+    int local=elapsed%GH_CHAPTER_BEAT;
+    GhChapterBeat b=gh_chapter_beat(chapter,beat);
+    GhState shot=*s;
+    int offset=gh_support_wave(local,GH_CHAPTER_BEAT,12);
+    shot.camera=gh_phys_clamp(s->camera+(beat&1?-offset:offset),0,gh_world_width(s)-GH_WIDTH);
+    Color trim=work_trim[chapter-1];
+    if(s->area==GH_WORKSITE)worksite(&shot);
+    else if(s->area==GH_WHARF)wharf(&shot);
+    else market(&shot);
+    physics_bodies(&shot);actors(&shot);
+    rect(0,0,GH_WIDTH,34,INK);
+    rect(0,33,GH_WIDTH,1,trim);
+    char heading[]="CHAPTER 00 / 10";
+    heading[8]=(char)('0'+chapter/10);heading[9]=(char)('0'+chapter%10);
+    gh_text(surface,8,4,heading,GOLD,1);
+    gh_text(surface,8,15,gh_chapter_title(chapter),CREAM,1);
+    for(int i=0;i<GH_CHAPTERS;++i){
+        int x=8+i*24;
+        rect(x,26,20,3,i<chapter?trim:SHADE);
+        if(i==chapter-1)plot(x+9,25,CREAM);
+    }
+    rect(0,133,GH_WIDTH,59,INK);rect(0,133,GH_WIDTH,1,trim);
+    gh_text(surface,8,138,b.speaker,GOLD,1);
+    gh_text(surface,8,149,b.line,CREAM,1);
+    gh_text(surface,8,175,chapter==10&&beat==4?"USE TO RETURN - CONTACTS STAY OPEN":"MOVE OR USE TO CONTINUE",LILAC,1);
+    rect(8,187,240,2,SHADE);
+    rect(8,187,elapsed*240/gh_chapter_duration(chapter),2,trim);
+}
 void gh_draw(void) {
     const GhState *s=gh_state();
+    if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}
     if(s->area==GH_WORKSITE && s->work_story && s->briefing_ticks){story_briefing(s);return;}
     if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||

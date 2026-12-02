@@ -828,6 +828,16 @@ static void read_story_briefing(int chapter,int stage)
     }
     CHECK(actor->story_routes_done==progress && !actor->work_finished);
 }
+static void watch_chapter(int chapter)
+{
+    CHECK(actor->chapter_scene==chapter && actor->chapter_ticks>0);
+    int x=actor->x,y=actor->y,progress=actor->story_routes_done;
+    int ticks=actor->chapter_ticks;
+    hold(0,ticks);
+    CHECK(!actor->chapter_ticks && !actor->chapter_scene);
+    CHECK(actor->chapters_watched&(1u<<(chapter-1)));
+    CHECK(actor->x==x && actor->y==y && actor->story_routes_done==progress);
+}
 static void story_campaign(void)
 {
     reach_worksites();
@@ -844,6 +854,7 @@ static void story_campaign(void)
             else finish_worksite();
             CHECK(actor->story_routes_done==++count && !actor->jobs_completed);
             CHECK(actor->story_done==(stage==GH_STORY_SECTORS-1?chapter:chapter-1));
+            if(stage==GH_STORY_SECTORS-1)watch_chapter(chapter);
             /* Checkpoint survives returning to the hub between sectors. */
             if(chapter==3 && stage==0){
                 walk_to(GH_WORK_EXIT_X);tap(GH_USE);
@@ -854,9 +865,26 @@ static void story_campaign(void)
     }
     CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->won && actor->wharf_done);
     CHECK(count==GH_STORY_ROUTE_COUNT && actor->story_routes_done==34);
+    CHECK((actor->chapters_watched&0x3fcu)==0x3fcu);
+    tap(GH_USE);watch_chapter(10);
+    CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->jobs_completed==0);
     tap(GH_RESTART);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
 }
 
+static int seek_reference(const GhState *s,int selected,int rewards){
+    selected=gh_job_wrap(selected);
+    int district=selected/GH_JOBS_PER_DISTRICT,offset=selected%GH_JOBS_PER_DISTRICT;
+    for(int group=0;group<GH_CHAPTERS;++group){
+        int base=((district+group)%GH_CHAPTERS)*GH_JOBS_PER_DISTRICT;
+        for(int n=0;n<GH_JOBS_PER_DISTRICT;++n){
+            int id=base+(group?n:(offset+n+1)%GH_JOBS_PER_DISTRICT);
+            int done=gh_contact_done(s,id);
+            if(!rewards?!done:done&&!(gh_contact_mastered(s,id)&&gh_contact_wrecked(s,id)&&
+                gh_contact_sky(s,id)&&gh_contact_paced(s,id)))return id;
+        }
+    }
+    return -1;
+}
 static void contact_seek_test(void)
 {
     uint8_t done[GH_JOB_BYTES],master[GH_JOB_BYTES],wreck[GH_JOB_BYTES],sky[GH_JOB_BYTES],pace[GH_JOB_BYTES];
@@ -886,6 +914,20 @@ static void contact_seek_test(void)
             CHECK(gh_contact_seek(&fixture,group*GH_JOBS_PER_DISTRICT,1)==id);
         pace[byte]|=(uint8_t)mask;
     }
+    /* Deterministic mixed progress and every selection, including
+       district boundaries that share a byte. Null bitsets are legal. */
+    uint32_t seed=0x4a92b6u;
+    for(int k=0;k<GH_JOB_BYTES;++k){
+        seed=seed*1664525u+1013904223u;done[k]=(uint8_t)(seed>>24);
+        seed=seed*1664525u+1013904223u;master[k]=(uint8_t)(seed>>24);
+        seed=seed*1664525u+1013904223u;wreck[k]=(uint8_t)(seed>>24);
+        seed=seed*1664525u+1013904223u;sky[k]=(uint8_t)(seed>>24);
+        seed=seed*1664525u+1013904223u;pace[k]=(uint8_t)(seed>>24);
+    }
+    for(int i=0;i<GH_JOB_COUNT;++i)for(int rewards=0;rewards<=1;++rewards)
+        CHECK(gh_contact_seek(&fixture,i,rewards)==seek_reference(&fixture,i,rewards));
+    fixture.job_bits=0;
+    CHECK(gh_contact_seek(&fixture,499,0)==0 && gh_contact_seek(&fixture,499,1)==-1);
     reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);
     CHECK(actor->board_open && actor->job_selected==0);
     tap(GH_JUMP|GH_RIGHT);CHECK(actor->board_open && actor->job_selected==1);

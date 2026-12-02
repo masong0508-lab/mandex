@@ -3,6 +3,7 @@
 #include <stdint.h>
 #include "districts.h"
 #include "briefing.h"
+#include "chapter_story.h"
 #include "physics.h"
 #include "ragdoll.h"
 
@@ -78,6 +79,8 @@ typedef struct {
   const uint8_t *pace_bits;
   int slam_active,slam_ticks,slam_x,slam_y;
   int wharf_bell,bell_ring_ticks;
+  int chapter_scene,chapter_ticks;
+  uint16_t chapters_watched;
 } GhState;
 enum { GH_SLAM_FX_TICKS=14, GH_SLAM_SPEED=12 };
 static inline int gh_relay_site(const GhState *s) {
@@ -131,19 +134,41 @@ static inline int gh_contact_done(const GhState *s,int id) {
 /* A directory shortcut never changes a mission or any progress record.
    Prefer the current district, then wrap across the remaining districts.
    The current job is a valid fallback if it is the sole matching entry. */
-static inline int gh_contact_seek(const GhState *s,int selected,int rewards){
-  selected=gh_job_wrap(selected);
-  int district=selected/GH_JOBS_PER_DISTRICT,offset=selected%GH_JOBS_PER_DISTRICT;
-  for(int group=0;group<GH_CHAPTERS;++group){
-    int base=((district+group)%GH_CHAPTERS)*GH_JOBS_PER_DISTRICT;
-    for(int n=0;n<GH_JOBS_PER_DISTRICT;++n){
-      int id=base+(group?n:(offset+n+1)%GH_JOBS_PER_DISTRICT);
-      int done=gh_contact_done(s,id);
-      if(!rewards ? !done : done && !(gh_contact_mastered(s,id)&&gh_contact_wrecked(s,id)&&gh_contact_sky(s,id)&&gh_contact_paced(s,id)))
-        return id;
+/* Search eight packed records at once. Clip each range to the district
+   boundary so a shared boundary byte cannot skip into another district. */
+static inline unsigned gh_contact_mask(const GhState *s,int byte,int rewards){
+    unsigned done=s->job_bits?s->job_bits[byte]:0;
+    if(!rewards)return (~done)&255u;
+    unsigned all=(s->master_bits?s->master_bits[byte]:0)&
+                 (s->wreck_bits?s->wreck_bits[byte]:0)&
+                 (s->sky_bits?s->sky_bits[byte]:0)&
+                 (s->pace_bits?s->pace_bits[byte]:0);
+    return done&~all;
+}
+static inline int gh_contact_range(const GhState *s,int first,int end,int rewards){
+    for(int byte=first>>3;first<end&&byte<=(end-1)>>3;++byte){
+        int lo=first-byte*8,hi=end-byte*8;
+        if(lo<0)lo=0;
+        if(hi>8)hi=8;
+        unsigned mask=gh_contact_mask(s,byte,rewards)&
+            ((1u<<hi)-1u)&(~0u<<lo);
+        if(mask)return byte*8+(int)__builtin_ctz(mask);
     }
-  }
-  return -1;
+    return -1;
+}
+static inline int gh_contact_seek(const GhState *s,int selected,int rewards){
+    selected=gh_job_wrap(selected);
+    int district=selected/GH_JOBS_PER_DISTRICT;
+    int base=district*GH_JOBS_PER_DISTRICT,end=base+GH_JOBS_PER_DISTRICT;
+    int id=gh_contact_range(s,selected+1,end,rewards);
+    if(id<0)id=gh_contact_range(s,base,selected+1,rewards);
+    if(id>=0)return id;
+    for(int group=1;group<GH_CHAPTERS;++group){
+        base=((district+group)%GH_CHAPTERS)*GH_JOBS_PER_DISTRICT;
+        id=gh_contact_range(s,base,base+GH_JOBS_PER_DISTRICT,rewards);
+        if(id>=0)return id;
+    }
+    return -1;
 }
 static inline int gh_work_ready(const GhState *s) {
   return s->work_hits[0]>=s->site.strength[0] &&
