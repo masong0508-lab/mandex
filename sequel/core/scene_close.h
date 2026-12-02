@@ -269,11 +269,18 @@ static void front_shot(const GhState *s,int tick,const CloseBeat *b) {
 /* The two top corners stay in the hands. The lower edge takes longer
    to catch up, so the weight of the wet towel reads through the lift. */
 typedef struct { int left, right, top_left, top_right; } TowelGrip;
-static TowelGrip towel_grip(int hx,int hip,int settle) {
+static TowelGrip towel_grip(int hx,int hip,int settle,int bare) {
     int steam=settle-(GH_BENCH_ROCK-GH_BENCH_STEAM-120);
     int open=ease(0,10,settle,25)+ease(0,6,steam,17);
     int y=hip-4+swell(settle,27,1);
-    return (TowelGrip){hx-10-open,hx+10+open,
+    /* With the towel on its hook, the near arm steadies the waist in
+       the foreground. Both hands ease to the towel corners at pickup. */
+    int left=hx-10-open;
+    if(bare) {
+        left=ease(hx+4+swell(settle,45,2),left,steam,13);
+        y-=ease(4,0,steam,13);
+    }
+    return (TowelGrip){left,hx+10+open,
         y-ease(0,13,steam,16),y+1-ease(0,15,steam-2,17)};
 }
 static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
@@ -297,7 +304,7 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     rect(chest+13-b->shoulders,hip-46,4,2,INK);
     line(chest+7,hip-51,chest+14,hip-47,p[HAIR]);
     close_cel(hx-16,hip-8,hip_cel,8,2,0,0,p);
-    if(!s->bath_bare || settle>=0) {
+    if(!s->bath_bare) {
         /* Seen from behind, the lap towel takes the shape of the seated
            weight. Keep its upper edge at the waist as the base flattens. */
         int press=ease(0,8,settle,24);
@@ -321,7 +328,7 @@ static void rear_shot(const GhState *s,int tick,const CloseBeat *b,int settle) {
     } else {
         /* He guides the final turn with a hand on either outer hip. Present
            both palms in front, then pick up the towel by its two corners. */
-        TowelGrip g=towel_grip(hx,hip,settle);
+        TowelGrip g=towel_grip(hx,hip,settle,s->bath_bare);
         joint(hx-25,128,g.left,g.top_left,8,lover_colors[LOW],lover_colors[SKIN]);
         joint(hx+22,124,g.right,g.top_right,8,lover_colors[LOW],lover_colors[SKIN]);
         close_hand(g.left,g.top_left,1,0,lover_colors);
@@ -392,6 +399,6 @@ static void close_dance(const GhState *s) {
     else if(view==1) rear_shot(s,tick,&beat,settle);
     else shoulder_shot(tick,&beat);
     if(steam>=0) {
-        close_towel(towel_grip(136-beat.travel,130-beat.rise,settle),steam);
+        close_towel(towel_grip(136-beat.travel,130-beat.rise,settle,s->bath_bare),steam);
     }
 }

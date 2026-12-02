@@ -181,11 +181,20 @@ int main(void){
   if(profiles)puts("Invitation body contour or waist shape regressed");
   int balance=balance_step_geometry();
   if(balance)puts("Covered balance step lost its planted foot or smooth return");
-  for(int bare=0;bare<=1;++bare) {
-    pose.bath_bare=bare;
-    int entry=lap_width(GH_BENCH_ROCK-120), seated=lap_width(GH_BENCH_STEAM+2);
-    printf("Covered seat width at native resolution: %d to %d pixels\n",entry,seated);
-    if(!entry || seated<entry+10)return 1;
+  pose.bath_bare=0;
+  int entry=lap_width(GH_BENCH_ROCK-120),seated=lap_width(GH_BENCH_STEAM+2);
+  printf("Wrapped seat width at native resolution: %d to %d pixels\n",entry,seated);
+  if(!entry || seated<entry+10)return 1;
+  pose.bath_bare=1;
+  for(int t=GH_BENCH_ROCK-120;t>GH_BENCH_STEAM;--t) {
+    if(lap_width(t)) {
+      puts("Towel appeared before pickup on a bare visit");
+      return 1;
+    }
+  }
+  if(!lap_width(GH_BENCH_STEAM-8)) {
+    puts("Missing shared towel during the lift");
+    return 1;
   }
   return wide || close || reaction_failure || geometry || profiles || balance;
 }

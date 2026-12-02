@@ -66,7 +66,7 @@ def record(page, stream):
     page.keyboard.press("e")
     capture(1)
     scene = page.evaluate("readState()")
-    assert scene["bench"] > 0 and scene["seen"] and scene["won"]
+    assert scene["bench"] > 0 and scene["seen"] and scene["won"] and scene["bare"]
     capture(scene["bench"] + 1)
     after = page.evaluate("readState()")
     assert after["bench"] == 0 and after["seen"]
