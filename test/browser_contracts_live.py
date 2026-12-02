@@ -157,6 +157,30 @@ def navigate(page):
         return true;
       } finally {PD.stars=old}
     }""")
+    # A fresh directory has no district to finish. Enter a partial district via
+    # the real pointer/touch button, then confirm its last job drops off the route.
+    click(page, "FINISH DISTRICT")
+    assert page.evaluate("state==='select' && contractGroup===-1 && contractReview===-1")
+    page.evaluate("PD.stars={1110:1,1134:1,1136:2,1490:1,1491:2,1492:3}; pdSave()")
+    click(page, "FINISH DISTRICT")
+    assert page.evaluate("state==='play' && level===1493")
+    page.evaluate("onWin()")
+    page.keyboard.press("Escape")
+    click(page, "FINISH DISTRICT")
+    assert page.evaluate("state==='play' && level===1135")
+    page.keyboard.press("Escape")
+    page.evaluate("PD.stars={}; pdSave(); goSelect(); selTab=6; contractGroup=-1; contractPage=0")
+    assert page.evaluate("""() => {
+        const old=PD.stars;
+        let reads=0;
+        PD.stars=new Proxy(old,{get(target,key){if(Number(key)>=CONTRACT_START)reads++;return target[key]}});
+        try {
+            draw();
+            reads=0;
+            for(let frame=0;frame<10;frame++)draw();
+            return reads===0;
+        } finally {PD.stars=old}
+    }""")
     click(page, "NEXT OPEN JOB")
     assert page.evaluate("contractReview===0 && !!contractPlan")
     page.evaluate("goSelect();selTab=6;contractGroup=-1;contractPage=0")

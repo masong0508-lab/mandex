@@ -106,6 +106,26 @@ static inline int mx_contract_next_star(const MxStats *s,int level){
     }
     return -1;
 }
+/* Pick a started group with the fewest jobs left. Directory order breaks ties. */
+static inline int mx_contract_finish_district(const MxStats *s,int level){
+    if(!mx_is_contract(level))return -1;
+    int group=mx_contract_group(level),best=-1,fewest=MX_CONTRACT_COUNT;
+    for(int offset=0;offset<MX_CONTRACT_GROUPS;++offset){
+        int g=(group+offset)%MX_CONTRACT_GROUPS,first=mx_contract_first(g),n=mx_contract_count(g);
+        int remaining=0,next=-1;
+        for(int i=first;i<first+n;++i){
+            if(s->stars[i])continue;
+            ++remaining;
+            if(next<0&&mx_level_unlocked(s,i))next=i;
+        }
+        if(next>=0&&remaining<n&&remaining<fewest){
+            if(remaining==1)return next;
+            best=next;
+            fewest=remaining;
+        }
+    }
+    return best;
+}
 static inline int mx_trial_next_unfinished(const MxStats *s,int level){
     if(mx_is_contract(level)){
         /* Prefer this group, then cycle through the remaining groups.

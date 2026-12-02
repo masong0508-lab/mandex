@@ -72,6 +72,28 @@ int main(void){
   s.stars[1110]=1;s.stars[1134]=2;
   CHECK(mx_contract_next_star(&s,1134)==1134);
   CHECK(mx_contract_next_star(&s,1110)==1110);
+  mx_meta_init(&s);
+  CHECK(mx_contract_finish_district(&s,0)==-1);
+  CHECK(mx_contract_finish_district(&s,1110)==-1);
+  s.stars[1110]=1;
+  s.stars[1134]=2;s.stars[1136]=1;
+  s.stars[1490]=1;s.stars[1491]=2;s.stars[1492]=3;
+  CHECK(mx_contract_finish_district(&s,1134)==1493);
+  s.stars[1135]=1;
+  CHECK(mx_contract_finish_district(&s,1134)==1137);
+  CHECK(mx_contract_finish_district(&s,1138)==1493);
+  s.stars[1493]=1;
+  CHECK(mx_contract_finish_district(&s,1490)==1137);
+  s.stars[1137]=2;
+  CHECK(mx_contract_finish_district(&s,1134)==1111);
+  memset(s.stars+MX_CONTRACT_START,3,MX_CONTRACT_COUNT);
+  CHECK(mx_contract_finish_district(&s,1110)==-1);
+  for(int i=MX_CONTRACT_START;i<MX_TOTAL_LEVELS;i++){
+    s.stars[i]=0;
+    CHECK(mx_contract_finish_district(&s,MX_TOTAL_LEVELS-1)==i);
+    s.stars[i]=3;
+  }
+  puts("CONTRACT_FINISH_DISTRICT_PASS 384 final jobs, group ranking, wrap and empty routes");
   puts("CONTRACT_STAR_REPLAY_PASS 35328 cross-group cases");
   puts("CONTRACT_NATIVE_NAV_PASS 384 jobs, 92 groups and independent completion routes");
   printf("CONTRACT_RESUME_PASS %d cross-group cases\n",checks);

@@ -1994,6 +1994,7 @@ static void title_contract_card(View *v){
   if(mx_contract_power(sel_level)){gfx_text(b,135,60,"TWO CHARGES",C_UILINE,1);gfx_text(b,135,70,mx_power_name(mx_contract_power(sel_level)),C_GOO,1);}
   const char *brief=mx_contract_brief(sel_level);if(!*brief)brief=mx_level_tactic(sel_level);
   for(int y=90;*brief;y+=10){brief=mx_brief_line(brief,line,55);gfx_text(b,10,y,line,C_WHITE,1);}
+  gfx_text_c(b,128,132,"B+DOWN: FINISH DISTRICT",C_GOLD,C_UIBG,1);
   gfx_text(b,10,141,"STARS",C_UILINE,1);gfx_text(b,41,141,gfx_int(stats.stars[sel_level]),C_GOLD,1);
   gfx_text(b,75,141,"BEST",C_UILINE,1);gfx_text(b,101,141,gfx_int(stats.best[sel_level]),C_GOLD,1);
   char medals[]="GROUP STAR 00/00";
@@ -2183,15 +2184,16 @@ int main(void){
         apply_outfit(outfit_sel); sfx_play(SFX_CLICK, 64);
       }
       const int contract=mx_is_contract(sel_level);
+      int shortcuts=(down&KEY_B)?held:down;
+      shortcuts=(held&KEY_B)?shortcuts&(KEY_LEFT|KEY_DOWN):0;
       const int tap_resume=(down&KEY_TOUCH)&&(contract?
         hit(&t,124,DS_CONTRACT_ACTION_Y,124,DS_CONTRACT_ACTION_H):hit(&t,40,64,176,18));
       const int tap_start=(down&KEY_TOUCH)&&(contract?
         hit(&t,8,DS_CONTRACT_ACTION_Y,112,DS_CONTRACT_ACTION_H):t.py>48);
       if(!opt_open&&!ach_open&&!out_open&&!combo_held&&(down&KEY_SELECT)&&!(held&(KEY_L|KEY_R))){
         sel_level=mx_contract_toggle(sel_level);load_level(sel_level);down&=~(KEY_TOUCH|KEY_A|KEY_START);
-      }else if(!opt_open&&!ach_open&&!out_open&&contract&&
-               (held&(KEY_B|KEY_LEFT))==(KEY_B|KEY_LEFT)&&(down&(KEY_B|KEY_LEFT))){
-        int next=mx_contract_next_star(&stats,sel_level);
+      }else if(!opt_open&&!ach_open&&!out_open&&contract&&shortcuts){
+        int next=(shortcuts&KEY_LEFT)?mx_contract_next_star(&stats,sel_level):mx_contract_finish_district(&stats,sel_level);
         if(next>=0&&next!=sel_level){sel_level=next;load_level(sel_level);}
         sfx_play(SFX_CLICK,next>=0?64:24);
         down&=~(KEY_TOUCH|KEY_A|KEY_START);

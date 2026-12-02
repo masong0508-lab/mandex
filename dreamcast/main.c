@@ -710,8 +710,8 @@ static void draw_contract_card(void){
   int count=0,stars=0,clear=mx_contract_summary_full(&stats,level,&count,&stars);
   snprintf(line,sizeof line,"GROUP %d/%d    CLEARED %d/%d    STARS %d/%d",mx_contract_group(level)+1,MX_CONTRACT_GROUPS,clear,count,stars,count*3);
   text(line,320,410,15,argb(126,255,168,255),1,Z_HUD);
-  text("LEFT/RIGHT: JOB   UP/DOWN: GROUP   A: START",320,428,18,WHITE,1,Z_HUD);
-  text("B: OPEN JOB   B+LEFT: STAR REPLAY   B+RIGHT: CAMPAIGN",320,456,15,WHITE,1,Z_HUD);
+  text("LEFT/RIGHT: JOB   UP/DOWN: GROUP   A: START   B+RIGHT: CAMPAIGN",320,428,15,WHITE,1,Z_HUD);
+  text("B: OPEN JOB   B+LEFT: STAR REPLAY   B+DOWN: FINISH DISTRICT",320,456,15,WHITE,1,Z_HUD);
 }
 static void draw_title(void){
   if(mx_is_contract(title_lv)){draw_contract_card();return;}
@@ -1475,11 +1475,12 @@ int main(int argc, char **argv){
       } else if(opt_open){options_input(pressed);}
       else if((on_title||paused)&&(pressed&CONT_X)){opt_open=1;mx_opt_open(&opt_menu);}
       else if(on_title){
+        uint32 shortcuts=(pressed&CONT_B)?st->buttons:pressed;
+        shortcuts=(st->buttons&CONT_B)?shortcuts&(CONT_DPAD_LEFT|CONT_DPAD_DOWN):0;
         if((pressed&(CONT_B|CONT_DPAD_RIGHT))&&(st->buttons&(CONT_B|CONT_DPAD_RIGHT))==(CONT_B|CONT_DPAD_RIGHT)){
           title_lv=mx_contract_toggle(title_lv);pressed&=~(CONT_A|CONT_START);
-        }else if(mx_is_contract(title_lv)&&(pressed&(CONT_B|CONT_DPAD_LEFT))&&
-                  (st->buttons&(CONT_B|CONT_DPAD_LEFT))==(CONT_B|CONT_DPAD_LEFT)){
-          int next=mx_contract_next_star(&stats,title_lv);
+        }else if(mx_is_contract(title_lv)&&shortcuts){
+          int next=(shortcuts&CONT_DPAD_LEFT)?mx_contract_next_star(&stats,title_lv):mx_contract_finish_district(&stats,title_lv);
           if(next>=0)title_lv=next;
           pressed&=~(CONT_A|CONT_START);
         }else if(pressed&CONT_B){
