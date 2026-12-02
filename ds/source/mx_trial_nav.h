@@ -94,6 +94,18 @@ static inline int mx_find_uncleared(const MxStats *s,int first,int end){
     const uint8_t *p=(const uint8_t*)memchr(s->stars+first,0,(size_t)(end-first));
     return p?(int)(p-s->stars):-1;
 }
+/* Prefer the selected group when replaying a cleared one- or two-star job. */
+static inline int mx_contract_next_star(const MxStats *s,int level){
+    if(!mx_is_contract(level))return -1;
+    int group=mx_contract_group(level);
+    for(int offset=0;offset<MX_CONTRACT_GROUPS;++offset){
+        int g=(group+offset)%MX_CONTRACT_GROUPS,first=mx_contract_first(g);
+        int end=first+mx_contract_count(g);
+        for(int i=first;i<end;++i)
+            if(s->stars[i]>0&&s->stars[i]<3&&mx_level_unlocked(s,i))return i;
+    }
+    return -1;
+}
 static inline int mx_trial_next_unfinished(const MxStats *s,int level){
     if(mx_is_contract(level)){
         /* Prefer this group, then cycle through the remaining groups.

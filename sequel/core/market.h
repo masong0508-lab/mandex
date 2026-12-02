@@ -72,6 +72,8 @@ typedef struct {
   const uint8_t *sky_bits;
   int briefing_ticks;
   uint32_t briefings_seen;
+  int work_elapsed,work_par,work_pace,jobs_paced;
+  const uint8_t *pace_bits;
 } GhState;
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;
@@ -79,6 +81,10 @@ static inline int gh_relay_site(const GhState *s) {
 static inline int gh_contact_sky(const GhState *s,int id){
   return s->sky_bits && id>=0 && id<GH_JOB_COUNT &&
          ((s->sky_bits[id>>3]>>(id&7))&1);
+}
+static inline int gh_contact_paced(const GhState *s,int id){
+  return s->pace_bits && id>=0 && id<GH_JOB_COUNT &&
+         ((s->pace_bits[id>>3]>>(id&7))&1);
 }
 static inline int gh_contact_wrecked(const GhState *s,int id){
   return s->wreck_bits && id>=0 && id<GH_JOB_COUNT &&
@@ -120,7 +126,7 @@ static inline int gh_contact_seek(const GhState *s,int selected,int rewards){
     for(int n=0;n<GH_JOBS_PER_DISTRICT;++n){
       int id=base+(group?n:(offset+n+1)%GH_JOBS_PER_DISTRICT);
       int done=gh_contact_done(s,id);
-      if(!rewards ? !done : done && !(gh_contact_mastered(s,id)&&gh_contact_wrecked(s,id)&&gh_contact_sky(s,id)))
+      if(!rewards ? !done : done && !(gh_contact_mastered(s,id)&&gh_contact_wrecked(s,id)&&gh_contact_sky(s,id)&&gh_contact_paced(s,id)))
         return id;
     }
   }

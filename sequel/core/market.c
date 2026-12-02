@@ -20,7 +20,7 @@ static unsigned previous_buttons;
 static int ladder_target, sling_speed, gravity_phase;
 static uint32_t visit_seed;
 static int visit_index, invitation_slot, invited;
-static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES], sky_jobs[GH_JOB_BYTES];
+static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES], sky_jobs[GH_JOB_BYTES], pace_jobs[GH_JOB_BYTES];
 static int board_dir, board_repeat;
 
 static int clamp(int n, int low, int high)
@@ -101,7 +101,9 @@ void gh_init(void)
     state.job_bits=completed_jobs;state.master_bits=mastered_jobs;
     state.jobs_wrecked=0;state.wreck_bits=wrecked_jobs;
     state.jobs_sky=state.work_sky=0;state.sky_bits=sky_jobs;
-    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=mastered_jobs[i]=wrecked_jobs[i]=sky_jobs[i]=0;
+    state.jobs_paced=state.work_pace=state.work_elapsed=state.work_par=0;
+    state.pace_bits=pace_jobs;
+    for(int i=0;i<GH_JOB_BYTES;++i)completed_jobs[i]=mastered_jobs[i]=wrecked_jobs[i]=sky_jobs[i]=pace_jobs[i]=0;
     board_dir=board_repeat=0;
     visit_seed = 0;
     visit_index = 0;
@@ -279,6 +281,8 @@ static void start_work(int id,int chapter)
     state.work_story=chapter;
     state.work_hits[0]=state.work_hits[1]=state.work_tags=state.work_finished=0;
     state.work_bonus=state.work_sky=0;
+    state.work_elapsed=state.work_pace=0;
+    state.work_par=chapter?0:gh_job_par_ticks(&state.site);
     enter_street(GH_WORKSITE,GH_WORK_EXIT_X+24);
     /* Two independent optional collapse sites. Vary span placement and
        material without changing the gates, tags or required roof geometry. */
@@ -364,9 +368,14 @@ static void complete_work(void)
         if(state.work_sky && !gh_contact_sky(&state,id)){
             sky_jobs[id>>3]|=(uint8_t)(1u<<(id&7));++state.jobs_sky;
         }
+        state.work_pace=state.work_par>0 && state.work_elapsed<=state.work_par;
+        if(state.work_pace && !gh_contact_paced(&state,id)){
+            pace_jobs[id>>3]|=(uint8_t)(1u<<(id&7));++state.jobs_paced;
+        }
         say(state.work_sky?(wreck?"Sky cache + wreck stamp! Use to return.":"Sky cache delivered. Use to return."):
             wreck?(state.work_bonus?"Mastery + wreck stamp! Use to return.":"Wreck stamp earned. Use to return."):
-            state.work_bonus?"Mastery earned. Use to return.":"Assignment complete. Use to return.");
+            state.work_bonus?"Mastery earned. Use to return.":
+            state.work_pace?"Pace stamp earned. Use to return.":"Assignment complete. Use to return.");
     }
 }
 
@@ -849,6 +858,10 @@ void gh_step(unsigned buttons)
         if (direction || (pressed & (GH_PUNCH | GH_JUMP))) state.kiss_ticks = 0;
         else --state.kiss_ticks;
     }
+    /* The optional clock saturates one tick past par. Completed jobs
+       and the directory cannot count toward another run. */
+    if(state.area==GH_WORKSITE && !state.work_story && !state.work_finished &&
+       state.work_par>0 && state.work_elapsed<=state.work_par)++state.work_elapsed;
     if (!ladder_target && state.mode != GH_STEAM && !was_charging) {
         if (direction) state.facing = direction;
         if (pressed & GH_PUNCH) punch();

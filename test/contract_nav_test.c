@@ -62,6 +62,17 @@ int main(void){
   }
   memset(s.stars+MX_CONTRACT_START,3,MX_CONTRACT_COUNT);
   CHECK(mx_trial_next_unfinished(&s,1110)==-1);
+  CHECK(mx_contract_next_star(&s,1110)==-1&&mx_contract_next_star(&s,0)==-1);
+  for(int i=MX_CONTRACT_START;i<MX_TOTAL_LEVELS;++i){
+    s.stars[i]=1+i%2;
+    for(int g=0;g<MX_CONTRACT_GROUPS;++g)
+        CHECK(mx_contract_next_star(&s,mx_contract_first(g))==i);
+    s.stars[i]=3;
+  }
+  s.stars[1110]=1;s.stars[1134]=2;
+  CHECK(mx_contract_next_star(&s,1134)==1134);
+  CHECK(mx_contract_next_star(&s,1110)==1110);
+  puts("CONTRACT_STAR_REPLAY_PASS 35328 cross-group cases");
   puts("CONTRACT_NATIVE_NAV_PASS 384 jobs, 92 groups and independent completion routes");
   printf("CONTRACT_RESUME_PASS %d cross-group cases\n",checks);
   return 0;

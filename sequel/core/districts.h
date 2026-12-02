@@ -69,6 +69,15 @@ static inline void gh_job_layout(int id,GhDistrictLayout *p) {
     p->terminal=p->width-38;
     p->required=c==GH_JOB_INSPECT?7:3;
 }
+/* Optional pace targets in simulation ticks, including extra traversal
+   time for the ground-first and return-delivery objectives. */
+static inline int gh_job_par_ticks(const GhDistrictLayout *p){
+    int ticks=(p->width-58)/2+64+420+8*(p->strength[0]+p->strength[1]);
+    if(p->mode==GH_JOB_GROUND_FIRST)ticks+=520;
+    else if(p->mode==GH_JOB_RETURN)ticks+=460;
+    else if(p->mode==GH_JOB_INSPECT)ticks+=80;
+    return ticks;
+}
 /* Eight authored campaign route choices; 1 and 2 keep their existing
    bespoke Market and Wharf maps. The worksite uses these stable layouts,
    with story-specific dialogue and independently tracked completion. */

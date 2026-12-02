@@ -816,16 +816,16 @@ static void story_campaign(void)
 
 static void contact_seek_test(void)
 {
-    uint8_t done[GH_JOB_BYTES],master[GH_JOB_BYTES],wreck[GH_JOB_BYTES],sky[GH_JOB_BYTES];
+    uint8_t done[GH_JOB_BYTES],master[GH_JOB_BYTES],wreck[GH_JOB_BYTES],sky[GH_JOB_BYTES],pace[GH_JOB_BYTES];
     GhState fixture={0};
-    fixture.job_bits=done;fixture.master_bits=master;fixture.wreck_bits=wreck;fixture.sky_bits=sky;
+    fixture.job_bits=done;fixture.master_bits=master;fixture.wreck_bits=wreck;fixture.sky_bits=sky;fixture.pace_bits=pace;
     memset(done,0,sizeof done);memset(master,0,sizeof master);
-    memset(wreck,0,sizeof wreck);memset(sky,0,sizeof sky);
+    memset(wreck,0,sizeof wreck);memset(sky,0,sizeof sky);memset(pace,0,sizeof pace);
     CHECK(gh_contact_seek(&fixture,499,0)==0);
     CHECK(gh_contact_seek(&fixture,4999,0)==4500);
     CHECK(gh_contact_seek(&fixture,0,1)==-1);
     memset(done,255,sizeof done);memset(master,255,sizeof master);
-    memset(wreck,255,sizeof wreck);memset(sky,255,sizeof sky);
+    memset(wreck,255,sizeof wreck);memset(sky,255,sizeof sky);memset(pace,255,sizeof pace);
     CHECK(gh_contact_seek(&fixture,4999,0)==-1);
     CHECK(gh_contact_seek(&fixture,0,1)==-1);
     for(int id=0;id<GH_JOB_COUNT;id+=37){
@@ -838,6 +838,10 @@ static void contact_seek_test(void)
         for(int group=0;group<GH_CHAPTERS;++group)
             CHECK(gh_contact_seek(&fixture,group*GH_JOBS_PER_DISTRICT,1)==id);
         sky[byte]|=(uint8_t)mask;
+        pace[byte]&=(uint8_t)~mask;
+        for(int group=0;group<GH_CHAPTERS;++group)
+            CHECK(gh_contact_seek(&fixture,group*GH_JOBS_PER_DISTRICT,1)==id);
+        pace[byte]|=(uint8_t)mask;
     }
     reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);
     CHECK(actor->board_open && actor->job_selected==0);
@@ -848,6 +852,58 @@ static void contact_seek_test(void)
     CHECK(actor->board_open && actor->jobs_completed==1);
     tap(GH_JUMP|GH_RIGHT);CHECK(actor->job_selected==1);
     tap(GH_JUMP|GH_LEFT);CHECK(actor->job_selected==0 && actor->board_open);
+}
+static void contact_pace(void)
+{
+    for(int id=0;id<GH_JOB_COUNT;++id){
+        GhDistrictLayout layout;gh_job_layout(id,&layout);
+        int par=gh_job_par_ticks(&layout);
+        CHECK(par>=60*12 && par<60*35);
+    }
+    reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
+    for(int attempt=0;attempt<3;++attempt){
+        CHECK(actor->work_par>0 && actor->work_elapsed<3);
+        if(attempt!=1){
+            hold(0,actor->work_par+200);
+            CHECK(actor->work_elapsed==actor->work_par+1);
+        }
+        finish_worksite();
+        CHECK(actor->work_pace==(attempt==1));
+        CHECK(actor->jobs_paced==(attempt>0));
+        CHECK(gh_contact_paced(actor,0)==(attempt>0));
+        int elapsed=actor->work_elapsed;hold(0,75);
+        CHECK(actor->work_elapsed==elapsed && actor->jobs_completed==1);
+        tap(GH_USE);tap(GH_USE);tap(GH_USE);
+    }
+    tap(GH_RESTART);
+    CHECK(!actor->jobs_paced && !gh_contact_paced(actor,0));
+}
+static void cargo_idle_parity(void)
+{
+    for(int seed=0;seed<32;++seed){
+        GhPhysics a={0};
+        gh_phys_frame_init(&a.frame_b,180,GH_GROUND,seed%4);
+        gh_phys_frame(&a,420,GH_GROUND,(seed+1)%4);
+        gh_phys_loft(&a,(seed+2)%4);
+        for(int i=0;i<GH_PROPS;++i)
+            gh_phys_prop(&a,90+i*34,GH_GROUND,(seed+i)%4);
+        gh_phys_burst(&a,150,115,1,GH_MAT_BRICK,1);
+        GhPhysics b=a;
+        for(int tick=0;tick<240;++tick){
+            if(tick%47==0 && seed%2){
+                int x=90+(tick/47)*34;
+                gh_phys_punch_prop(&a,x-12,GH_GROUND,1);
+                gh_phys_punch_prop(&b,x-12,GH_GROUND,1);
+            }
+            if(tick==80){
+                gh_phys_punch_frame(&a,150,GH_GROUND,GH_GROUND,1);gh_phys_punch_frame(&b,150,GH_GROUND,GH_GROUND,1);
+                gh_phys_punch_frame(&a,150,GH_GROUND,GH_GROUND,1);gh_phys_punch_frame(&b,150,GH_GROUND,GH_GROUND,1);
+            }
+            gh_phys_tick_impl(&a,928,GH_GROUND,GH_ROOF,1,0,-1,0);
+            gh_phys_tick_impl(&b,928,GH_GROUND,GH_ROOF,1,0,-1,1);
+            CHECK(!memcmp(&a,&b,sizeof a));
+        }
+    }
 }
 static void contact_contracts(void)
 {
@@ -1093,7 +1149,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
         { "bench", rare_bench }, { "skip", skip_bench }
     };
     size_t i;

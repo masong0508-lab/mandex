@@ -714,7 +714,8 @@ static void contract_card(int level){
   rect(&bot,12,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
   rect(&bot,166,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
   textc(&bot,83,N3_CONTRACT_ACTION_Y+10,"A / TAP: START",1,RGB(255,255,255));
-  textc(&bot,237,N3_CONTRACT_ACTION_Y+10,"B / TAP: NEXT OPEN JOB",1,RGB(255,255,255));
+  textc(&bot,237,N3_CONTRACT_ACTION_Y+5,"B / TAP: NEXT OPEN JOB",1,RGB(255,255,255));
+  textc(&bot,237,N3_CONTRACT_ACTION_Y+15,"B+LEFT: STAR REPLAY",1,RGB(255,210,63));
 }
 static void ridge(const View *v, int gy, int dx, int kind, u32 top, u32 bot){
   Scr *s=v->s; float k=v->ppc/8.0f;
@@ -1855,7 +1856,11 @@ int main(void){
       if(contract&&(down&KEY_TOUCH)&&!(card_action&&t.px>=12&&t.px<154)&&!tap_resume)
         down&=~KEY_TOUCH;
       if(down&KEY_SELECT){sel=mx_contract_toggle(sel);load_level(sel);down&=~(KEY_TOUCH|KEY_A|KEY_START);}
-      else if((down&KEY_B)||tap_resume){
+      else if(contract&&(held&(KEY_B|KEY_LEFT))==(KEY_B|KEY_LEFT)&&(down&(KEY_B|KEY_LEFT))){
+        int next=mx_contract_next_star(&stats,sel);
+        if(next>=0&&next!=sel){sel=next;load_level(sel);}
+        down&=~(KEY_TOUCH|KEY_A|KEY_START);
+      }else if((down&KEY_B)||tap_resume){
         int next=mx_trial_next_unfinished(&stats,sel);
         if(next>=0&&next!=sel){sel=next;load_level(sel);}
         down&=~(KEY_TOUCH|KEY_A|KEY_START);

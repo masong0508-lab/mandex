@@ -1176,6 +1176,10 @@ static void contract_board(const GhState *s) {
     gh_text(surface,184,61,gh_contact_sky(s,s->job_selected)?"RECOVERED":"OPTIONAL",GOLD,1);
     gh_text(surface,16,63,name,AQUA,1);
     gh_text(surface,16,76,gh_job_mode_name(p.mode),GOLD,1);
+    char pace[]="PACE 0000";
+    gh_four_digits(s->jobs_paced,digits);
+    for(int i=0;i<4;++i)pace[5+i]=digits[i];
+    gh_text(surface,184,76,pace,gh_contact_paced(s,s->job_selected)?GOLD:AQUA,1);
     gh_text(surface,16,88,gh_job_hint(p.mode),CREAM,1);
     /* The preview uses the same actual geometry as the playable worksite. */
     rect(16,101,224,22,DEEP);rect(20,118,216,1,STONE);
@@ -2078,6 +2082,15 @@ static void hud(const GhState *s) {
             gh_text(surface,7,30,s->work_sky?"SKY CACHE SECURED":
                 s->physics.loft.phase==GH_FRAME_STANDING && s->physics.frame.phase==GH_FRAME_STANDING?
                 "SKY CACHE: UPPER DECK":"SKY CACHE LOST",AQUA,1);
+            if(s->work_par>0){
+                int left=s->work_par-s->work_elapsed;
+                int seconds=left>0?(left+59)/60:0;
+                char pace[]="PACE 00S";
+                pace[5]=(char)('0'+seconds/10);pace[6]=(char)('0'+seconds%10);
+                rect(140,29,112,9,INK);
+                gh_text(surface,143,30,s->work_finished?(s->work_pace?"PACE STAMP":"PACE MISSED"):
+                    left<0?"PACE MISSED":pace,left<0?PEACH:GOLD,1);
+            }
         }
     }
     const char *prompt=gh_prompt(), *msg=s->message_ticks?s->message:0;

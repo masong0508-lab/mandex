@@ -274,7 +274,7 @@ static inline int gh_phys_body_step(GhPhysics *p,GhBody *b,int width,int floor,i
     gh_phys_integrate(b,width,floor,roof,l,r,wall);
     return !!(b->vx||b->vy||!gh_phys_supported(b,floor,roof,l,r));
 }
-static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall){
+static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall,int reference){
     if(!p->active)return;
     int active=0;
     for(int i=0;i<GH_POSE_JOINTS;++i){
@@ -285,13 +285,16 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
         p->pose[i]=(int16_t)x;p->pose_v[i]=(int16_t)v;
         active|=!!(x||v);
     }
+    int moving=0;
     for(int i=0;i<p->prop_count;++i){
         GhBody *b=&p->props[i];
         if(!b->hp)continue;
         active|=gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
+        moving|=b->vx!=0;
     }
-    /* Eight bodies at most: transfer a closing impulse only once. */
-    for(int i=0;i<p->prop_count;++i)for(int j=i+1;j<p->prop_count;++j){
+    /* Every stationary pair fails the existing relative-speed test.
+       Keep the exact original order when a transfer is possible. */
+    if(reference||moving)for(int i=0;i<p->prop_count;++i)for(int j=i+1;j<p->prop_count;++j){
         GhBody *a=&p->props[i],*b=&p->props[j];
         if(!a->hp||!b->hp)continue;
         int dx=b->x-a->x,dy=b->y-a->y,rel=a->vx-b->vx;
@@ -318,5 +321,8 @@ static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,
         active=1;
     }
     p->active=(uint8_t)!!active;
+}
+static inline void gh_phys_tick(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall){
+    gh_phys_tick_impl(p,width,floor,roof,l,r,wall,0);
 }
 #endif

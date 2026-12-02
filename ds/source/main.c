@@ -2003,7 +2003,8 @@ static void title_contract_card(View *v){
   panel(b,8,DS_CONTRACT_ACTION_Y,112,DS_CONTRACT_ACTION_H);
   panel(b,124,DS_CONTRACT_ACTION_Y,124,DS_CONTRACT_ACTION_H);
   gfx_text_c(b,64,DS_CONTRACT_ACTION_Y+6,"A / TAP: START",C_WHITE,C_UIBG,1);
-  gfx_text_c(b,186,DS_CONTRACT_ACTION_Y+6,"B / TAP: NEXT OPEN JOB",C_WHITE,C_UIBG,1);
+  gfx_text_c(b,186,DS_CONTRACT_ACTION_Y+2,"B / TAP: NEXT OPEN JOB",C_WHITE,C_UIBG,1);
+  gfx_text_c(b,186,DS_CONTRACT_ACTION_Y+10,"B+LEFT: STAR REPLAY",C_GOLD,C_UIBG,1);
   gfx_text_c(b,128,182,"OUTFITS          OPTIONS (X)          ACH",C_UILINE,C_UIBG,1);
 }
 static void title_bottom(View *v){
@@ -2188,6 +2189,12 @@ int main(void){
         hit(&t,8,DS_CONTRACT_ACTION_Y,112,DS_CONTRACT_ACTION_H):t.py>48);
       if(!opt_open&&!ach_open&&!out_open&&!combo_held&&(down&KEY_SELECT)&&!(held&(KEY_L|KEY_R))){
         sel_level=mx_contract_toggle(sel_level);load_level(sel_level);down&=~(KEY_TOUCH|KEY_A|KEY_START);
+      }else if(!opt_open&&!ach_open&&!out_open&&contract&&
+               (held&(KEY_B|KEY_LEFT))==(KEY_B|KEY_LEFT)&&(down&(KEY_B|KEY_LEFT))){
+        int next=mx_contract_next_star(&stats,sel_level);
+        if(next>=0&&next!=sel_level){sel_level=next;load_level(sel_level);}
+        sfx_play(SFX_CLICK,next>=0?64:24);
+        down&=~(KEY_TOUCH|KEY_A|KEY_START);
       }else if(!opt_open&&!ach_open&&!out_open&&((down&KEY_B)||tap_resume)){
         int next=mx_trial_next_unfinished(&stats,sel_level);
         if(next>=0&&next!=sel_level){sel_level=next;load_level(sel_level);}

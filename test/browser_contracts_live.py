@@ -171,7 +171,14 @@ def navigate(page):
                 if(contractResumeIndex(91)!==i||contractResumeIndex(0)!==i)return false;
             }
             PD.stars={};for(let i=0;i<CONTRACTS.length;i++)PD.stars[CONTRACT_START+i]=3;
-            return contractResumeIndex(0)===-1&&contractGroupCleared(0)===16;
+            if(contractResumeIndex(0)!==-1||contractGroupCleared(0)!==16||contractStarIndex(0)!==-1)return false;
+            for(let i=0;i<CONTRACTS.length;i++){
+                PD.stars[CONTRACT_START+i]=1+i%2;
+                if(contractStarIndex(91)!==i||contractStarIndex(0)!==i)return false;
+                PD.stars[CONTRACT_START+i]=3;
+            }
+            PD.stars[CONTRACT_START]=1;PD.stars[CONTRACT_START+24]=2;
+            return contractStarIndex(0)===0&&contractStarIndex(2)===24;
         } finally {PD.stars=old}
     }""")
     for name, first, end in groups:
