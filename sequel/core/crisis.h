@@ -2,8 +2,8 @@
 #define GH_CRISIS_H
 /* Eight hand-authored four-phase finales. Positions are world pixels;
    no new allocations, timers or collision state for ordinary routes. */
-enum { GH_CRISIS_PHASES=4, GH_CRISIS_NODES=3, GH_CRISIS_SPAN=448,
-       GH_CRISIS_VALVE, GH_CRISIS_FUSE, GH_CRISIS_STRIKE };
+enum { GH_CRISIS_PHASES=4, GH_CRISIS_NODES=3, GH_CRISIS_SPAN=448 };
+enum { GH_CRISIS_VALVE, GH_CRISIS_FUSE, GH_CRISIS_STRIKE };
 enum { GH_CRISIS_CLOCK=1440, GH_CRISIS_STUN=24 };
 typedef struct {int active,phase,node,tick,stun,faults;} GhCrisis;
 typedef struct {

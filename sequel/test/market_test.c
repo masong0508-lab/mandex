@@ -792,6 +792,35 @@ static void jump_signal(int x,int height)
     hold(0,65);
     CHECK(actor->grounded);
 }
+static void crisis_catalog(void){
+    for(int chapter=3;chapter<=GH_CHAPTERS;++chapter){
+        GhDistrictLayout site;gh_story_sector_layout(chapter,GH_SECTOR_RELAY,&site);
+        const GhCrisisScript *script=gh_crisis_script(chapter);
+        CHECK(GH_CRISIS_CLOCK%script->period==0);
+        GhCrisis c={.active=1};
+        for(int phase=0;phase<GH_CRISIS_PHASES;++phase){
+            CHECK(c.phase==phase && gh_crisis_action(chapter,&c)>=GH_CRISIS_VALVE && gh_crisis_action(chapter,&c)<=GH_CRISIS_STRIKE);
+            int visited=0;
+            for(int node=0;node<GH_CRISIS_NODES;++node){
+                int x=gh_crisis_node_x(site.width,chapter,phase,node);
+                CHECK(x>gh_crisis_exit(site.width)+38 && x<gh_crisis_right(site.width)-25);
+                CHECK(gh_crisis_fuse_height(chapter,phase,node)<=32);
+                int slot=(x-gh_crisis_left(site.width)-68)/143;
+                CHECK(slot>=0 && slot<3 && !(visited&(1<<slot)));visited|=1<<slot;
+                CHECK(gh_crisis_advance(&c)==(phase==3 && node==2));
+            }
+            CHECK(visited==7);
+        }
+        CHECK(!c.active);
+        c=(GhCrisis){.active=1};
+        for(int tick=0;tick<GH_CRISIS_CLOCK;++tick){
+            c.tick=tick;int x=gh_crisis_wave_x(site.width,chapter,&c);
+            CHECK(x==-1 || (x>=gh_crisis_left(site.width) && x<=gh_crisis_right(site.width)));
+            CHECK(!(x>=0 && gh_crisis_warning(chapter,&c)));
+        }
+    }
+    puts("CRISIS_CATALOG_PASS eight finales, 96 bounded physical objectives");
+}
 static void crisis_playthrough(void){
     int chapter=actor->work_story,progress=actor->story_routes_done;
     CHECK(actor->crisis.active && actor->crisis_pending==chapter);
@@ -1485,7 +1514,7 @@ int main(int argc, char **argv)
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
         { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
         { "bench", rare_bench }, { "skip", skip_bench },
-        { "nightlife", nightlife }, { "heat", heat_scoring }
+        { "nightlife", nightlife }, { "heat", heat_scoring }, { "crisis_catalog", crisis_catalog }
     };
     size_t i;
     int ran = 0;

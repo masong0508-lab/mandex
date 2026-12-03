@@ -2490,6 +2490,7 @@ static void chapter_cinematic(const GhState *s){
     heading[8]=(char)('0'+chapter/10);heading[9]=(char)('0'+chapter%10);
     gh_text(surface,8,4,heading,GOLD,1);
     gh_text(surface,8,15,gh_chapter_title(chapter),CREAM,1);
+    if(chapter>=3 && (s->crises_clean&(1u<<(chapter-3))))gh_text(surface,188,4,"CLEAN",AQUA,1);
     for(int i=0;i<GH_CHAPTERS;++i){
         int x=8+i*24;
         rect(x,26,20,3,i<chapter?trim:SHADE);
@@ -2604,6 +2605,25 @@ static void crisis_scene(const GhState *s){
         disk(x+33,119,10,SLATE);disk(x+33,119,7,INK);
         int needle=(s->frame/4+k*3)%9-4;
         line(x+33,119,x+33+needle,113,PEACH);
+        /* District machinery changes silhouette, not just palette. */
+        if(ch==3){
+            for(int j=0;j<3;++j){rect(x+10+j*14,64,10,16,AQUA);rect(x+12+j*14,66,6,12,TEAL);}
+        }else if(ch==4){
+            for(int j=0;j<3;++j){int px=x+15+j*16;disk(px,70,7,LILAC);disk(px,70,4,DEEP);plot(px-2,68,CREAM);}
+        }else if(ch==5){
+            rect(x+7,70,52,12,BRASS);rect(x+9,72,48,8,DEEP);
+            for(int j=0;j<4;++j)rect(x+11+j*12,74,7,3,STONE);
+        }else if(ch==6){
+            rect(x+10,66,43,7,TEAL);rect(x+27,57,8,28,JADE);disk(x+31,70,9,BRASS);disk(x+31,70,6,DEEP);
+        }else if(ch==7){
+            for(int j=0;j<3;++j){int px=x+12+j*16;rect(px,60,9,25,RUST);rect(px+2,64,5,17,VERMILION);}
+        }else if(ch==8){
+            for(int j=0;j<4;++j){int px=x+9+j*13;line(px,55,px+8,85,JADE);disk(px+3,67,5,TEAL);disk(px+6,76,4,GOLD);}
+        }else if(ch==9){
+            disk(x+31,70,15,BRASS);disk(x+31,70,12,DEEP);line(x+31,70,x+31+needle,61,GOLD);line(x+31,70,x+23,75,CREAM);
+        }else{
+            disk(x+31,70,15,RUST);disk(x+31,70,12,GOLD);disk(x+31,70,8,INK);disk(x+31,70,4+(s->frame/8)%3,VERMILION);
+        }
     }
     rect(0,50,GH_WIDTH,4,INK);rect(0,51,GH_WIDTH,1,trim);
     rect(0,151,GH_WIDTH,GH_HEIGHT-151,INK);
