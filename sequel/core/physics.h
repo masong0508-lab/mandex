@@ -402,6 +402,8 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
             if(gh_phys_stack_supported(p,i))continue;
             p->stacked[i]=0;
         }
+        if(!reference && !b->vx && !b->vy &&
+           b->y==(floor-b->size)*GH_PHYS_Q)continue;
         int ox=b->x,ovx=b->vx;
         active|=gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
         if(gh_phys_abs(ovx)>=56)
@@ -433,7 +435,8 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
         unsigned i=(unsigned)__builtin_ctz(bits);
         GhBody *b=&p->shards[i];
         if(--b->life==0){p->shard_mask&=~(1u<<i);continue;}
-        gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
+        if(reference || b->vx || b->vy || b->y!=(floor-b->size)*GH_PHYS_Q)
+            gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
         active=1;
     }
     p->active=(uint8_t)!!active;

@@ -53,6 +53,15 @@ chunks=[a];resetBody(a,100,100);stepChunks(0);
 check(CHUNK_HASH.size===0&&CHUNK_BUCKET_POOL.every(b=>b.length===0),
       'removed chunks cannot persist through the collision cache');
 check(CHUNK_BUCKET_POOL.length===cached.length,'single body does not populate the pair cache');
+const sleeper=body(3,[[4,4],[12,4]],true);
+chunks=[sleeper];sleeper.cx=3;sleeper.cy=4;sleeper.cn=2;
+const oldCells=sleeper.cells.map(c=>[c.wx,c.wy,c.h,c.dead]);
+stepChunks(.25);
+check(sleeper.age===.25&&sleeper.cx===0&&sleeper.cy===0&&sleeper.cn===0,
+      'isolated sleeper preserves age and resets corrections');
+check(JSON.stringify(oldCells)===JSON.stringify(sleeper.cells.map(c=>[c.wx,c.wy,c.h,c.dead])),
+      'sleeping geometry remains unchanged');
+check(CHUNK_HASH.size===0,'sleep bypass leaves cache empty');
 function large(count,cols){
  COLS=cols;grid=new Uint8Array(COLS*ROWS);
  const points=[];for(let i=0;i<count;i++)points.push([(i%COLS)*V+4,Math.floor(i/COLS)*V+4]);

@@ -199,6 +199,16 @@ def desktop_route(page):
     frame = tick(page, 1)["frame"]
     elapsed = page.evaluate("advance(120, 1000 / 120).frame") - frame
     assert 59 <= elapsed <= 61, elapsed
+    frame = page.evaluate("readState().frame")
+    assert page.evaluate("advance(1, 500).frame") - frame <= 4
+    frame = page.evaluate("readState().frame")
+    assert page.evaluate("advance(60, 1000 / 60).frame") - frame == 60
+    page.keyboard.press("Escape")
+    page.locator("#show-performance").check()
+    page.get_by_role("button", name="Resume", exact=True).click()
+    page.evaluate("advance(240, 1000 / 120)")
+    assert "60 FPS" in page.locator("#performance-meter").inner_text()
+    assert "60 SPS" in page.locator("#performance-meter").inner_text()
 
     for x, visits in [(288, 4), (78, 5), (164, 7)]:
         walk(page, x)

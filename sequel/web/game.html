@@ -90,6 +90,10 @@ button:focus-visible, canvas:focus-visible { outline: 3px solid #ffe2a7; outline
 .deck { display: grid; }
 figure { position: relative; margin: 0; min-width: 0; background: #111719; box-shadow: 0 8px 28px #060b0c80; }
 canvas { display: block; width: 100%; height: auto; aspect-ratio: 4 / 3; image-rendering: pixelated; touch-action: manipulation; }
+#performance-meter { position:absolute; right:4px; top:4px; padding:4px 6px; background:#101819e8; color:var(--mint); font:600 10px/1.3 var(--mono); pointer-events:none; }
+#performance-meter[hidden] { display:none; }
+.perf-toggle { display:flex; align-items:center; gap:8px; font-size:13px; color:var(--muted); }
+.perf-toggle input { accent-color:var(--mint); }
 .controller { gap: clamp(12px, 2vw, 28px); justify-content: space-between; padding: 9px 0 0; }
 .pad { gap: 5px; }
 .pad button {
@@ -312,7 +316,7 @@ dialog button[value="resume"] { background: var(--mint); color: var(--ink); }
     </div>
   </header>
   <section class="deck" aria-label="Game">
-    <figure><canvas id="screen" width="256" height="192" tabindex="0" role="application" aria-roledescription="game" aria-label="Midnight food market" aria-describedby="guide caption">The game requires Canvas and WebAssembly.</canvas></figure>
+    <figure><canvas id="screen" width="256" height="192" tabindex="0" role="application" aria-roledescription="game" aria-label="Midnight food market" aria-describedby="guide caption">The game requires Canvas and WebAssembly.</canvas><output id="performance-meter" hidden aria-hidden="true">Measuring...</output></figure>
     <div class="controller">
       <div class="pad walk" role="group" aria-label="Movement">
         <button type="button" data-bit="1" aria-label="Walk left" aria-keyshortcuts="ArrowLeft A">
@@ -361,6 +365,7 @@ dialog button[value="resume"] { background: var(--mint); color: var(--ink); }
     <div><dt id="use-help">Use / talk</dt><dd>E</dd></div>
   </dl>
   <p id="field-tip"></p>
+  <label class="perf-toggle"><input type="checkbox" id="show-performance"> Show FPS and simulation monitor</label>
   <form method="dialog"><button type="submit" value="resume" autofocus>Resume</button></form>
 </dialog>
 <script id="engine" type="application/octet-stream">__WASM_BASE64__</script>

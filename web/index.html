@@ -994,7 +994,11 @@ function webEffectiveTier(o){
   const p=webProfile(o);return p==='quality'?0:p==='balanced'?1:p==='low'?2:webPerfTier;
 }
 function webRenderScale(o){const v=o.renderScale;return WEB_SCALES.includes(v)&&v>0?v:[1,.75,.6][webEffectiveTier(o)]}
-function webRenderCap(o){return o.renderCap===30||o.renderCap===60?o.renderCap:webEffectiveTier(o)>0?30:60}
+function webRenderCap(o){
+  if(o.renderCap===30||o.renderCap===60)return o.renderCap;
+  // Auto reduces visual quality first, not the 60 FPS render target.
+  return webProfile(o)==='auto'||webEffectiveTier(o)===0?60:30;
+}
 function webFxBudget(o){const t=webEffectiveTier(o);return o.ecoFX===false?1400:o.ecoFX===true?360:t===2?220:t===1?360:1400}
 function webLightingDetail(o){return o.lighting==='full'||(o.lighting!=='lite'&&webEffectiveTier(o)<2)}
 function webLightingLabel(o){return o.lighting==='full'?'FULL':o.lighting==='lite'?'LITE':'AUTO'}
@@ -1464,6 +1468,9 @@ const CHUNK_BUCKET_CACHE_MAX=2048;
 function stepChunks(dt){
   if(!chunks.length)return;
   const pairContacts=chunks.length>1;
+  // An isolated sleeper has no static or pair contacts. Keep age and
+  // accumulators identical; cached cells remain available when it wakes.
+  if(!pairContacts&&chunks[0].rest){const ch=chunks[0];ch.cx=ch.cy=0;ch.cn=0;ch.age+=dt;return}
   const map=CHUNK_HASH;map.clear();let bucketCount=0;
   for(const ch of chunks){if(!ch.rest){ch.vy+=G*dt;ch.vx*=.9995;ch.w*=.998;ch.x+=ch.vx*dt;ch.y+=ch.vy*dt;ch.ang+=ch.w*dt;ch.cs=Math.cos(ch.ang);ch.sn=Math.sin(ch.ang)}ch.cx=ch.cy=0;ch.cn=0;
     for(const a of ch.cells){if(a.dead)continue;if(!ch.rest){a.wx=ch.x+ch.cs*a.lx-ch.sn*a.ly;a.wy=ch.y+ch.sn*a.lx+ch.cs*a.ly}
@@ -7630,8 +7637,8 @@ function drawSettings(){
     add('LANDLORD DEFENCE',o.fight===false?'OFF':'ON','Let landlords fight back.',()=>{o.fight=o.fight===false},o.fight!==false);
     add('ART STYLE',artUnlocked()?(celArt()?'GOLDEN CELS':'CLASSIC'):'LOCKED',artUnlocked()?'Hand-painted world and cel-animation colors.':'Clear every Chapter 1 stage to unlock.',cycleArtStyle,celArt());
   }else if(page===1){
-    add('PERFORMANCE PROFILE',webProfileLabel(o),'Auto adapts; Low End favors smooth play.',()=>cycleWebProfile(o),webProfile(o)!=='auto');
-    add('RENDER FRAME CAP',webCapLabel(o),'30 saves CPU; 60 feels smoother.',()=>cycleWebCap(o),!!o.renderCap);
+    add('PERFORMANCE PROFILE',webProfileLabel(o),'Auto lowers graphics first; targets 60 FPS.',()=>cycleWebProfile(o),webProfile(o)!=='auto');
+    add('RENDER FRAME CAP',webCapLabel(o),'30 saves power; Auto aims for 60 FPS.',()=>cycleWebCap(o),!!o.renderCap);
     add('RENDER RESOLUTION',webScaleLabel(o),'Lower pixels, same controls and camera.',()=>cycleWebScale(o),!!o.renderScale);
     add('DECORATIVE EFFECTS',webFXLabel(o),'Fewer sparks and dust, same destruction.',()=>cycleWebFX(o),o.ecoFX===true);
     add('SCREEN SHAKE',shakeName,'Reduce motion during impacts.',shakeCycle,shakeName!=='FULL');

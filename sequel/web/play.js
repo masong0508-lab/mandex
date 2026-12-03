@@ -83,6 +83,15 @@
   let restartPending = false;
   let previous = null;
   let elapsed = 0;
+  const meter = document.querySelector("#performance-meter");
+  const meterToggle = document.querySelector("#show-performance");
+  let meterTime=0,meterSteps=0,meterDraws=0,meterCPU=0;
+  let meterReading="Measuring...";
+  meterToggle.addEventListener("change",()=>{
+    meter.hidden=!meterToggle.checked;
+    meter.textContent=meterReading;
+  });
+  function resetMeterWindow(){meterTime=meterSteps=meterDraws=meterCPU=0;}
 
   function updateHeld() {
     held = 0;
@@ -133,6 +142,7 @@
     updateHeld();
     elapsed = 0;
     previous = null;
+    resetMeterWindow();
   }
 
   for (const button of buttons) {
@@ -207,19 +217,30 @@
     });
   }
 
-  const step = 1000 / 60;
+  const step=1000/60,maxSteps=4;
   function animate(now) {
     if (!document.hidden && !restartDialog.open && !pauseDialog.open) {
-      if (previous !== null) elapsed += Math.min(100, now - previous);
-      let changed = false;
-      while (elapsed >= step) {
-        game.gh_step(sampleButtons());
-        elapsed -= step;
-        changed = true;
+      const raw=previous===null?0:Math.max(0,now-previous);
+      const start=performance.now();
+      elapsed=Math.min(maxSteps*step,elapsed+raw);
+      const steps=Math.min(maxSteps,Math.floor((elapsed+1e-7)/step));
+      for(let i=0;i<steps;i++)game.gh_step(sampleButtons());
+      elapsed=Math.max(0,elapsed-steps*step);
+      if(steps)draw();
+      if(raw>250)resetMeterWindow();
+      else if(raw>0){
+        meterTime+=raw;meterSteps+=steps;meterDraws+=steps?1:0;
+        meterCPU+=performance.now()-start;
+        if(meterTime>=1000-1e-7){
+          const fps=Math.round(meterDraws*1000/meterTime),sps=Math.round(meterSteps*1000/meterTime);
+          const cpu=(meterCPU/Math.max(1,meterDraws)).toFixed(1);
+          meterReading=fps+" FPS · "+sps+" SPS · "+cpu+" ms CPU/frame";
+          if(!meter.hidden)meter.textContent=meterReading;
+          resetMeterWindow();
+        }
       }
-      if (changed) draw();
     }
-    previous = now;
+    previous=now;
     requestAnimationFrame(animate);
   }
   draw();

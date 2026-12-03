@@ -1056,7 +1056,7 @@ static void contact_pace(void)
 }
 static void cargo_idle_parity(void)
 {
-    for(int seed=0;seed<32;++seed){
+    for(int seed=0;seed<48;++seed){
         GhPhysics a={0};
         gh_phys_frame_init(&a.frame_b,180,GH_GROUND,seed%4);
         gh_phys_frame(&a,420,GH_GROUND,(seed+1)%4);
@@ -1064,6 +1064,11 @@ static void cargo_idle_parity(void)
         for(int i=0;i<GH_PROPS;++i)
             gh_phys_prop(&a,90+i*34,GH_GROUND,(seed+i)%4);
         gh_phys_burst(&a,150,115,1,GH_MAT_BRICK,1);
+        if(seed>=32)for(int i=0;i<GH_SHARDS;++i)if(a.shard_mask&(1u<<i)){
+            a.shards[i].vx=a.shards[i].vy=0;
+            a.shards[i].y=(int16_t)((GH_GROUND-a.shards[i].size)*GH_PHYS_Q);
+            a.shards[i].life=(uint16_t)(1+i*5);
+        }
         GhPhysics b=a;
         for(int tick=0;tick<240;++tick){
             if(tick%47==0 && seed%2){
