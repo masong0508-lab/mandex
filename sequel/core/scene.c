@@ -1439,6 +1439,12 @@ static void standing(const GhState *s,int x,int y,int facing,int partner,int kis
     if(profile && !partner) step=active?s->walk_distance/10:0;
     int shift=step==1?2:step==3?-2:0, bob=(step&1);
     int crouch=!partner && s->mode==GH_CHARGE?3:0;
+    if(!partner && s->duel.active && s->duel.judged>0 &&
+       gh_duel_expected(&s->duel)==GH_DUEL_DODGE){
+        int age=s->duel.tick-gh_duel_target(&s->duel);
+        if(age<0)age=-age;
+        if(age<12)crouch+=6-age/2;
+    }
     int air=!partner && !s->grounded, top=y+bob+crouch;
     if(air && s->mode!=GH_CHARGE) shift=2;
     if (!bath && !partner) {
@@ -2009,6 +2015,7 @@ static void actors(const GhState *s) {
         int bx=GH_BATHER+6-s->camera;
         standing(s,bx,GH_GROUND,-1,1,kiss);
     }
+    if(s->duel.active){standing(s,x,y,s->facing,0,0);return;}
     if(travel_pose(s,x,y)) return;
     if(s->area==GH_MARKET && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
         flying(s,x,y);
@@ -2512,15 +2519,28 @@ static void nightlife_actor(const GhState *s,int world_x,int rafe){
     rect(x-7,y-18,6,16,INK);rect(x+1,y-18,6,16,INK);
     rect(x-6,y-17,3,12,SLATE);rect(x+2,y-17,3,12,SLATE);
     rect(x-8,y-4,8,4,INK);rect(x+1,y-4,8,4,INK);
-    rect(x-10,y-36,21,20,INK);rect(x-8,y-35,17,17,jacket);
+    disk(x-7,y-31,6,INK);disk(x+7,y-31,6,INK);
+    rect(x-10,y-35,21,19,INK);rect(x-8,y-34,17,16,jacket);
+    disk(x-7,y-31,4,jacket);disk(x+7,y-31,4,jacket);
     rect(x-2,y-35,5,16,DEEP);line(x-7,y-34,x-3,y-26,trim);
     line(x+7,y-34,x+3,y-26,trim);
     rect(x-7,y-18,15,2,INK);rect(x-1,y-18,3,2,BRASS);
     int arm=gesture?5:0;
-    line(x-9,y-33,x-12,y-25-arm,jacket);
-    line(x+9,y-33,x+12,y-25-arm,jacket);
-    rect(x-14,y-27-arm,4,7,skin);rect(x+11,y-27-arm,4,7,skin);
-    rect(x-13,y-28-arm,3,2,trim);rect(x+11,y-28-arm,3,2,trim);
+    int guard=rafe && s->duel.active;
+    for(int side=-1;side<=1;side+=2){
+        int elbow=x+side*12,hand_x=elbow,hand_y=y-21-arm;
+        if(guard){
+            hand_x=x+side*8;
+            hand_y=y-31-arm;
+            if(gesture && side==face && gh_duel_expected(&s->duel)==GH_DUEL_DODGE){
+                hand_x=x+face*19;hand_y=y-32;
+            }
+        }
+        joint(x+side*9,y-32,elbow,y-26,6,INK,jacket);
+        joint(elbow,y-26,hand_x,hand_y,5,INK,skin);
+        disk(hand_x,hand_y,2,light);plot(hand_x,hand_y+1,skin);
+        if(!guard)rect(hand_x-2,hand_y-4,4,2,trim);
+    }
     rect(x-3,y-40,6,6,skin);disk(x,y-44,8,INK);
     rect(x-6,y-49,12,10,skin);rect(x-4,y-48,8,7,light);
     rect(x-7,y-52,13,5,hair);rect(x-6,y-53,9,2,hair);
@@ -2539,6 +2559,9 @@ static void duel_panel(const GhState *s){
     char round[]="Round 1/8   Score 0/8";
     round[6]=(char)('1'+d->round);round[18]=(char)('0'+d->score);
     gh_text(surface,19,53,round,UI_MUTED,1);
+    char record[]="Best 0  Run 0";
+    record[5]=(char)('0'+d->best[d->tier]);record[12]=(char)('0'+d->streak);
+    gh_text(surface,151,53,record,UI_MUTED,1);
     rect(20,68,216,8,UI_SLATE);
     int left=(target-window)*214/period,right=(target+window)*214/period;
     rect(21+left,69,right-left+1,6,UI_MINT);
@@ -2550,10 +2573,12 @@ static void duel_panel(const GhState *s){
 }
 static void heat_panel(const GhState *s){
     if(!s->heat.score)return;
-    char heat[]="Heat 0000  x0   Best 0000";
-    gh_four_digits(s->heat.score,heat+5);
+    char heat[]="Heat 0000  x0   Best 0000",digits[5];
+    gh_four_digits(s->heat.score,digits);
+    for(int i=0;i<4;++i)heat[5+i]=digits[i];
     heat[12]=(char)('0'+s->heat.combo);
-    gh_four_digits(s->best_heat,heat+21);
+    gh_four_digits(s->best_heat,digits);
+    for(int i=0;i<4;++i)heat[21+i]=digits[i];
     rect(3,42,250,11,UI_INK);
     gh_text(surface,8,44,heat,s->heat.combo>1?UI_AMBER:UI_TEXT,1);
     rect(183,46,64,3,UI_SLATE);

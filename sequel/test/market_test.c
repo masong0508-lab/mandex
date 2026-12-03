@@ -1188,6 +1188,7 @@ static void contact_wrecking(void)
 {
     reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
     for(int replay=0;replay<3;++replay){
+        CHECK(!actor->heat.score && !actor->heat.combo);
         CHECK(actor->physics.prop_count==10);
         CHECK(actor->physics.frame.phase==GH_FRAME_STANDING &&
               actor->physics.frame_b.phase==GH_FRAME_STANDING);
@@ -1195,20 +1196,24 @@ static void contact_wrecking(void)
         if(replay){
             collapse_with_input(actor->physics.frame_b.x);
             CHECK(actor->physics.frame_b.phase==GH_FRAME_RUIN);
+            CHECK(actor->heat.score>=250 && actor->best_heat>=actor->heat.score);
         }
         take_roof_tag();break_work_gate(1);
         if(replay){
             collapse_with_input(actor->physics.frame.x);
             CHECK(gh_wreck_ready(actor));
+            CHECK(actor->heat.score>=500 && actor->best_heat>=actor->heat.score);
         }
         walk_to(actor->site.tag[1]);tap(GH_USE);
         walk_to(actor->site.terminal);tap(GH_USE);
         CHECK(actor->work_finished && actor->jobs_completed==1);
+        CHECK(!actor->heat.timer && !actor->heat.combo);
         CHECK(actor->jobs_wrecked==!!replay && gh_contact_wrecked(actor,0)==!!replay);
         CHECK(!actor->jobs_mastered);
         tap(GH_USE);tap(GH_USE);tap(GH_USE);
     }
-    tap(GH_RESTART);CHECK(!actor->jobs_wrecked && !gh_contact_wrecked(actor,0));
+    CHECK(actor->best_heat>=500);
+    tap(GH_RESTART);CHECK(!actor->jobs_wrecked && !gh_contact_wrecked(actor,0) && !actor->best_heat);
 }
 static void loft_traversal(void)
 {

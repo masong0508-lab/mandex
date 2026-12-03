@@ -163,7 +163,7 @@ static enum Interest nearby(void)
         if (close_to(GH_WHARF_EXIT,USE_REACH)) return WHARF_EXIT;
         if (close_to(GH_FOREMAN,USE_REACH)) return FOREMAN;
         if (close_to(GH_CONTACT_BOARD,USE_REACH)) return CONTACT_BOARD;
-        if (state.y==GH_GROUND && close_to(GH_RAFE,12)) return RAFE;
+        if (state.y==GH_GROUND && close_to(GH_RAFE,26)) return RAFE;
         if (close_to(GH_STORY_GATE,USE_REACH)) return STORY_GATE;
         if (state.story_done==GH_CHAPTERS && close_to(GH_WATCH_BOARD,USE_REACH)) return WATCH_BOARD;
         if (close_to(GH_GATE_A,PUNCH_REACH) && state.wharf_gate_a<GH_WALL_HITS) return GATE_A;
@@ -394,6 +394,7 @@ static void complete_work(void)
             gh_freight_site(&state)?"Secure the roof permit and supply crate.":gh_job_hint(state.site.mode));return;
     }
     state.work_finished=1;
+    state.heat.combo=state.heat.timer=0;
     if(state.work_watch){
         state.watch_done|=(uint8_t)(1u<<state.watch_selected);
         say(state.watch_done==255?"All eight night watches complete!":"Patrol complete. Use to return.");
@@ -945,6 +946,7 @@ void gh_step(unsigned buttons)
         }else{
             unsigned action=(pressed&GH_PUNCH?GH_DUEL_STRIKE:0)|
                             (pressed&GH_JUMP?GH_DUEL_DODGE:0);
+            if(action==GH_DUEL_STRIKE && !state.duel.judged)state.punch_ticks=12;
             if(gh_duel_step(&state.duel,action)){
                 say(state.duel.score==GH_DUEL_ROUNDS?
                     "Rafe: Perfect. You've got my attention.":
