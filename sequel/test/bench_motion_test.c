@@ -10,6 +10,7 @@ typedef uint16_t Color;
 #define C(rgb) ((Color)(0x8000u|(((rgb)>>19)&31u)|(((rgb)>>6)&992u)|(((uint32_t)(rgb)<<7)&31744u)))
 #include "../core/conversation_art.h"
 #include "../core/bench_twist.h"
+#include "../core/seated_cast.h"
 static const Color pickup_cream=C(0xffdfa6);
 #undef C
 
@@ -170,16 +171,33 @@ static int near_arm_reach(const Color *fb) {
             }
         }
         if(!matches)continue;
-        int near=x;
-        while(near>68) {
-            int found=0;
-            for(int row=y;row<y+16 && !found;++row)for(int k=0;k<17;++k) {
-                if(fb[row*GH_WIDTH+near-1]==bench_forearm_ramp[k]){found=1;break;}
+        /* The hand now reaches diagonally down from a visible bent elbow.
+           Walk connected arm pixels, so background visible between a loose
+           hand and the actor cannot pass the test. */
+        enum { LEFT=85, TOP=96, W=51, H=42 };
+        unsigned char seen[W*H]={0};
+        int queue[W*H],take=0,put=0;
+        for(int ey=101;ey<=107;++ey)for(int ex=92;ex<=98;++ex) {
+            for(int k=0;k<17;++k)if(fb[ey*GH_WIDTH+ex]==bench_forearm_ramp[k]) {
+                int i=(ey-TOP)*W+ex-LEFT;
+                seen[i]=1;queue[put++]=i;break;
             }
-            if(!found)break;
-            --near;
         }
-        return x-near;
+        while(take<put) {
+            int at=queue[take++],ex=at%W,ey=at/W;
+            if(gh_phys_abs(ex+LEFT-x)<=3 && gh_phys_abs(ey+TOP-(y+7))<=3)
+                return x;
+            for(int j=-1;j<=1;++j)for(int i=-1;i<=1;++i) {
+                int nx=ex+i,ny=ey+j;
+                if((unsigned)nx>=W || (unsigned)ny>=H || seen[ny*W+nx])continue;
+                seen[ny*W+nx]=1;
+                Color c=fb[(TOP+ny)*GH_WIDTH+LEFT+nx];
+                for(int k=0;k<17;++k)if(c==bench_forearm_ramp[k]) {
+                    queue[put++]=ny*W+nx;break;
+                }
+            }
+        }
+        return -1;
     }
     return -1;
 }
@@ -209,7 +227,7 @@ static int seated_twist(void) {
             gh_draw();
             const Color *fb=gh_pixels();
             int reach=near_arm_reach(fb);
-            if(!bench_contacts(fb) || reach<22 || (tick && gh_phys_abs(reach-previous)>2)) {
+            if(!bench_contacts(fb) || reach<91 || (tick && gh_phys_abs(reach-previous)>2)) {
                 printf("Lost seated support or continuous forearm at tick %d, reach %d, costume %d\n",
                        tick,reach,bare);
                 return 1;
@@ -217,7 +235,7 @@ static int seated_twist(void) {
             if(!tick)first=reach;
             previous=reach;
         }
-        printf("Connected forearm reaches %d to %d pixels, costume %d\n",first,previous,bare);
+        printf("Connected palm moves from x=%d to x=%d, costume %d\n",first,previous,bare);
         if(first-previous<(bare?3:7))return 1;
     }
     return 0;
@@ -225,6 +243,23 @@ static int seated_twist(void) {
 /* During the medium two-shot count each actor's distinct painted skin
    tones above the towel. Hash only those pixels, so moving steam or cloth
    alone cannot pass the motion check. Coordinates are in the DS framebuffer. */
+/* Check both feet of each actor against the suit-independent seated art.
+   The soles and ankles are stationary for the entire front-facing duet. */
+static int feet_on_floor(const Color *fb) {
+    const int left[]={68,130};
+    for(int actor=0;actor<2;++actor)for(int foot=0;foot<2;++foot) {
+        int count=0;
+        for(int y=98;y<106;++y)for(int x=foot*38;x<(foot+1)*38;++x) {
+            int ink=(unsigned char)seated_cast[actor][y][x]-'@';
+            if(ink<=0)continue;
+            if(fb[(57+y)*GH_WIDTH+left[actor]+x]!=portrait_palette[actor][ink])return 0;
+            ++count;
+        }
+        if(count<22)return 0;
+    }
+    return 1;
+}
+
 static int towel_duet_visible(void) {
     static unsigned char owners[32768];
     for(int actor=0;actor<2;++actor)for(int tone=1;tone<=60;++tone) {
@@ -240,6 +275,10 @@ static int towel_duet_visible(void) {
         pose.bench_ticks=GH_BENCH_STEAM-tick;
         gh_draw();
         const uint16_t *fb=gh_pixels();
+        if(!feet_on_floor(fb)) {
+            printf("Lost a planted foot at duet tick %d\n",tick);
+            return 1;
+        }
         for(int i=0;i<2;++i) {
             for(int y=57;y<118;++y)for(int x=61;x<201;++x) {
                 uint16_t c=fb[y*GH_WIDTH+x];
