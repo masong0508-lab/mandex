@@ -73,7 +73,7 @@ const environment = [
   cut('function shade(', 'function paintCell('),
   cut('function chip(', 'function spark('),
   cut('function lordShock(', '// ---------- MOBILE TNT'),
-  cut('const FD=new Float32Array', '// Rebuild a row-major occupied list')
+  cut('const FD=new Float32Array', 'let WOB_ACTIVE=')
 ].join('\n');
 
 const springHarness = String.raw`
@@ -301,6 +301,20 @@ function springTest() {
   }
   assert(workNew.reads<workOld.reads,'batched topology must reduce grid lookups');
   console.log('WEB_SPRING_BATCH_PASS batches='+batches+' grid_reads='+workOld.reads+'->'+workNew.reads);
+  // Test the actual zero-copy word view on sparse/unaligned arrays,
+  // and across replacement backing buffers of the same length.
+  const replace=makeSpring(springSource),bytewise=makeSpring(BASELINE);
+  let replacements=0;
+  for(const width of [120,360,360,120,121]){
+    const scene=synthetic(width,true);
+    for(let n=0;n<2;++n){
+      for(const sim of [replace,bytewise])sim.reset(scene,.3,0xa921+n,true);
+      replace.runBatch(1/180,3);bytewise.runBatch(1/180,3);
+      assert.deepEqual(replace.snapshot(),bytewise.snapshot(),'word scan replacement '+width);
+      replacements++;
+    }
+  }
+  console.log('WEB_SPRING_WORD_VIEW_PASS replacements='+replacements);
 
   const was = neighborWork(BASELINE, scene360), now = neighborWork(springSource, scene360);
   const occupied = scene360.grid.slice(0, -scene360.width).filter(Boolean).length;

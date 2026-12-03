@@ -9,10 +9,10 @@ name: ROMs
 on:
   push:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_frame_work_test.js", "test/browser_viewport_performance_test.js", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   pull_request:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_frame_work_test.js", "test/browser_viewport_performance_test.js", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
   workflow_dispatch:
 
 # A running main package must finish so rapid direct-to-main development
@@ -45,6 +45,8 @@ jobs:
           python3 test/archive_save_test.py
           node test/browser_walk_jump_forgiveness_test.js
           node test/browser_creator_codec_test.js
+          node test/browser_frame_work_test.js
+          node test/browser_viewport_performance_test.js
 
   cel-runtime:
     runs-on: ubuntu-latest

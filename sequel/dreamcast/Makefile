@@ -24,7 +24,7 @@ build/%.o: %.c | build
 test: build/adapter_test
 	./build/adapter_test
 
-build/adapter_test: adapter_test.c main.c ../core/market.h ../../test/stubs/kos.h | build
+build/adapter_test: adapter_test.c main.c pixels.h ../core/market.h ../../test/stubs/kos.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I../../test/stubs $< -o $@
 
 clean:

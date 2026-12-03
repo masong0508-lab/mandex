@@ -46,7 +46,7 @@ assert.strictEqual(cases.length,4,'no simulation mutation');
 assert(html.includes('if(actorCull&&!worldVisualVisible(t.x+tx,t.y+ty,128'),'include wobble position');
 assert(html.includes('drawHUD();drawObjectiveEdge();drawToasts(frameDt)'),'objective cue preserved');
 const mat=cut('const MAT=[null,','const WOOD=');
-const joint=cut('function jointBreakLimit(','// Rebuild a row-major');
+const joint=cut('function jointBreakLimit(','let WOB_ACTIVE=');
 const oracle=new Function(mat+'let hp=[0,0];'+joint+';return {MAT,min:WOB_MIN_JOINT,limit:(a,b,x,y)=>{hp[0]=x;hp[1]=y;return jointBreakLimit(0,1,a,b)}};')();
 let n=0,skips=0;
 for(let i=1;i<oracle.MAT.length;i++)for(let j=1;j<oracle.MAT.length;j++){

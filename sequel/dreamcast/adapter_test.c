@@ -4,6 +4,7 @@
 #include <string.h>
 #include <kos.h>
 #include "../core/market.h"
+#include "pixels.h"
 
 enum { DM_640x480 = 1, PM_RGB565 = 2, PVR_LIST_OP_POLY = 0, PVR_FILTER_NONE = 0 };
 static uint16_t source[GH_WIDTH * GH_HEIGHT];
@@ -33,7 +34,22 @@ void *maple_dev_status(maple_device_t *device) {
     pad.joyx = input[frame].stick;
     return &pad;
 }
-void gh_init(void) { initialized = 1; }
+static uint16_t dc_reference(unsigned v){
+    return (uint16_t)(0x8000u|((v&31u)<<10)|(v&0x03e0u)|((v>>10)&31u));
+}
+static void check_pixel_pairs(void){
+    uint16_t in[7],out[7];
+    for(unsigned v=0;v<65536u;++v){
+        for(unsigned j=0;j<7;++j)in[j]=(uint16_t)(v*17u+j*7919u);
+        /* Unaligned 16-bit starting address and odd tail. */
+        out[0]=out[6]=0x1234u;
+        gh_dc_pixels(out+1,in+1,5);
+        assert(out[0]==0x1234u && out[6]==0x1234u);
+        for(unsigned j=1;j<=5;++j)assert(out[j]==dc_reference(in[j]));
+    }
+    puts("DC_PIXEL_PAIR_PASS all 65536 values with offset and odd tail");
+}
+void gh_init(void) { check_pixel_pairs();initialized = 1; }
 void gh_step(unsigned keys) {
     assert(initialized && steps == frame && keys == input[frame].expected);
     ++steps;

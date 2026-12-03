@@ -1,5 +1,6 @@
 #include <kos.h>
 #include "../core/market.h"
+#include "pixels.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
@@ -30,10 +31,7 @@ enum { TEXTURE_HEIGHT = 256 };
 
 static void present(pvr_ptr_t texture, pvr_poly_hdr_t *header, const uint16_t *source) {
     static _Alignas(32) uint16_t texels[GH_WIDTH * GH_HEIGHT];
-    for (int i = 0; i < GH_WIDTH * GH_HEIGHT; ++i) {
-        unsigned pixel = source[i];
-        texels[i] = 0x8000 | ((pixel & 31) << 10) | (pixel & 0x03e0) | ((pixel >> 10) & 31);
-    }
+    gh_dc_pixels(texels,source,GH_WIDTH*GH_HEIGHT);
     pvr_wait_ready();
     pvr_txr_load(texels, texture, sizeof(texels));
     vid_waitvbl();

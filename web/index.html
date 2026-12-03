@@ -1301,12 +1301,12 @@ function jointBreakLimit(i,j,m,mj){
 // Use the exact smallest severely damaged fracture threshold. Strains
 // below this cannot break any joint, so skip the HP/material reads.
 const WOB_MIN_JOINT=MAT.slice(1).reduce((min,m)=>Math.min(min,m.ymax*.70),Infinity);
-// Rebuild a row-major occupied cells and their material topology once per
+// Rebuild a row-major list of occupied cells and their material topology once per
 // game tick. During spring substeps only velocities, offsets and broken
 // links change; crackFx affects particles and target reactions, not grid.
 // Keep broken bits live, so a fracture takes effect on the very next step.
 let WOB_ACTIVE=new Uint16Array(0),WOB_MATERIAL=new Uint8Array(0),
-    WOB_LINKS=new Uint16Array(0),WOB_ROWS=new Uint32Array(0);
+    WOB_LINKS=new Uint16Array(0),WOB_ROWS=new Uint32Array(0),WOB_GRID_WORDS=null;
 const WOB_K=MAT.map(a=>a?Float64Array.from(MAT,b=>b?Math.min(a.K,b.K):0):null);
 function wobStep(dt){wobBatch(dt,1)}
 function wobBatch(dt,count){
@@ -1316,11 +1316,23 @@ function wobBatch(dt,count){
   }
   if(WOB_ROWS.length!==ROWS)WOB_ROWS=new Uint32Array(ROWS);
   let occupied=0;
+  // A sparse wide building has large runs of empty cells. Skip all-zero
+  // four-byte words without copying the grid or changing row-major order.
+  // Recreate the view on level replacement, not on each simulation tick.
+  if(ArrayBuffer.isView(grid)&&grid.BYTES_PER_ELEMENT===1&&
+     !(grid.byteOffset&3)&&!(grid.byteLength&3)&&!(COLS&3)){
+    if(!WOB_GRID_WORDS||WOB_GRID_WORDS.buffer!==grid.buffer||
+       WOB_GRID_WORDS.byteOffset!==grid.byteOffset||WOB_GRID_WORDS.byteLength!==grid.byteLength)
+      WOB_GRID_WORDS=new Uint32Array(grid.buffer,grid.byteOffset,grid.byteLength/4);
+  }else WOB_GRID_WORDS=null;
+  const words=WOB_GRID_WORDS;
   for(let y=0;y<ROWS-1;y++){
     const row=y*COLS;
     WOB_ROWS[y]=occupied;
     for(let x=0;x<COLS;x++){
-      const i=row+x,m=grid[i];if(!m)continue;
+      const i=row+x;
+      if(words&&!(x&3)&&!words[i>>>2]){x+=3;continue;}
+      const m=grid[i];if(!m)continue;
       WOB_ACTIVE[occupied]=i;WOB_MATERIAL[occupied]=m;
       // Four material nibbles in original +x,-x,+y,-y order.
       WOB_LINKS[occupied++]=(x+1<COLS?grid[i+1]:0)|
