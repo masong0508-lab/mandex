@@ -1,0 +1,27 @@
+/* Compare whole painted scenery against the original full repeated loops.
+   Native renderer and exact framebuffer, not a simplified scene model. */
+#include "../core/scene.c"
+#include <stdio.h>
+#include <string.h>
+static GhState pose;
+const GhState *gh_state(void){return &pose;}
+const char *gh_prompt(void){return "";}
+static uint64_t digest=1469598103934665603ull;
+static void hash_frame(void){
+    for(unsigned i=0;i<GH_WIDTH*GH_HEIGHT;++i){
+        digest^=surface[i];digest*=1099511628211ull;
+    }
+}
+int main(void){
+    unsigned shots=0;
+    for(int cam=-31;cam<=1200;cam+=3){
+        int frame=(cam+31)*17;
+        memset(surface,0,sizeof surface);
+        city(cam,frame);back_street(cam,frame);
+        hash_frame();++shots;
+        memset(surface,0,sizeof surface);
+        bath_wall(cam);hash_frame();++shots;
+    }
+    printf("GH_SCENERY_BOUNDS_PASS shots=%u digest=%016llx\n",shots,(unsigned long long)digest);
+    return 0;
+}

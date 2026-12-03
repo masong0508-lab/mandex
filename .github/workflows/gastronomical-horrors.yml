@@ -25,9 +25,10 @@ on:
 permissions:
   contents: read
 
+# Retain the active verified package build during rapid main updates.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   browser:
@@ -49,6 +50,12 @@ jobs:
           /tmp/gh-motion
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/raster_fastpath_test.c -o /tmp/gh-raster
           /tmp/gh-raster
+          gcc -std=c99 -O2 -Wall -Wextra sequel/test/scenery_bounds_test.c -o /tmp/gh-scenery
+          gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_SCENERY_BOUNDS sequel/test/scenery_bounds_test.c -o /tmp/gh-scenery-reference
+          /tmp/gh-scenery > /tmp/gh-scenery.actual
+          /tmp/gh-scenery-reference > /tmp/gh-scenery.expected
+          diff -u /tmp/gh-scenery.expected /tmp/gh-scenery.actual
+          cat /tmp/gh-scenery.actual
       - name: Verify console controls and framebuffer conversion
         run: |
           gcc -std=c99 -Wall -Wextra -Werror -Ids/bare sequel/ds/test/handheld.c -o /tmp/gh-handheld-ds

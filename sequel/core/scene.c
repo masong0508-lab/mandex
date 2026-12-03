@@ -182,6 +182,24 @@ static unsigned pattern(unsigned i) {
     return i ^ (i >> 16);
 }
 static int sees(int x, int span) { return x+span >= 0 && x < GH_WIDTH; }
+/* Bound repeating scenery before entering the drawing loops. The
+   original visibility check still decides each partially visible item.
+   Indices and hash seeds remain world-relative, including at edges. */
+typedef struct {int first,end;} GhVisibleSpan;
+static GhVisibleSpan visible_repeats(int camera,int stride,int base,int extent,int count){
+#ifdef GH_REFERENCE_SCENERY_BOUNDS
+    (void)camera;(void)stride;(void)base;(void)extent;
+    return (GhVisibleSpan){0,count};
+#else
+    int lo=camera-base-extent,hi=camera+GH_WIDTH-1-base;
+    int first=lo>0?(lo+stride-1)/stride:0;
+    int end=hi<0?0:hi/stride+1;
+    if(first>count)first=count;
+    if(end>count)end=count;
+    if(end<first)end=first;
+    return (GhVisibleSpan){first,end};
+#endif
+}
 
 static void moon(int x, int y) {
     disk(x,y,15,C(0x7f667f)); disk(x,y,13,C(0xb79aa6)); disk(x,y,11,C(0xffd7ac));
@@ -203,7 +221,8 @@ static void city(int camera, int frame) {
         if (i%11==0) { plot(x,y-1,STONE); plot(x-1,y,STONE); plot(x+1,y,STONE); }
     }
     moon(177-camera/11,28);
-    for (int i=0;i<21;++i) {
+    GhVisibleSpan far=visible_repeats(camera/5,21,-14,26,21);
+    for (int i=far.first;i<far.end;++i) {
         unsigned k=pattern((unsigned)(i+51));
         int x=i*21-14-camera/5, y=63-(int)(k%16u), w=17+(int)((k>>8)%10u);
         if (!sees(x,w)) continue;
@@ -215,7 +234,8 @@ static void city(int camera, int frame) {
         for(int a=4;a<w-2;a+=6) for(int b=4;b<22;b+=7)
             if ((k>>(a%9))&1u) rect(x+a,y+b,2,3,C(0x937086));
     }
-    for (int i=0;i<17;++i) {
+    GhVisibleSpan near=visible_repeats(camera/3,39,-17,48,17);
+    for (int i=near.first;i<near.end;++i) {
         unsigned k=pattern((unsigned)(i+30));
         int x=i*39-14-camera/3, y=76-(int)(k%15u), w=31+(int)((k>>8)%12u);
         if (!sees(x-3,w+6)) continue;
@@ -249,7 +269,8 @@ static void city(int camera, int frame) {
 /* Low shops behind the stalls anchor the street to the sky. Narrow windows,
    boot scrapers and drainpipes make recognizable silhouettes in the alleys. */
 static void back_street(int camera,int frame) {
-    for(int i=0;i<17;++i) {
+    GhVisibleSpan span=visible_repeats(camera/2,54,-28,56,17);
+    for(int i=span.first;i<span.end;++i) {
         int x=i*54-28-camera/2, y=112-(i%3)*7;
         if(!sees(x,56)) continue;
         rect(x,y,55,159-y,DEEP); rect(x+2,y+2,50,156-y,C(0x494256));
@@ -641,7 +662,8 @@ static void bath_wall(int cam) {
     rect(0,0,256,160,C(0x785960));
     for(int j=0;j<14;++j) {
         int y=j*12-5, offset=(j&1)*9;
-        for(int i=0;i<32;++i) {
+        GhVisibleSpan span=visible_repeats(cam,18,-offset,18,32);
+        for(int i=span.first;i<span.end;++i) {
             int x=i*18-offset-cam;
             if(!sees(x,18)) continue;
             unsigned n=pattern((unsigned)(j*39+i));
@@ -674,7 +696,8 @@ static void bath_wall(int cam) {
     rect(0,27,256,6,TEAL); rect(0,27,256,1,JADE); rect(0,32,256,1,BRASS);
     rect(0,119,256,5,SHADOW_TEAL); rect(0,120,256,2,JADE);
     rect(0,146,256,13,TEAL); rect(0,146,256,2,JADE);
-    for(int i=0;i<61;++i) {
+    GhVisibleSpan mosaic=visible_repeats(cam,9,0,4,61);
+    for(int i=mosaic.first;i<mosaic.end;++i) {
         int x=i*9-cam;
         plot(x,29,CREAM); plot(x+1,30,CREAM); plot(x+2,29,CREAM);
         rect(x+3,122,2,1,GOLD); rect(x,149,1,8,JADE);

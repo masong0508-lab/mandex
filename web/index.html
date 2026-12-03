@@ -1513,12 +1513,16 @@ function stepChunks(dt){
   // accumulators identical; cached cells remain available when it wakes.
   if(!pairContacts&&chunks[0].rest){const ch=chunks[0];ch.cx=ch.cy=0;ch.cn=0;ch.age+=dt;return}
   const map=CHUNK_HASH;map.clear();let bucketCount=0,maxOwner=-Infinity;
+  let minGX=Infinity,maxGX=-Infinity,minGY=Infinity,maxGY=-Infinity;
   for(const ch of chunks){if(ch.id>maxOwner)maxOwner=ch.id;if(!ch.rest){ch.vy+=G*dt;ch.vx*=.9995;ch.w*=.998;ch.x+=ch.vx*dt;ch.y+=ch.vy*dt;ch.ang+=ch.w*dt;ch.cs=Math.cos(ch.ang);ch.sn=Math.sin(ch.ang)}ch.cx=ch.cy=0;ch.cn=0;
     for(const a of ch.cells){if(a.dead)continue;if(!ch.rest){a.wx=ch.x+ch.cs*a.lx-ch.sn*a.ly;a.wy=ch.y+ch.sn*a.lx+ch.cs*a.ly}
       // A lone slab cannot collide with another rubble body. Keep the
       // transforms and static contacts, but skip all spatial-hash work.
       if(!pairContacts)continue;
-      const k=(Math.floor(a.wx/V)+4)*1024+(Math.floor(a.wy/V)+4);let b=map.get(k);if(!b){
+      const gx=Math.floor(a.wx/V),gy=Math.floor(a.wy/V);
+      if(gx<minGX)minGX=gx;if(gx>maxGX)maxGX=gx;
+      if(gy<minGY)minGY=gy;if(gy>maxGY)maxGY=gy;
+      const k=(gx+4)*1024+(gy+4);let b=map.get(k);if(!b){
       b=bucketCount<CHUNK_BUCKET_CACHE_MAX?(CHUNK_BUCKET_POOL[bucketCount]||(CHUNK_BUCKET_POOL[bucketCount]=[])):[];
       bucketCount++;map.set(k,b)
     }b.push(a)}}
@@ -1546,7 +1550,11 @@ function stepChunks(dt){
       // owner cannot initiate a valid pair contact, but remains in the
       // hash for all lower owners (including sleepers and TNT impacts).
       if(a.dead||!pairContacts||ch.id===maxOwner)continue;
-      for(let j=gy-1;j<=gy+1&&!a.dead;j++)for(let i=gx-1;i<=gx+1&&!a.dead;i++){const b=map.get((i+4)*1024+(j+4));if(!b)continue;
+      // No live cell was inserted outside the populated tile rectangle.
+      // Clip the same row-major 3x3 search without changing contact order.
+      const pairLeft=Math.max(gx-1,minGX),pairRight=Math.min(gx+1,maxGX),
+            pairTop=Math.max(gy-1,minGY),pairBottom=Math.min(gy+1,maxGY);
+      for(let j=pairTop;j<=pairBottom&&!a.dead;j++)for(let i=pairLeft;i<=pairRight&&!a.dead;i++){const b=map.get((i+4)*1024+(j+4));if(!b)continue;
         // Each body inserts its cells contiguously. If the first and last
         // entries share an owner, this bucket has no other owner between.
         // The existing ID rule rejects every candidate in an older/self bucket.

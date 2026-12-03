@@ -1132,8 +1132,9 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
      sleeper or mark a cell dead, but do not create/remove chunks inside
      this substep. Avoid three repeated walks of sparse 16/48-slot pools. */
   uint8_t active_slots[MX_MAX_CHUNKS];
+  int has_sleepers=0;
   for(int c=0;c<MX_MAX_CHUNKS;++c)
-    if(w->chunks[c].active)active_slots[bodies++]=(uint8_t)c;
+    if(w->chunks[c].active){active_slots[bodies++]=(uint8_t)c;has_sleepers|=!!w->chunks[c].rest;}
   const int end=bodies;
 #define MX_STEP_CHUNK(SLOT) ((int)active_slots[(SLOT)])
 #else
@@ -1247,6 +1248,14 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
         resolve_static(w,ch,a,nx,ny,pen,k,j,&inv_mass[c],&mass_ready[c]);
       }
       if(a->dead||!pair_contacts)continue;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+      /* Moving pairs are accepted only from the lower slot. With no
+         sleepers at entry, the highest occupied slot has no valid
+         outgoing pair: sleepers can wake here, but cannot be created
+         until clean_chunks after all substeps. Static contacts are
+         already resolved above; retain the body's hash entries. */
+      if(!has_sleepers && slot==end-1)continue;
+#endif
       /* chunk vs chunk: circle-circle through the spatial buckets */
       int bx0 = gx + 1, by0 = gy + 1;
       int bx1=bx0+2,by1=by0+2;
