@@ -6,6 +6,7 @@
 #include "chapter_story.h"
 #include "physics.h"
 #include "ragdoll.h"
+#include "nightlife.h"
 
 /* World and actor coordinates are pixels, measured at the actor's feet.
    Each step advances one 60 Hz tick. All ports draw the same RGB555 image
@@ -25,6 +26,7 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
        GH_CLAPPER_RACK=308, GH_SLING_DECK=360, GH_DECK_HALF_WIDTH=16,
        GH_FOG_BELL=508, GH_BELL_RING_TICKS=48,
        GH_CONTACT_BOARD=146, GH_STORY_GATE=869, GH_WATCH_BOARD=754 };
+enum { GH_SILAS=120, GH_RAFE=198 };
 enum { GH_BELL_MISSING, GH_BELL_CARRIED, GH_BELL_FITTED };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
 enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE };
@@ -83,6 +85,10 @@ typedef struct {
   uint16_t chapters_watched;
   int work_watch,watch_selected;
   uint8_t watch_done;
+  /* Optional nightlife and demolition records; existing offsets unchanged. */
+  GhDuel duel;
+  GhHeat heat;
+  int best_heat,silas_visits;
 } GhState;
 enum { GH_SLAM_FX_TICKS=14, GH_SLAM_SPEED=12 };
 static inline int gh_relay_site(const GhState *s) {

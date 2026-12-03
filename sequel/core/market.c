@@ -12,7 +12,7 @@ enum Interest {
     WHARF_DOOR, WHARF_EXIT, FOREMAN, GATE_A, GATE_B, WHARF_LADDER,
     TAG_A, TAG_B, SIGNAL, CLAPPER_RACK, FOG_BELL, CONTACT_BOARD, STORY_GATE,
     WORK_EXIT, WORK_CONTACT, WORK_LADDER, WORK_GATE, WORK_TAG_A,
-    WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY, WATCH_BOARD
+    WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY, WATCH_BOARD, SILAS, RAFE
 };
 
 static GhState state;
@@ -57,6 +57,8 @@ static void enter_street(int area, int x)
 {
     gh_phys_clear(&state.physics);
     gh_r_reset(&state.ragdoll);
+    gh_duel_cancel(&state.duel);
+    state.heat=(GhHeat){0};
     state.area = area;
     state.x = x;
     state.y = GH_GROUND;
@@ -86,6 +88,8 @@ void gh_init(void)
 {
     previous_buttons = 0;
     state.frame = 0;
+    state.duel=(GhDuel){0};
+    state.best_heat=state.silas_visits=0;
     state.facing = 1;
     state.shutter_hits = 0;
     state.brick_hits = 0;
@@ -159,6 +163,7 @@ static enum Interest nearby(void)
         if (close_to(GH_WHARF_EXIT,USE_REACH)) return WHARF_EXIT;
         if (close_to(GH_FOREMAN,USE_REACH)) return FOREMAN;
         if (close_to(GH_CONTACT_BOARD,USE_REACH)) return CONTACT_BOARD;
+        if (state.y==GH_GROUND && close_to(GH_RAFE,12)) return RAFE;
         if (close_to(GH_STORY_GATE,USE_REACH)) return STORY_GATE;
         if (state.story_done==GH_CHAPTERS && close_to(GH_WATCH_BOARD,USE_REACH)) return WATCH_BOARD;
         if (close_to(GH_GATE_A,PUNCH_REACH) && state.wharf_gate_a<GH_WALL_HITS) return GATE_A;
@@ -187,6 +192,7 @@ static enum Interest nearby(void)
     if (close_to(GH_WHARF_DOOR,USE_REACH)) return WHARF_DOOR;
     if (close_to(GH_STALL_A, USE_REACH)) return EEL_STALL;
     if (close_to(GH_STALL_B, USE_REACH)) return DUMPLING_STALL;
+    if (state.y==GH_GROUND && close_to(GH_SILAS,12)) return SILAS;
     if (close_to(GH_STALL_C, USE_REACH)) return BUTCHER_STALL;
     if (close_to(GH_BATH_DOOR, USE_REACH)) return BATH_DOOR;
     if (close_to(GH_SHUTTER, PUNCH_REACH) && state.shutter_hits < GH_WALL_HITS) return SHUTTER;
@@ -195,6 +201,7 @@ static enum Interest nearby(void)
 
 const char *gh_prompt(void)
 {
+    if(state.duel.active)return "Punch or jump on cue. Use to leave.";
     if(state.board_open)return "L/R browse. Jump district. Jump+R new, Jump+L rewards. Use accept. Punch back.";
     if(state.briefing_ticks)return "Move or press USE to leave briefing";
     if(state.chapter_ticks)return "CHAPTER COMPLETE - MOVE OR USE TO CONTINUE";
@@ -222,6 +229,9 @@ const char *gh_prompt(void)
     case WHARF_DOOR:     return state.won?"USE  Lantern Wharf":"USE  Wharf gate (locked)";
     case WHARF_EXIT:     return "USE  Return to market";
     case FOREMAN:        return "USE  Dock foreman";
+    case SILAS:          return "USE  Talk to Silas";
+    case RAFE:           return state.duel.best[0]>=GH_DUEL_UNLOCK?
+        "USE  Spar / Jump+Use elite":"USE  Spar with Rafe";
     case GATE_A:         return "PUNCH  Jammed freight gate";
     case GATE_B:         return "PUNCH  Rusted flood gate";
     case WHARF_LADDER:   return state.y==GH_ROOF?"USE  Climb down":"USE  Climb catwalk";
@@ -496,6 +506,29 @@ static void use(void)
     case DUMPLING_STALL:
     case BUTCHER_STALL:
         visit_stall(object);
+        break;
+    case SILAS:
+        if(state.duel.best[1]>=GH_DUEL_UNLOCK)
+            say("Silas: The whole wharf knows you. Save me a seat?");
+        else if(state.duel.best[0]>=GH_DUEL_UNLOCK)
+            say("Silas: Rafe says you're good with your hands. Coffee?");
+        else if(state.silas_visits==0)
+            say("Silas: You look like trouble. That's a compliment.");
+        else if(state.won)
+            say("Silas: You survived that kitchen. Drinks on me.");
+        else
+            say("Silas: Keep that jacket. It suits you.");
+        if(state.silas_visits<3)++state.silas_visits;
+        break;
+    case RAFE:
+        gh_duel_start(&state.duel,!!(previous_buttons&GH_JUMP));
+        state.x=GH_RAFE+(state.x>GH_RAFE?26:-26);
+        state.facing=state.x<GH_RAFE?1:-1;
+        state.vx=state.vy=state.walk_distance=state.punch_ticks=0;
+        state.jump_buffer=state.ledge_grace=0;
+        update_camera();
+        say(state.duel.tier?"Rafe: Late shift. Let's see your timing.":
+            "Rafe: Eight rounds, handsome. Match my cue.");
         break;
     case BATH_DOOR:
         enter_street(GH_BATH, GH_BATH_EXIT);
@@ -905,6 +938,23 @@ void gh_step(unsigned buttons)
     if (state.impact_ticks > 0) --state.impact_ticks;
     if (state.bell_ring_ticks > 0) --state.bell_ring_ticks;
     if(state.slam_ticks>0)--state.slam_ticks;
+    if(state.duel.active){
+        if(pressed&GH_USE){
+            gh_duel_cancel(&state.duel);
+            say("Rafe: No pressure. Come back anytime.");
+        }else{
+            unsigned action=(pressed&GH_PUNCH?GH_DUEL_STRIKE:0)|
+                            (pressed&GH_JUMP?GH_DUEL_DODGE:0);
+            if(gh_duel_step(&state.duel,action)){
+                say(state.duel.score==GH_DUEL_ROUNDS?
+                    "Rafe: Perfect. You've got my attention.":
+                    state.duel.score>=GH_DUEL_UNLOCK?
+                    (state.duel.tier?"Rafe: That's some serious style.":"Rafe: Nice work. Jump+Use for elite sparring."):
+                    "Rafe: Good effort. Let's go again sometime.");
+            }
+        }
+        return;
+    }
     if(state.board_open){board_step(buttons,pressed);return;}
     if(state.chapter_ticks){
         if(direction || (pressed&(GH_USE|GH_JUMP|GH_PUNCH))){
@@ -981,7 +1031,7 @@ void gh_step(unsigned buttons)
         }
         if ((pressed & GH_USE) && !state.kiss_ticks) use();
     }
-    if(state.board_open || state.briefing_ticks || state.chapter_ticks)return;
+    if(state.board_open || state.briefing_ticks || state.chapter_ticks || state.duel.active)return;
 
     if (ladder_target || state.mode == GH_STEAM) {
         state.jump_buffer = state.ledge_grace = 0;
@@ -1024,6 +1074,11 @@ void gh_step(unsigned buttons)
         }
     }
     if(state.area==GH_WORKSITE){
+        if(!state.work_finished){
+            gh_heat_step(&state.heat,gh_phys_destroyed(&state.physics),
+                gh_phys_ruins(&state.physics)+(state.physics.loft.phase==GH_FRAME_RUIN));
+            if(state.heat.score>state.best_heat)state.best_heat=state.heat.score;
+        }
         int dx=old_area==state.area?state.x-old_x:0;
         int dy=old_area==state.area?state.y-old_y:0;
         gh_r_tick(&state.ragdoll,clamp(dx,-6,6),clamp(dy,-12,12),state.grounded?0:GH_GROUND-state.y);

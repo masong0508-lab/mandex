@@ -1361,6 +1361,64 @@ static void skip_bench(void)
     }
 }
 
+/* Public gameplay path: no direct mutation of the actor or progression. */
+static void nightlife(void){
+    walk_to(GH_SILAS);tap(GH_USE);
+    CHECK(actor->silas_visits==1 && strstr(actor->message,"Silas"));
+    taste_broth();
+    walk_to(GH_WHARF_DOOR);hold(0,50);tap(GH_USE);
+    CHECK(actor->area==GH_WHARF);
+    walk_to(GH_RAFE-8);tap(GH_USE);
+    CHECK(actor->duel.active && actor->duel.tier==0);
+    int x=actor->x,y=actor->y;
+    for(int round=0;round<GH_DUEL_ROUNDS;++round){
+        CHECK(actor->duel.round==round);
+        while(actor->duel.tick<gh_duel_target(&actor->duel)-1)hold(0,1);
+        unsigned action=gh_duel_expected(&actor->duel)==GH_DUEL_STRIKE?GH_PUNCH:GH_JUMP;
+        hold(action,1);
+        CHECK(actor->duel.score==round+1 && actor->duel.judged==1);
+        CHECK(actor->x==x && actor->y==y);
+        while(actor->duel.active && actor->duel.round==round)hold(0,1);
+    }
+    CHECK(!actor->duel.active && actor->duel.best[0]==8 && actor->duel.peak==8);
+    walk_to(GH_RAFE-8);tap(GH_JUMP|GH_USE);
+    CHECK(actor->duel.active && actor->duel.tier==1);
+    tap(GH_USE);CHECK(!actor->duel.active && actor->duel.best[0]==8);
+    walk_to(GH_RAFE-8);tap(GH_USE);
+    CHECK(actor->duel.active && actor->duel.tier==0);
+    hold(GH_PUNCH,2*gh_duel_period(&actor->duel));
+    CHECK(actor->duel.score==0 && actor->duel.round>=2);
+    tap(GH_USE);CHECK(!actor->duel.active);
+    walk_to(GH_WHARF_EXIT);tap(GH_USE);walk_to(GH_SILAS);tap(GH_USE);
+    CHECK(actor->duel.best[0]==8 && strstr(actor->message,"Coffee"));
+    tap(GH_RESTART);CHECK(!actor->duel.best[0] && !actor->silas_visits && !actor->best_heat);
+}
+static void heat_scoring(void){
+    GhHeat h={0};GhDuel d={0};
+    gh_heat_step(&h,1,0);CHECK(h.score==100 && h.combo==1);
+    gh_heat_step(&h,2,1);CHECK(h.score==1050 && h.combo==3);
+    for(int i=0;i<GH_HEAT_WINDOW;++i)gh_heat_step(&h,2,1);
+    CHECK(h.score==1050 && h.combo==0);
+    gh_heat_step(&h,1,0);gh_heat_step(&h,2,1);CHECK(h.score==1050);
+    gh_heat_step(&h,3,1);CHECK(h.score==1150 && h.combo==1);
+    gh_heat_step(&h,10,3);CHECK(h.combo==5 && h.score<10000);
+    int score=h.score;gh_heat_step(&h,100,100);CHECK(h.score==score);
+    gh_duel_start(&d,1);CHECK(d.tier==0);
+    for(int round=0;round<GH_DUEL_ROUNDS;++round){
+        int period=gh_duel_period(&d);
+        for(int tick=1;tick<=period;++tick)
+            gh_duel_step(&d,tick==gh_duel_target(&d)?(unsigned)gh_duel_expected(&d):0);
+    }
+    CHECK(d.best[0]==8 && !d.active);
+    gh_duel_start(&d,1);CHECK(d.tier==1);
+    for(int round=0;round<GH_DUEL_ROUNDS;++round){
+        int period=gh_duel_period(&d);
+        for(int tick=1;tick<=period;++tick)
+            gh_duel_step(&d,tick==gh_duel_target(&d)?(unsigned)gh_duel_expected(&d):0);
+    }
+    CHECK(d.best[1]==8 && !d.active);
+}
+
 int main(int argc, char **argv)
 {
     static const struct {
@@ -1374,7 +1432,8 @@ int main(int argc, char **argv)
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
         { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
-        { "bench", rare_bench }, { "skip", skip_bench }
+        { "bench", rare_bench }, { "skip", skip_bench },
+        { "nightlife", nightlife }, { "heat", heat_scoring }
     };
     size_t i;
     int ran = 0;

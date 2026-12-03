@@ -2495,6 +2495,71 @@ static void chapter_cinematic(const GhState *s){
     rect(8,187,240,2,SHADE);
     rect(8,187,elapsed*240/gh_chapter_duration(chapter),2,trim);
 }
+/* Two adult regulars share the world rather than opening a separate menu.
+   Their compact, fully dressed sprites use the existing clipped rasterizer. */
+static void nightlife_actor(const GhState *s,int world_x,int rafe){
+    int x=world_x-s->camera,y=GH_GROUND;
+    if(!sees(x-15,31))return;
+    int face=s->x<world_x?-1:1;
+    int gesture=rafe && s->duel.active &&
+        s->duel.tick>=gh_duel_target(&s->duel)-gh_duel_window(&s->duel) &&
+        s->duel.tick<=gh_duel_target(&s->duel)+gh_duel_window(&s->duel);
+    Color skin=rafe?C(0xb98061):C(0xdba07c),light=rafe?C(0xe3ac7d):CREAM;
+    Color jacket=rafe?C(0x454c55):C(0x5e3445),trim=rafe?JADE:BRASS;
+    Color hair=rafe?C(0x302529):C(0x51352d);
+    rect(x-10,y-2,22,2,DEEP);
+    /* Boots, trousers, shoulders, jacket and rolled sleeves. */
+    rect(x-7,y-18,6,16,INK);rect(x+1,y-18,6,16,INK);
+    rect(x-6,y-17,3,12,SLATE);rect(x+2,y-17,3,12,SLATE);
+    rect(x-8,y-4,8,4,INK);rect(x+1,y-4,8,4,INK);
+    rect(x-10,y-36,21,20,INK);rect(x-8,y-35,17,17,jacket);
+    rect(x-2,y-35,5,16,DEEP);line(x-7,y-34,x-3,y-26,trim);
+    line(x+7,y-34,x+3,y-26,trim);
+    rect(x-7,y-18,15,2,INK);rect(x-1,y-18,3,2,BRASS);
+    int arm=gesture?5:0;
+    line(x-9,y-33,x-12,y-25-arm,jacket);
+    line(x+9,y-33,x+12,y-25-arm,jacket);
+    rect(x-14,y-27-arm,4,7,skin);rect(x+11,y-27-arm,4,7,skin);
+    rect(x-13,y-28-arm,3,2,trim);rect(x+11,y-28-arm,3,2,trim);
+    rect(x-3,y-40,6,6,skin);disk(x,y-44,8,INK);
+    rect(x-6,y-49,12,10,skin);rect(x-4,y-48,8,7,light);
+    rect(x-7,y-52,13,5,hair);rect(x-6,y-53,9,2,hair);
+    rect(x-face*5,y-50,3,5,hair);plot(x+face*6,y-44,skin);
+    int blink=(s->frame+world_x)%131<4;
+    rect(x+face-3,y-46+blink,5,1,INK);
+    if(rafe)rect(x-4,y-41,8,2,C(0x795044));
+    line(x-2,y-42,x+3,y-42,WOOD);
+    sign(x-10,y-62,rafe?"RAFE":"SILAS",GOLD);
+}
+static void duel_panel(const GhState *s){
+    const GhDuel *d=&s->duel;
+    int period=gh_duel_period(d),target=gh_duel_target(d),window=gh_duel_window(d);
+    rect(12,34,232,67,UI_INK);rect(12,34,232,2,GOLD);
+    gh_text(surface,19,41,d->tier?"RAFE - ELITE SPARRING":"RAFE - DOCKSIDE SPARRING",UI_TEXT,1);
+    char round[]="Round 1/8   Score 0/8";
+    round[6]=(char)('1'+d->round);round[18]=(char)('0'+d->score);
+    gh_text(surface,19,53,round,UI_MUTED,1);
+    rect(20,68,216,8,UI_SLATE);
+    int left=(target-window)*214/period,right=(target+window)*214/period;
+    rect(21+left,69,right-left+1,6,UI_MINT);
+    int cursor=d->tick*214/period;
+    rect(20+cursor,65,2,14,CREAM);
+    const char *cue=d->judged>0?"NICE TIMING":d->judged<0?"MISSED - NEXT ROUND":
+        gh_duel_expected(d)==GH_DUEL_STRIKE?"PUNCH IN THE GREEN":"JUMP IN THE GREEN";
+    gh_text(surface,19,84,cue,d->judged<0?UI_AMBER:UI_MINT,1);
+}
+static void heat_panel(const GhState *s){
+    if(!s->heat.score)return;
+    char heat[]="Heat 0000  x0   Best 0000";
+    gh_four_digits(s->heat.score,heat+5);
+    heat[12]=(char)('0'+s->heat.combo);
+    gh_four_digits(s->best_heat,heat+21);
+    rect(3,42,250,11,UI_INK);
+    gh_text(surface,8,44,heat,s->heat.combo>1?UI_AMBER:UI_TEXT,1);
+    rect(183,46,64,3,UI_SLATE);
+    rect(183,46,s->heat.timer*64/GH_HEAT_WINDOW,3,UI_AMBER);
+}
+
 void gh_draw(void) {
     const GhState *s=gh_state();
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
@@ -2513,10 +2578,14 @@ void gh_draw(void) {
         else if(s->area==GH_WHARF) wharf(s);
         else if(s->area==GH_WORKSITE) worksite(s);
         else baths(s);
+        if(s->area==GH_MARKET)nightlife_actor(s,GH_SILAS,0);
+        else if(s->area==GH_WHARF)nightlife_actor(s,GH_RAFE,1);
         physics_bodies(s);
         if(s->area==GH_WORKSITE)slam_wave(s);
         if(s->area==GH_MARKET && s->mode==GH_CHARGE) sling_guide(s);
         actors(s);
     }
     hud(s);
+    if(s->area==GH_WORKSITE)heat_panel(s);
+    if(s->duel.active)duel_panel(s);
 }
