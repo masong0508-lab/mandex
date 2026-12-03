@@ -1301,72 +1301,76 @@ function jointBreakLimit(i,j,m,mj){
 // Use the exact smallest severely damaged fracture threshold. Strains
 // below this cannot break any joint, so skip the HP/material reads.
 const WOB_MIN_JOINT=MAT.slice(1).reduce((min,m)=>Math.min(min,m.ymax*.70),Infinity);
-// Rebuild a row-major occupied list during the unavoidable spring sweep.
-// Reuse it for integration and fracture checks; no per-tick heap arrays.
-// A world resize is the only time this scratch storage changes capacity.
-let WOB_ACTIVE=new Uint32Array(0);
-// Material constants never change at runtime. Keep the exact double
-// precision minimum for each pair instead of reading two objects and
-// comparing stiffness at every connected voxel, every spring substep.
+// Rebuild a row-major occupied cells and their material topology once per
+// game tick. During spring substeps only velocities, offsets and broken
+// links change; crackFx affects particles and target reactions, not grid.
+// Keep broken bits live, so a fracture takes effect on the very next step.
+let WOB_ACTIVE=new Uint16Array(0),WOB_MATERIAL=new Uint8Array(0),
+    WOB_LINKS=new Uint16Array(0),WOB_ROWS=new Uint32Array(0);
 const WOB_K=MAT.map(a=>a?Float64Array.from(MAT,b=>b?Math.min(a.K,b.K):0):null);
-function wobStep(dt){
-  for(let m=1;m<MAT.length;m++)FD[m]=Math.max(0,1-MAT[m].damp*dt);
-  if(WOB_ACTIVE.length!==grid.length)WOB_ACTIVE=new Uint32Array(grid.length);
-  let occupied=0;
-  for(let y=0;y<ROWS-1;y++){const lean=LEANK*(ROWS-1-y);
-    for(let x=0;x<COLS;x++){const i=y*COLS+x,m=grid[i];if(!m)continue;
-      WOB_ACTIVE[occupied++]=i;
-      const bk=brk[i],Km=WOB_K[m],xi=ox[i],yi=oy[i];let ax=0,ay=0;
-      // Sum right, left, down, up in the original floating-point order.
-      if(x+1<COLS&&!(bk&1)){
-        const j=i+1,mj=grid[j];
-        if(mj){
-          const K=Km[mj];
-          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
-        }
-      }
-      if(x>0&&!(bk&2)){
-        const j=i-1,mj=grid[j];
-        if(mj){
-          const K=Km[mj];
-          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
-        }
-      }
-      if(!(bk&4)){
-        const j=i+COLS,mj=grid[j];
-        if(mj){
-          const K=Km[mj];
-          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
-        }
-      }
-      if(y>0&&!(bk&8)){
-        const j=i-COLS,mj=grid[j];
-        if(mj){
-          const K=Km[mj];
-          ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
-        }
-      }
-      const a=INVD[m],f=FD[m];
-      ovx[i]=clamp((ovx[i]+(ax*a+(lean-HOMEK)*xi)*dt)*f,-WOB_VMAX,WOB_VMAX);
-      ovy[i]=clamp((ovy[i]+(ay*a-HOMEK*yi)*dt)*f,-WOB_VMAX,WOB_VMAX)}}
-  let maxv=0,maxo=0;
-  for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k];
-    ox[i]=clamp(ox[i]+ovx[i]*dt,-WOB_OMAX,WOB_OMAX);oy[i]=clamp(oy[i]+ovy[i]*dt,-WOB_OMAX,WOB_OMAX);
-    const sv=Math.abs(ovx[i])+Math.abs(ovy[i]),so=Math.abs(ox[i])+Math.abs(oy[i]);if(sv>maxv)maxv=sv;if(so>maxo)maxo=so}
-  // Manhattan strain cannot exceed the sum of the two offsets.
-  // Quiet lattices need no per-joint fracture scan. The immovable last
-  // row was not integrated above, so include its actual offsets before
-  // taking the shortcut (even for custom/imported fixture states).
-  let fracturePossible=maxo*2>WOB_MIN_JOINT-1e-9;
-  if(!fracturePossible)for(let i=grid.length-COLS;i<grid.length;i++){
-    if(grid[i]&&maxo+Math.abs(ox[i])+Math.abs(oy[i])>WOB_MIN_JOINT-1e-9){fracturePossible=true;break}
+function wobStep(dt){wobBatch(dt,1)}
+function wobBatch(dt,count){
+  if(WOB_ACTIVE.length!==grid.length){
+    WOB_ACTIVE=grid.length<=65536?new Uint16Array(grid.length):new Uint32Array(grid.length);
+    WOB_MATERIAL=new Uint8Array(grid.length);WOB_LINKS=new Uint16Array(grid.length);
   }
-  if(fracturePossible)for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k],m=grid[i];if(!m)continue;
-    const x=i%COLS,y=(i/COLS)|0;
-    for(let d=0;d<3;d+=2){const j=d===0?(x+1<COLS?i+1:-1):i+COLS;if(j<0||((brk[i]>>d)&1))continue;const mj=grid[j];if(!mj)continue;
-      const s=Math.abs(ox[j]-ox[i])+Math.abs(oy[j]-oy[i]);
-      if(s>WOB_MIN_JOINT&&s>jointBreakLimit(i,j,m,mj)){brk[i]|=1<<d;brk[j]|=1<<(d^1);needSupport=true;if(crackEv<4){crackEv++;crackFx(x,y,m,d)}}}}
-  if(maxv<.6&&maxo<.03){if(++wobQuiet>20){ox.fill(0);oy.fill(0);ovx.fill(0);ovy.fill(0);wobOn=false;wobQuiet=0}}else wobQuiet=0}
+  if(WOB_ROWS.length!==ROWS)WOB_ROWS=new Uint32Array(ROWS);
+  let occupied=0;
+  for(let y=0;y<ROWS-1;y++){
+    const row=y*COLS;
+    WOB_ROWS[y]=occupied;
+    for(let x=0;x<COLS;x++){
+      const i=row+x,m=grid[i];if(!m)continue;
+      WOB_ACTIVE[occupied]=i;WOB_MATERIAL[occupied]=m;
+      // Four material nibbles in original +x,-x,+y,-y order.
+      WOB_LINKS[occupied++]=(x+1<COLS?grid[i+1]:0)|
+        ((x>0?grid[i-1]:0)<<4)|(grid[i+COLS]<<8)|((y>0?grid[i-COLS]:0)<<12);
+    }
+  }
+  WOB_ROWS[ROWS-1]=occupied;
+  for(let m=1;m<MAT.length;m++)FD[m]=Math.max(0,1-MAT[m].damp*dt);
+  for(let pass=0;pass<count;pass++){
+    for(let y=0;y<ROWS-1;y++){
+      const lean=LEANK*(ROWS-1-y);
+      for(let k=WOB_ROWS[y];k<WOB_ROWS[y+1];k++){
+        const i=WOB_ACTIVE[k],m=WOB_MATERIAL[k],links=WOB_LINKS[k];
+        const bk=brk[i],Km=WOB_K[m],xi=ox[i],yi=oy[i];let ax=0,ay=0;
+        // Preserve force summation order and exact floating-point operations.
+        const mr=links&15,ml=(links>>>4)&15,md=(links>>>8)&15,mu=links>>>12;
+        if(mr&&!(bk&1)){const j=i+1,K=Km[mr];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+        if(ml&&!(bk&2)){const j=i-1,K=Km[ml];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+        if(md&&!(bk&4)){const j=i+COLS,K=Km[md];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+        if(mu&&!(bk&8)){const j=i-COLS,K=Km[mu];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+        const a=INVD[m],f=FD[m];
+        ovx[i]=clamp((ovx[i]+(ax*a+(lean-HOMEK)*xi)*dt)*f,-WOB_VMAX,WOB_VMAX);
+        ovy[i]=clamp((ovy[i]+(ay*a-HOMEK*yi)*dt)*f,-WOB_VMAX,WOB_VMAX);
+      }
+    }
+    let maxv=0,maxo=0;
+    for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k];
+      ox[i]=clamp(ox[i]+ovx[i]*dt,-WOB_OMAX,WOB_OMAX);oy[i]=clamp(oy[i]+ovy[i]*dt,-WOB_OMAX,WOB_OMAX);
+      const sv=Math.abs(ovx[i])+Math.abs(ovy[i]),so=Math.abs(ox[i])+Math.abs(oy[i]);if(sv>maxv)maxv=sv;if(so>maxo)maxo=so}
+    let fracturePossible=maxo*2>WOB_MIN_JOINT-1e-9;
+    if(!fracturePossible)for(let i=grid.length-COLS;i<grid.length;i++){
+      if(grid[i]&&maxo+Math.abs(ox[i])+Math.abs(oy[i])>WOB_MIN_JOINT-1e-9){fracturePossible=true;break}
+    }
+    if(fracturePossible)for(let y=0;y<ROWS-1;y++)for(let k=WOB_ROWS[y];k<WOB_ROWS[y+1];k++){
+      const i=WOB_ACTIVE[k],m=WOB_MATERIAL[k],links=WOB_LINKS[k];
+      // Check each forward joint once; the current break bit is essential.
+      for(let d=0;d<3;d+=2){
+        const mj=d===0?links&15:(links>>>8)&15;
+        if(!mj||((brk[i]>>d)&1))continue;
+        const j=d===0?i+1:i+COLS;
+        const strain=Math.abs(ox[j]-ox[i])+Math.abs(oy[j]-oy[i]);
+        if(strain>WOB_MIN_JOINT&&strain>jointBreakLimit(i,j,m,mj)){
+          brk[i]|=1<<d;brk[j]|=1<<(d^1);needSupport=true;
+          if(crackEv<4){crackEv++;crackFx(i-y*COLS,y,m,d)}
+        }
+      }
+    }
+    if(maxv<.6&&maxo<.03){if(++wobQuiet>20){ox.fill(0);oy.fill(0);ovx.fill(0);ovy.fill(0);wobOn=false;wobQuiet=0}}else wobQuiet=0;
+  }
+}
 // sand: no cohesion - falls straight down and slides off slopes steeper than 45 degrees
 const sandLeft=new Int32Array(ROWS),sandEnd=new Int32Array(ROWS);
 let sandGrid=null;
@@ -2772,7 +2776,7 @@ function update(dt){
   updateMovingTnt();
   processExpl(); // process detonations caused by late rubble contacts this frame
   cleanChunks(dt);
-  if(wobOn){const n=Math.max(1,Math.min(8,Math.ceil(dt*180-.05)));for(let i=0;i<n;i++)wobStep(dt/n)}
+  if(wobOn){const n=Math.max(1,Math.min(8,Math.ceil(dt*180-.05)));wobBatch(dt/n,n)}
   sandT++;if(sandOn&&sandT%3===0)sandStep();
   if(needSupport)supportPass();
   paperRoomUpdate();

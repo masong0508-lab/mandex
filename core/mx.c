@@ -1166,7 +1166,14 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       ch->vy += rmul(GRAV, dt);
       ch->vx = rmul(ch->vx, R(0.9995)); ch->w = rmul(ch->w, R(0.998));
       ch->x += rmul(ch->vx, dt); ch->y += rmul(ch->vy, dt); ch->ang += rmul(ch->w, dt);
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_BUCKET_BOUNDS)
+      /* Fixed-point sine and cosine use the same 1024-entry table.
+         Derive both from one exact angle index, rather than twice. */
+      const int ai=angidx(ch->ang);
+      ch->cs=sintab[(ai+256)&1023];ch->sn=sintab[ai];
+#else
       ch->cs = rcos(ch->ang); ch->sn = rsin(ch->ang);
+#endif
     }
     ch->cx = ch->cy = 0; ch->cn = 0;
 #ifndef MX_REFERENCE_BUCKET_BOUNDS

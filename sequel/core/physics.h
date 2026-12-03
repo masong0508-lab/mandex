@@ -391,6 +391,7 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
     if(!p->active)return;
     int active=0;
     for(int i=0;i<GH_POSE_JOINTS;++i){
+        if(!reference && !p->pose[i] && !p->pose_v[i])continue;
         int v=(p->pose_v[i]-p->pose[i]/4)*3/4;
         int x=gh_phys_clamp(p->pose[i]+v,-64,64);
         /* Integer division can leave offsets 4..7 permanently awake. */
@@ -416,20 +417,29 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
     }
     /* Every stationary pair fails the existing relative-speed test.
        Keep the exact original order when a transfer is possible. */
-    if(reference||moving)for(int i=0;i<p->prop_count;++i)for(int j=i+1;j<p->prop_count;++j){
-        GhBody *a=&p->props[i],*b=&p->props[j];
-        if(!a->hp||!b->hp)continue;
-        int dx=b->x-a->x,dy=b->y-a->y,rel=a->vx-b->vx;
-        if(gh_phys_abs(dx)>(a->size+b->size)*GH_PHYS_Q ||
-           gh_phys_abs(dy)>8*GH_PHYS_Q || !rel ||
-           (dx>0&&rel<0)||(dx<0&&rel>0))continue;
-        int av=a->vx,bv=b->vx;
-        a->vx=(int16_t)((av+3*bv)/4);b->vx=(int16_t)((bv+3*av)/4);
-        if(gh_phys_abs(rel)>=32){
-            if(--a->hp==0)gh_phys_break_prop(p,a,rel>0?-1:1);
-            if(--b->hp==0)gh_phys_break_prop(p,b,rel>0?1:-1);
+    if(reference||moving)for(int i=0;i<p->prop_count;++i){
+        GhBody *a=&p->props[i];
+        if(!reference && !a->hp)continue;
+        for(int j=i+1;j<p->prop_count;++j){
+            GhBody *b=&p->props[j];
+            /* A fatal contact retains its impulse and debris, but that
+               source cannot transfer momentum again after destruction. */
+            if(!a->hp){if(!reference)break;continue;}
+            if(!b->hp)continue;
+            int rel=a->vx-b->vx;
+            if(!reference && !rel)continue;
+            int dx=b->x-a->x,dy=b->y-a->y;
+            if(gh_phys_abs(dx)>(a->size+b->size)*GH_PHYS_Q ||
+               gh_phys_abs(dy)>8*GH_PHYS_Q || !rel ||
+               (dx>0&&rel<0)||(dx<0&&rel>0))continue;
+            int av=a->vx,bv=b->vx;
+            a->vx=(int16_t)((av+3*bv)/4);b->vx=(int16_t)((bv+3*av)/4);
+            if(gh_phys_abs(rel)>=32){
+                if(--a->hp==0)gh_phys_break_prop(p,a,rel>0?-1:1);
+                if(--b->hp==0)gh_phys_break_prop(p,b,rel>0?1:-1);
+            }
+            active=1;
         }
-        active=1;
     }
     active|=gh_phys_frame_tick(p,&p->frame,floor);
     active|=gh_phys_frame_tick(p,&p->frame_b,floor);

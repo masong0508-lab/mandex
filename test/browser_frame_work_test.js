@@ -96,7 +96,7 @@ function rnd() {
 }
 function reset(scene, strength, key, trace) {
   COLS = scene.width;
-  grid = scene.grid;
+  grid = scene.grid.slice();
   if (!hp || hp.length !== grid.length) {
     hp = new Float32Array(grid.length);
     brk = new Uint8Array(grid.length);
@@ -129,6 +129,21 @@ function run(dt, count = 1) {
     wobStep(dt);
   }
 }
+function runBatch(dt,count){
+  crackEv=0;
+  if(typeof wobBatch==='function')wobBatch(dt,count);
+  else for(let i=0;i<count;i++)wobStep(dt);
+}
+function changeCell(i,material){
+  grid[i]=material;hp[i]=material?MAT[material].hp:0;
+  brk[i]=0;ox[i]=oy[i]=ovx[i]=ovy[i]=0;
+}
+function countGridReads(work){
+  grid=new Proxy(grid,{get(target,key){
+    if(typeof key==='string'&&Number.isInteger(+key))work.reads++;
+    return target[key];
+  }});
+}
 function snapshot() {
   return {
     lattice: [ox, oy, ovx, ovy, brk].map(a => Buffer.from(a.buffer.slice(0))),
@@ -149,7 +164,7 @@ function countOffsetReads(work) {
 function groundOffset(x,dx,dy){
   const i=grid.length-COLS+x;ox[i]=dx;oy[i]=dy;
 }
-return {reset, run, snapshot, countOffsetReads, groundOffset};
+return {reset, run, runBatch, changeCell, countGridReads, snapshot, countOffsetReads, groundOffset};
 `;
 
 function makeSpring(source, neighborScratch) {
@@ -203,7 +218,7 @@ function pairedBenchmark(reference, current, authored) {
         for (let i = 0; i < 10; i++) {
           sim.reset(scene, strength, 0x11ac5 + i, false);
           const start = performance.now();
-          sim.run(1 / 180, 24);
+          for(let frame=0;frame<8;++frame)sim.runBatch(1/180,3);
           measuredMs += performance.now() - start;
         }
         return measuredMs * 1000 / 240;
@@ -263,6 +278,29 @@ function springTest() {
       }
     }
   console.log('WEB_QUIET_FRACTURE_GROUND_PASS '+groundChecks);
+  let batches=0;
+  for(const scene of [scene120,scene360,synthetic(120,false)])for(const strength of [0,.04,1.4]){
+    for(const sim of [reference,current])sim.reset(scene,strength,0x77b41,true);
+    for(let tick=0;tick<16;tick++){
+      // Topology changes between frames: clear a cell, replace a material,
+      // and introduce a new connected cell. The next batch must rebuild.
+      if(tick%4===0){
+        const i=scene.width*(10+tick)+(tick*17)%scene.width;
+        for(const sim of [reference,current])sim.changeCell(i,tick&4?0:4);
+      }
+      const n=1+tick%4;
+      reference.runBatch(1/180,n);current.runBatch(1/180,n);
+      assert.deepEqual(current.snapshot(),reference.snapshot(),'batched spring state '+[scene.name,strength,tick,n]);
+      batches++;
+    }
+  }
+  const workOld={reads:0},workNew={reads:0};
+  for(const [sim,work] of [[reference,workOld],[current,workNew]]){
+    sim.reset(scene360,.25,0x5512,false);
+    sim.countGridReads(work);sim.runBatch(1/180,3);
+  }
+  assert(workNew.reads<workOld.reads,'batched topology must reduce grid lookups');
+  console.log('WEB_SPRING_BATCH_PASS batches='+batches+' grid_reads='+workOld.reads+'->'+workNew.reads);
 
   const was = neighborWork(BASELINE, scene360), now = neighborWork(springSource, scene360);
   const occupied = scene360.grid.slice(0, -scene360.width).filter(Boolean).length;

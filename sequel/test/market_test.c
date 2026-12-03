@@ -1109,6 +1109,29 @@ static void cargo_idle_parity(void)
         }
     }
 }
+static void dense_cargo_parity(void)
+{
+    unsigned checks=0,broken=0;
+    for(int seed=0;seed<64;++seed){
+        GhPhysics a={0};
+        for(int i=0;i<GH_PROPS;++i){
+            gh_phys_prop(&a,230+i*7,GH_GROUND,(seed+i)%4);
+            a.props[i].vx=(int16_t)((seed*11+i*23)%129-64);
+            a.props[i].vy=(int16_t)(-(seed+i)%16);
+            a.props[i].hp=(uint8_t)(1+(seed+i)%2);
+        }
+        a.active=1;
+        GhPhysics b=a;
+        for(int tick=0;tick<160;++tick){
+            gh_phys_tick_impl(&a,928,GH_GROUND,GH_ROOF,1,0,-1,0);
+            gh_phys_tick_impl(&b,928,GH_GROUND,GH_ROOF,1,0,-1,1);
+            CHECK(!memcmp(&a,&b,sizeof a));++checks;
+        }
+        broken+=gh_phys_destroyed(&a);
+    }
+    CHECK(broken>0);
+    printf("GH_DENSE_CARGO_PASS %u byte-identical ticks, %u broken props\n",checks,broken);
+}
 static void stacked_cargo(void)
 {
     GhPhysics p={0};
@@ -1573,7 +1596,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
         { "bench", rare_bench }, { "skip", skip_bench },
         { "nightlife", nightlife }, { "heat", heat_scoring }, { "crisis_catalog", crisis_catalog }
     };
