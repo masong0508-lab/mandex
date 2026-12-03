@@ -1,6 +1,7 @@
 #include "../core/market.h"
 #include "../core/support_pose.h"
 #include "../core/invitation_profile.h"
+#include "../core/cinema.h"
 #include <stdio.h>
 
 /* Identify painted foreground pixels independently of the room, captions
@@ -324,6 +325,24 @@ static int connected_speaker(int guest) {
     return max_hand-min_hand<(guest?4:2);
 }
 
+/* Verify possible destination shifts for every opaque front-portrait
+   pixel, including diagonal movements over adjacent tile boundaries. */
+static int portrait_mask_coverage(void){
+    unsigned checked=0;
+    for(int model=0;model<2;++model)for(int y=0;y<GH_PORTRAIT_H;++y)
+        for(int x=0;x<GH_PORTRAIT_W;++x){
+            if((unsigned char)portrait_art[model][y][x]<='@')continue;
+            for(int dy=-4;dy<=4;dy+=4)for(int dx=-4;dx<=4;dx+=4){
+                int tx=x+dx,ty=y+dy;
+                if((unsigned)tx>=GH_PORTRAIT_W||(unsigned)ty>=GH_PORTRAIT_H)continue;
+                unsigned mask=gh_cine_portrait_mask(portrait_tiles[model],ty/16,GH_PORTRAIT_H/16,GH_PORTRAIT_W/16);
+                if(!(mask&(1u<<(tx/16))))return 1;
+                ++checked;
+            }
+        }
+    printf("PORTRAIT_MASK_PASS %u bounded foreground samples\n",checked);
+    return 0;
+}
 int main(void){
   pose.area=GH_BATH;
   pose.x=GH_BATHER;
@@ -378,5 +397,5 @@ int main(void){
     return 1;
   }
   if(rear_costume()){ puts("Rear view lost the towel-hook costume choice");return 1; }
-  return connected_speaker(1) || connected_speaker(0) || towel_duet_visible() || wide || close || reaction_failure || geometry || profiles || balance;
+  return portrait_mask_coverage() || connected_speaker(1) || connected_speaker(0) || towel_duet_visible() || wide || close || reaction_failure || geometry || profiles || balance;
 }

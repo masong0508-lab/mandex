@@ -44,7 +44,7 @@ static char portrait_sample(int model,int x,int y,int lids) {
     return portrait_art[model][y][x];
 }
 
-static void conversation_actor(int model,int left,int top,int tick,int duration,int farewell) {
+static void conversation_actor_impl(int model,int left,int top,int tick,int duration,int farewell,int conversational) {
     int phase=tick+(model==PORTRAIT_GUEST?9:3);
     int envelope=swell(tick,duration,model==PORTRAIT_GUEST?(farewell?8:10):5);
     int blink=(phase+17)%77;
@@ -54,6 +54,8 @@ static void conversation_actor(int model,int left,int top,int tick,int duration,
         swell(phase,17,2)+swell(phase+6,27,1),
         blink<6?(blink<3?blink:5-blink):0
     };
+    /* Gentle acknowledgment nod in the opening and farewell. */
+    if(conversational)m.nod+=swell(tick,duration,2);
     enum { COLUMNS=GH_PORTRAIT_W/16, ROWS=GH_PORTRAIT_H/16 };
     PortraitOffset grid[ROWS+1][COLUMNS+1];
     for(int j=0;j<=ROWS;++j)for(int i=0;i<=COLUMNS;++i)
@@ -70,9 +72,12 @@ static void conversation_actor(int model,int left,int top,int tick,int duration,
             edge[i].x=(16-frac)*a.x+frac*b.x;
             edge[i].y=(16-frac)*a.y+frac*b.y;
         }
+        unsigned mask=conversational?
+            gh_cine_portrait_mask(portrait_tiles[model],j,ROWS,COLUMNS):
+            portrait_tiles[model][j];
         for(int i=0;i<COLUMNS;++i) {
             int start=i*16,screen_x=left+start;
-            if(!(portrait_tiles[model][j] & (1u<<i)) || screen_x+16<=0 || screen_x>=GH_WIDTH)continue;
+            if(!(mask & (1u<<i)) || screen_x+16<=0 || screen_x>=GH_WIDTH)continue;
             /* Most of a seated torso only translates by an integer pixel. If
                both ends round alike the entire source span is contiguous. */
             int shift_x=(edge[i].x+128)>>8,shift_y=(edge[i].y+128)>>8;
@@ -96,4 +101,9 @@ static void conversation_actor(int model,int left,int top,int tick,int duration,
             }
         }
     }
+}
+
+/* Established non-conversational shots retain their original raster path. */
+static void conversation_actor(int model,int left,int top,int tick,int duration,int farewell) {
+    conversation_actor_impl(model,left,top,tick,duration,farewell,0);
 }

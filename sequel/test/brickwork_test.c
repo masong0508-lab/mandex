@@ -1,4 +1,5 @@
 #include "../core/market.h"
+#include "../core/cinema.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -222,6 +223,7 @@ int main(int argc,char **argv){
   }
   puts("All 32 story briefings have distinct route shots and preserve live state.");
   int chapter_shots=0;
+  unsigned roles=0;
   for(int chapter=1;chapter<=GH_CHAPTERS;++chapter){
     memset(&pose,0,sizeof pose);
     pose.area=chapter==1?GH_MARKET:chapter==2?GH_WHARF:GH_WORKSITE;
@@ -239,9 +241,27 @@ int main(int argc,char **argv){
       if(memcmp(&before,&pose,sizeof pose))return EXIT_FAILURE;
       memcpy(samples[beat&1],gh_pixels(),sizeof samples[0]);
       if(beat&&!memcmp(samples[0],samples[1],sizeof samples[0]))return EXIT_FAILURE;
+      int role=gh_cine_role(gh_chapter_beat(chapter,beat).speaker);
+      roles|=1u<<role;
+      GhCinePose frame=gh_cine_pose(role,30,GH_CHAPTER_BEAT);
+      /* Freeze the world and compare two points of the same speaking shot. */
+      memcpy(samples[2],gh_pixels(),sizeof samples[2]);
+      pose.chapter_ticks=gh_chapter_duration(chapter)-beat*GH_CHAPTER_BEAT-60;
+      before=pose;gh_draw();
+      if(memcmp(&before,&pose,sizeof pose))return EXIT_FAILURE;
+      int motion=0;
+      for(int y=44;y<129;++y)for(int x=frame.left+3;x<frame.left+GH_CINE_PANEL_W-3;++x)
+          motion+=samples[2][y*GH_WIDTH+x]!=gh_pixels()[y*GH_WIDTH+x];
+      if(motion<12)return EXIT_FAILURE;
       ++chapter_shots;
     }
   }
+  if(roles!=((1u<<GH_CINE_COUNT)-1u))return EXIT_FAILURE;
+  for(int role=0;role<GH_CINE_COUNT;++role){
+      GhCinePose a=gh_cine_pose(role,0,120),z=gh_cine_pose(role,120,120);
+      if(a.left<0||a.left+GH_CINE_PANEL_W>GH_WIDTH||a.gesture||z.gesture||a.bob!=z.bob)return EXIT_FAILURE;
+  }
+  printf("CINEMA_CAST_PASS %d speaking roles; %d animated read-only shots\n",GH_CINE_COUNT,chapter_shots);
   printf("CHAPTER_STORY_PASS %d distinct narrative beats\n",chapter_shots);
   return EXIT_SUCCESS;
 }

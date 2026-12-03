@@ -46,6 +46,12 @@ Follow the highlighted target and the directional indicator. Use at a ground val
 
 The chapter resolutions now retain all 32 original dialogue beats and add 30 new ones (62 beats, 124 seconds total). The new scenes explain the connected machine failures, give the district crews a stake in the ending, and let Rafe return in the main story. The structure stays linear with optional hub breaks; there are no new contact-count requirements or branching locks.
 
+## Cinematic presentation
+
+All 62 chapter-resolution beats now have animated, fully dressed speaking-character close-ups over the actual district scenery. Twelve speaking roles have distinct hairstyles, work clothes, expressions and gestures; Mandex retains his familiar head sprite, and the stew has its own animated pot shot. The first and last shots of each of the 32 route briefings show its local contact, while the middle shot retains the real objective map. No story content, input timing or live camera state changes.
+
+The After Hours greeting and farewell retain their painted front portraits with warmer speaker lighting, acknowledgment nods and conservative tile culling to prevent clipping moving portrait edges. Covered conversational arm highlights follow the shoulder and elbow. Existing choreography and timing remain unchanged. Renderer regression checks cover the speaking cast, animated pixels in each chapter beat, unchanged state and portrait tile coverage. All editions share the RGB555 renderer, with no additional framebuffer.
+
 ## Finding your way
 
 **Midnight Market.** The eel seller, dumpling stall and butcher each have a clue. Visit them in any order; the HUD counts the three discoveries without gating the rooftop route. Three separate punches open the kitchen shutter. Climb the ladder, hold Use at the rooftop sling, then release to cross the gap. While charging, dotted marks show the unsteered path: a teal diamond indicates a roof landing and a peach cross marks a short shot. Steering after release changes that path. If you come up short, the kitchen stays open for another try. Lift the lid on the far roof to finish the opening.

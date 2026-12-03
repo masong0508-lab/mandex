@@ -3,6 +3,7 @@
 #include "profile_leg.h"
 #include "support_pose.h"
 #include "invitation_profile.h"
+#include "cinema.h"
 #include "../../art/manspr.h"
 
 #define C(rgb) ((uint16_t)(0x8000u | (((rgb) >> 19) & 31u) | (((rgb) >> 6) & 992u) | (((uint32_t)(rgb) << 7u) & 31744u)))
@@ -2112,6 +2113,11 @@ static void invitation_arm(const GhSupportPose *q,int x,int y,int i,const Color 
     stroke(ax,ay,bx,by,5,near?p[SKIN]:p[MID]);
     stroke(bx,by,ex,ey,3,near?p[SKIN]:p[MID]);
     brush(ax,ay,5,near?p[SKIN]:p[MID]);brush(bx,by,4,near?p[SKIN]:p[MID]);
+    /* Carry the shoulder light through the connected elbow. */
+    if(near){
+        brush(ax,ay,3,p[LIGHT]);
+        stroke((ax+bx)/2,(ay+by)/2-1,bx,by-1,2,p[LIGHT]);
+    }
     hand_at(ex,ey,p[SKIN],p[LIGHT]);
 }
 /* Continuous covered silhouette: outline both connected limb segments
@@ -2152,7 +2158,12 @@ static void covered_support(const GhState *s,int x,int y,int facing,int guest,in
 static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     close_backdrop(guest?0:1,tick);
     int left=guest?72:32;
-    conversation_actor(guest?PORTRAIT_GUEST:PORTRAIT_MAN,left,9,tick,duration,farewell);
+    /* Warm light in the open margin, behind the original painted actor. */
+    int lamp=guest?26:230;
+    rect(lamp-2,35,5,45,WOOD);rect(lamp-11,31,23,5,BRASS);
+    disk(lamp,43,10,PLUM);disk(lamp,43,7,GOLD);disk(lamp,43,4,CREAM);
+    rect(lamp-9,53,19,2,WOOD);
+    conversation_actor_impl(guest?PORTRAIT_GUEST:PORTRAIT_MAN,left,9,tick,duration,farewell,1);
 }
 
 static void invitation_interlude(const GhState *s) {
@@ -2424,6 +2435,108 @@ static void sling_guide(const GhState *s) {
 /* Optional in-world contact cinematic. First shot establishes the real
    district, second previews the actual route, third returns to the office.
    The copied camera never moves the live actor or changes simulation. */
+/* The district cast wear distinctive work clothes in medium close-ups.
+   All drawing uses the shared RGB555 surface, without an extra buffer. */
+typedef struct {Color skin,light,shadow,hair,hairlight,coat,collar;int style;} GhCineLook;
+static void cinema_speaker(int role,int tick,int duration,Color trim){
+    static const GhCineLook look[GH_CINE_COUNT]={
+        {C(0xd89368),C(0xf3ba85),C(0x95534b),C(0x51312b),C(0x925b3c),WINE,RED,3},
+        {BRASS,GOLD,RUST,INK,WOOD,TEAL,JADE,0},
+        {C(0xb58066),C(0xe0ac83),C(0x80504a),C(0x59525a),STONE,TEAL,BRASS,2},
+        {C(0xb98061),C(0xe3ac7d),C(0x795044),C(0x302529),C(0x59423c),C(0x454c55),JADE,3},
+        {C(0xe1a887),C(0xf1ca9a),C(0x99625f),C(0x835347),C(0xb27553),C(0x36596e),AQUA,1},
+        {C(0xc49578),C(0xe8bb8d),C(0x845f52),C(0x342d38),C(0x655264),C(0x444d66),LILAC,4},
+        {C(0xab7458),C(0xdca37a),C(0x714940),C(0x352a31),C(0x664b43),C(0x4e575e),GOLD,2},
+        {C(0x99624d),C(0xd2936a),C(0x673f40),C(0x292733),C(0x554252),C(0x335b60),JADE,1},
+        {C(0xc58d6b),C(0xe6ae7c),C(0x884a40),C(0x674538),C(0xa66c4a),C(0x5d3837),RUST,3},
+        {C(0xe3b08d),C(0xffd5ab),C(0xa96d5b),C(0x4d362c),C(0x936c45),C(0x416052),JADE,5},
+        {C(0xb37a68),C(0xe2ab8a),C(0x875350),C(0x4f465e),C(0x82738c),C(0x4c4162),LILAC,4},
+        {C(0xd2a082),C(0xf2c49a),C(0x96645a),C(0x68616b),C(0xb5a7a1),C(0xbdb3a1),WINE,6}
+    };
+    const GhCineLook *p=&look[role];
+    GhCinePose q=gh_cine_pose(role,tick,duration);
+    int left=q.left,cx=left+GH_CINE_PANEL_W/2,f=q.facing;
+    int hy=70+q.bob,neck=hy+18,shoulder=104+q.bob;
+    rect(left,38,GH_CINE_PANEL_W,94,UI_INK);
+    rect(left+3,40,GH_CINE_PANEL_W-6,90,SHADE);
+    disk(cx,81,36,PLUM);disk(cx,81,30,DEEP);
+    for(int j=0;j<3;++j)rect(left+4,45+25*j,GH_CINE_PANEL_W-8,1,SLATE);
+    if(role==GH_CINE_STEW){
+        int y=90+q.bob;
+        for(int side=-1;side<=1;side+=2){
+            disk(cx+side*29,y+7,8,INK);disk(cx+side*29,y+7,5,BRASS);
+        }
+        rect(cx-24,y,49,29,INK);disk(cx,y+17,22,INK);
+        rect(cx-21,y+2,43,24,WOOD);disk(cx,y+17,19,BRASS);
+        rect(cx-27,y-3,55,6,GOLD);rect(cx-23,y-1,47,3,DEEP);
+        disk(cx-11,y+9,5,CREAM);disk(cx-11,y+9,2,INK);
+        line(cx+6,y+10,cx+14,y+(q.blink?10:7),INK);
+        rect(cx-3,y+17,q.mouth?8:5,q.mouth?3:1,INK);
+        for(int j=0;j<3;++j){
+            int x=cx-12+j*12+gh_support_wave(tick,duration,3);
+            line(x,80-j*3,x+3,70-j*3,LILAC);line(x+3,70-j*3,x,63-j*3,CREAM);
+        }
+    }else{
+        /* Rounded overlapping shoulder masses and a connected neck. */
+        disk(cx-18,shoulder+8,16,INK);disk(cx+18,shoulder+8,16,INK);
+        rect(cx-22,shoulder,45,27-q.bob,INK);
+        disk(cx-18,shoulder+8,13,p->coat);disk(cx+18,shoulder+8,13,p->coat);
+        rect(cx-20,shoulder+1,41,24-q.bob,p->coat);
+        rect(cx-9,neck-4,19,16,INK);rect(cx-7,neck-3,15,14,p->skin);
+        rect(cx-7,neck-3,5,12,p->shadow);
+        line(cx-17,shoulder,cx-6,122,p->collar);
+        line(cx+17,shoulder,cx+5,122,p->collar);
+        rect(cx-3,shoulder+7,7,20-q.bob,DEEP);plot(cx,shoulder+14,GOLD);
+        int hx=cx+f*q.nod/2;
+        if(role==GH_CINE_MANDEX){
+            /* Retain Mandex's canonical swept hair and aviators. */
+            int x0=hx-f*19;
+            for(int y=0;y<13;++y)for(int x=0;head_cel[y][x];++x)
+                if(head_cel[y][x]!=' ')rect(x0+f*x*3-(f<0?2:0),hy-20+y*3,3,3,man_colors[ink_index(head_cel[y][x])]);
+            if(q.mouth)rect(hx+f*11-2,hy+9,5,2,CREAM);
+        }else{
+            disk(hx,hy,21,INK);disk(hx,hy,19,p->skin);
+            disk(hx+f*4,hy-2,15,p->light);
+            rect(hx-13,hy+5,27,11,p->skin);disk(hx+f*3,hy+10,11,p->skin);
+            disk(hx-f*17,hy+2,5,p->shadow);disk(hx-f*17,hy+2,3,p->skin);
+            disk(hx-f*3,hy-12,15,p->hair);disk(hx-f*12,hy-8,8,p->hair);
+            rect(hx-13,hy-20,25,5,p->hair);
+            line(hx-10,hy-17,hx+6,hy-19,p->hairlight);
+            line(hx-13,hy-13,hx+1,hy-17,p->hairlight);
+            if(p->style==1 || p->style==5){
+                disk(hx-f*14,hy-15,8,p->hair);disk(hx-f*18,hy-4,6,p->hair);
+                line(hx-f*18,hy-6,hx-f*16,hy+8,p->hairlight);
+            }else if(p->style==2 || p->style==6){
+                rect(hx-21,hy-24,43,8,INK);rect(hx-19,hy-25,39,7,p->collar);
+                rect(hx-21,hy-17,43,3,p->coat);
+                if(p->style==6){disk(hx-12,hy-23,8,p->coat);disk(hx,hy-23,9,p->coat);disk(hx+12,hy-23,8,p->coat);}
+            }
+            int ey=hy-1+q.nod/2;
+            for(int i=0;i<2;++i){
+                int x=hx+f*(i?10:-4);
+                rect(x-3,ey-5,7,2,p->hair);rect(x-2,ey,5,q.blink?1:2,INK);
+                if(!q.blink)plot(x+f,ey,CREAM);
+            }
+            if(p->style==4){
+                for(int i=0;i<2;++i){int x=hx+f*(i?10:-4);rect(x-4,ey-3,9,1,BRASS);rect(x-4,ey+3,9,1,BRASS);rect(x-4,ey-2,1,5,BRASS);rect(x+4,ey-2,1,5,BRASS);}
+                line(hx+f,ey,hx+f*5,ey,BRASS);
+            }
+            line(hx+f*4,ey+1,hx+f*8,ey+6,p->shadow);plot(hx+f*7,ey+5,p->light);
+            if(p->style==3){disk(hx+f*3,hy+12,11,p->hair);rect(hx-8,hy+7,19,4,p->hair);}
+            rect(hx+f*4-4,hy+11,9,q.mouth?3:1,INK);
+            if(q.mouth)rect(hx+f*4-3,hy+11,7,1,CREAM);
+        }
+        /* The open-hand gesture is anchored to a clothed arm. */
+        int ex=cx+f*26,ey=shoulder+14,handx=cx+f*(29+q.gesture/3),handy=ey-q.gesture;
+        stroke(cx+f*18,shoulder+5,ex,ey,10,INK);
+        stroke(cx+f*18,shoulder+5,ex,ey,7,p->coat);
+        stroke(ex,ey,handx,handy,8,INK);stroke(ex,ey,handx,handy,5,p->coat);
+        disk(handx,handy,4,p->skin);plot(handx+f,handy-2,p->light);
+    }
+    rect(left,38,GH_CINE_PANEL_W,2,trim);rect(left,130,GH_CINE_PANEL_W,2,trim);
+    rect(left,38,2,94,trim);rect(left+GH_CINE_PANEL_W-2,38,2,94,trim);
+}
+
 static void story_briefing(const GhState *s){
     int elapsed=GH_BRIEF_TOTAL-s->briefing_ticks;
     int beat=elapsed/GH_BRIEF_BEAT,local=elapsed%GH_BRIEF_BEAT;
@@ -2438,7 +2551,10 @@ static void story_briefing(const GhState *s){
     else if(beat==1)shot.camera=ease(gh_phys_clamp(p->gate[0]-128,0,limit),target,local,GH_BRIEF_BEAT);
     else shot.camera=ease(target,s->camera,local,GH_BRIEF_BEAT);
     worksite(&shot);physics_bodies(&shot);
-    if(beat!=1)actors(&shot);
+    if(beat!=1){
+        actors(&shot);
+        cinema_speaker(gh_cine_role(gh_story_contact(s->work_story)),local,GH_BRIEF_BEAT,trim);
+    }
     rect(0,0,256,24,INK);rect(0,23,256,1,trim);
     gh_text(surface,8,4,gh_chapter_name(s->work_story),trim,1);
     gh_text(surface,8,14,gh_sector_name(s->work_story,s->work_stage),CREAM,1);
@@ -2484,6 +2600,7 @@ static void chapter_cinematic(const GhState *s){
     else if(s->area==GH_WHARF)wharf(&shot);
     else market(&shot);
     physics_bodies(&shot);actors(&shot);
+    cinema_speaker(gh_cine_role(b.speaker),local,GH_CHAPTER_BEAT,trim);
     rect(0,0,GH_WIDTH,34,INK);
     rect(0,33,GH_WIDTH,1,trim);
     char heading[]="CHAPTER 00 / 10";
