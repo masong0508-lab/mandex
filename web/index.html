@@ -1403,7 +1403,25 @@ function targetOffset(t){if(!wobOn)return[0,0];const gx=Math.floor(t.x/V);let gy
 // Reuse traversal scratch across collapses. The visited bitmap is resized
 // only when a custom level changes grid dimensions (120 / 360 columns).
 const SUPPORT_QUEUE=[],SUPPORT_STACK=[];
-let supportVis=new Uint8Array(0);
+let supportVis=new Uint8Array(0),supportGridWords=null,supportHeightWords=null;
+// Reuse zero-copy word views; custom-width worlds replace the views only
+// when their actual backing storage changes. Unaligned inputs use the
+// original byte scan, retaining its exact traversal.
+function supportWordView(bytes,old){
+  if(!ArrayBuffer.isView(bytes)||bytes.BYTES_PER_ELEMENT!==1||
+     (bytes.byteOffset&3)||(bytes.byteLength&3))return null;
+  return old&&old.buffer===bytes.buffer&&old.byteOffset===bytes.byteOffset&&
+      old.byteLength===bytes.byteLength?old:
+      new Uint32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);
+}
+function supportWordCandidate(occupied,heights){
+  if(!occupied)return false;
+  // Any byte equal to 255 in heights becomes a zero byte in its complement.
+  // This is only a conservative block rejection; the original per-cell
+  // material, height and visited tests still decide every detachment.
+  const h=~heights;
+  return !!((h-0x01010101)&~h&0x80808080);
+}
 function supportBorder(x,y){return (x===COLS-1?1:0)|(x===0?2:0)|(y===ROWS-1?4:0)|(y===0?8:0)}
 function supportPass(){
   needSupport=false;hb.fill(255);
@@ -1418,7 +1436,10 @@ function supportPass(){
   if(supportVis.length!==grid.length)supportVis=new Uint8Array(grid.length);
   else supportVis.fill(0);
   const vis=supportVis;
+  const gw=supportGridWords=supportWordView(grid,supportGridWords),
+        hw=supportHeightWords=supportWordView(hb,supportHeightWords);
   for(let i=0;i<grid.length;i++){
+    if(gw&&hw&&!(i&3)&&!supportWordCandidate(gw[i>>>2],hw[i>>>2])){i+=3;continue}
     if(!grid[i]||grid[i]===SAND||hb[i]!==255||vis[i])continue;
     const comp=[],st=SUPPORT_STACK;let oversized=false;st.length=0;st.push(i);vis[i]=1;
     while(st.length){const a=st.pop(),x=a%COLS,y=(a/COLS)|0;
@@ -1491,8 +1512,8 @@ function stepChunks(dt){
   // An isolated sleeper has no static or pair contacts. Keep age and
   // accumulators identical; cached cells remain available when it wakes.
   if(!pairContacts&&chunks[0].rest){const ch=chunks[0];ch.cx=ch.cy=0;ch.cn=0;ch.age+=dt;return}
-  const map=CHUNK_HASH;map.clear();let bucketCount=0;
-  for(const ch of chunks){if(!ch.rest){ch.vy+=G*dt;ch.vx*=.9995;ch.w*=.998;ch.x+=ch.vx*dt;ch.y+=ch.vy*dt;ch.ang+=ch.w*dt;ch.cs=Math.cos(ch.ang);ch.sn=Math.sin(ch.ang)}ch.cx=ch.cy=0;ch.cn=0;
+  const map=CHUNK_HASH;map.clear();let bucketCount=0,maxOwner=-Infinity;
+  for(const ch of chunks){if(ch.id>maxOwner)maxOwner=ch.id;if(!ch.rest){ch.vy+=G*dt;ch.vx*=.9995;ch.w*=.998;ch.x+=ch.vx*dt;ch.y+=ch.vy*dt;ch.ang+=ch.w*dt;ch.cs=Math.cos(ch.ang);ch.sn=Math.sin(ch.ang)}ch.cx=ch.cy=0;ch.cn=0;
     for(const a of ch.cells){if(a.dead)continue;if(!ch.rest){a.wx=ch.x+ch.cs*a.lx-ch.sn*a.ly;a.wy=ch.y+ch.sn*a.lx+ch.cs*a.ly}
       // A lone slab cannot collide with another rubble body. Keep the
       // transforms and static contacts, but skip all spatial-hash work.
@@ -1521,7 +1542,10 @@ function stepChunks(dt){
         resolveStatic(ch,a,nx,ny,Math.min(pen,4),i,j)}
       // A fatal contact keeps its impulse, then the shattered cell stops
       // colliding immediately. Cleanup/mass updates still happen once later.
-      if(a.dead||!pairContacts)continue;
+      // The existing ID rule accepts only higher-ID partners. The highest
+      // owner cannot initiate a valid pair contact, but remains in the
+      // hash for all lower owners (including sleepers and TNT impacts).
+      if(a.dead||!pairContacts||ch.id===maxOwner)continue;
       for(let j=gy-1;j<=gy+1&&!a.dead;j++)for(let i=gx-1;i<=gx+1&&!a.dead;i++){const b=map.get((i+4)*1024+(j+4));if(!b)continue;
         // Each body inserts its cells contiguously. If the first and last
         // entries share an owner, this bucket has no other owner between.

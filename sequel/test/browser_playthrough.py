@@ -14,6 +14,12 @@ HTML = Path(__file__).resolve().parents[1] / "web/build/gastronomical-horrors.ht
 # Only replace the browser clock and observe the public GhState prefix.
 # Input events, game steps, Wasm memory, and rendered pixels are production paths.
 OBSERVE = """
+window.canvasUploads = 0;
+const originalUpload = CanvasRenderingContext2D.prototype.putImageData;
+CanvasRenderingContext2D.prototype.putImageData = function(...args) {
+  if(this.canvas.id === "screen") window.canvasUploads++;
+  return originalUpload.apply(this,args);
+};
 const instantiate = WebAssembly.instantiate.bind(WebAssembly);
 WebAssembly.instantiate = async (...args) => {
   const result = await instantiate(...args);
@@ -301,9 +307,19 @@ def desktop_route(page):
     assert page.evaluate("readState().storyDone")==2
     walk(page,146);assert tap(page,"e")["boardOpen"]
     assert "Contact directory" in page.locator("canvas").get_attribute("aria-label")
+    # A static directory must retain real 60 Hz simulation ticks without
+    # submitting the same unchanged framebuffer. Navigation repaints.
+    uploads = page.evaluate("canvasUploads")
+    frame = page.evaluate("readState().frame")
+    idle = tick(page,120)
+    assert idle["frame"] - frame == 120 and idle["boardOpen"]
+    assert page.evaluate("canvasUploads") == uploads
+    assert page.evaluate("matchesFramebuffer()")
     page.get_by_role("button", name="Next district", exact=True).focus()
     page.keyboard.press("Enter")
     assert tick(page,3)["jobSelected"]==500
+    assert page.evaluate("canvasUploads") > uploads
+    assert page.evaluate("matchesFramebuffer()")
     page.get_by_role("button", name="Back", exact=True).focus()
     page.keyboard.press("Enter")
     assert not tick(page,3)["boardOpen"]

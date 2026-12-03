@@ -32,11 +32,16 @@ supportPass();
 check(detached.length===1&&detached[0].length===1&&detached[0][0].x===55,
       'first detached island appears correctly');
 const firstVis=supportVis,queue=SUPPORT_QUEUE,stack=SUPPORT_STACK;
+const firstGridWords=supportGridWords,firstHeightWords=supportHeightWords;
+check(firstGridWords.buffer===grid.buffer&&firstHeightWords.buffer===hb.buffer,
+      'word views share original storage without copies');
 check(firstVis.length===7200&&stack.length===0,'initial scratch bounds and stack drain');
 block(55,22);supportPass();
 check(detached.length===2,'visited cells are cleared between repeated collapses');
 check(firstVis===supportVis&&queue===SUPPORT_QUEUE&&stack===SUPPORT_STACK,
       'same scratch reused between normal support passes');
+check(firstGridWords===supportGridWords&&firstHeightWords===supportHeightWords,
+      'word views are reused on the same world');
 for(let i=0;i<120;i++)supportPass();
 check(detached.length===2&&supportVis===firstVis,'empty passes do not allocate new bitmap');
 resize(360);block(0,59);for(let x=300;x<360;x++)block(x,20);
@@ -46,6 +51,8 @@ check(detached.length===3&&detached[2].length===60,
 check(supportVis.length===21600&&supportVis!==firstVis,
       'wide stage allocates exactly one appropriately sized visited bitmap');
 const wideVis=supportVis;
+check(supportGridWords.length===5400&&supportGridWords.buffer===grid.buffer&&
+      supportHeightWords.buffer===hb.buffer,'wide world uses new shared views');
 block(355,22);supportPass();
 check(detached.length===4&&detached[3][0].x===355,
       'new wide-stage collapse is not skipped due to stale visited flags');
@@ -55,6 +62,15 @@ check(detached.length===5&&detached[4][0].x===75&&supportVis.length===7200,
       'return from 360 columns shrinks scratch and retains detachment correctness');
 check(queue===SUPPORT_QUEUE&&stack===SUPPORT_STACK&&stack.length===0,
       'queue and DFS stack identities survive world resizing');
+// Every possible height byte in each lane: no unsupported occupied cell
+// may be rejected. Empty and fully supported words always skip.
+for(let lane=0;lane<4;lane++)for(let h=0;h<256;h++){
+ const heights=(0x01020304&~(255<<(lane*8)))|(h<<(lane*8));
+ check(supportWordCandidate(1<<(lane*8),heights)===(h===255),'height byte rejection');
+ check(!supportWordCandidate(0,heights),'empty word rejection');
+}
+check(supportWordView(new Uint8Array(new ArrayBuffer(9),1,8),null)===null,
+      'unaligned fixture retains original byte scan');
 return passed;
 `;
 const run=new Function('assert',harness+source+checks);

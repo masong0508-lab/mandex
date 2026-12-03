@@ -311,6 +311,17 @@ gcc -std=c99 -O2 -Wall -DMX_FIXED -I../core ../core/mx.c ../core/mx_meta.c ach_t
 echo "--- post-run crumble (aftershock): rules, cap of 80, sand untouched, blasted wood tower comes apart (float and fixed) ---"
 gcc -std=c99 -O2 -Wall -Wno-unused-function -I../core crumble_test.c -lm -o crumble_float; run_filtered ./crumble_float
 gcc -std=c99 -O2 -Wall -Wno-unused-function -DMX_FIXED -I../core crumble_test.c -lm -o crumble_fixed; run_filtered ./crumble_fixed
+echo "--- structural support word-scan parity (float and fixed) ---"
+for mode in float fixed; do
+  defs=""
+  test "$mode" = fixed && defs="-DMX_FIXED"
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -I../core support_scan_test.c -lm -o support_scan_$mode
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_SUPPORT_SCAN -I../core support_scan_test.c -lm -o support_scan_reference_$mode
+  before=$(./support_scan_reference_$mode)
+  after=$(./support_scan_$mode)
+  test "$before" = "$after"
+  echo "$mode $after"
+done
 echo "--- man pose (core): atan2 accuracy, flight pitch follows the path, belly-flop spin, stuck wobble matches the browser (float and fixed) ---"
 gcc -std=c99 -O2 -Wall -I../core ../core/mx.c pose_test.c -lm -o pose_float && ./pose_float | tail -n 1
 gcc -std=c99 -O2 -Wall -DMX_FIXED -I../core ../core/mx.c pose_test.c -lm -o pose_fixed && ./pose_fixed | tail -n 1

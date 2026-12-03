@@ -62,6 +62,21 @@ check(sleeper.age===.25&&sleeper.cx===0&&sleeper.cy===0&&sleeper.cn===0,
 check(JSON.stringify(oldCells)===JSON.stringify(sleeper.cells.map(c=>[c.wx,c.wy,c.h,c.dead])),
       'sleeping geometry remains unchanged');
 check(CHUNK_HASH.size===0,'sleep bypass leaves cache empty');
+// Two one-cell bodies: two insertion probes, nine from the lower ID,
+// none from the highest ID. Repeat in reversed array order as IDs are
+// the collision authority, not the current list position.
+let probes=0;
+const oldGet=CHUNK_HASH.get;
+CHUNK_HASH.get=function(key){probes++;return oldGet.call(this,key)};
+for(const reverse of [false,true]){
+ const lo=body(11,[[0,0]]),hi=body(17,[[0,0]]);
+ resetBody(lo,100,100);resetBody(hi,104,100);
+ chunks=reverse?[hi,lo]:[lo,hi];
+ probes=0;stepChunks(0);
+ check(probes===11,'highest ID avoids all nine futile pair probes');
+ check(lo.cn===1&&hi.cn===1,'contact order keeps both bodies in solver');
+}
+CHUNK_HASH.get=oldGet;
 function large(count,cols){
  COLS=cols;grid=new Uint8Array(COLS*ROWS);
  const points=[];for(let i=0;i<count;i++)points.push([(i%COLS)*V+4,Math.floor(i/COLS)*V+4]);

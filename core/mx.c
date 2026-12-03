@@ -920,6 +920,14 @@ static MxChunk *chunk_slot(MxWorld *w){
 static inline unsigned support_border(int x,int y){
   return (x==MX_COLS-1?1u:0u)|(x==0?2u:0u)|(y==MX_ROWS-1?4u:0u)|(y==0?8u:0u);
 }
+/* Byte-order-independent, conservative candidate test. A word can
+   contain an unsupported cell only if some height byte is 255 and the
+   occupancy word is nonzero. The byte scan still verifies the same lane,
+   material, and visited bits before allocating a falling component. */
+static inline int support_word_candidate(uint32_t occupied,uint32_t heights){
+  uint32_t h=~heights;
+  return occupied && ((h-0x01010101u)&~h&0x80808080u);
+}
 static MX_HOT void support_pass(MxWorld *w){
   w->need_support = 0;
   w->retry_cd = 0;
@@ -946,6 +954,15 @@ static MX_HOT void support_pass(MxWorld *w){
   }
   memset(w->vis, 0, sizeof w->vis);
   for(int i = 0; i < MX_ROWS * MX_COLS; i++){
+#ifndef MX_REFERENCE_SUPPORT_SCAN
+    if(!(i&3) && i+3<MX_ROWS*MX_COLS){
+      uint32_t occupied,heights;
+      memcpy(&occupied,&w->grid[i],4);
+      if(!occupied){i+=3;continue;}
+      memcpy(&heights,&w->hb[i],4);
+      if(!support_word_candidate(occupied,heights)){i+=3;continue;}
+    }
+#endif
     if(!w->grid[i] || w->grid[i] == MX_SAND || w->hb[i] != 255 || w->vis[i]) continue;
     MxChunk *ch = chunk_slot(w);
     /* All remaining islands need a slot too. Wait for cleanup or the

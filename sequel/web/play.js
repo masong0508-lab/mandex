@@ -38,13 +38,20 @@
   function readText(ptr) {
     return ptr ? decoder.decode(memory.subarray(ptr, memory.indexOf(0, ptr))) : "";
   }
-  function draw() {
-    game.gh_draw();
-    for (let i = 0; i < rgba.length; i++) rgba[i] = palette[pixels[i] & 32767];
-    context.putImageData(frame, 0, 0);
+  function draw(force = false) {
+    const board = game.gh_board_selection();
+    // While the contact directory is open, the engine pauses world
+    // changes. Only the selected record changes its static artwork.
+    // Retain real simulation/input ticks and accessibility updates, but
+    // do not rerasterize or upload the same 49,152 pixels every tick.
+    const painted = force || board < 0 || board !== lastBoard;
+    if (painted) {
+      game.gh_draw();
+      for (let i = 0; i < rgba.length; i++) rgba[i] = palette[pixels[i] & 32767];
+      context.putImageData(frame, 0, 0);
+    }
     const ptr = game.gh_caption();
     const prompt = game.gh_prompt();
-    const board = game.gh_board_selection();
     if (ptr !== lastCaption || prompt !== lastPrompt || board !== lastBoard) {
       caption.textContent = [readText(ptr), readText(prompt)].filter(Boolean).join(" ");
       lastCaption = ptr;
@@ -71,7 +78,10 @@
       });
     }
     lastBoard = board;
+    return painted;
   }
+  // Repopulate a restored canvas even when the selected record is unchanged.
+  screen.addEventListener("contextrestored",()=>draw(true));
 
   const restartDialog = document.querySelector("#restart-dialog");
   const pauseDialog = document.querySelector("#pause-dialog");
@@ -226,15 +236,15 @@
       const steps=Math.min(maxSteps,Math.floor((elapsed+1e-7)/step));
       for(let i=0;i<steps;i++)game.gh_step(sampleButtons());
       elapsed=Math.max(0,elapsed-steps*step);
-      if(steps)draw();
+      const painted=steps>0&&draw();
       if(raw>250)resetMeterWindow();
       else if(raw>0){
-        meterTime+=raw;meterSteps+=steps;meterDraws+=steps?1:0;
+        meterTime+=raw;meterSteps+=steps;meterDraws+=painted?1:0;
         meterCPU+=performance.now()-start;
         if(meterTime>=1000-1e-7){
           const fps=Math.round(meterDraws*1000/meterTime),sps=Math.round(meterSteps*1000/meterTime);
           const cpu=(meterCPU/Math.max(1,meterDraws)).toFixed(1);
-          meterReading=fps+" FPS · "+sps+" SPS · "+cpu+" ms CPU/frame";
+          meterReading=fps+" FPS"+(lastBoard>=0&&!fps?" (static)":"")+" · "+sps+" SPS · "+cpu+" ms CPU/frame";
           if(!meter.hidden)meter.textContent=meterReading;
           resetMeterWindow();
         }
