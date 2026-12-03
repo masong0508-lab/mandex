@@ -37,6 +37,20 @@ static void ref_disk(int x,int y,int rad,Color c){
         if(err<0)err+=2*j+1;else{--i;err+=2*(j-i)+1;}
     }
 }
+static void ref_text(int x,int y,const char *text,Color color,int scale){
+    int left=x;
+    for(;*text;++text){
+        if(*text=='\n'){x=left;y+=8*scale;continue;}
+        const unsigned char *letter=*text>='a'&&*text<='z'?
+            lowercase[*text-'a']:lettering[glyph((unsigned char)*text)];
+        for(int i=0;i<5;++i)for(int j=0;j<7;++j){
+            if(!(letter[i]&(1<<j)))continue;
+            for(int oy=0;oy<scale;++oy)for(int ox=0;ox<scale;++ox)
+                ref_plot(x+i*scale+ox,y+j*scale+oy,color);
+        }
+        x+=6*scale;
+    }
+}
 int main(void){
     unsigned lines=0,disks=0;
     for(int k=0;k<6000;++k){
@@ -53,6 +67,20 @@ int main(void){
             fprintf(stderr,"Raster mismatch at primitive %d\n",k);return EXIT_FAILURE;
         }
     }
-    printf("GH_RASTER_PARITY_PASS lines=%u disks=%u complete RGB555 framebuffer equality\n",lines,disks);
+    static const char alphabet[]="ABCXYZabcxyz0123456789 :!?-.,/()[]\n";
+    unsigned texts=0;
+    for(int k=0;k<1200;++k){
+        char label[24];
+        for(int i=0;i<23;++i)label[i]=alphabet[rng()%(sizeof alphabet-1)];
+        label[23]=0;
+        int x=range(-48,GH_WIDTH+16),y=range(-32,GH_HEIGHT+16),scale=range(1,5);
+        Color c=(Color)(0x8000u|(rng()&32767u));
+        gh_text(surface,x,y,label,c,scale);ref_text(x,y,label,c,scale);
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Text raster mismatch %d scale %d\n",k,scale);return EXIT_FAILURE;
+        }
+        ++texts;
+    }
+    printf("GH_RASTER_PARITY_PASS lines=%u disks=%u text_runs=%u complete RGB555 framebuffer equality\n",lines,disks,texts);
     return EXIT_SUCCESS;
 }

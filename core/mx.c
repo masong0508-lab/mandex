@@ -1187,6 +1187,13 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
     const int owner_first=c*MX_CHUNK_CELLS,owner_end=owner_first+MX_CHUNK_CELLS;
 #endif
+#if !defined(MX_REFERENCE_CONTACT_COST) && !defined(MX_REFERENCE_PAIR_RATIO)
+    /* A body's mass is constant until clean_chunks, outside this substep.
+       Adjacent cells frequently contact the same partner: reuse the exact
+       rounded fractions, never replace the original multiply/divide order. */
+    int ratio_partner=-1;
+    real ratio_a=0,ratio_b=0;
+#endif
     for(int i = 0; i < ch->count; i++){
       MxCell *a = &ch->cells[i];
       if(a->dead || !a->edge) continue;
@@ -1301,8 +1308,17 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
 #ifndef MX_REFERENCE_CONTACT_COST
             /* A sleeping body uses the full correction, so neither mass
                ratio is needed. Preserve the moving-pair evaluation order. */
+#ifdef MX_REFERENCE_PAIR_RATIO
             real tm=ch->m+och->m;
             real fa=rmul(R(0.5),rmul(pen,contact_div(och->m,tm))),fb=rmul(R(0.5),rmul(pen,contact_div(ch->m,tm)));
+#else
+            if(ratio_partner!=oc){
+              real tm=ch->m+och->m;
+              ratio_a=contact_div(och->m,tm);ratio_b=contact_div(ch->m,tm);
+              ratio_partner=oc;
+            }
+            real fa=rmul(R(0.5),rmul(pen,ratio_a)),fb=rmul(R(0.5),rmul(pen,ratio_b));
+#endif
 #endif
             ch->cx += rmul(nx, fa); ch->cy += rmul(ny, fa); ch->cn++;
             och->cx -= rmul(nx, fb); och->cy -= rmul(ny, fb); och->cn++;

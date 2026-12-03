@@ -130,14 +130,22 @@ void gh_text(uint16_t *dst, int x, int y, const char *text, Color color, int sca
         if (*text == '\n') { x = left; y += 8*scale; continue; }
         const unsigned char *letter = *text >= 'a' && *text <= 'z' ?
             lowercase[*text-'a'] : lettering[glyph((unsigned char)*text)];
-        if (scale == 1 && x >= 0 && x <= GH_WIDTH-5 && y >= 0 && y <= GH_HEIGHT-7) {
-            for (int col=0; col<5; ++col) {
-                unsigned bits=letter[col];
-                for (int row=0; bits; ++row, bits>>=1) {
-                    if(bits&1)dst[(y+row)*GH_WIDTH+x+col]=color;
+        /* In-bounds glyphs need only visit set bits, not the empty
+           rows. Scaled glyphs use contiguous stores without re-clipping
+           each constituent pixel. Preserve the generic clipped path. */
+        if(scale<=4 && x>=0 && x<=GH_WIDTH-5*scale && y>=0 && y<=GH_HEIGHT-7*scale){
+            for(int col=0;col<5;++col){
+                for(unsigned bits=letter[col];bits;bits&=bits-1){
+                    int row=(int)__builtin_ctz(bits);
+                    uint16_t *at=dst+(y+row*scale)*GH_WIDTH+x+col*scale;
+                    if(scale==1){*at=color;continue;}
+                    for(int oy=0;oy<scale;++oy){
+                        uint16_t *line=at+oy*GH_WIDTH;
+                        for(int ox=0;ox<scale;++ox)line[ox]=color;
+                    }
                 }
             }
-            x+=6;
+            x+=6*scale;
             continue;
         }
         for (int i=0; i<5; ++i) for (int j=0; j<7; ++j) {

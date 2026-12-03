@@ -1319,6 +1319,39 @@ static void contact_wrecking(void)
     CHECK(actor->best_heat>=500);
     tap(GH_RESTART);CHECK(!actor->jobs_wrecked && !gh_contact_wrecked(actor,0) && !actor->best_heat);
 }
+static const GhFrame *deck_reference(const GhPhysics *p,int xq,int oldq,int newq){
+    if(!p->loft.phase||p->frame.phase!=GH_FRAME_STANDING)return 0;
+    const GhFrame *best=0;
+    for(int i=0;i<2;++i){
+        const GhFrame *f=i?&p->loft:&p->frame;
+        int y=gh_phys_deck_y(f)*GH_PHYS_Q;
+        if(f->phase==GH_FRAME_STANDING && gh_phys_abs(xq-f->x*GH_PHYS_Q)<=22*GH_PHYS_Q &&
+           oldq<=y && newq>=y && (!best || y<gh_phys_deck_y(best)*GH_PHYS_Q))best=f;
+    }
+    return best;
+}
+static void deck_lookup_parity(void){
+    unsigned checked=0;
+    GhPhysics p={0};
+    gh_phys_frame(&p,420,GH_GROUND,GH_MAT_WOOD);
+    gh_phys_loft(&p,GH_MAT_METAL);
+    for(int base=GH_FRAME_NONE;base<=GH_FRAME_RUIN;++base)
+    for(int loft=GH_FRAME_NONE;loft<=GH_FRAME_RUIN;++loft)
+    for(int shift=-44;shift<=44;shift+=22)
+    for(int tie=0;tie<=1;++tie){
+        p.frame.phase=(uint8_t)base;p.loft.phase=(uint8_t)loft;
+        p.loft.x=(int16_t)(p.frame.x+shift);
+        p.loft.y=(int16_t)(tie?p.frame.y:p.frame.y-33*GH_PHYS_Q);
+        for(int x=420-70;x<=420+70;x+=2)
+        for(int q=0;q<4;++q){
+            int oldq=(82+q*11)*GH_PHYS_Q+(x&3);
+            int newq=oldq+64*GH_PHYS_Q;
+            CHECK(gh_phys_deck(&p,x*GH_PHYS_Q,oldq,newq)==deck_reference(&p,x*GH_PHYS_Q,oldq,newq));
+            ++checked;
+        }
+    }
+    printf("DECK_LOOKUP_PARITY_PASS %u contacts and phase combinations\n",checked);
+}
 static void loft_traversal(void)
 {
     reach_worksites();walk_to(GH_CONTACT_BOARD);tap(GH_USE);tap(GH_USE);
@@ -1540,7 +1573,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal },
+        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
         { "bench", rare_bench }, { "skip", skip_bench },
         { "nightlife", nightlife }, { "heat", heat_scoring }, { "crisis_catalog", crisis_catalog }
     };

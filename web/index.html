@@ -990,6 +990,14 @@ const WEB_PROFILES=['auto','quality','balanced','low'];
 const WEB_FRAME_CAPS=[0,30,60],WEB_SCALES=[0,1,.75,.6];
 let webEcoFX=false,webPerfTier=0,webPerfBad=0,webPerfGood=0,webFxCap=1400,webDetailedLighting=true;
 function webProfile(o){return WEB_PROFILES.includes(o.performance)?o.performance:'auto'}
+// Start touch-first devices at the 75% graphics tier, not at a 30 FPS cap.
+// Auto can recover full quality after sustained headroom. Explicit settings
+// still override this initial tier, regardless of device class.
+function webInitialTier(coarse,memory){return coarse||(memory>0&&memory<=2)?1:0}
+function webDefaultTier(){
+  return webInitialTier(typeof matchMedia==='function'&&matchMedia('(pointer: coarse)').matches,
+    typeof navigator!=='undefined'?navigator.deviceMemory:0);
+}
 function webEffectiveTier(o){
   const p=webProfile(o);return p==='quality'?0:p==='balanced'?1:p==='low'?2:webPerfTier;
 }
@@ -1297,6 +1305,10 @@ const WOB_MIN_JOINT=MAT.slice(1).reduce((min,m)=>Math.min(min,m.ymax*.70),Infini
 // Reuse it for integration and fracture checks; no per-tick heap arrays.
 // A world resize is the only time this scratch storage changes capacity.
 let WOB_ACTIVE=new Uint32Array(0);
+// Material constants never change at runtime. Keep the exact double
+// precision minimum for each pair instead of reading two objects and
+// comparing stiffness at every connected voxel, every spring substep.
+const WOB_K=MAT.map(a=>a?Float64Array.from(MAT,b=>b?Math.min(a.K,b.K):0):null);
 function wobStep(dt){
   for(let m=1;m<MAT.length;m++)FD[m]=Math.max(0,1-MAT[m].damp*dt);
   if(WOB_ACTIVE.length!==grid.length)WOB_ACTIVE=new Uint32Array(grid.length);
@@ -1304,33 +1316,33 @@ function wobStep(dt){
   for(let y=0;y<ROWS-1;y++){const lean=LEANK*(ROWS-1-y);
     for(let x=0;x<COLS;x++){const i=y*COLS+x,m=grid[i];if(!m)continue;
       WOB_ACTIVE[occupied++]=i;
-      const bk=brk[i],Ki=MAT[m].K,xi=ox[i],yi=oy[i];let ax=0,ay=0;
+      const bk=brk[i],Km=WOB_K[m],xi=ox[i],yi=oy[i];let ax=0,ay=0;
       // Sum right, left, down, up in the original floating-point order.
       if(x+1<COLS&&!(bk&1)){
         const j=i+1,mj=grid[j];
         if(mj){
-          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          const K=Km[mj];
           ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
         }
       }
       if(x>0&&!(bk&2)){
         const j=i-1,mj=grid[j];
         if(mj){
-          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          const K=Km[mj];
           ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
         }
       }
       if(!(bk&4)){
         const j=i+COLS,mj=grid[j];
         if(mj){
-          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          const K=Km[mj];
           ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
         }
       }
       if(y>0&&!(bk&8)){
         const j=i-COLS,mj=grid[j];
         if(mj){
-          const Kj=MAT[mj].K,K=Ki<Kj?Ki:Kj;
+          const K=Km[mj];
           ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2);
         }
       }
@@ -6228,7 +6240,7 @@ function pdTouch(){pdDirty=true}
 pdLoad();
 const OPT=()=>PD.opt||(PD.opt={collapse:false,tool:'none'});
 webEcoFX=!!OPT().ecoFX;             // load saved touch-friendly effects preference
-if(typeof navigator!=='undefined'&&navigator.deviceMemory>0&&navigator.deviceMemory<=2)webPerfTier=1;
+webPerfTier=webDefaultTier();
 webFxCap=webFxBudget(OPT());
 muted=!!OPT().muted;
 const ST=()=>PD.st;
@@ -7818,7 +7830,7 @@ function drawMenu(){
 let sliderDrag=false,sliX=0,sliW=1,armReset=0,armProg=0;
 function setVolFromX(x){const o=OPT();o.vol=clamp(Math.round((x-sliX)/sliW*20)/20,0,1);applyVol();pdTouch()}
 const GUIDES=['OFF','SHORT','FULL'],SHAKES=[['OFF',0],['LOW',.5],['FULL',1]];
-function optsReset(){const o=OPT();for(const k of['collapse','noBurst','burpCharge','vol','shake','guide','muted','fight','ecoFX','performance','renderCap','renderScale','showPerf','lighting','musicOff','sfxOff','contractMusic','artStyle'])delete o[k];o.tool='none';muted=false;webEcoFX=false;webPerfTier=webPerfBad=webPerfGood=0;frameMeterVisible=false;applyVol();refreshArt();pdTouch();pdSave()}
+function optsReset(){const o=OPT();for(const k of['collapse','noBurst','burpCharge','vol','shake','guide','muted','fight','ecoFX','performance','renderCap','renderScale','showPerf','lighting','musicOff','sfxOff','contractMusic','artStyle'])delete o[k];o.tool='none';muted=false;webEcoFX=false;webPerfTier=webDefaultTier();resetWebPerfSample();frameMeterVisible=false;applyVol();refreshArt();pdTouch();pdSave()}
 function progReset(){PD.stars={};PD.best={};PD.ach={};PD.own={classic:1,workman:1};PD.outfit='classic';PD.st=ST0();outfitCur=OUTFITS[0];delete OPT().artStyle;refreshArt();pdTouch();pdSave()}
 function drawOptions(){drawSettings()}
 function tile(x,y,w,h,label,name,stars,locked,fn,showStars){
@@ -8384,17 +8396,20 @@ buildSprites();buildBG();
 // second vs physics update calls per real second. F3 turns the overlay on.
 let frameMeterVisible=!!OPT().showPerf,frameMeterClock=0,frameMeterDraws=0,frameMeterSims=0,frameMeterGameTime=0;
 let frameMeterFps=0,frameMeterSps=0,frameMeterSpeed=0;
+let frameMeterCallbacks=0,frameMeterSimCPU=0,frameMeterDrawCPU=0;
+let frameMeterRaf=0,frameMeterSimMs='0.0',frameMeterDrawMs='0.0';
 addEventListener('keydown',e=>{
   if(e.code==='F3'&&!e.repeat){frameMeterVisible=!frameMeterVisible;OPT().showPerf=frameMeterVisible;pdTouch();pdSave();e.preventDefault()}
   if(e.code==='F4'&&!e.repeat){cycleWebFX(OPT());pdTouch();pdSave();e.preventDefault()}
 });
 function drawFrameMeter(){
   ctx.save();ctx.setTransform(cv.width/W,0,0,cv.height/H,0,0);
-  ctx.fillStyle='rgba(8,12,27,.9)';ctx.fillRect(8,8,277,48);
+  ctx.fillStyle='rgba(8,12,27,.9)';ctx.fillRect(8,8,316,66);
   ctx.font='bold 13px monospace';ctx.textAlign='left';ctx.fillStyle='#ffdc81';
   ctx.fillText('RENDER '+frameMeterFps+' FPS   SIM '+frameMeterSps+' SPS',16,27);
   ctx.fillStyle='#eee';
-  ctx.fillText('GAME TIME '+frameMeterSpeed+'%  FX '+webFXLabel(OPT())+' [F4]',16,46);
+  ctx.fillText('GAME '+frameMeterSpeed+'%  RAF '+frameMeterRaf+'  FX '+webFXLabel(OPT()),16,46);
+  ctx.fillText('SIM '+frameMeterSimMs+' ms   DRAW '+frameMeterDrawMs+' ms',16,64);
   ctx.restore();
 }
 /* Physics and game logic must not run once per monitor refresh: at 120/144 Hz
@@ -8421,35 +8436,44 @@ function loop(t){
   last=t;
   if(document.hidden){webSimCarry=0;requestAnimationFrame(loop);return}
   const ticks=webSimSteps(raw);
-  let sim=0,painted=false,started=performance.now();
+  let sim=0,painted=false,started=performance.now(),simCPU=0,drawCPU=0;
   try{
     webFxCap=webFxBudget(OPT());webDetailedLighting=state!=='play'||webLightingDetail(OPT()); // resolve preferences once, not for every particle
     layoutTick();
+    const simStart=frameMeterVisible?performance.now():0;
     for(let i=0;i<ticks;i++){
       const playing=state==='play'&&!WEB_UI.toolPicker;
       if(playing&&i===ticks-1)snapshotScene();
       if(!WEB_UI.toolPicker)update(WEB_SIM_DT);
       if(playing)sim++;
     }
+    if(frameMeterVisible&&sim)simCPU=performance.now()-simStart;
     sceneAlpha=state==='play'&&!WEB_UI.toolPicker?clamp(webSimCarry/WEB_SIM_DT,0,1):1;
     if(!WEB_UI.toolPicker)camTick(Math.min(.067,raw));musUpdate();
     const mode=(man&&man.mode||''),cap=state==='play'?webRenderCap(OPT()):60;
     const force=state!==webDrawState||mode!==webDrawMode||cv.width!==webDrawW||cv.height!==webDrawH||cap!==webDrawCap;
     if(force||t+1>=webNextDraw){
+      const drawStart=frameMeterVisible?performance.now():0;
       frameDt=Math.min(.067,Math.max(0,(t-webLastDraw)/1000));
       if(state==='win'||state==='lose')resultBodyTick(frameDt);
       draw();if(frameMeterVisible&&state==='play')drawFrameMeter();painted=true;webLastDraw=t;
+      if(frameMeterVisible)drawCPU=performance.now()-drawStart;
       webNextDraw=webNextPaint(t,cap,webNextDraw,force);webDrawCap=cap;
       webDrawState=state;webDrawMode=mode;webDrawW=cv.width;webDrawH=cv.height;
     }
     webPerfSample(OPT(),raw,performance.now()-started,state==='play'&&!WEB_UI.toolPicker);
   }catch(e){console.error(e)}
   frameMeterClock+=raw;frameMeterDraws+=painted?1:0;frameMeterSims+=sim;frameMeterGameTime+=sim*WEB_SIM_DT;
+  frameMeterCallbacks++;frameMeterSimCPU+=simCPU;frameMeterDrawCPU+=drawCPU;
   if(frameMeterClock>=2){
     frameMeterFps=Math.round(frameMeterDraws/frameMeterClock);
     frameMeterSps=Math.round(frameMeterSims/frameMeterClock);
     frameMeterSpeed=Math.round(100*frameMeterGameTime/frameMeterClock);
+    frameMeterRaf=Math.round(frameMeterCallbacks/frameMeterClock);
+    frameMeterSimMs=(frameMeterSimCPU/Math.max(1,frameMeterSims)).toFixed(1);
+    frameMeterDrawMs=(frameMeterDrawCPU/Math.max(1,frameMeterDraws)).toFixed(1);
     frameMeterClock=0;frameMeterDraws=0;frameMeterSims=0;frameMeterGameTime=0;
+    frameMeterCallbacks=frameMeterSimCPU=frameMeterDrawCPU=0;
   }
   requestAnimationFrame(loop);
 }

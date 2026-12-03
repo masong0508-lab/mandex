@@ -78,11 +78,15 @@ static inline void gh_phys_loft(GhPhysics *p,int material){
 static inline const GhFrame *gh_phys_deck(const GhPhysics *p,int xq,int oldq,int newq){
     if(!p->loft.phase||p->frame.phase!=GH_FRAME_STANDING)return 0;
     const GhFrame *best=0;
+    int best_y=0;
     for(int i=0;i<2;++i){
         const GhFrame *f=i?&p->loft:&p->frame;
+        /* Reject unavailable or horizontally disjoint decks before
+           converting their height; retain the lower-index tie rule. */
+        if(f->phase!=GH_FRAME_STANDING ||
+           gh_phys_abs(xq-f->x*GH_PHYS_Q)>22*GH_PHYS_Q)continue;
         int y=gh_phys_deck_y(f)*GH_PHYS_Q;
-        if(f->phase==GH_FRAME_STANDING && gh_phys_abs(xq-f->x*GH_PHYS_Q)<=22*GH_PHYS_Q &&
-           oldq<=y && newq>=y && (!best || y<gh_phys_deck_y(best)*GH_PHYS_Q))best=f;
+        if(oldq<=y && newq>=y && (!best || y<best_y)){best=f;best_y=y;}
     }
     return best;
 }

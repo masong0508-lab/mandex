@@ -253,6 +253,14 @@ for mode in float fixed; do
   before_div=${before#*divisions=};before_div=${before_div%% *}
   after_div=${after#*divisions=};after_div=${after_div%% *}
   test "$after_div" -lt "$before_div"
+  # Isolate only the new pair ratio cache; all other contact optimizations
+  # remain enabled. Compare full state and count actual contact divisions.
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_PAIR_RATIO -I../core chunk_contact_lifetime_test.c -lm -o chunk_pair_ratio_reference_$mode
+  pair_before=$(MX_CONTACT_COST_TRACE=1 ./chunk_pair_ratio_reference_$mode)
+  test "${pair_before##*hash=}" = "${after##*hash=}"
+  pair_div=${pair_before#*divisions=};pair_div=${pair_div%% *}
+  test "$after_div" -le "$pair_div"
+  echo "PAIR_RATIO_AB $mode divisions=$pair_div->$after_div hash=${after##*hash=}"
 done
 if command -v node >/dev/null 2>&1;then node browser_dead_rubble_test.js;fi
 echo "--- BANK SHOT trick bonus: true rubber rebound, direct eviction only, 2s expiry (fixed/float) ---"
