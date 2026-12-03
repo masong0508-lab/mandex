@@ -2498,7 +2498,7 @@ static void chapter_cinematic(const GhState *s){
     rect(0,133,GH_WIDTH,59,INK);rect(0,133,GH_WIDTH,1,trim);
     gh_text(surface,8,138,b.speaker,GOLD,1);
     gh_text(surface,8,149,b.line,CREAM,1);
-    gh_text(surface,8,175,chapter==10&&beat==4?"USE TO RETURN - CONTACTS STAY OPEN":"MOVE OR USE TO CONTINUE",LILAC,1);
+    gh_text(surface,8,175,chapter==10&&beat==gh_chapter_beats(chapter)-1?"USE TO RETURN - CONTACTS STAY OPEN":"MOVE OR USE TO CONTINUE",LILAC,1);
     rect(8,187,240,2,SHADE);
     rect(8,187,elapsed*240/gh_chapter_duration(chapter),2,trim);
 }
@@ -2585,8 +2585,101 @@ static void heat_panel(const GhState *s){
     rect(183,46,s->heat.timer*64/GH_HEAT_WINDOW,3,UI_AMBER);
 }
 
+/* Separate live arena presentation, using the same framebuffer and
+   player art. Bright cues distinguish repair, jump and attack targets. */
+static void crisis_scene(const GhState *s){
+    const GhCrisis *c=&s->crisis;
+    int ch=s->work_story,w=s->site.width,cam=s->camera;
+    const GhCrisisScript *script=gh_crisis_script(ch);
+    Color trim=work_trim[ch-1],wall=work_wall[ch-1];
+    rect(0,0,GH_WIDTH,GH_HEIGHT,DEEP);
+    rect(0,46,GH_WIDTH,105,wall);
+    for(int k=cam/64;k<=cam/64+5;++k){
+        int x=k*64-cam;
+        rect(x,46,5,103,INK);rect(x+1,46,2,103,trim);
+        line(x+5,49,x+59,83,SHADE);line(x+59,49,x+5,83,SHADE);
+        rect(x+11,92,43,48,INK);rect(x+13,94,39,44,SHADOW_TEAL);
+        for(int i=0;i<4;++i)rect(x+17+i*8,100,3,31,TEAL);
+        rect(x+17,102,31,2,trim);
+        disk(x+33,119,10,SLATE);disk(x+33,119,7,INK);
+        int needle=(s->frame/4+k*3)%9-4;
+        line(x+33,119,x+33+needle,113,PEACH);
+    }
+    rect(0,50,GH_WIDTH,4,INK);rect(0,51,GH_WIDTH,1,trim);
+    rect(0,151,GH_WIDTH,GH_HEIGHT-151,INK);
+    rect(0,151,GH_WIDTH,3,trim);
+    for(int k=cam/24;k<=cam/24+12;++k)
+        line(k*24-cam,154,k*24+12-cam,158,BRASS);
+    int exit=gh_crisis_exit(w)-cam;
+    wharf_door(exit,1);sign(exit-8,109,"EXIT",CREAM);
+    int action=gh_crisis_action(ch,c);
+    for(int i=0;i<GH_CRISIS_NODES;++i){
+        int x=gh_crisis_node_x(w,ch,c->phase,i)-cam;
+        if(!sees(x-24,49))continue;
+        Color status=i<c->node?JADE:i==c->node?GOLD:STONE;
+        if(action==GH_CRISIS_VALVE){
+            rect(x-10,GH_GROUND-33,21,31,INK);
+            rect(x-8,GH_GROUND-31,17,28,SLATE);
+            disk(x,GH_GROUND-23,10,status);disk(x,GH_GROUND-23,6,DEEP);
+            line(x-6,GH_GROUND-23,x+6,GH_GROUND-23,status);
+            line(x,GH_GROUND-29,x,GH_GROUND-17,status);
+        }else if(action==GH_CRISIS_FUSE){
+            int y=GH_GROUND-gh_crisis_fuse_height(ch,c->phase,i)-14;
+            line(x,54,x,y-10,SHADE);disk(x,y,10,status);disk(x,y,6,INK);
+            rect(x-2,y-6,5,12,status);plot(x,y-2,CREAM);
+        }else{
+            Color core=i==c->node&&gh_crisis_open(c)?AQUA:status;
+            rect(x-17,GH_GROUND-44,35,42,INK);
+            rect(x-15,GH_GROUND-42,31,36,SLATE);
+            disk(x,GH_GROUND-24,13,trim);disk(x,GH_GROUND-24,10,INK);
+            disk(x,GH_GROUND-24,7,core);
+            for(int a=-1;a<=1;a+=2){
+                rect(x+a*11-2,GH_GROUND-38,5,28,i<c->node?JADE:BRASS);
+                if(i==c->node&&!gh_crisis_open(c))rect(x+a*5-2,GH_GROUND-32,5,16,RED);
+            }
+        }
+        if(i==c->node){
+            int y=action==GH_CRISIS_FUSE?GH_GROUND-gh_crisis_fuse_height(ch,c->phase,i)-29:GH_GROUND-52;
+            line(x-4,y,x,y+5,CREAM);line(x,y+5,x+4,y,CREAM);
+        }
+    }
+    if(gh_crisis_warning(ch,c)){
+        int x=((ch+c->phase)&1?gh_crisis_right(w):gh_crisis_left(w))-cam;
+        if(sees(x-24,49))for(int i=0;i<3;++i)rect(x-20+14*i,149,10,2,GOLD);
+    }
+    int wave=gh_crisis_wave_x(w,ch,c);
+    if(wave>=0){
+        int x=wave-cam;
+        for(int j=0;j<4;++j){
+            int y=GH_GROUND-4-j*4;
+            rect(x-15+j*3,y,31-j*6,3,j&1?GOLD:VERMILION);
+            plot(x+(j&1?5:-5),y-1,CREAM);
+        }
+    }
+    actors(s);
+    rect(0,0,GH_WIDTH,44,UI_INK);rect(0,43,GH_WIDTH,1,trim);
+    gh_text(surface,7,4,script->name,UI_TEXT,1);
+    char phase[]="Phase 1/4  Node 1/3";
+    phase[6]=(char)('1'+c->phase);phase[16]=(char)('1'+c->node);
+    gh_text(surface,7,16,phase,UI_MINT,1);
+    for(int j=0;j<GH_CRISIS_PHASES*GH_CRISIS_NODES;++j)
+        rect(7+j*20,29,17,5,j<c->phase*GH_CRISIS_NODES+c->node?UI_MINT:
+            j==c->phase*GH_CRISIS_NODES+c->node?UI_AMBER:UI_SLATE);
+    int target=gh_crisis_node_x(w,ch,c->phase,c->node);
+    /* Compact off-screen target arrow, without obscuring phase progress. */
+    int x=224;
+    if(s->x+12<target){line(x-3,16,x+3,20,UI_AMBER);line(x+3,20,x-3,24,UI_AMBER);}
+    else if(s->x-12>target){line(x+3,16,x-3,20,UI_AMBER);line(x-3,20,x+3,24,UI_AMBER);}
+    else disk(x,20,3,UI_MINT);
+    rect(0,36,GH_WIDTH,8,UI_SLATE);
+    if(action==GH_CRISIS_STRIKE)rect(0,36,GH_WIDTH,2,gh_crisis_open(c)?UI_MINT:RED);
+    else if(gh_crisis_warning(ch,c))rect(0,36,GH_WIDTH,2,UI_AMBER);
+    interaction(s);
+}
+
 void gh_draw(void) {
     const GhState *s=gh_state();
+    if(s->crisis.active){crisis_scene(s);return;}
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}
     if(s->area==GH_WORKSITE && s->work_story && s->briefing_ticks){story_briefing(s);return;}

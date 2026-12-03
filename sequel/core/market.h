@@ -7,6 +7,7 @@
 #include "physics.h"
 #include "ragdoll.h"
 #include "nightlife.h"
+#include "crisis.h"
 
 /* World and actor coordinates are pixels, measured at the actor's feet.
    Each step advances one 60 Hz tick. All ports draw the same RGB555 image
@@ -89,6 +90,10 @@ typedef struct {
   GhDuel duel;
   GhHeat heat;
   int best_heat,silas_visits;
+  /* Finales are tracked independently of routes and the contact catalogue. */
+  GhCrisis crisis;
+  int crisis_pending;
+  uint8_t crises_done,crises_clean;
 } GhState;
 enum { GH_SLAM_FX_TICKS=14, GH_SLAM_SPEED=12 };
 static inline int gh_relay_site(const GhState *s) {

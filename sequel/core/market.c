@@ -58,6 +58,7 @@ static void enter_street(int area, int x)
     gh_phys_clear(&state.physics);
     gh_r_reset(&state.ragdoll);
     gh_duel_cancel(&state.duel);
+    state.crisis=(GhCrisis){0};
     state.heat=(GhHeat){0};
     state.area = area;
     state.x = x;
@@ -90,6 +91,7 @@ void gh_init(void)
     state.frame = 0;
     state.duel=(GhDuel){0};
     state.best_heat=state.silas_visits=0;
+    state.crisis_pending=state.crises_done=state.crises_clean=0;
     state.facing = 1;
     state.shutter_hits = 0;
     state.brick_hits = 0;
@@ -201,6 +203,15 @@ static enum Interest nearby(void)
 
 const char *gh_prompt(void)
 {
+    if(state.crisis.active){
+        if(state.grounded && close_to(gh_crisis_exit(state.site.width),12))
+            return "USE  Return to wharf";
+        if(state.crisis.stun)return "Recovering - jump over the surge";
+        int action=gh_crisis_action(state.work_story,&state.crisis);
+        return action==GH_CRISIS_VALVE?"USE  Active valve":
+            action==GH_CRISIS_FUSE?"JUMP  Overhead fuse":
+            gh_crisis_open(&state.crisis)?"PUNCH  Exposed clamp":"Wait for the clamp to open";
+    }
     if(state.duel.active)return "Punch or jump on cue. Use to leave.";
     if(state.board_open)return "L/R browse. Jump district. Jump+R new, Jump+L rewards. Use accept. Punch back.";
     if(state.briefing_ticks)return "Move or press USE to leave briefing";
@@ -373,12 +384,31 @@ static void chapter_resolution(int chapter)
     state.chapter_ticks=gh_chapter_duration(chapter);
     state.vx=state.vy=state.walk_distance=0;
 }
+/* The original relay is the checkpoint. Leaving the arena never loses
+   completed campaign sectors, nor consumes a contact assignment. */
+static void begin_crisis(void){
+    state.crisis=(GhCrisis){0};
+    state.crisis.active=1;
+    state.crisis_pending=state.work_story;
+    state.x=gh_crisis_left(state.site.width)+32;
+    state.y=GH_GROUND;state.grounded=1;state.mode=GH_WALK;state.facing=1;
+    state.vx=state.vy=state.punch_ticks=state.walk_distance=0;
+    state.jump_buffer=state.ledge_grace=0;
+    gravity_phase=ladder_target=sling_speed=0;
+    gh_r_reset(&state.ragdoll);
+    update_camera();
+    say(gh_crisis_script(state.work_story)->intro);
+}
 static void next_story(void)
 {
     int chapter=state.story_done+1;
     if(chapter<3)chapter=3;
     if(chapter>GH_CHAPTERS){say("All ten chapters completed!");chapter_resolution(GH_CHAPTERS);return;}
     start_work(gh_story_sector_id(chapter,state.story_stage),chapter);
+    if(state.story_stage==GH_SECTOR_RELAY && state.crisis_pending==chapter){
+        state.work_tags=state.site.required;
+        begin_crisis();
+    }
 }
 
 static void complete_work(void)
@@ -392,6 +422,10 @@ static void complete_work(void)
         say(gh_relay_site(&state)?"Jump through all three hoops.":
             gh_repair_site(&state)?"Restore main, roof and output relays.":
             gh_freight_site(&state)?"Secure the roof permit and supply crate.":gh_job_hint(state.site.mode));return;
+    }
+    if(gh_relay_site(&state) && !state.work_watch &&
+       !(state.crises_done&(1u<<(state.work_story-3)))){
+        begin_crisis();return;
     }
     state.work_finished=1;
     state.heat.combo=state.heat.timer=0;
@@ -794,7 +828,9 @@ static void horizontal(int velocity)
 {
     int wall = wall_x();
     int width = gh_world_width(&state);
-    int next = clamp(state.x + velocity, 8, width - 9);
+    int next = state.crisis.active?
+        clamp(state.x+velocity,gh_crisis_left(width)+8,gh_crisis_right(width)):
+        clamp(state.x + velocity, 8, width - 9);
     if (wall >= 0 && state.y > GH_ROOF) {
         if (state.x < wall && next > wall - WALL_CLEARANCE) next = wall - WALL_CLEARANCE;
         if (state.x > wall && next < wall + WALL_CLEARANCE) next = wall + WALL_CLEARANCE;
@@ -920,6 +956,65 @@ static void signal_pickups(void)
     }
 }
 
+/* Live movement and jump physics are shared with the campaign. A surge
+   is a recoverable stagger, never a death, inventory loss or route reset.
+   Only the highlighted node can advance the current authored phase. */
+static void crisis_step(unsigned pressed,int direction){
+    GhCrisis *c=&state.crisis;
+    int chapter=state.work_story,width=state.site.width;
+    if((pressed&GH_USE) && state.grounded && close_to(gh_crisis_exit(width),12)){
+        return_work();return;
+    }
+    int old_x=state.x,old_y=state.y;
+    c->tick=(c->tick+1)%GH_CRISIS_CLOCK;
+    if(c->stun>0){--c->stun;direction=0;pressed=0;}
+    if(direction)state.facing=direction;
+    move_actor(direction,!!(pressed&GH_JUMP));
+    int wave=gh_crisis_wave_x(width,chapter,c);
+    if(wave>=0 && !c->stun && state.y>GH_GROUND-17 && close_to(wave,12)){
+        c->stun=GH_CRISIS_STUN;
+        if(c->faults<999)++c->faults;
+        gh_r_hit(&state.ragdoll,state.facing*12,-8);
+        say("Surge! Jump above the bright floor wave.");
+    }
+    if(!c->stun){
+        int action=gh_crisis_action(chapter,c);
+        int target=gh_crisis_node_x(width,chapter,c->phase,c->node);
+        int hit=0;
+        if(pressed&GH_PUNCH)state.punch_ticks=12;
+        if(action==GH_CRISIS_VALVE)
+            hit=state.grounded && close_to(target,15) && (pressed&GH_USE);
+        else if(action==GH_CRISIS_FUSE)
+            hit=!state.grounded && state.y<=GH_GROUND-gh_crisis_fuse_height(chapter,c->phase,c->node) && close_to(target,10);
+        else if((pressed&GH_PUNCH) && close_to(target,26) && state.y>GH_GROUND-30 &&
+                (target-state.x)*state.facing>0){
+            hit=gh_crisis_open(c);
+            if(!hit)say("Shield closed. Wait for the green clamp.");
+        }
+        if(hit){
+            int phase=c->phase;
+            if(gh_crisis_advance(c)){
+                unsigned bit=1u<<(chapter-3);
+                state.crises_done|=(uint8_t)bit;
+                if(!c->faults)state.crises_clean|=(uint8_t)bit;
+                state.crisis_pending=0;
+                state.x=state.site.terminal;state.y=GH_GROUND;
+                state.grounded=1;state.mode=GH_WALK;
+                state.vx=state.vy=state.punch_ticks=state.walk_distance=0;
+                state.jump_buffer=state.ledge_grace=0;
+                gravity_phase=0;gh_r_reset(&state.ragdoll);
+                update_camera();complete_work();return;
+            }
+            say(phase!=c->phase?gh_crisis_script(chapter)->phase[c->phase]:
+                action==GH_CRISIS_STRIKE?"Clamp broken. Next target.":
+                action==GH_CRISIS_FUSE?"Fuse secured. Next target.":"Valve balanced. Next target.");
+        }
+    }
+    gh_r_tick(&state.ragdoll,clamp(state.x-old_x,-6,6),
+              clamp(state.y-old_y,-12,12),state.grounded?0:GH_GROUND-state.y);
+    update_camera();
+}
+
 void gh_step(unsigned buttons)
 {
     unsigned pressed = buttons & ~previous_buttons;
@@ -939,6 +1034,7 @@ void gh_step(unsigned buttons)
     if (state.impact_ticks > 0) --state.impact_ticks;
     if (state.bell_ring_ticks > 0) --state.bell_ring_ticks;
     if(state.slam_ticks>0)--state.slam_ticks;
+    if(state.crisis.active){crisis_step(pressed,direction);return;}
     if(state.duel.active){
         if(pressed&GH_USE){
             gh_duel_cancel(&state.duel);
@@ -1033,7 +1129,7 @@ void gh_step(unsigned buttons)
         }
         if ((pressed & GH_USE) && !state.kiss_ticks) use();
     }
-    if(state.board_open || state.briefing_ticks || state.chapter_ticks || state.duel.active)return;
+    if(state.board_open || state.briefing_ticks || state.chapter_ticks || state.duel.active || state.crisis.active)return;
 
     if (ladder_target || state.mode == GH_STEAM) {
         state.jump_buffer = state.ledge_grace = 0;

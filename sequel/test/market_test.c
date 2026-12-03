@@ -792,6 +792,50 @@ static void jump_signal(int x,int height)
     hold(0,65);
     CHECK(actor->grounded);
 }
+static void crisis_playthrough(void){
+    int chapter=actor->work_story,progress=actor->story_routes_done;
+    CHECK(actor->crisis.active && actor->crisis_pending==chapter);
+    CHECK(!actor->work_finished && actor->story_done==chapter-1);
+    /* The relay checkpoint survives a voluntary exit and re-entry. */
+    if(chapter==3){
+        walk_to(gh_crisis_exit(actor->site.width));tap(GH_USE);
+        CHECK(actor->area==GH_WHARF && actor->crisis_pending==chapter && !actor->crisis.active);
+        tap(GH_USE);CHECK(actor->crisis.active && actor->work_tags==7);
+    }
+    for(int phase=0;phase<GH_CRISIS_PHASES;++phase){
+        for(int node=0;node<GH_CRISIS_NODES;++node){
+            CHECK(actor->crisis.phase==phase && actor->crisis.node==node);
+            int x=gh_crisis_node_x(actor->site.width,chapter,phase,node);
+            int action=gh_crisis_action(chapter,&actor->crisis);
+            int attempts=0;
+            while(actor->crisis.active && actor->crisis.phase==phase &&
+                  actor->crisis.node==node && attempts++<20){
+                if(action==GH_CRISIS_STRIKE){
+                    walk_to(x-18);hold(GH_RIGHT,1);hold(0,1);
+                    int timeout=GH_CRISIS_CLOCK;
+                    while((actor->crisis.stun || !gh_crisis_open(&actor->crisis)) && timeout-- > 0)
+                        hold(0,1);
+                    CHECK(timeout>0);tap(GH_PUNCH);
+                }else{
+                    walk_to(x);
+                    int timeout=GH_CRISIS_CLOCK;
+                    while((!actor->grounded || actor->crisis.stun) && timeout-- > 0)hold(0,1);
+                    CHECK(timeout>0);
+                    if(action==GH_CRISIS_VALVE)tap(GH_USE);
+                    else{tap(GH_JUMP);hold(0,64);}
+                }
+            }
+            CHECK(attempts<=20);
+            if(phase==GH_CRISIS_PHASES-1 && node==GH_CRISIS_NODES-1){
+                CHECK(!actor->crisis.active && actor->work_finished);
+                CHECK(actor->crises_done&(1u<<(chapter-3)));
+                CHECK(!actor->crisis_pending && actor->story_routes_done==progress+1);
+            }else{
+                CHECK(actor->crisis.active && actor->story_routes_done==progress && !actor->work_finished);
+            }
+        }
+    }
+}
 static void dispatch_sector(void)
 {
     CHECK(gh_relay_site(actor) && !actor->work_tags);
@@ -803,6 +847,7 @@ static void dispatch_sector(void)
         CHECK(actor->work_tags==((1<<(i+1))-1));
     }
     walk_to(actor->site.terminal);tap(GH_USE);
+    if(!actor->work_watch)crisis_playthrough();
     CHECK(actor->work_finished);
 }
 static void read_story_briefing(int chapter,int stage)
@@ -865,6 +910,7 @@ static void story_campaign(void)
     }
     CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->won && actor->wharf_done);
     CHECK(count==GH_STORY_ROUTE_COUNT && actor->story_routes_done==34);
+    CHECK(actor->crises_done==255 && !actor->crisis_pending);
     CHECK((actor->chapters_watched&0x3fcu)==0x3fcu);
     tap(GH_USE);watch_chapter(10);
     CHECK(actor->area==GH_WHARF && actor->story_done==10 && actor->jobs_completed==0);
@@ -883,7 +929,8 @@ static void story_campaign(void)
     tap(GH_USE);CHECK(actor->work_watch && actor->watch_selected==0);
     dispatch_sector();CHECK(actor->watch_done==255 && actor->story_routes_done==34);
     tap(GH_USE);CHECK(actor->area==GH_WHARF);
-    tap(GH_RESTART);CHECK(!actor->watch_done && !actor->work_watch && actor->watch_selected==-1);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
+    tap(GH_RESTART);CHECK(!actor->crises_done && !actor->crises_clean && !actor->crisis_pending && !actor->crisis.active);
+    CHECK(!actor->watch_done && !actor->work_watch && actor->watch_selected==-1);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
 }
 
 static int seek_reference(const GhState *s,int selected,int rewards){
