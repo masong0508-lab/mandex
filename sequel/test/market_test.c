@@ -355,12 +355,20 @@ static void physical_wreckage(void)
 static void active_ragdoll(void)
 {
     CHECK(sizeof(GhRagdoll)<=112);
+    for(int i=1;i<GH_R_COUNT;++i){
+        int parent=gh_r_parent[i];
+        CHECK(gh_r_rest_pixels[i]==gh_r_norm(gh_r_target[i][0]-gh_r_target[parent][0],
+            gh_r_target[i][1]-gh_r_target[parent][1]));
+    }
     for(int ix=-32;ix<=32;ix+=8)for(int iy=-24;iy<=24;iy+=8){
         GhRagdoll r={0};
         gh_r_hit(&r,ix,iy);
         CHECK(r.ticks==GH_R_TICKS && r.cooldown>0);
+        GhRagdoll baseline=r;
         for(int k=0;k<GH_R_TICKS;++k){
             gh_r_tick(&r,k%3-1,k%5-2,k<12?20:0);
+            gh_r_tick_impl(&baseline,k%3-1,k%5-2,k<12?20:0,1);
+            CHECK(!memcmp(&r,&baseline,sizeof r));
             CHECK(r.j[GH_R_HIP].x==0 && r.j[GH_R_HIP].y==-12*GH_PHYS_Q);
             for(int i=1;i<GH_R_COUNT;++i){
                 CHECK(gh_phys_abs(r.j[i].x)<=24*GH_PHYS_Q);
@@ -378,6 +386,21 @@ static void active_ragdoll(void)
             CHECK(r.j[i].x==gh_r_target[i][0]*GH_PHYS_Q &&
                   r.j[i].y==gh_r_target[i][1]*GH_PHYS_Q);
     }
+    /* Repeated shocks during active recovery and changing floor height. */
+    unsigned checked=0;
+    for(int seed=0;seed<64;++seed){
+        GhRagdoll a={0},b={0};
+        for(int k=0;k<144;++k){
+            if(k%17==0){
+                int x=(seed*13+k*7)%65-32,y=(seed*5+k*3)%49-24;
+                gh_r_hit(&a,x,y);gh_r_hit(&b,x,y);
+            }
+            int dx=k%13-6,dy=(seed+k)%25-12,floor=(seed*3+k)%81;
+            gh_r_tick(&a,dx,dy,floor);gh_r_tick_impl(&b,dx,dy,floor,1);
+            CHECK(!memcmp(&a,&b,sizeof a));++checked;
+        }
+    }
+    printf("RAGDOLL_FASTPATH_PASS %u repeated-impact ticks with identical state\n",checked);
     GhRagdoll r={0};GhPhysics p={0};
     gh_phys_prop(&p,100,GH_GROUND,GH_MAT_WOOD);
     CHECK(!gh_r_cargo_contact(&r,&p,109,GH_GROUND));

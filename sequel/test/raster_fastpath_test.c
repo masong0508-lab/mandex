@@ -1,0 +1,58 @@
+/* Compare the exact production raster functions against the pre-pass
+   algorithms, including clipped, reversed and overlapping primitives. */
+#include "../core/scene.c"
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+static GhState pose;
+const GhState *gh_state(void){return &pose;}
+const char *gh_prompt(void){return "";}
+static Color reference[GH_WIDTH*GH_HEIGHT];
+static unsigned seed=0x761a54bdu;
+static unsigned rng(void){seed=seed*1664525u+1013904223u;return seed;}
+static int range(int lo,int hi){return lo+(int)(rng()%(unsigned)(hi-lo+1));}
+static void ref_plot(int x,int y,Color c){
+    if((unsigned)x<GH_WIDTH && (unsigned)y<GH_HEIGHT)reference[y*GH_WIDTH+x]=c;
+}
+static void ref_line(int x,int y,int tx,int ty,Color c){
+    int dx=tx>x?tx-x:x-tx,sx=x<tx?1:-1;
+    int dy=ty>y?y-ty:ty-y,sy=y<ty?1:-1,err=dx+dy;
+    for(;;){
+        ref_plot(x,y,c);
+        if(x==tx&&y==ty)break;
+        int twice=2*err;
+        if(twice>=dy){err+=dy;x+=sx;}
+        if(twice<=dx){err+=dx;y+=sy;}
+    }
+}
+static void ref_span(int x,int y,int width,Color c){
+    for(int k=0;k<width;++k)ref_plot(x+k,y,c);
+}
+static void ref_disk(int x,int y,int rad,Color c){
+    int i=rad,j=0,err=1-rad;
+    while(i>=j){
+        ref_span(x-i,y+j,2*i+1,c);ref_span(x-i,y-j,2*i+1,c);
+        ref_span(x-j,y+i,2*j+1,c);ref_span(x-j,y-i,2*j+1,c);
+        ++j;
+        if(err<0)err+=2*j+1;else{--i;err+=2*(j-i)+1;}
+    }
+}
+int main(void){
+    unsigned lines=0,disks=0;
+    for(int k=0;k<6000;++k){
+        int x=range(-100,GH_WIDTH+100),y=range(-100,GH_HEIGHT+100);
+        Color c=(Color)(0x8000u|(rng()&32767u));
+        if(k%3==0){
+            int rad=range(0,70);disk(x,y,rad,c);ref_disk(x,y,rad,c);++disks;
+        }else{
+            int tx=range(-100,GH_WIDTH+100),ty=range(-100,GH_HEIGHT+100);
+            if(k%4==0)tx=x;else if(k%4==1)ty=y;
+            line(x,y,tx,ty,c);ref_line(x,y,tx,ty,c);++lines;
+        }
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Raster mismatch at primitive %d\n",k);return EXIT_FAILURE;
+        }
+    }
+    printf("GH_RASTER_PARITY_PASS lines=%u disks=%u complete RGB555 framebuffer equality\n",lines,disks);
+    return EXIT_SUCCESS;
+}

@@ -40,7 +40,13 @@ static inline void gh_r_hit(GhRagdoll *r,int impulse_x,int impulse_y){
     }
     r->ticks=GH_R_TICKS;r->cooldown=16;
 }
-static inline void gh_r_tick(GhRagdoll *r,int move_x,int move_y,int floor_offset){
+/* Exact original approximate-norm lengths, in pixels. The target
+   positions and parent tree are immutable. Keep a reference path for
+   complete joint-by-joint regression tests. */
+static const uint8_t gh_r_rest_pixels[GH_R_COUNT]={
+    0,11,8,6,7,6,6,7,6,8,4,8,4
+};
+static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_offset,int reference){
     if(r->cooldown)--r->cooldown;
     if(!r->ticks)return;
     /* Late recovery attracts the rig to its standing pose. Before that,
@@ -64,8 +70,11 @@ static inline void gh_r_tick(GhRagdoll *r,int move_x,int move_y,int floor_offset
             int parent=gh_r_parent[i];
             GhJoint *a=&r->j[parent],*b=&r->j[i];
             int dx=b->x-a->x,dy=b->y-a->y,len=gh_r_norm(dx,dy);
-            int rest=gh_r_norm(gh_r_target[i][0]-gh_r_target[parent][0],
-                               gh_r_target[i][1]-gh_r_target[parent][1])*GH_PHYS_Q;
+            int rest=reference?
+                gh_r_norm(gh_r_target[i][0]-gh_r_target[parent][0],
+                          gh_r_target[i][1]-gh_r_target[parent][1])*GH_PHYS_Q:
+                gh_r_rest_pixels[i]*GH_PHYS_Q;
+            if(!reference && len==rest)continue; /* both corrections are exactly zero */
             if(!len){dx=(gh_r_target[i][0]-gh_r_target[parent][0])*GH_PHYS_Q;
                 dy=(gh_r_target[i][1]-gh_r_target[parent][1])*GH_PHYS_Q;len=rest;}
             int cx=dx*(len-rest)/len,cy=dy*(len-rest)/len;
@@ -82,6 +91,9 @@ static inline void gh_r_tick(GhRagdoll *r,int move_x,int move_y,int floor_offset
         for(int i=0;i<GH_R_COUNT;++i)
             r->j[i]=(GhJoint){.x=gh_r_target[i][0]*GH_PHYS_Q,.y=gh_r_target[i][1]*GH_PHYS_Q};
     }
+}
+static inline void gh_r_tick(GhRagdoll *r,int move_x,int move_y,int floor_offset){
+    gh_r_tick_impl(r,move_x,move_y,floor_offset,0);
 }
 /* Moving props transfer a real impulse only while approaching the body.
    Contact recoil damps the prop, so it cannot repeatedly hit at rest. */

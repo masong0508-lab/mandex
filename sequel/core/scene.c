@@ -50,6 +50,10 @@ static void rect(int x, int y, int w, int h, Color c) {
 static void line(int x, int y, int tx, int ty, Color c) {
     if ((x < 0 && tx < 0) || (x >= GH_WIDTH && tx >= GH_WIDTH) ||
         (y < 0 && ty < 0) || (y >= GH_HEIGHT && ty >= GH_HEIGHT)) return;
+    /* Inclusive axis-aligned strokes are clipped spans, not per-pixel
+       Bresenham steps. This keeps all existing artwork bit-identical. */
+    if(y==ty){int a=x<tx?x:tx,b=x>tx?x:tx;rect(a,y,b-a+1,1,c);return;}
+    if(x==tx){int a=y<ty?y:ty,b=y>ty?y:ty;rect(x,a,1,b-a+1,c);return;}
     int dx = tx > x ? tx-x : x-tx, sx = x < tx ? 1 : -1;
     int dy = ty > y ? y-ty : ty-y, sy = y < ty ? 1 : -1, err = dx + dy;
     for (;;) {
@@ -65,11 +69,19 @@ static void disk(int x, int y, int rad, Color c) {
     if (x+rad<0 || x-rad>=GH_WIDTH || y+rad<0 || y-rad>=GH_HEIGHT) return;
     int i = rad, j = 0, err = 1 - rad;
     while (i >= j) {
-        rect(x-i,y+j,2*i+1,1,c); rect(x-i,y-j,2*i+1,1,c);
-        rect(x-j,y+i,2*j+1,1,c); rect(x-j,y-i,2*j+1,1,c);
+        rect(x-i,y+j,2*i+1,1,c);
+        if(j)rect(x-i,y-j,2*i+1,1,c);
+        int previous_i=i,previous_j=j;
         ++j;
         if (err < 0) err += 2*j+1;
         else { --i; err += 2*(j-i)+1; }
+        /* While i is unchanged the last horizontal span contains every
+           earlier one. Emit that widest pair once, and skip the equal
+           diagonal pair already drawn above. Same midpoint-disk pixels. */
+        if((i!=previous_i || i<j) && previous_i!=previous_j){
+            rect(x-previous_j,y+previous_i,2*previous_j+1,1,c);
+            if(previous_i)rect(x-previous_j,y-previous_i,2*previous_j+1,1,c);
+        }
     }
 }
 

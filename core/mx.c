@@ -1109,19 +1109,23 @@ static MX_HOT void resolve_static(MxWorld *w, MxChunk *ch, MxCell *a, real nx, r
 }
 
 static MX_HOT void step_chunks(MxWorld *w, real dt){
-  int bodies=0,first_body=0;
-  for(int c=0;c<MX_MAX_CHUNKS;c++)if(w->chunks[c].active){
-    if(!bodies)first_body=c;
-    if(++bodies==2)break;
-  }
-  if(!bodies)return;
-  int first=0,end=MX_MAX_CHUNKS;
+  int bodies=0;
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
-  /* The lone-body case needs no repeated walk over empty chunk slots. */
-  if(bodies==1){first=first_body;end=first_body+1;}
+  /* Snapshot active slots in their original order. Contacts may wake a
+     sleeper or mark a cell dead, but do not create/remove chunks inside
+     this substep. Avoid three repeated walks of sparse 16/48-slot pools. */
+  uint8_t active_slots[MX_MAX_CHUNKS];
+  for(int c=0;c<MX_MAX_CHUNKS;++c)
+    if(w->chunks[c].active)active_slots[bodies++]=(uint8_t)c;
+  const int end=bodies;
+#define MX_STEP_CHUNK(SLOT) ((int)active_slots[(SLOT)])
 #else
-  (void)first_body;
+  for(int c=0;c<MX_MAX_CHUNKS;++c)
+    if(w->chunks[c].active && ++bodies==2)break;
+  const int end=MX_MAX_CHUNKS;
+#define MX_STEP_CHUNK(SLOT) (SLOT)
 #endif
+  if(!bodies)return;
   /* Per-substep, bounded scratch: 80 bytes at the 16-body DS limit.
      Reinitialized every call so compaction/settling cannot stale it. */
   real inv_mass[MX_MAX_CHUNKS];
@@ -1136,7 +1140,8 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
   int bleft=MX_COLS+4,bright=-1;
 #endif
-  for(int c = first; c < end; c++){
+  for(int slot=0;slot<end;++slot){
+    const int c=MX_STEP_CHUNK(slot);
     MxChunk *ch = &w->chunks[c];
     if(!ch->active) continue;
     if(!ch->rest){
@@ -1175,7 +1180,8 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
     }
   }
   w->bh_lo = blo; w->bh_hi = bhi;
-  for(int c = first; c < end; c++){
+  for(int slot=0;slot<end;++slot){
+    const int c=MX_STEP_CHUNK(slot);
     MxChunk *ch = &w->chunks[c];
     if(!ch->active || ch->rest) continue;      /* sleepers do no work of their own: moving bodies test against them through the buckets */
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
@@ -1307,7 +1313,8 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       }
     }
   }
-  for(int c = first; c < end; c++){
+  for(int slot=0;slot<end;++slot){
+    const int c=MX_STEP_CHUNK(slot);
     MxChunk *ch = &w->chunks[c];
     if(!ch->active) continue;
     if(ch->cn > 0){
@@ -1316,6 +1323,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
     }
     ch->age += dt;
   }
+#undef MX_STEP_CHUNK
 }
 
 /* The last contact pass can translate the centre after computing world

@@ -146,7 +146,10 @@ function countOffsetReads(work) {
   });
   ox = wrap(ox); oy = wrap(oy);
 }
-return {reset, run, snapshot, countOffsetReads};
+function groundOffset(x,dx,dy){
+  const i=grid.length-COLS+x;ox[i]=dx;oy[i]=dy;
+}
+return {reset, run, snapshot, countOffsetReads, groundOffset};
 `;
 
 function makeSpring(source, neighborScratch) {
@@ -244,6 +247,22 @@ function springTest() {
     }
   }
   assert(cracks > 0 && quietTransitions > 0 && maxRng > 0, 'fixtures must exercise fractures, RNG and quiet clearing');
+  // The ground row is not integrated, but its offsets still affect links.
+  // Compare cold and stressed ground fixtures to the independent solver.
+  let groundChecks=0;
+  for(const scene of [scene120,scene360])for(const strength of [0,.01,.04])
+    for(const [x,dx,dy] of [[0,0,0],[1,.7,0],[3,0,1.2],[scene.width-1,-1.1,.8]]){
+      for(const sim of [reference,current]){
+        sim.reset(scene,strength,0xc029d1,true);
+        sim.groundOffset(x,dx,dy);
+      }
+      for(let tick=0;tick<8;tick++){
+        reference.run(1/180);current.run(1/180);
+        assert.deepEqual(current.snapshot(),reference.snapshot(),'ground boundary fracture parity');
+        groundChecks++;
+      }
+    }
+  console.log('WEB_QUIET_FRACTURE_GROUND_PASS '+groundChecks);
 
   const was = neighborWork(BASELINE, scene360), now = neighborWork(springSource, scene360);
   const occupied = scene360.grid.slice(0, -scene360.width).filter(Boolean).length;

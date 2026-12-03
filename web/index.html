@@ -1341,7 +1341,15 @@ function wobStep(dt){
   for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k];
     ox[i]=clamp(ox[i]+ovx[i]*dt,-WOB_OMAX,WOB_OMAX);oy[i]=clamp(oy[i]+ovy[i]*dt,-WOB_OMAX,WOB_OMAX);
     const sv=Math.abs(ovx[i])+Math.abs(ovy[i]),so=Math.abs(ox[i])+Math.abs(oy[i]);if(sv>maxv)maxv=sv;if(so>maxo)maxo=so}
-  for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k],m=grid[i];if(!m)continue;
+  // Manhattan strain cannot exceed the sum of the two offsets.
+  // Quiet lattices need no per-joint fracture scan. The immovable last
+  // row was not integrated above, so include its actual offsets before
+  // taking the shortcut (even for custom/imported fixture states).
+  let fracturePossible=maxo*2>WOB_MIN_JOINT-1e-9;
+  if(!fracturePossible)for(let i=grid.length-COLS;i<grid.length;i++){
+    if(grid[i]&&maxo+Math.abs(ox[i])+Math.abs(oy[i])>WOB_MIN_JOINT-1e-9){fracturePossible=true;break}
+  }
+  if(fracturePossible)for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k],m=grid[i];if(!m)continue;
     const x=i%COLS,y=(i/COLS)|0;
     for(let d=0;d<3;d+=2){const j=d===0?(x+1<COLS?i+1:-1):i+COLS;if(j<0||((brk[i]>>d)&1))continue;const mj=grid[j];if(!mj)continue;
       const s=Math.abs(ox[j]-ox[i])+Math.abs(oy[j]-oy[i]);

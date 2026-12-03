@@ -47,6 +47,8 @@ jobs:
           /tmp/gh-brick
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion
           /tmp/gh-motion
+          gcc -std=c99 -O2 -Wall -Wextra sequel/test/raster_fastpath_test.c -o /tmp/gh-raster
+          /tmp/gh-raster
       - name: Verify console controls and framebuffer conversion
         run: |
           gcc -std=c99 -Wall -Wextra -Werror -Ids/bare sequel/ds/test/handheld.c -o /tmp/gh-handheld-ds
