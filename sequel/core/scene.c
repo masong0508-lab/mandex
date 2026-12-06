@@ -1062,7 +1062,8 @@ static void wharf(const GhState *s) {
             rect(wx-15,121,31,22,WOOD);
             unsigned cleared=gh_watch_completed_mask(s);
             for(int i=0;i<GH_WATCH_COUNT;++i)
-                rect(wx-12+(i%4)*7,123+(i/4)*5,5,4,(cleared&(1u<<i))?AQUA:STONE);
+                rect(wx-12+(i%4)*7,123+(i/4)*5,5,4,
+                    (s->watch_gold&(1u<<i))?GOLD:(cleared&(1u<<i))?AQUA:STONE);
             rect(wx-13,153,3,6,WOOD);rect(wx+10,153,3,6,WOOD);
         }
     }
@@ -2366,6 +2367,30 @@ static void work_rewards(const GhState *s) {
     }
 }
 
+static void watch_trial_hud(const GhState *s){
+    char time[]="Time 00:00",par[]="Par 00:00",best[]="Best --:--";
+    int i=s->watch_selected;
+    gh_watch_clock(s->work_elapsed,time+5);
+    gh_watch_clock(s->work_par,par+4);
+    int valid=i>=0 && i<GH_WATCH_COUNT;
+    if(valid && s->watch_best[i])gh_watch_clock(s->watch_best[i],best+5);
+    rect(3,30,250,11,UI_SLATE);
+    gh_text(surface,8,32,time,s->work_elapsed>s->work_par?UI_AMBER:UI_TEXT,1);
+    gh_text(surface,82,32,par,UI_MUTED,1);
+    gh_text(surface,151,32,best,UI_TEXT,1);
+    if(valid && (s->watch_gold&(1u<<i)))gh_text(surface,221,32,"GOLD",GOLD,1);
+}
+static int watch_count(unsigned mask){
+    int n=0;for(;mask;mask&=mask-1)++n;return n;
+}
+static void watch_board_hud(const GhState *s){
+    char count[]="Patrols 00/16   Gold 00/16";
+    int done=watch_count(gh_watch_completed_mask(s)),gold=watch_count(s->watch_gold);
+    count[8]=(char)('0'+done/10);count[9]=(char)('0'+done%10);
+    count[21]=(char)('0'+gold/10);count[22]=(char)('0'+gold%10);
+    rect(3,30,250,11,UI_SLATE);
+    gh_text(surface,8,32,count,UI_TEXT,1);
+}
 static void interaction(const GhState *s) {
     const char *prompt=gh_prompt();
     const char *msg=s->message_ticks?s->message:0;
@@ -2432,6 +2457,7 @@ static void hud(const GhState *s) {
         rect(248-w-5,3,w+10,12,UI_INK);
         gh_text(surface,248-w,5,status,UI_MINT,1);
         destination_label(s,street_destination(s));
+        if(!market && s->story_done>=GH_CHAPTERS)watch_board_hud(s);
         if(!market && s->wharf_bell!=GH_BELL_MISSING){
             const char *bell=s->wharf_bell==GH_BELL_FITTED?"Bell repaired":"Brass clapper";
             rect(165,16,88,12,UI_SLATE);
@@ -2465,7 +2491,8 @@ static void hud(const GhState *s) {
             gh_text(surface,x,18,unit,UI_MINT,1);
             gh_text(surface,230,18,progress,UI_MINT,1);
         }
-        if(!s->work_story)work_rewards(s);
+        if(s->work_watch)watch_trial_hud(s);
+        else if(!s->work_story)work_rewards(s);
     }
     interaction(s);
 }

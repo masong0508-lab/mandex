@@ -103,6 +103,8 @@ void gh_init(void)
     state.briefings_seen = 0;
     state.chapters_watched=0;
     state.work_watch=state.watch_done=state.watch_extra_done=0;state.watch_selected=-1;
+    state.watch_gold=0;
+    for(int i=0;i<GH_WATCH_COUNT;++i)state.watch_best[i]=0;
     state.wharf_gate_a=state.wharf_gate_b=state.wharf_tags=state.wharf_done=0;
     state.wharf_bell=GH_BELL_MISSING;
     state.story_done=state.board_open=state.job_selected=state.jobs_completed=0;
@@ -255,7 +257,7 @@ const char *gh_prompt(void)
     case SIGNAL:         return state.wharf_done?"USE  Signal lit":"USE  Signal lantern";
     case CONTACT_BOARD:  return state.wharf_done?"USE  Contact directory":"USE  Directory (ferry first)";
     case STORY_GATE:     return state.story_done==GH_CHAPTERS?"USE  Replay finale":state.wharf_done?"USE  Continue campaign":"USE  Ferry gate (locked)";
-    case WATCH_BOARD:    return "USE  Night watch patrol";
+    case WATCH_BOARD:    return "USE Patrol / Jump+Use medals";
     case WORK_EXIT:      return "USE  Return to Lantern Wharf";
     case WORK_CONTACT:
         if(state.site.mode==GH_JOB_RETURN && (state.work_finished||gh_work_ready(&state)))
@@ -326,7 +328,7 @@ static void start_work_route(int id,int chapter,int stage,int watch)
     state.work_hits[0]=state.work_hits[1]=state.work_tags=state.work_finished=0;
     state.work_bonus=state.work_sky=0;
     state.work_elapsed=state.work_pace=0;
-    state.work_par=chapter?0:gh_job_par_ticks(&state.site);
+    state.work_par=watch?gh_watch_trial_par(&state.site):chapter?0:gh_job_par_ticks(&state.site);
     enter_street(GH_WORKSITE,GH_WORK_EXIT_X+24);
     /* Two independent optional collapse sites. Vary span placement and
        material without changing the gates, tags or required roof geometry. */
@@ -359,9 +361,13 @@ static void start_work(int id,int chapter)
 {
     start_work_route(id,chapter,chapter?state.story_stage:GH_SECTOR_STREET,0);
 }
-static void start_watch(void)
+static void start_watch(int medals)
 {
-    state.watch_selected=gh_watch_next(gh_watch_completed_mask(&state),state.watch_selected);
+    unsigned completed=gh_watch_completed_mask(&state);
+    int next=medals?gh_watch_medal_next(completed,state.watch_gold,state.watch_selected):
+        gh_watch_next(completed,state.watch_selected);
+    if(next<0){say("No cleared patrol needs a gold medal.");return;}
+    state.watch_selected=next;
     int chapter=gh_watch_chapter(state.watch_selected);
     int id=gh_watch_ordered(state.watch_selected)?gh_watch_job_id(state.watch_selected):
         gh_story_sector_id(chapter,GH_SECTOR_RELAY);
@@ -437,9 +443,17 @@ static void complete_work(void)
             if(index<GH_WATCH_ORIGINAL)state.watch_done|=(uint8_t)(1u<<index);
             else state.watch_extra_done|=(uint8_t)(1u<<(index-GH_WATCH_ORIGINAL));
         }
+        state.work_pace=state.work_par>0 && state.work_elapsed<=state.work_par;
+        int personal=0;
+        if(index>=0 && index<GH_WATCH_COUNT){
+            personal=gh_watch_record(&state.watch_best[index],state.work_elapsed);
+            if(state.work_pace)state.watch_gold|=(uint16_t)(1u<<index);
+        }
         unsigned completed=gh_watch_completed_mask(&state);
-        say(completed==GH_WATCH_ALL?"All sixteen patrols complete!":
-            completed==255?"First circuit clear. Ordered patrols await!":"Patrol complete. Use to return.");
+        say(state.work_pace?(personal?"Gold! New best. Use to return.":"Gold pace! Use to return."):
+            completed==GH_WATCH_ALL?"All sixteen patrols complete!":
+            completed==255?"First circuit clear. Ordered patrols await!":
+            personal?"Patrol complete. Best time recorded.":"Patrol complete. Use to return.");
         return;
     }
     if(state.work_story){
@@ -676,7 +690,7 @@ static void use(void)
         if(!state.wharf_done){say("Finish the wharf chapter first.");break;}
         next_story();break;
     case WATCH_BOARD:
-        if(state.story_done==GH_CHAPTERS)start_watch();
+        if(state.story_done==GH_CHAPTERS)start_watch(!!(previous_buttons&GH_JUMP));
         break;
     case WORK_EXIT:
         return_work();break;
@@ -1118,10 +1132,12 @@ void gh_step(unsigned buttons)
         if (direction || (pressed & (GH_PUNCH | GH_JUMP))) state.kiss_ticks = 0;
         else --state.kiss_ticks;
     }
-    /* The optional clock saturates one tick past par. Completed jobs
-       and the directory cannot count toward another run. */
-    if(state.area==GH_WORKSITE && !state.work_story && !state.work_finished &&
-       state.work_par>0 && state.work_elapsed<=state.work_par)++state.work_elapsed;
+    /* Contact clocks retain their original one-tick-past-par saturation.
+       Patrol clocks continue so a late completion can set a personal best. */
+    if(state.area==GH_WORKSITE && !state.work_finished && state.work_par>0){
+        if(state.work_watch)state.work_elapsed=gh_watch_time_tick(state.work_elapsed);
+        else if(!state.work_story && state.work_elapsed<=state.work_par)++state.work_elapsed;
+    }
     if (!ladder_target && state.mode != GH_STEAM && !was_charging) {
         if (direction) state.facing = direction;
         if(pressed&GH_PUNCH){
@@ -1140,7 +1156,11 @@ void gh_step(unsigned buttons)
                 say("Cargo launched! Aim for the supports.");
             }else if(!state.slam_active)punch();
         }
-        if ((pressed & GH_USE) && !state.kiss_ticks) use();
+        if ((pressed & GH_USE) && !state.kiss_ticks){
+            int medal_shortcut=(buttons&GH_JUMP)&&nearby()==WATCH_BOARD;
+            use();
+            if(medal_shortcut)pressed&=~GH_JUMP;
+        }
     }
     if(state.board_open || state.briefing_ticks || state.chapter_ticks || state.duel.active || state.crisis.active)return;
 

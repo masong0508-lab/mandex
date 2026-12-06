@@ -2,6 +2,7 @@
 #define GH_MARKET_H
 #include <stdint.h>
 #include "districts.h"
+#include "watch_trials.h"
 #include "briefing.h"
 #include "chapter_story.h"
 #include "physics.h"
@@ -96,6 +97,8 @@ typedef struct {
   uint8_t crises_done,crises_clean;
   /* Keep the original watch byte and all observed field offsets. */
   uint8_t watch_extra_done;
+  /* Appended session-only time trial records; older offsets stay fixed. */
+  uint16_t watch_gold,watch_best[GH_WATCH_COUNT];
 } GhState;
 static inline unsigned gh_watch_completed_mask(const GhState *s){
   return (unsigned)s->watch_done|((unsigned)s->watch_extra_done<<8);

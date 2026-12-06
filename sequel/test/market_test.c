@@ -908,6 +908,15 @@ static void dispatch_sector(void)
     if(!actor->work_watch)crisis_playthrough();
     CHECK(actor->work_finished);
 }
+static void patrol_direct(void){
+    CHECK(actor->work_watch && !actor->work_tags && !actor->work_finished);
+    for(int i=0;i<3;++i){
+        jump_signal(actor->site.tag[i],gh_site_signal_height(actor,i));
+        CHECK(actor->work_tags==((1<<(i+1))-1));
+    }
+    walk_to(actor->site.terminal);tap(GH_USE);
+    CHECK(actor->work_finished);
+}
 static void read_story_briefing(int chapter,int stage)
 {
     walk_to(GH_WORK_CONTACT_X);
@@ -979,17 +988,31 @@ static void story_campaign(void)
         tap(GH_USE);
         CHECK(actor->area==GH_WORKSITE && actor->work_watch && actor->watch_selected==i);
         CHECK(actor->site.required==7 && actor->story_routes_done==34);
+        CHECK(actor->work_par==gh_watch_trial_par(&actor->site) && actor->work_elapsed<3);
+        if(i==0)hold(0,actor->work_par+120);
         dispatch_sector();
+        CHECK(actor->watch_best[i]==actor->work_elapsed);
+        if(i==0)CHECK(!(actor->watch_gold&1u) && actor->watch_best[0]>actor->work_par);
         CHECK(gh_watch_completed_mask(actor)==((1u<<(i+1))-1u));
         CHECK(actor->work_story==gh_watch_chapter(i));
         CHECK(actor->story_done==10 && actor->jobs_completed==0);
         tap(GH_USE);CHECK(actor->area==GH_WHARF && !actor->work_watch);
     }
-    tap(GH_USE);CHECK(actor->work_watch && actor->watch_selected==0);
-    dispatch_sector();CHECK(gh_watch_completed_mask(actor)==GH_WATCH_ALL && actor->story_routes_done==34);
+    int old_best=actor->watch_best[0];
+    tap(GH_JUMP|GH_USE);CHECK(actor->work_watch && actor->watch_selected==0 && actor->grounded);
+    patrol_direct();
+    CHECK(gh_watch_completed_mask(actor)==GH_WATCH_ALL && actor->story_routes_done==34);
+    CHECK(actor->work_pace && (actor->watch_gold&1u) && actor->watch_best[0]<old_best);
+    int elapsed=actor->work_elapsed;hold(0,75);CHECK(actor->work_elapsed==elapsed);
     tap(GH_USE);CHECK(actor->area==GH_WHARF);
+    tap(GH_USE);CHECK(actor->work_watch && actor->watch_selected==1);
+    old_best=actor->watch_best[1];unsigned old_gold=actor->watch_gold;
+    walk_to(GH_WORK_EXIT_X);tap(GH_USE);
+    CHECK(actor->area==GH_WHARF && actor->watch_best[1]==old_best && actor->watch_gold==old_gold);
+    CHECK(gh_watch_completed_mask(actor)==GH_WATCH_ALL);
     tap(GH_RESTART);CHECK(!actor->crises_done && !actor->crises_clean && !actor->crisis_pending && !actor->crisis.active);
-    CHECK(!gh_watch_completed_mask(actor) && !actor->work_watch && actor->watch_selected==-1);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
+    CHECK(!gh_watch_completed_mask(actor) && !actor->watch_gold && !actor->work_watch && actor->watch_selected==-1);
+    for(int i=0;i<GH_WATCH_COUNT;++i)CHECK(!actor->watch_best[i]);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
 }
 
 /* Exhaust every completion-mask/selection pair, including full replay.
@@ -999,6 +1022,8 @@ static void patrol_catalog(void){
         GhDistrictLayout p;gh_watch_layout(i,&p);
         CHECK(p.theme+1==gh_watch_chapter(i)&&p.required==7);
         CHECK(!p.strength[0]&&!p.strength[1]);
+        int par=gh_watch_trial_par(&p);
+        CHECK(par>=60*12 && par<60*40 && par%60==0);
         if(gh_watch_ordered(i))CHECK(!(p.tag[0]<p.tag[1]&&p.tag[1]<p.tag[2]));
         for(int j=0;j<3;++j){
             CHECK(p.tag[j]>150&&p.tag[j]<p.terminal-40);
@@ -1014,8 +1039,26 @@ static void patrol_catalog(void){
             int expected=(prev+1+GH_WATCH_COUNT)%GH_WATCH_COUNT;
             if(mask!=GH_WATCH_ALL)while(mask&(1u<<expected))expected=(expected+1)%GH_WATCH_COUNT;
             CHECK(gh_watch_next(mask,prev)==expected);
+            int medal=-1;
+            if(mask){
+                medal=(prev+1+GH_WATCH_COUNT)%GH_WATCH_COUNT;
+                while(!(mask&(1u<<medal)))medal=(medal+1)%GH_WATCH_COUNT;
+            }
+            CHECK(gh_watch_medal_next(mask,0,prev)==medal);
+            CHECK(gh_watch_medal_next(GH_WATCH_ALL,GH_WATCH_ALL^mask,prev)==medal);
         }
     }
+}
+
+static void patrol_clock(void){
+    uint16_t best=0;char clock[6];
+    CHECK(!gh_watch_record(&best,0) && !gh_watch_record(&best,GH_WATCH_TIME_MAX));
+    CHECK(gh_watch_record(&best,900) && best==900);
+    CHECK(!gh_watch_record(&best,1000) && !gh_watch_record(&best,900));
+    CHECK(gh_watch_record(&best,899) && best==899);
+    CHECK(gh_watch_time_tick(65534)==65535 && gh_watch_time_tick(65535)==65535);
+    gh_watch_clock(3660,clock);CHECK(!strcmp(clock,"01:01"));
+    gh_watch_clock(65535,clock);CHECK(!strcmp(clock,"18:12"));
 }
 
 static int seek_reference(const GhState *s,int selected,int rewards){
@@ -1629,7 +1672,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "patrol_catalog", patrol_catalog }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
+        { "campaign", story_campaign }, { "patrol_catalog", patrol_catalog }, { "patrol_clock", patrol_clock }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
         { "bench", rare_bench }, { "skip", skip_bench },
         { "nightlife", nightlife }, { "heat", heat_scoring }, { "crisis_catalog", crisis_catalog }
     };
