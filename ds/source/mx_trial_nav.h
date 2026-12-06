@@ -126,6 +126,38 @@ static inline int mx_contract_finish_district(const MxStats *s,int level){
     }
     return best;
 }
+/* Among fully cleared groups, prefer the fewest upgrades to a perfect
+   district. A partially cleared group belongs to Finish District, not
+   this shortcut. Ties follow directory order from the current group. */
+static inline int mx_contract_perfect_district(const MxStats *s,int level){
+    if(!mx_is_contract(level))return -1;
+    int group=mx_contract_group(level),best=-1,fewest=MX_CONTRACT_COUNT;
+    for(int offset=0;offset<MX_CONTRACT_GROUPS;++offset){
+        int g=(group+offset)%MX_CONTRACT_GROUPS,first=mx_contract_first(g),n=mx_contract_count(g);
+        int remaining=0,next=-1,cleared=1;
+        for(int i=first;i<first+n;++i){
+            int stars=s->stars[i];
+            if(!stars){cleared=0;break;}
+            if(stars>=3)continue;
+            ++remaining;
+            if(next<0&&mx_level_unlocked(s,i))next=i;
+        }
+        if(cleared&&next>=0&&remaining<fewest){
+            if(remaining==1)return next;
+            best=next;fewest=remaining;
+        }
+    }
+    return best;
+}
+/* DS's fixed-width title card must represent all 110 groups; the two
+   counts are bounded by the largest 16-job group. No sprintf needed. */
+static inline void mx_contract_card_progress(char out[20],int group,int groups,int clear,int count){
+    memcpy(out,"GROUP 000/000 00/00",20);
+    out[6]=(char)('0'+group/100);out[7]=(char)('0'+group/10%10);out[8]=(char)('0'+group%10);
+    out[10]=(char)('0'+groups/100);out[11]=(char)('0'+groups/10%10);out[12]=(char)('0'+groups%10);
+    out[14]=(char)('0'+clear/10);out[15]=(char)('0'+clear%10);
+    out[17]=(char)('0'+count/10);out[18]=(char)('0'+count%10);
+}
 static inline int mx_trial_next_unfinished(const MxStats *s,int level){
     if(mx_is_contract(level)){
         /* Prefer this group, then cycle through the remaining groups.

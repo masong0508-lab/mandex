@@ -28,6 +28,8 @@ Demolition starts with three open jobs. Overtime opens at its first job, and dis
 
 Six new contract achievements reward unique cleared jobs, three-star results, and completed or perfected groups. The awards are shared by the browser and native ports, count saved progress from older builds, and cannot be farmed by replaying a previously cleared mission without improving its stars. The native award scan is cached until stars change or a save is loaded; no save-format change is required.
 
+**Perfect District** (B + D-pad Up on consoles) finds a fully cleared district with the fewest one- or two-star jobs remaining, skipping untouched, incomplete and already perfected groups. Ties follow directory order; repeated selection uses the cached browser route projection. The DS directory shows three-digit group numbers.
+
 **Finish District** in the browser, or **B + D-pad Down** on the console contract screen, picks the district you can finish in the fewest jobs. It considers groups where you have already cleared at least one job, skips completed groups, and picks the first unlocked unfinished job. Ties follow directory order starting with the selected group.
 
 Existing native saves keep their campaign records and settings. The next progress write upgrades the v4 payload to 7,908 bytes (including 48 empty records for players upgrading from the previous 408-contract build). The 3DS and Dreamcast journals are 7,920 bytes, and Dreamcast pads each VMU slot to 8,192 bytes (16 blocks; one more per slot). The Nintendo DS still uses an 8,192-byte EEPROM. Use the upgraded saves with this release or later.

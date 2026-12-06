@@ -170,6 +170,19 @@ def navigate(page):
     assert page.evaluate("state==='play' && level===1135")
     page.keyboard.press("Escape")
     page.evaluate("PD.stars={}; pdSave(); goSelect(); selTab=6; contractGroup=-1; contractPage=0")
+    click(page, "PERFECT DISTRICT")
+    assert page.evaluate("state==='select' && contractReview===-1")
+    # A completely cleared group with one missing star rating outranks a
+    # group with two. The incomplete group must not enter the replay route.
+    page.evaluate("PD.stars={1134:2,1135:3,1136:3,1137:3,1138:1,1139:2,1140:3,1141:3,1490:2,1491:3,1492:3}; pdSave()")
+    click(page, "PERFECT DISTRICT")
+    assert page.evaluate("state==='play' && level===1134")
+    page.evaluate("men=2; onWin()")
+    page.keyboard.press("Escape")
+    click(page, "PERFECT DISTRICT")
+    assert page.evaluate("state==='play' && level===1138")
+    page.keyboard.press("Escape")
+    page.evaluate("PD.stars={}; pdSave(); goSelect(); selTab=6; contractGroup=-1; contractPage=0")
     assert page.evaluate("""() => {
         const old=PD.stars;
         let reads=0;
@@ -198,7 +211,7 @@ def navigate(page):
             if(contractResumeIndex(0)!==-1||contractGroupCleared(0)!==16||contractStarIndex(0)!==-1)return false;
             for(let i=0;i<CONTRACTS.length;i++){
                 PD.stars[CONTRACT_START+i]=1+i%2;
-                if(contractStarIndex(109)!==i||contractStarIndex(0)!==i)return false;
+                if(contractStarIndex(109)!==i||contractStarIndex(0)!==i||contractPerfectIndex(109)!==i||contractPerfectIndex(0)!==i)return false;
                 PD.stars[CONTRACT_START+i]=3;
             }
             PD.stars[CONTRACT_START]=1;PD.stars[CONTRACT_START+24]=2;

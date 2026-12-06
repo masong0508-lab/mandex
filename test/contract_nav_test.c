@@ -93,6 +93,43 @@ int main(void){
     CHECK(mx_contract_finish_district(&s,MX_TOTAL_LEVELS-1)==i);
     s.stars[i]=3;
   }
+  /* Only fully cleared districts participate. Every isolated upgrade
+     is selected from every group, with no changes to progress. */
+  mx_meta_init(&s);
+  CHECK(mx_contract_perfect_district(&s,0)==-1);
+  CHECK(mx_contract_perfect_district(&s,1110)==-1);
+  memset(s.stars+MX_CONTRACT_START,3,MX_CONTRACT_COUNT);
+  CHECK(mx_contract_perfect_district(&s,1110)==-1);
+  unsigned perfect_checks=0;
+  for(int i=MX_CONTRACT_START;i<MX_TOTAL_LEVELS;++i){
+    s.stars[i]=1+i%2;
+    for(int g=0;g<MX_CONTRACT_GROUPS;++g){
+      CHECK(mx_contract_perfect_district(&s,mx_contract_first(g))==i);
+      ++perfect_checks;
+    }
+    s.stars[i]=0; /* one missing clear is not a three-star replay */
+    CHECK(mx_contract_perfect_district(&s,i)==-1);
+    s.stars[i]=3;
+  }
+  s.stars[1110]=1;s.stars[1111]=1;
+  s.stars[1134]=2;s.stars[1138]=1;
+  CHECK(mx_contract_perfect_district(&s,1110)==1134);
+  CHECK(mx_contract_perfect_district(&s,1138)==1138);
+  s.stars[1135]=0;
+  CHECK(mx_contract_perfect_district(&s,1134)==1138);
+  s.stars[1138]=3;
+  CHECK(mx_contract_perfect_district(&s,1134)==1110);
+  char label[20];
+  for(int g=0;g<MX_CONTRACT_GROUPS;++g){
+    int n=mx_contract_count(g);
+    for(int cleared=0;cleared<=n;++cleared){
+      char expected[32];
+      snprintf(expected,sizeof expected,"GROUP %03d/%03d %02d/%02d",g+1,MX_CONTRACT_GROUPS,cleared,n);
+      mx_contract_card_progress(label,g+1,MX_CONTRACT_GROUPS,cleared,n);
+      CHECK(!strcmp(label,expected));
+    }
+  }
+  printf("CONTRACT_PERFECT_DISTRICT_PASS %u cross-group cases and three-digit labels\n",perfect_checks);
   puts("CONTRACT_FINISH_DISTRICT_PASS 456 final jobs, group ranking, wrap and empty routes");
   puts("CONTRACT_STAR_REPLAY_PASS 50160 cross-group cases");
   puts("CONTRACT_NATIVE_NAV_PASS 456 jobs, 110 groups and independent completion routes");

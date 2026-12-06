@@ -713,6 +713,7 @@ static void contract_card(int level){
   text(&bot,246,93,line,1,RGB(255,210,63));
   text(&bot,246,107,"B+DOWN: FINISH",1,RGB(255,210,63));
   text(&bot,246,115,"DISTRICT",1,RGB(255,210,63));
+  text(&bot,246,123,"B+UP: PERFECT",1,RGB(255,210,63));
   rect(&bot,12,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
   rect(&bot,166,N3_CONTRACT_ACTION_Y,142,N3_CONTRACT_ACTION_H,RGB(32,48,69));
   textc(&bot,83,N3_CONTRACT_ACTION_Y+10,"A / TAP: START",1,RGB(255,255,255));
@@ -1853,7 +1854,7 @@ int main(void){
     else if(app == ST_TITLE){
       const int contract=mx_is_contract(sel);
       int shortcuts=(down&KEY_B)?held:down;
-      shortcuts=(held&KEY_B)?shortcuts&(KEY_LEFT|KEY_DOWN):0;
+      shortcuts=(held&KEY_B)?shortcuts&(KEY_LEFT|KEY_DOWN|KEY_UP):0;
       const int card_action=t.py>=N3_CONTRACT_ACTION_Y&&t.py<N3_CONTRACT_ACTION_Y+N3_CONTRACT_ACTION_H;
       const int tap_resume=(down&KEY_TOUCH)&&(contract?
         card_action&&t.px>=166&&t.px<308:t.px>=32&&t.px<288&&t.py>=42&&t.py<78);
@@ -1861,7 +1862,8 @@ int main(void){
         down&=~KEY_TOUCH;
       if(down&KEY_SELECT){sel=mx_contract_toggle(sel);load_level(sel);down&=~(KEY_TOUCH|KEY_A|KEY_START);}
       else if(contract&&shortcuts){
-        int next=(shortcuts&KEY_LEFT)?mx_contract_next_star(&stats,sel):mx_contract_finish_district(&stats,sel);
+        int next=(shortcuts&KEY_LEFT)?mx_contract_next_star(&stats,sel):
+            (shortcuts&KEY_UP)?mx_contract_perfect_district(&stats,sel):mx_contract_finish_district(&stats,sel);
         if(next>=0&&next!=sel){sel=next;load_level(sel);}
         down&=~(KEY_TOUCH|KEY_A|KEY_START);
       }else if((down&KEY_B)||tap_resume){
