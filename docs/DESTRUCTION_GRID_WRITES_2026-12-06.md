@@ -1,0 +1,7 @@
+# Destruction grid write fast paths — 2026-12-06
+
+Starting point: ec1d6233. Host integration run 47714729154 failed 7,438 border assertions because the test still passed (x,y) to support_border after the helper changed to (linear index,x). Production support calls already used the new signature. Correct the caller, retaining the independent per-neighbor bounds oracle, all 28,800 assertions and the randomized support comparison.
+
+Optimize reciprocal joint clearing on valid cell indices: use linear neighbor offsets and four boundary comparisons instead of reconstructing each neighbor coordinate. Preserve right/left/down/up ordering and all other break bits. Optimize the common interior wallpaper tear by writing the same nine bytes directly; preserve the original clipped path and tear flag at/outside boundaries. Both are used by large structural collapses and repeated block destruction. No extra buffers, asset removal, dropped steps, or altered saves/campaign data.
+
+The new integrated destruction-write test checks every grid center (7,200 joint cases) and all 7,936 interior/border/outside wallpaper centers against independent byte references. An isolated C harness with bounds and undefined-behavior sanitizers passed these cases plus all 28,800 border comparisons. The whole-world A/B workflow now includes MX_REFERENCE_DESTRUCTION_WRITES so it compares the original writes as well as the previous reference math. Full integrated builds and real FPS improvements require CI/emulator measurements; no FPS claim is made from the isolated check.

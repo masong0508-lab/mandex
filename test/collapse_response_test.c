@@ -96,7 +96,7 @@ static void sand_parity(void){
 static void support_parity(void){
   const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
   for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++)for(int d=0;d<4;d++)
-    CHECK(!!(support_border(x,y)&(1u<<d))==!INB(x+dx[d],y+dy[d]),"border mask must prevent row wrap and out-of-bounds");
+    CHECK(!!(support_border(IDX(x,y),x)&(1u<<d))==!INB(x+dx[d],y+dy[d]),"border mask must prevent row wrap and out-of-bounds");
   for(int fixture=0;fixture<15;fixture++){
     scene();
     for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
@@ -111,8 +111,37 @@ static void support_parity(void){
     CHECK(!memcmp(reference_hb,W.hb,sizeof reference_hb),"linear traversal changed ground reach or broken-joint propagation");
   }
 }
+/* Independent byte references for the destruction writes. Check every
+   cell, including corners, and impacts up to two cells outside the map. */
+static void destruction_write_parity(void){
+  static uint8_t expected[MX_COLS*MX_ROWS];
+  const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
+  scene();
+  for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
+    int i=IDX(x,y);
+    for(int k=0;k<MX_COLS*MX_ROWS;k++)
+      expected[k]=W.brk[k]=(uint8_t)((k*13+i*7)^0xa5);
+    expected[i]=0;
+    for(int d=0;d<4;d++){
+      int nx=x+dx[d],ny=y+dy[d];
+      if(INB(nx,ny))expected[IDX(nx,ny)]&=(uint8_t)~(1u<<(d^1));
+    }
+    clear_links(&W,i);
+    CHECK(!memcmp(expected,W.brk,sizeof expected),"direct reciprocal joint clear changed a grid byte");
+  }
+  for(int y=-2;y<=MX_ROWS+1;y++)for(int x=-2;x<=MX_COLS+1;x++){
+    memset(expected,0xa5,sizeof expected);
+    memset(W.paper,0xa5,sizeof W.paper);
+    W.paper_torn=0;
+    for(int j=y-1;j<=y+1;j++)for(int i=x-1;i<=x+1;i++)
+      if(INB(i,j))expected[IDX(i,j)]=0;
+    paper_hit(&W,x,y);
+    CHECK(W.paper_torn&&!memcmp(expected,W.paper,sizeof expected),"wallpaper footprint or tear flag changed");
+  }
+}
 int main(void){
   support_parity();
+  destruction_write_parity();
   sand_parity();
   CHECK(MX_CHUNK_CELLS==512,"the DS rigid-body memory ceiling changed");
   scene();

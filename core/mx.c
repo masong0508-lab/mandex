@@ -243,6 +243,7 @@ static int solid_at(const MxWorld *w, real px, real py){ return solid_cell(w, rf
 
 /* forget every snapped joint touching voxel i (it died, or a new voxel is about to occupy it) */
 static void clear_links(MxWorld *w, int i){
+#ifdef MX_REFERENCE_DESTRUCTION_WRITES
   static const int DX4[4] = {1, -1, 0, 0}, DY4[4] = {0, 0, 1, -1};
   int x = i % MX_COLS, y = i / MX_COLS;
   w->brk[i] = 0;
@@ -250,6 +251,16 @@ static void clear_links(MxWorld *w, int i){
     int nx = x + DX4[d], ny = y + DY4[d];
     if(INB(nx, ny)) w->brk[IDX(nx, ny)] &= (uint8_t)~(1 << (d ^ 1));
   }
+#else
+  /* Callers pass a valid linear cell index. Clear the reciprocal joint
+     bits directly, without constructing four pairs of coordinates. */
+  int x=i%MX_COLS;
+  w->brk[i]=0;
+  if(x<MX_COLS-1) w->brk[i+1]&=(uint8_t)~2u;
+  if(x>0) w->brk[i-1]&=(uint8_t)~1u;
+  if(i<(MX_ROWS-1)*MX_COLS) w->brk[i+MX_COLS]&=(uint8_t)~8u;
+  if(i>=MX_COLS) w->brk[i-MX_COLS]&=(uint8_t)~4u;
+#endif
 }
 static void dz_touch(MxWorld *w, int i){ if(i < w->dz_lo) w->dz_lo = i; if(i > w->dz_hi) w->dz_hi = i; }
 /* a block died at x,y: its four neighbours are "damaged" and will crumble when the run ends (see aftershock) */
@@ -262,7 +273,22 @@ static void mark_dmg(MxWorld *w, int x, int y){
 }
 static void wob_zero(MxWorld *w, int i){ w->ox[i] = w->oy[i] = w->ovx[i] = w->ovy[i] = 0; }
 
-static void paper_hit(MxWorld *w, int x, int y){ w->paper_torn=1; for(int j = y - 1; j <= y + 1; j++) for(int i = x - 1; i <= x + 1; i++) if(i >= 0 && i < MX_COLS && j >= 0 && j < MX_ROWS) w->paper[IDX(i, j)] = 0; }
+static void paper_hit(MxWorld *w, int x, int y){
+  w->paper_torn=1;
+#ifndef MX_REFERENCE_DESTRUCTION_WRITES
+  /* Interior demolition: all nine bytes are in bounds. Keep the old
+     clipped loop at borders and for impacts just outside the map. */
+  if(x>0&&x<MX_COLS-1&&y>0&&y<MX_ROWS-1){
+    uint8_t *p=&w->paper[IDX(x-1,y-1)];
+    p[0]=p[1]=p[2]=0;
+    p[MX_COLS]=p[MX_COLS+1]=p[MX_COLS+2]=0;
+    p[2*MX_COLS]=p[2*MX_COLS+1]=p[2*MX_COLS+2]=0;
+    return;
+  }
+#endif
+  for(int j=y-1;j<=y+1;j++)for(int i=x-1;i<=x+1;i++)
+    if(i>=0&&i<MX_COLS&&j>=0&&j<MX_ROWS)w->paper[IDX(i,j)]=0;
+}
 /* Background wallpaper does not have physical collision bodies. Track the
    real roof, floor and side posts surrounding each room. Only recheck after
    masonry is lost, so normal gameplay adds no per-frame grid scans. */
