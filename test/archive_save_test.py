@@ -54,7 +54,7 @@ class ArchiveConversion(unittest.TestCase):
             cart = raw.ljust(8192, b'\xf9')
             vmu = record.ljust((len(record) + 511) // 512 * 512, b'\0')
             for kind, source, size in [('payload', raw, 8192), ('cartridge', cart, 8192),
-                                       ('3ds', record, 7680), ('vmu', vmu, 7680)]:
+                                       ('3ds', record, 7920), ('vmu', vmu, 8192)]:
                 with self.subTest(origin=origin, kind=kind):
                     self.run_tool(source, origin, True)
                     result = self.output.read_bytes()
@@ -62,9 +62,9 @@ class ArchiveConversion(unittest.TestCase):
                     self.assertEqual(len(result), size)
                     if kind in ('3ds', 'vmu'):
                         self.assertEqual(result[:8], record[:8])
-                        self.assertEqual(result[7680:], bytes(size - 7680))
+                        self.assertEqual(result[7920:], bytes(size - 7920))
                     elif kind == 'cartridge':
-                        self.assertEqual(result[7668:], cart[7668:])
+                        self.assertEqual(result[7908:], cart[7908:])
                     subprocess.run([self.reader, origin], input=result, check=True)
 
     def test_invalid_inputs_leave_no_output(self):

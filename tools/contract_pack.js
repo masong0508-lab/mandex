@@ -37,6 +37,10 @@ const renewal=new Function(read('content/contract_renewal.js')+'\nreturn renewal
 assert.equal(renewal.length,24);
 levels.push(...renewal);
 assert.equal(levels.length,408);
+const complexes=new Function(read('content/contract_complexes.js')+'\nreturn complexContracts();')();
+assert.equal(complexes.length,48);
+levels.push(...complexes);
+assert.equal(levels.length,456);
 const stream=[],records=[];
 for(const l of levels){
   const start=stream.length;

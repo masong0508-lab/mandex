@@ -200,7 +200,7 @@ int main(void){
   CHECK(mx_trial_district_step(0,1)==MX_TRIAL_START);
   CHECK(mx_trial_district_step(MX_TRIAL_START,1)==MX_TRIAL_START+20);
   CHECK(mx_trial_district_step(MX_NUM_LEVELS-1,1)==0);
-  CHECK(MX_NUM_LEVELS==1110&&MX_CONTRACT_COUNT==408&&MX_SAVE_MAX==7668&&MX_JOURNAL_DISK_BYTES==7680);
+  CHECK(MX_NUM_LEVELS==1110&&MX_CONTRACT_COUNT==456&&MX_SAVE_MAX==7908&&MX_JOURNAL_DISK_BYTES==8192);
   S.stars[MX_CH4_PREREQ]=1;S.stars[MX_CH4_GATE]=1;
   CHECK(mx_ch4_unlocked(&S)&&mx_level_unlocked(&S,MX_NUM_LEVELS-1));
   S.stars[59]=2;S.best[59]=12345;S.stars[659]=3;S.best[659]=67890;

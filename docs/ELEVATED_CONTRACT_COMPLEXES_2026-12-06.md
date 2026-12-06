@@ -1,0 +1,7 @@
+# Elevated demolition complexes
+
+Append 48 built-in contracts (IDs 1518–1565), across twelve district plans with four variations each. The new elevated structures have open walking lanes, supported gantries and piers, rubber bank strips, charged supports and varied landlord types. All 1,110 campaign IDs and 408 earlier contracts remain unchanged. Total: 456 contracts in 110 selector groups, or 1,566 campaign and contract missions.
+
+Executed the actual browser builders and the pack generator/check in a standalone JavaScript harness: 456 distinct contract grids, all 48 new maps structurally supported and target clear, 192 landlords and 30,198 occupied cells in the new maps. The previous 408 serialized recipes and the native packed records and operation prefix were compared exactly. The new recipes add 5676 packed operation bytes; the runtime still expands only the active map. The reproducible regression is wired into the existing contract suite.
+
+The current v4 payload grows to 7,908 bytes; journal 7,920 bytes, within the DS 8,192-byte cartridge limit. Dreamcast's journal now takes 16 VMU blocks per slot rather than 15. The migration regression includes a prior exact 7,680-byte journal, and the archive converter and browser/native navigation gates are updated. Native compilation, full campaign disjointness, emulator and hardware playtesting are pending CI; no device FPS gain is claimed.

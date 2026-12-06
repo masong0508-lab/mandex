@@ -5,6 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 python3 test/archive_save_test.py
 node tools/contract_pack.js --check
+node test/contract_complex_test.js
 cc -std=gnu99 -O1 -Icore test/contract_disjoint_test.c -lm -o "$tmp/disjoint"
 "$tmp/disjoint"
 cc -std=gnu99 -O1 -Ids/source -Icore test/contract_nav_test.c core/mx_meta.c core/mx.c -lm -o "$tmp/nav"
@@ -23,4 +24,4 @@ for mode in float fixed; do
 done
 node test/contract_snapshot.js > "$tmp/web.ndjson"
 cmp test/fixtures/contracts_web.ndjson "$tmp/web.ndjson"
-echo '96 raw and loaded contracts match PRs 58 and 59; 408 contracts checked for disjoint layouts and expansion loads'
+echo '96 raw and loaded contracts match PRs 58 and 59; 456 contracts checked for disjoint layouts and expansion loads'
