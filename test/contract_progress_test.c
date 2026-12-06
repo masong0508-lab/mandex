@@ -6,7 +6,7 @@ static MxWorld w;
 int main(void){
   MxStats s,t;MxOptions opt;int outfit;uint32_t seq;
   unsigned char old[5628]={0},disk[MX_JOURNAL_DISK_BYTES]={0};mx_meta_init(&s);
-  CHECK(MX_SAVE_MAX==7548&&MX_JOURNAL_MAX==7560&&MX_JOURNAL_DISK_BYTES==7680&&MX_SAVE_MAX<8192);
+  CHECK(MX_SAVE_MAX==7668&&MX_JOURNAL_MAX==7680&&MX_JOURNAL_DISK_BYTES==7680&&MX_SAVE_MAX<8192);
   memcpy(old,"MXS1",4);old[4]=4;old[5]=86;old[6]=4;
   old[67+60]=2;old[67+1109]=3;old[5622]=17;old[5623]=68;
   mx_journal_put32(old+67+1110+5+4*1109,89123);mx_journal_put32(old+5624,mx_crc32(old,5624));
@@ -36,6 +36,19 @@ int main(void){
   CHECK(mx_journal_unpack(&t,&outfit,&opt,&seq,prior,sizeof prior)&&seq==99&&
         t.stars[1205]==3&&t.best[1205]==48200&&t.stars[60]==2);
   for(int i=1206;i<MX_TOTAL_LEVELS;i++)CHECK(t.stars[i]==0&&t.best[i]==0);
+  /* Previous 384-contract journal retains its exact slots. */
+  unsigned char previous[7560]={0};
+  memcpy(previous,"MXJ1",4);mx_journal_put32(previous+4,100);
+  unsigned char *p=previous+8;
+  memcpy(p,"MXS1",4);p[4]=4;p[5]=214;p[6]=5;
+  p[67+1493]=3;
+  mx_journal_put32(p+67+1494+5+4*1493,34567);
+  mx_journal_put32(p+7544,mx_crc32(p,7544));
+  mx_journal_put32(previous+7556,mx_crc32(previous,7556));
+  CHECK(mx_journal_record_size(previous,sizeof previous)==7560);
+  CHECK(mx_journal_unpack(&t,&outfit,&opt,&seq,previous,sizeof previous)&&
+        seq==100&&t.stars[1493]==3&&t.best[1493]==34567);
+  for(int i=1494;i<MX_TOTAL_LEVELS;i++)CHECK(!t.stars[i]&&!t.best[i]);
   mx_load(&w,MX_TOTAL_LEVELS-1);
   CHECK(w.level==MX_TOTAL_LEVELS-1&&w.men==10&&mx_mountain_altitude(&w)==0);
   w.men=3;w.score=56789;mx_meta_win(&s,&w);

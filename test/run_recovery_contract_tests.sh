@@ -23,4 +23,4 @@ for mode in float fixed; do
 done
 node test/contract_snapshot.js > "$tmp/web.ndjson"
 cmp test/fixtures/contracts_web.ndjson "$tmp/web.ndjson"
-echo '96 raw and loaded contracts match PRs 58 and 59; 384 contracts checked for disjoint layouts and expansion loads'
+echo '96 raw and loaded contracts match PRs 58 and 59; 408 contracts checked for disjoint layouts and expansion loads'

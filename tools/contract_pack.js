@@ -33,6 +33,10 @@ const expansion=new Function(read('content/contract_expansion.js')+'\nreturn exp
 assert.equal(expansion.length,288);
 levels.push(...expansion);
 assert.equal(levels.length,384);
+const renewal=new Function(read('content/contract_renewal.js')+'\nreturn renewalContracts();')();
+assert.equal(renewal.length,24);
+levels.push(...renewal);
+assert.equal(levels.length,408);
 const stream=[],records=[];
 for(const l of levels){
   const start=stream.length;

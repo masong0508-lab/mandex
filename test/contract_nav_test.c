@@ -7,7 +7,7 @@ int main(void){
   MxStats s;
   mx_meta_init(&s);
   CHECK(mx_contract_toggle(0)==1110);
-  CHECK(MX_CONTRACT_COUNT==384 && MX_CONTRACT_GROUPS==92);
+  CHECK(MX_CONTRACT_COUNT==408 && MX_CONTRACT_GROUPS==98);
   CHECK(mx_contract_toggle(1205)==0);
   CHECK(mx_contract_toggle(MX_TOTAL_LEVELS-1)==0);
 
@@ -93,9 +93,9 @@ int main(void){
     CHECK(mx_contract_finish_district(&s,MX_TOTAL_LEVELS-1)==i);
     s.stars[i]=3;
   }
-  puts("CONTRACT_FINISH_DISTRICT_PASS 384 final jobs, group ranking, wrap and empty routes");
-  puts("CONTRACT_STAR_REPLAY_PASS 35328 cross-group cases");
-  puts("CONTRACT_NATIVE_NAV_PASS 384 jobs, 92 groups and independent completion routes");
+  puts("CONTRACT_FINISH_DISTRICT_PASS 408 final jobs, group ranking, wrap and empty routes");
+  puts("CONTRACT_STAR_REPLAY_PASS 39984 cross-group cases");
+  puts("CONTRACT_NATIVE_NAV_PASS 408 jobs, 98 groups and independent completion routes");
   printf("CONTRACT_RESUME_PASS %d cross-group cases\n",checks);
   return 0;
 }
