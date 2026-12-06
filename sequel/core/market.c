@@ -102,7 +102,7 @@ void gh_init(void)
     state.bench_seen = 0;
     state.briefings_seen = 0;
     state.chapters_watched=0;
-    state.work_watch=state.watch_done=0;state.watch_selected=-1;
+    state.work_watch=state.watch_done=state.watch_extra_done=0;state.watch_selected=-1;
     state.wharf_gate_a=state.wharf_gate_b=state.wharf_tags=state.wharf_done=0;
     state.wharf_bell=GH_BELL_MISSING;
     state.story_done=state.board_open=state.job_selected=state.jobs_completed=0;
@@ -351,7 +351,7 @@ static void start_work_route(int id,int chapter,int stage,int watch)
         gh_phys_stack(&state.physics,8,(mat+3)%4);
     }
     state.facing=1;
-    say(watch?"Night watch: renew all three signals.":chapter?
+    say(watch?(gh_watch_ordered(state.watch_selected)?"Circuit: light hoops in numbered order.":"Night watch: renew all three signals."):chapter?
         (state.work_stage?gh_sector_intro(chapter,state.work_stage):gh_story_intro(chapter)):
         gh_job_hint(state.site.mode));
 }
@@ -361,9 +361,11 @@ static void start_work(int id,int chapter)
 }
 static void start_watch(void)
 {
-    state.watch_selected=gh_watch_next(state.watch_done,state.watch_selected);
-    int chapter=state.watch_selected+3;
-    start_work_route(gh_story_sector_id(chapter,GH_SECTOR_RELAY),chapter,GH_SECTOR_RELAY,1);
+    state.watch_selected=gh_watch_next(gh_watch_completed_mask(&state),state.watch_selected);
+    int chapter=gh_watch_chapter(state.watch_selected);
+    int id=gh_watch_ordered(state.watch_selected)?gh_watch_job_id(state.watch_selected):
+        gh_story_sector_id(chapter,GH_SECTOR_RELAY);
+    start_work_route(id,chapter,GH_SECTOR_RELAY,1);
 }
 
 static void return_work(void)
@@ -430,8 +432,14 @@ static void complete_work(void)
     state.work_finished=1;
     state.heat.combo=state.heat.timer=0;
     if(state.work_watch){
-        state.watch_done|=(uint8_t)(1u<<state.watch_selected);
-        say(state.watch_done==255?"All eight night watches complete!":"Patrol complete. Use to return.");
+        int index=state.watch_selected;
+        if(index>=0 && index<GH_WATCH_COUNT){
+            if(index<GH_WATCH_ORIGINAL)state.watch_done|=(uint8_t)(1u<<index);
+            else state.watch_extra_done|=(uint8_t)(1u<<(index-GH_WATCH_ORIGINAL));
+        }
+        unsigned completed=gh_watch_completed_mask(&state);
+        say(completed==GH_WATCH_ALL?"All sixteen patrols complete!":
+            completed==255?"First circuit clear. Ordered patrols await!":"Patrol complete. Use to return.");
         return;
     }
     if(state.work_story){
@@ -673,7 +681,8 @@ static void use(void)
     case WORK_EXIT:
         return_work();break;
     case WORK_CONTACT:
-        if(state.work_watch){say("Light all three night-watch signals.");break;}
+        if(state.work_watch){say(gh_watch_ordered(state.watch_selected)?
+            "Follow the numbered signal order.":"Light all three night-watch signals.");break;}
         if(state.site.mode==GH_JOB_RETURN && (gh_work_ready(&state)||state.work_finished))complete_work();
         else if(state.work_story && !state.work_finished){
             state.briefing_ticks=GH_BRIEF_TOTAL;
@@ -944,6 +953,10 @@ static void signal_pickups(void)
             int bit=1<<i;
             if(!(state.work_tags&bit) && close_to(state.site.tag[i],9) &&
                state.y<=GH_GROUND-gh_site_signal_height(&state,i)){
+                if(state.work_watch && !gh_watch_signal_open(state.watch_selected,state.work_tags,i)){
+                    /* Inactive hoops remain visible but never register out of order. */
+                    continue;
+                }
                 state.work_tags|=bit;
                 say(state.work_tags==7?"All signals lit. Reach the terminal.":"Signal registered!");
             }

@@ -894,6 +894,12 @@ static void dispatch_sector(void)
     /* Walking past a marker is never equivalent to jumping through it. */
     walk_to(actor->site.terminal);tap(GH_USE);
     CHECK(!actor->work_finished && !actor->work_tags);
+    if(actor->work_watch && gh_watch_ordered(actor->watch_selected)){
+        jump_signal(actor->site.tag[1],gh_site_signal_height(actor,1));
+        CHECK(!actor->work_tags);
+        jump_signal(actor->site.tag[2],gh_site_signal_height(actor,2));
+        CHECK(!actor->work_tags);
+    }
     for(int i=0;i<3;++i){
         jump_signal(actor->site.tag[i],gh_site_signal_height(actor,i));
         CHECK(actor->work_tags==((1<<(i+1))-1));
@@ -974,15 +980,42 @@ static void story_campaign(void)
         CHECK(actor->area==GH_WORKSITE && actor->work_watch && actor->watch_selected==i);
         CHECK(actor->site.required==7 && actor->story_routes_done==34);
         dispatch_sector();
-        CHECK(actor->watch_done==((1u<<(i+1))-1u));
+        CHECK(gh_watch_completed_mask(actor)==((1u<<(i+1))-1u));
+        CHECK(actor->work_story==gh_watch_chapter(i));
         CHECK(actor->story_done==10 && actor->jobs_completed==0);
         tap(GH_USE);CHECK(actor->area==GH_WHARF && !actor->work_watch);
     }
     tap(GH_USE);CHECK(actor->work_watch && actor->watch_selected==0);
-    dispatch_sector();CHECK(actor->watch_done==255 && actor->story_routes_done==34);
+    dispatch_sector();CHECK(gh_watch_completed_mask(actor)==GH_WATCH_ALL && actor->story_routes_done==34);
     tap(GH_USE);CHECK(actor->area==GH_WHARF);
     tap(GH_RESTART);CHECK(!actor->crises_done && !actor->crises_clean && !actor->crisis_pending && !actor->crisis.active);
-    CHECK(!actor->watch_done && !actor->work_watch && actor->watch_selected==-1);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
+    CHECK(!gh_watch_completed_mask(actor) && !actor->work_watch && actor->watch_selected==-1);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
+}
+
+/* Exhaust every completion-mask/selection pair, including full replay.
+   Verify that each ordered circuit has to reverse direction at least once. */
+static void patrol_catalog(void){
+    for(int i=0;i<GH_WATCH_COUNT;++i){
+        GhDistrictLayout p;gh_watch_layout(i,&p);
+        CHECK(p.theme+1==gh_watch_chapter(i)&&p.required==7);
+        CHECK(!p.strength[0]&&!p.strength[1]);
+        if(gh_watch_ordered(i))CHECK(!(p.tag[0]<p.tag[1]&&p.tag[1]<p.tag[2]));
+        for(int j=0;j<3;++j){
+            CHECK(p.tag[j]>150&&p.tag[j]<p.terminal-40);
+            CHECK(gh_watch_height(i,j)>=24&&gh_watch_height(i,j)<=36);
+            for(int k=j+1;k<3;++k)CHECK(abs(p.tag[j]-p.tag[k])>100);
+            for(int mask=0;mask<8;++mask)
+                CHECK(gh_watch_signal_open(i,mask,j)==(i<8||(mask&((1<<j)-1))==((1<<j)-1)));
+        }
+        for(int j=0;j<i;++j)CHECK(strcmp(gh_watch_name(i),gh_watch_name(j)));
+    }
+    for(unsigned mask=0;mask<=GH_WATCH_ALL;++mask){
+        for(int prev=-1;prev<GH_WATCH_COUNT;++prev){
+            int expected=(prev+1+GH_WATCH_COUNT)%GH_WATCH_COUNT;
+            if(mask!=GH_WATCH_ALL)while(mask&(1u<<expected))expected=(expected+1)%GH_WATCH_COUNT;
+            CHECK(gh_watch_next(mask,prev)==expected);
+        }
+    }
 }
 
 static int seek_reference(const GhState *s,int selected,int rewards){
@@ -1596,7 +1629,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
+        { "campaign", story_campaign }, { "patrol_catalog", patrol_catalog }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
         { "bench", rare_bench }, { "skip", skip_bench },
         { "nightlife", nightlife }, { "heat", heat_scoring }, { "crisis_catalog", crisis_catalog }
     };

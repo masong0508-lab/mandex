@@ -1060,8 +1060,9 @@ static void wharf(const GhState *s) {
             rect(wx-19,115,39,38,DEEP);rect(wx-20,114,41,3,TEAL);
             sign(wx-19,106,"WATCH",GOLD);
             rect(wx-15,121,31,22,WOOD);
+            unsigned cleared=gh_watch_completed_mask(s);
             for(int i=0;i<GH_WATCH_COUNT;++i)
-                rect(wx-12+(i%4)*7,124+(i/4)*8,5,5,(s->watch_done&(1u<<i))?AQUA:STONE);
+                rect(wx-12+(i%4)*7,123+(i/4)*5,5,4,(cleared&(1u<<i))?AQUA:STONE);
             rect(wx-13,153,3,6,WOOD);rect(wx+10,153,3,6,WOOD);
         }
     }
@@ -1195,20 +1196,20 @@ static void freight_crate(int x,int y) {
 }
 /* Signal hoops are visible above the ground, with a fixed target height
    shared by rendering, simulation and host tests. */
-static void signal_hoop(int x,int height,int done,int frame,Color trim) {
+static void signal_hoop(int x,int height,int done,int frame,Color trim,int ready) {
     if(!sees(x-14,29))return;
     int y=GH_GROUND-height-15;
     rect(x-12,y,3,GH_GROUND-y,SLATE);
     rect(x+10,y,3,GH_GROUND-y,SLATE);
     rect(x-12,GH_GROUND-3,25,3,BRASS);
-    disk(x,y,12,INK);disk(x,y,10,done?JADE:trim);disk(x,y,7,DEEP);
+    disk(x,y,12,INK);disk(x,y,10,done?JADE:ready?trim:STONE);disk(x,y,7,DEEP);
     if(done){line(x-4,y,x-1,y+3,CREAM);line(x-1,y+3,x+5,y-4,CREAM);}
-    else{
+    else if(ready){
         int a=frame/5%4;
         rect(x+(a==1?8:a==3?-10:-1),y+(a==0?-10:a==2?8:-1),3,3,GOLD);
     }
-    rect(x-5,GH_GROUND-2,11,1,done?AQUA:GOLD);
-    if(!done){line(x-3,y+18,x,y+15,CREAM);line(x,y+15,x+3,y+18,CREAM);}
+    rect(x-5,GH_GROUND-2,11,1,done?AQUA:ready?GOLD:STONE);
+    if(!done&&ready){line(x-3,y+18,x,y+15,CREAM);line(x,y+15,x+3,y+18,CREAM);}
 }
 static void worksite(const GhState *s) {
     const GhDistrictLayout *p=&s->site;
@@ -1241,8 +1242,16 @@ static void worksite(const GhState *s) {
         if(s->work_story)sign(x-24,105,gh_story_contact(s->work_story),CREAM);
     }
     if(gh_relay_site(s)){
-        for(int i=0;i<3;++i)
-            signal_hoop(p->tag[i]-cam,gh_site_signal_height(s,i),s->work_tags&(1<<i),s->frame,trim);
+        int ordered=s->work_watch&&gh_watch_ordered(s->watch_selected);
+        for(int i=0;i<3;++i){
+            int x=p->tag[i]-cam,height=gh_site_signal_height(s,i);
+            int done=s->work_tags&(1<<i),ready=!ordered||gh_watch_signal_open(s->watch_selected,s->work_tags,i);
+            signal_hoop(x,height,done,s->frame,trim,ready);
+            if(ordered && sees(x-4,9)){
+                char number[2]={(char)('1'+i),0};
+                gh_text(surface,x-3,GH_GROUND-height-39,number,done?AQUA:ready?GOLD:STONE,1);
+            }
+        }
     }else{
     for(int i=0;i<2;++i){
         int stage=s->work_hits[i]*3/p->strength[i];
@@ -1272,7 +1281,7 @@ static void worksite(const GhState *s) {
         if(p->required&4)wharf_tag(p->tag[2]-cam,GH_GROUND,s->work_tags&4);
     }
     if(!s->work_story)
-        signal_hoop(gh_bonus_x(p)-cam,gh_bonus_height(p),s->work_bonus,s->frame,GOLD);
+        signal_hoop(gh_bonus_x(p)-cam,gh_bonus_height(p),s->work_bonus,s->frame,GOLD,1);
     }
     x=p->terminal-cam;
     if(sees(x-20,41)){
@@ -2268,7 +2277,10 @@ static Destination work_destination(const GhState *s) {
     const GhDistrictLayout *p=&s->site;
     if(gh_relay_site(s)){
         for(int i=0;i<3;++i){
-            if(!(s->work_tags&(1<<i)))return (Destination){"Signal hoop",p->tag[i]};
+            if(!(s->work_tags&(1<<i))){
+                static const char *const numbered[]={"Signal hoop 1","Signal hoop 2","Signal hoop 3"};
+                return (Destination){s->work_watch&&gh_watch_ordered(s->watch_selected)?numbered[i]:"Signal hoop",p->tag[i]};
+            }
         }
     }else{
         if(gh_repair_site(s)){
@@ -2293,7 +2305,7 @@ static Destination work_destination(const GhState *s) {
 static Destination street_destination(const GhState *s) {
     if(s->area==GH_WHARF){
         if(s->wharf_done){
-            if(s->story_done>=GH_CHAPTERS)return s->watch_done==255?
+            if(s->story_done>=GH_CHAPTERS)return gh_watch_completed_mask(s)==GH_WATCH_ALL?
                 (Destination){"Contact directory",GH_CONTACT_BOARD}:(Destination){"Night watch",GH_WATCH_BOARD};
             return (Destination){"Campaign ferry",GH_STORY_GATE};
         }
@@ -2430,7 +2442,9 @@ static void hud(const GhState *s) {
         gh_four_digits(s->work_id+1,job+4);
         chapter[3]=(char)('0'+s->work_story/10);chapter[4]=(char)('0'+s->work_story%10);
         chapter[8]=(char)('1'+s->work_stage);
-        char watch[]="Watch 0/8";watch[6]=(char)('1'+s->watch_selected);
+        char watch[]="Watch 00/16";
+        int number=gh_watch_index(s->watch_selected)+1;
+        watch[6]=(char)('0'+number/10);watch[7]=(char)('0'+number%10);
         const char *context=s->work_watch?watch:s->work_story?chapter:job;
         int w=label_length(context)*6;
         rect(248-w-5,3,w+10,12,UI_INK);

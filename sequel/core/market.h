@@ -94,13 +94,18 @@ typedef struct {
   GhCrisis crisis;
   int crisis_pending;
   uint8_t crises_done,crises_clean;
+  /* Keep the original watch byte and all observed field offsets. */
+  uint8_t watch_extra_done;
 } GhState;
+static inline unsigned gh_watch_completed_mask(const GhState *s){
+  return (unsigned)s->watch_done|((unsigned)s->watch_extra_done<<8);
+}
 enum { GH_SLAM_FX_TICKS=14, GH_SLAM_SPEED=12 };
 static inline int gh_relay_site(const GhState *s) {
   return s->area==GH_WORKSITE && s->work_story && s->work_stage==GH_SECTOR_RELAY;
 }
 static inline int gh_site_signal_height(const GhState *s,int i){
-  return s->work_watch?24+4*((s->watch_selected+i)%4):gh_relay_height(s->site.theme,i);
+  return s->work_watch?gh_watch_height(s->watch_selected,i):gh_relay_height(s->site.theme,i);
 }
 static inline int gh_contact_sky(const GhState *s,int id){
   return s->sky_bits && id>=0 && id<GH_JOB_COUNT &&
