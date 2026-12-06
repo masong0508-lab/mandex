@@ -316,11 +316,18 @@ for mode in float fixed; do
   defs=""
   test "$mode" = fixed && defs="-DMX_FIXED"
   gcc -std=gnu99 -O2 -Wno-unused-function $defs -I../core support_scan_test.c -lm -o support_scan_$mode
-  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_SUPPORT_SCAN -I../core support_scan_test.c -lm -o support_scan_reference_$mode
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_SUPPORT_SCAN -DMX_REFERENCE_SUPPORT_BOUNDS -I../core support_scan_test.c -lm -o support_scan_reference_$mode
   before=$(./support_scan_reference_$mode)
   after=$(./support_scan_$mode)
   test "$before" = "$after"
   echo "$mode $after"
+done
+echo "--- paired sine/cosine, exact fixed and float values ---"
+for mode in float fixed; do
+  defs=""
+  test "$mode" = fixed && defs="-DMX_FIXED"
+  gcc -std=c99 -O2 -Wall $defs -I../core ../core/mx.c sincos_pair_test.c -lm -o sincos_pair_$mode
+  ./sincos_pair_$mode
 done
 echo "--- man pose (core): atan2 accuracy, flight pitch follows the path, belly-flop spin, stuck wobble matches the browser (float and fixed) ---"
 gcc -std=c99 -O2 -Wall -I../core ../core/mx.c pose_test.c -lm -o pose_float && ./pose_float | tail -n 1
@@ -432,6 +439,10 @@ rm -f /tmp/mx_save.sav; MX_SAVE_PATH=/tmp/mx_save.sav ./ds_render /tmp/dssave1 1
 MX_SAVE_PATH=/tmp/mx_save.sav ./ds_render /tmp/dssave2 400 0 | grep "^save:" | grep "file_valid=1" > /dev/null && echo "ok: second boot reads the first boot's progress"
 head -c 100 /dev/urandom > /tmp/mx_bad.sav; MX_SAVE_PATH=/tmp/mx_bad.sav ./ds_render /tmp/dssave3 400 0 | grep -c "^final" > /dev/null && echo "ok: a garbage chip starts fresh"
 for L in 0 3 5 6; do ./ds_render /tmp/dsL$L 12000 $L | grep -v "^  chunk"; done
+echo "--- DS small ellipse table: generation, exact extents and clipped framebuffer parity ---"
+python3 ../tools/gen_ds_ellipse_spans.py --check
+gcc -std=gnu99 -O2 -DMX_FIXED -Istubs -I../core -I../art -I../ds/source ds_ellipse_span_test.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o ds_ellipse_span_test
+./ds_ellipse_span_test
 echo "--- rotated DS character parity: 3100 frames, every pose, angle, edge and jiggle condition ---"
 for rot in before after; do
   flag=1

@@ -1218,8 +1218,10 @@ static void draw_man(const View *v){
     else if(m->mode == MAN_AIM && dragging) a = rmul(ratan2(MX_ANCHOR_Y - m->y, MX_ANCHOR_X - m->x), R(0.25));
     int roll=mx_rear_roll_offset(m);
     if(roll){real ar=a+rmul(R(1.57079632679),RI(face));
-      spr_man_frame_rot(v->buf,x,y,v->ppc,face,MSF_SPIN_6+roll,&jg,(int)rsin(ar),(int)rcos(ar));}
-    else spr_man_jr(v->buf, x, y, v->ppc, face, pose, frame, &jg, (int)rsin(a), (int)rcos(a));
+      real sn,cs;mx_sincos(ar,&sn,&cs);
+      spr_man_frame_rot(v->buf,x,y,v->ppc,face,MSF_SPIN_6+roll,&jg,(int)sn,(int)cs);}
+    else {real sn,cs;mx_sincos(a,&sn,&cs);
+      spr_man_jr(v->buf, x, y, v->ppc, face, pose, frame, &jg, (int)sn, (int)cs);}
   }
   if(m->inf > 0 && (m->mode == MAN_AIM || m->mode == MAN_FLY))
     spr_man_inflation(v->buf,x,y,v->ppc,face,(int)((m->inf*100)>>12),frame);

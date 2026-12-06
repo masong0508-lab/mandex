@@ -141,12 +141,21 @@ real rsqrt(real a){
 static int angidx(real a){ return (int)(((int64_t)a * R(162.9747)) >> 24) & 1023; }
 real rsin(real a){ return sintab[angidx(a)]; }
 real rcos(real a){ return sintab[(angidx(a) + 256) & 1023]; }
+void mx_sincos(real a,real *sn,real *cs){
+#ifdef MX_REFERENCE_SINCOS
+  *sn=rsin(a);*cs=rcos(a);
+#else
+  int i=angidx(a);
+  *sn=sintab[i];*cs=sintab[(i+256)&1023];
+#endif
+}
 #else
 static void init_tables(void){}
 int rfloor(real a){ return (int)floorf(a); }
 real rsqrt(real a){ return a > 0 ? sqrtf(a) : 0; }
 real rsin(real a){ return sinf(a); }
 real rcos(real a){ return cosf(a); }
+void mx_sincos(real a,real *sn,real *cs){*sn=rsin(a);*cs=rcos(a);}
 #endif
 
 /* atan2 from one polynomial, built only from rmul / rdiv so float, fixed and the libnds hardware path agree.
@@ -917,8 +926,16 @@ static MxChunk *chunk_slot(MxWorld *w){
 
 /* Four-bit border mask in the existing right, left, down, up order.
  * Linear neighbor offsets avoid reconstructing row*width per edge. */
-static inline unsigned support_border(int x,int y){
+/* The linear index already identifies the two horizontal boundaries.
+   Avoid row division for every flood-queue entry and every oversized
+   component cell that will not fit in the current 512-cell slab. */
+static inline unsigned support_border(int i,int x){
+#ifdef MX_REFERENCE_SUPPORT_BOUNDS
+  int y=i/MX_COLS;
   return (x==MX_COLS-1?1u:0u)|(x==0?2u:0u)|(y==MX_ROWS-1?4u:0u)|(y==0?8u:0u);
+#else
+  return (x==MX_COLS-1?1u:0u)|(x==0?2u:0u)|(i>=(MX_ROWS-1)*MX_COLS?4u:0u)|(i<MX_COLS?8u:0u);
+#endif
 }
 /* Byte-order-independent, conservative candidate test. A word can
    contain an unsupported cell only if some height byte is 255 and the
@@ -940,8 +957,8 @@ static MX_HOT void support_pass(MxWorld *w){
     if(w->grid[i]){ w->hb[i] = 0; w->queue[tail++ & QM] = (uint16_t)i; }
   }
   while(head != tail){
-    int i = w->queue[head++ & QM], x = i % MX_COLS, y = i / MX_COLS, h = w->hb[i];
-    const unsigned blocked=support_border(x,y)|w->brk[i];
+    int i = w->queue[head++ & QM], x = i % MX_COLS, h = w->hb[i];
+    const unsigned blocked=support_border(i,x)|w->brk[i];
     for(int d = 0; d < 4; d++){
       if(blocked&(1u<<d))continue;
       int j=i+OFF[d],m=w->grid[j];
@@ -971,14 +988,14 @@ static MX_HOT void support_pass(MxWorld *w){
     int sp = 0, n = 0, oversized = 0;
     w->stack[sp++] = (uint16_t)i; w->vis[i] = 1;
     while(sp){
-      int a = w->stack[--sp], x = a % MX_COLS, y = a / MX_COLS;
+      int a = w->stack[--sp], x = a % MX_COLS;
       /* Detach the first contiguous 512 voxels; let the rest fall on
          later support passes instead of leaving a giant wall hanging. */
       if(n < MX_CHUNK_CELLS){
         MxCell *c = &ch->cells[n++];
-        c->lx = RI(x); c->ly = RI(y); c->m = w->grid[a]; c->h = w->hp[a]; c->dead = 0;
+        c->lx = RI(x); c->ly = RI(a/MX_COLS); c->m = w->grid[a]; c->h = w->hp[a]; c->dead = 0;
       } else oversized = 1;
-      const unsigned blocked=support_border(x,y)|w->brk[a];
+      const unsigned blocked=support_border(a,x)|w->brk[a];
       for(int d = 0; d < 4; d++){
         if(blocked&(1u<<d))continue;
         int j=a+OFF[d];
@@ -997,7 +1014,7 @@ static MX_HOT void support_pass(MxWorld *w){
     for(int k = 0; k < n; k++){
       MxCell *c = &ch->cells[k];
       int gx=rfloor(c->lx),gy=rfloor(c->ly),gi=IDX(gx,gy);
-      int e=support_border(gx,gy)!=0;
+      int e=support_border(gi,gx)!=0;
       for(int d=0;d<4&&!e;d++){
         int j=gi+OFF[d];
         if(!w->grid[j]||w->hb[j]!=255||(oversized&&w->vis[j]!=2))e=1;
@@ -1172,7 +1189,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       const int ai=angidx(ch->ang);
       ch->cs=sintab[(ai+256)&1023];ch->sn=sintab[ai];
 #else
-      ch->cs = rcos(ch->ang); ch->sn = rsin(ch->ang);
+      mx_sincos(ch->ang,&ch->sn,&ch->cs);
 #endif
     }
     ch->cx = ch->cy = 0; ch->cn = 0;
@@ -1401,7 +1418,7 @@ static void settle(MxWorld *w, MxChunk *ch, int keep_upright){
   int k90 = rfloor(rdiv(ang, half) + R(0.5));
   real q = rmul(RI(k90), half);
   if(rabs(ang - q) < R(0.4)) ang = q;
-  real cs = rcos(ang), sn = rsin(ang);
+  real cs,sn;mx_sincos(ang,&sn,&cs);
   for(int i = 0; i < ch->count; i++){
     MxCell *a = &ch->cells[i];
     if(a->dead) continue;
@@ -2310,7 +2327,7 @@ static int walk_radial_escape(MxWorld *w){
     for(int a=0;a<16;a++){
       if(r==4){
         const real an=-R(1.5708)+(a&1?1:-1)*((a+1)/2)*R(0.4);
-        cx[a]=rcos(an);cy[a]=rsin(an);
+        mx_sincos(an,&cy[a],&cx[a]);
       }
       if(walk_place(w,m->x+rmul(cx[a],radius),m->y+rmul(cy[a],radius)))return 1;
     }

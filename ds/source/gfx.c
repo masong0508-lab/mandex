@@ -9,6 +9,12 @@
 #include "gfx.h"
 #include "manspr.h"
 #include "mx_cel_atlas.h"
+#ifndef MX_DS_ELLIPSE_TABLE
+#define MX_DS_ELLIPSE_TABLE 1
+#endif
+#if MX_DS_ELLIPSE_TABLE
+#include "mx_ellipse_spans.h"
+#endif
 static int gfx_man_cel;
 void gfx_set_man_art(int cel){gfx_man_cel=cel!=0;}
 
@@ -108,6 +114,9 @@ void gfx_ell(u8 *b, int cx, int cy, int rx, int ry, u8 c){
   if(cx + rx < 0 || cx - rx >= 256 || cy + ry < 0 || cy - ry >= 192) return;
   int D = ry * ry + ry;
   int den = 8 * ry;
+#if MX_DS_ELLIPSE_TABLE
+  const uint8_t *spans=mx_ds_ellipse_span(rx,ry);
+#endif
 #if MX_DS_ELLIPSE_SYMMETRY
   /* e(-j)==e(+j): calculate the identical integer square root only once
      and paint both scanlines. Preserve the old inclusive span and exact
@@ -122,8 +131,12 @@ void gfx_ell(u8 *b, int cx, int cy, int rx, int ry, u8 c){
     if(j1 > limit) j1 = limit;
   }
   for(int j = j0; j <= j1; j++){
-    int e = (int)(((unsigned)rx * isq((unsigned)(D - j * j) * 64u)) / (unsigned)den);
-    if(e > rx) e = rx;
+    int e;
+#if MX_DS_ELLIPSE_TABLE
+    if(spans)e=spans[j];
+    else
+#endif
+    {e=(int)(((unsigned)rx * isq((unsigned)(D - j * j) * 64u)) / (unsigned)den);if(e>rx)e=rx;}
     if((unsigned)(cy - j) < 192u) hspan(b, cx - e, cx + e, cy - j, c);
     if(j && (unsigned)(cy + j) < 192u) hspan(b, cx - e, cx + e, cy + j, c);
   }
@@ -132,8 +145,12 @@ void gfx_ell(u8 *b, int cx, int cy, int rx, int ry, u8 c){
   if(j0 < -cy) j0 = -cy;
   if(j1 > 191 - cy) j1 = 191 - cy;
   for(int j = j0; j <= j1; j++){
-    int e = (int)(((unsigned)rx * isq((unsigned)(D - j * j) * 64u)) / (unsigned)den);
-    if(e > rx) e = rx;
+    int e;
+#if MX_DS_ELLIPSE_TABLE
+    if(spans)e=spans[j<0?-j:j];
+    else
+#endif
+    {e=(int)(((unsigned)rx * isq((unsigned)(D - j * j) * 64u)) / (unsigned)den);if(e>rx)e=rx;}
     hspan(b, cx - e, cx + e, cy + j, c);
   }
 #endif

@@ -48,6 +48,8 @@ static inline real rclamp(real v, real lo, real hi){ return v < lo ? lo : v > hi
 real rsqrt(real a);
 real rsin(real a);
 real rcos(real a);
+/* Compute the same pair of values with a single fixed-point table index. */
+void mx_sincos(real a,real *sn,real *cs);
 real ratan2(real y, real x);                 /* radians, about 0.005 rad accurate, same polynomial in float and fixed so every port agrees */
 
 /* --------------------------------------------------------------- sizes */

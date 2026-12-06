@@ -24,6 +24,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
+      - name: Verify small ellipse table and clipped pixels
+        run: |
+          python3 tools/gen_ds_ellipse_spans.py --check
+          gcc -std=gnu99 -O2 -DMX_FIXED -Itest/stubs -Icore -Iart -Ids/source test/ds_ellipse_span_test.c core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/ds_ellipse_span_test
+          /tmp/ds_ellipse_span_test
       - name: Compile real DS game loop with host-only phase taps
         run: |
           gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED -DMX_DS_PROFILE_HOST -Itest/stubs -Icore -Iart -Ids/source test/ds_render.c ds/source/gfx.c ds/source/sfx.c ds/source/intro.c core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/ds_fps_bench

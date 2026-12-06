@@ -1,0 +1,9 @@
+# DS ellipse and native math optimization
+
+Latest completed performance audit (commit d414046) shows top-screen rendering accounts for roughly 55–59% of host CPU phase time in the sampled later levels; the spring lattice dominates several physics profiles. These are host measurements, not DS hardware FPS.
+
+The DS renderer now uses an immutable 2,432-byte lookup table for all 1–16 pixel horizontal and vertical ellipse radii. Each visible row reads the exact old integer extent, replacing an integer square root and a division. Radius/viewport clipping and larger shapes retain the original arithmetic and pixel order. The deterministic generator has a check mode. A local standalone C harness compared all 2,432 generated extents against the legacy integer square-root formula and verified the same table checksum (013710a8) as the committed generated data. The new integrated raster regression tests 21,609 full guarded framebuffers across 0–20 radii and clipping boundaries.
+
+Native support traversal now recognizes top/bottom boundaries from linear indices rather than row quotients, retaining all material, fracture, queue, slot and component order rules. A local C harness verified all 7,200 valid border masks. The existing fixed/float support-state test now compiles the original border calculation for its reference. The paired sine/cosine API calculates the fixed-point lookup index only once, used by moving rubble, settling rubble, radial escape and DS player rotation. Float retains the existing sine/cosine operations. Added an exact paired-trig test (65,536 inputs per numeric mode), and extended the whole-world A/B workflow to include the new reference switches.
+
+No extra simulation buffers, no dropped substeps, reduced resolution, removed assets, level changes or save-format changes. The isolated local C checks passed; integrated native builds, complete raster/simulation comparisons and measured frame rates are pending CI.
