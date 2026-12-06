@@ -571,6 +571,11 @@ static uint16_t occ_i[MX_ROWS * MX_COLS];
 static uint8_t occ_nb[MX_ROWS * MX_COLS];
 static void wob_list(MxWorld *w){
   int no = 0;
+#if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
+  /* Occupied indices are appended in row order. A 118-byte stack table
+     lets the active-list pass recover coordinates without per-cell division. */
+  uint16_t row_end[MX_ROWS-1];
+#endif
   const real cv = MX_WOB_COLD_V * (1 << w->wob_shift), co = MX_WOB_COLD_O * (1 << w->wob_shift);
 #if MX_WOB_PRECOMPUTE_LEAN
   wob_lean_prepare();
@@ -616,8 +621,24 @@ static void wob_list(MxWorld *w){
 #endif
       }
     }
+#if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
+    row_end[y]=(uint16_t)no;
+#endif
   }
   int n=0;
+#if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
+  for(int y=0,k=0;y<MX_ROWS-1;y++){
+    const int base=y*MX_COLS,end=row_end[y];
+    for(;k<end;k++){
+      int i=occ_i[k],nb=occ_nb[k];
+      if(!(wob_hot[i]||((nb&1)&&wob_hot[i+1])||
+         ((nb&2)&&wob_hot[i-1])||((nb&4)&&wob_hot[i+MX_COLS])||
+         ((nb&8)&&wob_hot[i-MX_COLS])))continue;
+      wob_act[n]=(uint16_t)i;wob_nb[n]=(uint8_t)nb;
+      wob_cx[n]=(uint8_t)(i-base);wob_cy[n]=(uint8_t)y;n++;
+    }
+  }
+#else
   for(int k=0;k<no;k++){
     int i=occ_i[k],nb;
 #if MX_WOB_HOT_PROPAGATE
@@ -637,6 +658,7 @@ static void wob_list(MxWorld *w){
     wob_act[n]=(uint16_t)i;wob_nb[n]=(uint8_t)nb;
     wob_cx[n]=(uint8_t)(i%MX_COLS);wob_cy[n]=(uint8_t)(i/MX_COLS);n++;
   }
+#endif
   if(w->wob_budget){                                   /* closed loop on the cell count: tighten at once when over, relax slowly when well under */
     if(n > 2 * w->wob_budget && w->wob_shift < 5) w->wob_shift += 2; else if(n > w->wob_budget && w->wob_shift < 6) w->wob_shift++; else if(n < w->wob_budget / 2 && w->wob_shift > 0 && (w->sand_t & 7) == 0) w->wob_shift--;
     if(w->wob_shift > 6) w->wob_shift = 6;
@@ -3491,9 +3513,18 @@ void mx_update(MxWorld *w, real dt){
   if(w->need_support && w->support_cd <= 0){ support_pass(w); w->support_cd = MX_SUPPORT_INTERVAL; }
   MX_PH_MARK(2);
   int ns = w->substeps < 2 ? 2 : w->substeps > 4 ? 4 : w->substeps;
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_SUBSTEP_SPLIT)
+  /* Compute quotient and remainder once per tick, not once per body step.
+     Distribute the same residual ticks to the same earliest slices. */
+  const real chunk_dt=dt/ns,chunk_rem=dt%ns;
+#endif
   for(int i = 0; i < ns; i++){
 #ifdef MX_FIXED
-    real sdt = dt / ns + (i < dt % ns);               /* slices add up to exactly dt */
+#ifdef MX_REFERENCE_SUBSTEP_SPLIT
+    real sdt = dt / ns + (i < dt % ns);
+#else
+    real sdt = chunk_dt + (i < chunk_rem);
+#endif
 #else
     real sdt = dt / (float)ns;
 #endif

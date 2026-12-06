@@ -329,6 +329,13 @@ for mode in float fixed; do
   gcc -std=c99 -O2 -Wall $defs -I../core ../core/mx.c sincos_pair_test.c -lm -o sincos_pair_$mode
   ./sincos_pair_$mode
 done
+echo "--- exact spring-lattice active list and budgets (fixed/float) ---"
+for mode in float fixed; do
+  defs=""
+  test "$mode" = fixed && defs="-DMX_FIXED"
+  gcc -std=gnu99 -O2 -Wall -Wno-unused-function $defs -I../core wob_row_scan_test.c -lm -o /tmp/mx_wob_row_$mode
+  /tmp/mx_wob_row_$mode
+done
 echo "--- man pose (core): atan2 accuracy, flight pitch follows the path, belly-flop spin, stuck wobble matches the browser (float and fixed) ---"
 gcc -std=c99 -O2 -Wall -I../core ../core/mx.c pose_test.c -lm -o pose_float && ./pose_float | tail -n 1
 gcc -std=c99 -O2 -Wall -DMX_FIXED -I../core ../core/mx.c pose_test.c -lm -o pose_fixed && ./pose_fixed | tail -n 1

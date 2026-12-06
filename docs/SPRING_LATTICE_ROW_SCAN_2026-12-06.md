@@ -1,0 +1,7 @@
+# Spring lattice row scan and substep preparation — 2026-12-06
+
+Baseline: edec939f. The completed DS host phase audit (run 47716284318) identified spring-lattice simulation as the largest sampled physics phase at levels 1, 10, 40 and 60; level 51 instead had a slightly larger chunk solver cost. These are host timings, not hardware FPS.
+
+The normal lattice list now records each occupied row's end offset in a 118-byte automatic array. Its second pass obtains active-cell coordinates using the already-known row and one subtraction instead of quotient/remainder by 120. The same cells, neighbor bits, order, thresholds, budget feedback, forces, fractures and substeps are retained. The experimental hot-propagation path and original scan remain available unchanged. Fixed-point body step quotient and remainder are explicitly computed once per tick, retaining the exact slice distribution. No persistent memory or save-format changes.
+
+A standalone C harness (ASan/UBSan) compared 1,024 synthetic occupied-row fixtures, 2,729,241 active entries and 73,737 fixed substep slices with the old calculations. This is isolated algorithm validation, not a full game build. Added a separate integrated test with 256 randomized worlds and independent coordinate/neighbor/budget checks in fixed and float. The whole-world reference gate now includes all 1,110 campaign levels and 456 demolition contracts (1,566 total), and includes both new reference switches. Actual console FPS and integrated results are pending CI.

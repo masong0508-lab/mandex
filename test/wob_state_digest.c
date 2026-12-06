@@ -8,7 +8,12 @@
 static MxWorld w;
 int main(void){
   uint64_t digest=1469598103934665603ull;
-  for(int level=0;level<MX_NUM_LEVELS;level++){
+#ifdef MX_DIGEST_INCLUDE_CONTRACTS
+  const int level_count=MX_TOTAL_LEVELS;
+#else
+  const int level_count=MX_NUM_LEVELS;
+#endif
+  for(int level=0;level<level_count;level++){
     memset(&w,0,sizeof w);
     mx_load(&w,level);
     mx_set_pull(&w,R(-9),R(5));mx_release(&w);
@@ -25,6 +30,6 @@ int main(void){
     }
   }
   printf("full_world_digest=%016llx levels=%d frames_per_level=360\n",
-        (unsigned long long)digest,MX_NUM_LEVELS);
+        (unsigned long long)digest,level_count);
   return 0;
 }
