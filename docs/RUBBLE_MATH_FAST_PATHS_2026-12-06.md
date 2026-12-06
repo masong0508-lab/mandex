@@ -1,0 +1,7 @@
+# Exact rubble arithmetic fast paths — 2026-12-06
+
+Baseline: 37f81106. The completed simulation A/B run 47716750224 confirmed identical fixed and float whole-world digests over 1,566 levels x 360 frames. Its cumulative host simulation improvement versus the bundled reference was 6.83% fixed and 6.51% float. Those are not console FPS or an isolated speedup for this change.
+
+Fixed-point rubble now uses direct translation when its actual quantized sine/cosine are exactly 0/1, skips division for zero normal components and unit denominators, and uses a 32-byte immutable table for the exact correction quotient at 1–16 contacts. Other orientations, divisors and counts retain original arithmetic. Applied to moving fragments, final pose synchronization, settling, static and pair collision normals, and correction. Float retains the original formulas and operation order. No new persistent world state or collision thresholds; no changed resolution, substeps, content or saves.
+
+A local standalone C harness copied the production helper arithmetic and passed UBSan and 262,144 transform, 532,545 normal-component and 262,145 correction-scale comparisons (1,056,834 total) against the original fixed-point expressions. Full game checkout and build are not available in the local sandbox; integrated production helper tests, dense rubble trace parity, and complete campaign/contract state A/B are wired into CI. Real hardware gains remain unmeasured.

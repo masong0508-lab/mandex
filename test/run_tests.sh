@@ -235,6 +235,13 @@ for mode in float fixed; do
   ./rubble_broadphase_$mode
 done
 if command -v node >/dev/null 2>&1;then node rubble_broadphase_web_test.js;fi
+echo "--- exact rubble transforms, normal components and correction scales (float/fixed) ---"
+for mode in float fixed; do
+  defs=""
+  test "$mode" = fixed && defs="-DMX_FIXED"
+  gcc -std=gnu99 -O2 -Wall -Wno-unused-function $defs -I../core rubble_math_test.c -lm -o /tmp/mx_rubble_math_$mode
+  /tmp/mx_rubble_math_$mode
+done
 echo "--- shattered rubble stops contacting during the same solver step (float/fixed/browser) ---"
 for mode in float fixed; do
   defs=""

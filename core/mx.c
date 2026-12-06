@@ -1190,6 +1190,38 @@ static MX_HOT void resolve_static(MxWorld *w, MxChunk *ch, MxCell *a, real nx, r
   ch->cx += rmul(nx, pen); ch->cy += rmul(ny, pen); ch->cn++;
 }
 
+/* Fixed point only: upright chunks are common immediately after a
+   structure detaches, and the exact identity needs no multiplication.
+   Float keeps its original operation order (including signed zeros). */
+static inline void chunk_cell_world(real x,real y,real cs,real sn,real lx,real ly,real *wx,real *wy){
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_RUBBLE_MATH)
+  if(cs==RI(1)&&sn==0){*wx=x+lx;*wy=y+ly;return;}
+#endif
+  *wx=x+rmul(cs,lx)-rmul(sn,ly);
+  *wy=y+rmul(sn,lx)+rmul(cs,ly);
+}
+/* Exactly zero or unit-denominator fixed-point divisions do not need
+   to issue an ARM9 hardware divider operation. Preserve general cases. */
+static inline real rubble_normal_component(real n,real d){
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_RUBBLE_MATH)
+  if(!n)return 0;
+  if(d==RI(1))return n;
+#endif
+  return rdiv(n,d);
+}
+/* Common small contact groups use the identical truncated 20.12
+   quotient: (R(.9)*4096)/(contacts*4096) == R(.9)/contacts. */
+static inline real rubble_correction_scale(int contacts){
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_RUBBLE_MATH)
+  static const uint16_t scale[16]={R(0.9)/1,R(0.9)/2,R(0.9)/3,R(0.9)/4,
+    R(0.9)/5,R(0.9)/6,R(0.9)/7,R(0.9)/8,
+    R(0.9)/9,R(0.9)/10,R(0.9)/11,R(0.9)/12,
+    R(0.9)/13,R(0.9)/14,R(0.9)/15,R(0.9)/16};
+  if(contacts>0&&contacts<=16)return scale[contacts-1];
+#endif
+  return rdiv(R(0.9),RI(contacts));
+}
+
 static MX_HOT void step_chunks(MxWorld *w, real dt){
   int bodies=0;
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
@@ -1250,8 +1282,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       MxCell *a = &ch->cells[i];
       if(a->dead) continue;
       if(!ch->rest){
-        a->wx = ch->x + rmul(ch->cs, a->lx) - rmul(ch->sn, a->ly);
-        a->wy = ch->y + rmul(ch->sn, a->lx) + rmul(ch->cs, a->ly);
+        chunk_cell_world(ch->x,ch->y,ch->cs,ch->sn,a->lx,a->ly,&a->wx,&a->wy);
       }
       if(!a->edge||!pair_contacts)continue;
       int gx = rfloor(a->wx) + 2, gy = rfloor(a->wy) + 2;
@@ -1305,7 +1336,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
         if(d2 >= rmul(RC, RC)) continue;
         real nx, ny, pen;
         if(d2 > R(0.0005)){
-          real d = rsqrt(d2); nx = rdiv(dx, d); ny = rdiv(dy, d); pen = RC - d;
+          real d = rsqrt(d2); nx = rubble_normal_component(dx,d); ny = rubble_normal_component(dy,d); pen = RC - d;
         } else {
           real l = a->wx - RI(k), r = RI(k + 1) - a->wx, t = a->wy - RI(j), b = RI(j + 1) - a->wy, mn = l;
           if(r < mn) mn = r;
@@ -1361,7 +1392,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
           if(rabs(dx)>=RI(1)||rabs(dy)>=RI(1))continue;
           real d2=rmul(dx,dx)+rmul(dy,dy);
           if(d2 >= RI(1) || d2 < R(0.0005)) continue;
-          real d = rsqrt(d2), nx = rdiv(dx, d), ny = rdiv(dy, d), pen = RI(1) - d;
+          real d = rsqrt(d2), nx = rubble_normal_component(dx,d), ny = rubble_normal_component(dy,d), pen = RI(1) - d;
           real rax = a->wx - ch->x, ray = a->wy - ch->y, rbx = o->wx - och->x, rby = o->wy - och->y;
           real vax = ch->vx - rmul(ch->w, ray), vay = ch->vy + rmul(ch->w, rax);
           real vbx = och->vx - rmul(och->w, rby), vby = och->vy + rmul(och->w, rbx);
@@ -1432,7 +1463,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
     MxChunk *ch = &w->chunks[c];
     if(!ch->active) continue;
     if(ch->cn > 0){
-      real s = rdiv(R(0.9), RI(ch->cn));
+      real s = rubble_correction_scale(ch->cn);
       ch->x += rmul(ch->cx, s); ch->y += rmul(ch->cy, s);
     }
     ch->age += dt;
@@ -1450,8 +1481,9 @@ static void sync_chunk_poses(MxWorld *w){
     while(k<ch->count && ch->cells[k].dead) k++;
     if(k==ch->count) continue;
     const MxCell *first = &ch->cells[k];
-    real dx = ch->x + rmul(ch->cs,first->lx) - rmul(ch->sn,first->ly) - first->wx;
-    real dy = ch->y + rmul(ch->sn,first->lx) + rmul(ch->cs,first->ly) - first->wy;
+    real wx,wy;
+    chunk_cell_world(ch->x,ch->y,ch->cs,ch->sn,first->lx,first->ly,&wx,&wy);
+    real dx=wx-first->wx,dy=wy-first->wy;
     if(!dx && !dy) continue;
     for(; k<ch->count; k++){
       MxCell *a = &ch->cells[k];
@@ -1471,7 +1503,8 @@ static void settle(MxWorld *w, MxChunk *ch, int keep_upright){
     MxCell *a = &ch->cells[i];
     if(a->dead) continue;
     if(a->m==MX_TNT && a->fuse){destroy_moving_tnt(w,a);continue;}
-    real wx = ch->x + rmul(cs, a->lx) - rmul(sn, a->ly), wy = ch->y + rmul(sn, a->lx) + rmul(cs, a->ly);
+    real wx,wy;
+    chunk_cell_world(ch->x,ch->y,cs,sn,a->lx,a->ly,&wx,&wy);
     int gx = rfloor(wx), gy = rfloor(wy), ok = 0;
     for(int o = 0; o < 9 && !ok; o++){
       int X = gx + OFFS[o][0], Y = gy + OFFS[o][1];
