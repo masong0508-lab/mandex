@@ -1,8 +1,10 @@
 /* mx_ach_progress must agree with the real unlock rules: for every counter achievement, cur >= target exactly when it is unlocked. */
 #include <stdio.h>
 #include <limits.h>
+#include <string.h>
 #include "mx.h"
 #include "mx_meta.h"
+#include "mx_contract_awards.h"
 static int fails, checked;
 int main(void){
   static const int V[] = {0,1,2,3,4,5,9,10,11,19,20,24,25,26,99,100,101,1999,2000,2001,5000,19999,20000,20001,59999,60000,60001};
@@ -21,7 +23,57 @@ int main(void){
   }
   { MxStats S; mx_meta_init(&S); int cur, tg; int counters = 0;
     for(int i = 0; i < MX_NUM_ACH; i++) counters += mx_ach_progress(&S, i, &cur, &tg);
-    if(counters != 18){ printf("FAIL: expected 18 counter achievements, got %d\n", counters); fails++; } }
+    if(counters != 24){ printf("FAIL: expected 24 counter achievements, got %d\n", counters); fails++; } }
+  /* Every prefix, every rating, and every missing contract in an
+     otherwise perfect catalog. Include the two larger archive groups. */
+  {
+    MxStats S;mx_meta_init(&S);unsigned checks=0;
+    for(int rating=0;rating<=3;++rating)for(int n=0;n<=MX_CONTRACT_COUNT;++n){
+      memset(S.stars,3,MX_CONTRACT_START);memset(S.stars+MX_CONTRACT_START,0,MX_CONTRACT_COUNT);
+      memset(S.stars+MX_CONTRACT_START,rating,n);
+      MxContractProgress p=mx_contract_progress(S.stars);
+      int g=n<16?0:n<24?1:2+(n-24)/4;
+      unsigned expected=(p.clear>=1?1u:0u)|(p.clear>=25?2u:0u)|(p.clear>=100?4u:0u)|
+        (p.three>=50?8u:0u)|(p.groups>=10?16u:0u)|(p.perfect>=5?32u:0u);
+      if(p.clear!=(rating?n:0)||p.three!=(rating==3?n:0)||p.groups!=(rating?g:0)||
+         p.perfect!=(rating==3?g:0)||mx_contract_award_mask(p)!=expected){fails++;break;}
+      ++checks;
+    }
+    memset(S.stars,3,sizeof S.stars);
+    for(int i=0;i<MX_CONTRACT_COUNT;++i){
+      S.stars[MX_CONTRACT_START+i]=0;MxContractProgress p=mx_contract_progress(S.stars);
+      if(p.clear!=MX_CONTRACT_COUNT-1||p.three!=MX_CONTRACT_COUNT-1||
+         p.groups!=MX_CONTRACT_GROUPS-1||p.perfect!=MX_CONTRACT_GROUPS-1)fails++;
+      S.stars[MX_CONTRACT_START+i]=3;++checks;
+    }
+    printf("CONTRACT_AWARD_PROGRESS cases=%u\n",checks);
+  }
+  /* No replay farming, immediate star-upgrade milestones, and old-save
+     discovery even when a cached empty catalog existed before loading. */
+  {
+    static MxWorld W;MxStats S,L;mx_meta_init(&S);mx_meta_init(&L);
+    while(mx_meta_next_unlock(&S)>=0){}
+    W.level=MX_CONTRACT_START;W.men=0;W.score=100;
+    mx_meta_win(&S,&W);while(mx_meta_next_unlock(&S)>=0){}
+    if(!mx_ach_unlocked(&S,25)||mx_ach_unlocked(&S,26))fails++;
+    for(int i=0;i<100;++i)mx_meta_win(&S,&W);
+    while(mx_meta_next_unlock(&S)>=0){}
+    if(mx_ach_unlocked(&S,26))fails++;
+    for(int i=0;i<100;++i){W.level=MX_CONTRACT_START+i;W.men=2;mx_meta_win(&S,&W);}
+    while(mx_meta_next_unlock(&S)>=0){}
+    for(int i=25;i<31;++i)if(!mx_ach_unlocked(&S,i))fails++;
+    uint8_t blob[MX_SAVE_MAX];int outfit=0;
+    /* Simulate a save predating these awards: preserve the earned stars. */
+    S.ach&=(1u<<25)-1u;
+    int n=mx_meta_pack(&S,0,blob,sizeof blob);
+    while(mx_meta_next_unlock(&L)>=0){}
+    if(!mx_meta_unpack(&L,&outfit,blob,n))fails++;
+    while(mx_meta_next_unlock(&L)>=0){}
+    for(int i=25;i<31;++i){int cur,target;
+      if(!mx_ach_unlocked(&L,i)||!mx_ach_progress(&L,i,&cur,&target)||cur<target)fails++;}
+    n=mx_meta_pack(&L,0,blob,sizeof blob);mx_meta_init(&S);
+    if(!mx_meta_unpack(&S,&outfit,blob,n)||(S.ach>>25)!=63u)fails++;
+  }
   /* Large imported progress must not wrap negative or lose unlocks. */
   {
     static MxWorld W;

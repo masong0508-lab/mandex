@@ -1,6 +1,7 @@
 #include <string.h>
 #include <limits.h>
 #include "mx_meta.h"
+#include "mx_contract_awards.h"
 
 /* Lifetime counters must never wrap negative after long sessions or imports. */
 static int count_plus(int value, int n){
@@ -24,7 +25,10 @@ static const AchDef ACH[MX_NUM_ACH] = {
   {"Halfway Homeless", "Beat 10 levels"}, {"Evicted Everyone", "Beat every level"}, {"High Roller", "Score 60,000 in a level"},
   {"Persistent", "Launch 100 men"}, {"Fashionista", "Unlock 3 outfits"}, {"Walk-in Closet", "Unlock every outfit"},
   {"Hot Air", "Launch over 60% inflated"}, {"Pop Goes the Dad", "Explode on the air valve"}, {"Gadget Guy", "Use beans, towel and splat"},
-  {"Trophy Hunter", "Unlock 10 achievements"}};
+  {"Trophy Hunter", "Unlock 10 achievements"},
+  {"First Contract", "Clear 1 contract"}, {"Contract Regular", "Clear 25 contracts"},
+  {"Contract Veteran", "Clear 100 contracts"}, {"Gold Standard", "Three stars on 50 contracts"},
+  {"District Closer", "Clear 10 contract groups"}, {"Perfect Districts", "Three-star 5 contract groups"}};
 const char *mx_ach_name(int i){ return ACH[(unsigned)i % MX_NUM_ACH].n; }
 const char *mx_ach_desc(int i){ return ACH[(unsigned)i % MX_NUM_ACH].d; }
 
@@ -86,6 +90,8 @@ static int met(const MxStats *s, int i){
   return 0;
 }
 int mx_ach_progress(const MxStats *s, int i, int *cur, int *target){
+  if(i>=MX_CONTRACT_AWARD_FIRST && i<MX_NUM_ACH)
+    return mx_contract_award_progress(mx_contract_progress(s->stars),i-MX_CONTRACT_AWARD_FIRST,cur,target);
   int c, t;
   switch(i){
   case 1:  c = s->kills;  t = 25;    break;   case 2:  c = s->kills;  t = 100;   break;
@@ -103,7 +109,17 @@ int mx_ach_progress(const MxStats *s, int i, int *cur, int *target){
   *cur = c; *target = t; return 1;
 }
 int mx_meta_next_unlock(MxStats *s){
-  for(int i = 0; i < MX_NUM_ACH; i++) if(!((s->ach >> i) & 1) && met(s, i)){ s->ach |= 1u << i; return i; }
+  for(int i = 0; i < MX_CONTRACT_AWARD_FIRST; i++) if(!((s->ach >> i) & 1) && met(s, i)){ s->ach |= 1u << i; return i; }
+  const unsigned all=(1u<<MX_CONTRACT_AWARD_COUNT)-1u;
+  if(((s->ach>>MX_CONTRACT_AWARD_FIRST)&all)==all)return -1;
+  if(!s->contract_awards_valid){
+    s->contract_awards_mask=(uint8_t)mx_contract_award_mask(mx_contract_progress(s->stars));
+    s->contract_awards_valid=1;
+  }
+  unsigned available=s->contract_awards_mask & ~(s->ach>>MX_CONTRACT_AWARD_FIRST);
+  for(int i=0;i<MX_CONTRACT_AWARD_COUNT;++i)if(available&(1u<<i)){
+    int id=MX_CONTRACT_AWARD_FIRST+i;s->ach|=1u<<id;return id;
+  }
   return -1;
 }
 void mx_meta_init(MxStats *s){ memset(s, 0, sizeof *s); }
@@ -163,7 +179,10 @@ int mx_level_unlocked(const MxStats *s, int level){
 int mx_stars_for(const MxWorld *w){ return w->men >= 2 ? 3 : w->men >= 1 ? 2 : 1; }
 void mx_meta_win(MxStats *s, const MxWorld *w){
   int st = mx_stars_for(w);
-  if(w->level >= 0 && w->level < MX_TOTAL_LEVELS && st > s->stars[w->level]) s->stars[w->level] = (uint8_t)st;
+  if(w->level >= 0 && w->level < MX_TOTAL_LEVELS && st > s->stars[w->level]){
+    s->stars[w->level] = (uint8_t)st;
+    if(mx_is_contract(w->level))s->contract_awards_valid=0;
+  }
   s->wins = count_plus(s->wins, 1); if(s->lv_shots == 1) s->oneShots = count_plus(s->oneShots, 1);
   if(w->score > s->bestScore) s->bestScore = w->score;
   if(w->level >= 0 && w->level < MX_TOTAL_LEVELS && w->score > 0 && (uint32_t)w->score > s->best[w->level]) s->best[w->level] = (uint32_t)w->score;
@@ -258,5 +277,6 @@ int mx_meta_unpack_opt(MxStats *s, int *outfit, MxOptions *opt, const uint8_t *i
   }
   s->lv_booms = s->lv_shots = 0; s->seen_st_inflated = s->seen_st_pops = 0;
   for(int i = 0; i < 4; i++) s->seen_pw[i] = 0;
+  s->contract_awards_valid=s->contract_awards_mask=0;
   return 1;
 }

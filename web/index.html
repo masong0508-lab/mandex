@@ -6276,12 +6276,12 @@ function choosePr58Progress(){
     catch(e){toast('ach','Could not import PR 58 save','Choose a JSON progress export from PR 58')}};
   input.click();
 }
-function pdLoad(){try{const s=localStorage.getItem(SAVE_KEY);if(s){const o=JSON.parse(s);PD=Object.assign(PD,o);PD.st=Object.assign(ST0(),o.st||{});if(o.contracts){mergeContractStars(PD,o.contracts,24,72);delete PD.contracts}}}catch(e){}}
+function pdLoad(){contractAwardCache=null;try{const s=localStorage.getItem(SAVE_KEY);if(s){const o=JSON.parse(s);PD=Object.assign(PD,o);PD.st=Object.assign(ST0(),o.st||{});if(o.contracts){mergeContractStars(PD,o.contracts,24,72);delete PD.contracts}}}catch(e){}}
 let pdDirty=false;
-let contractRouteCache=null;
+let contractRouteCache=null,contractAwardCache=null;
 let resultSaveFailed=false;
 function pdSave(){
-  contractRouteCache=null;
+  contractRouteCache=null;contractAwardCache=null;
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(PD));pdDirty=false;resultSaveFailed=false;return true}
   catch(e){pdDirty=true;resultSaveFailed=true;return false}
 }
@@ -6299,6 +6299,18 @@ const threeStarCount=()=>{let n=0;for(let i=0;i<CH1;i++)if((PD.stars[i]||0)>=3)n
 const lv={booms:0,shots:0,flops:0,kills:0};
 
 // ---------- achievements ----------
+// Contract milestones are derived from unique earned stars, not replay
+// counts or scores. Cache the single scan until a save/import/win changes it.
+function contractAwardProgress(){
+  if(contractAwardCache&&contractAwardCache.stars===PD.stars)return contractAwardCache.progress;
+  const p={clear:0,three:0,groups:0,perfect:0};
+  for(let i=0;i<CONTRACTS.length;){
+    const n=i===0?16:i===16?8:4;let clear=0,three=0;
+    for(let j=0;j<n;j++){const v=PD.stars[CONTRACT_START+i+j]||0;clear+=v>0;three+=v>=3}
+    p.clear+=clear;p.three+=three;p.groups+=clear===n;p.perfect+=three===n;i+=n;
+  }
+  contractAwardCache={stars:PD.stars,progress:p};return p;
+}
 const ACH=[
  {id:'first',   n:'First Eviction',     d:'Evict your first landlord',              t:()=>ST().kills>=1},
  {id:'k25',     n:'Landlord Slayer',    d:'Evict 25 landlords',                     t:()=>ST().kills>=25,  p:()=>[ST().kills,25]},
@@ -6327,7 +6339,13 @@ const ACH=[
  {id:'hot',     n:'Hot Air',            d:'Launch a man over 60% inflated',         t:()=>ST().inflated>=1},
  {id:'pop',     n:'Pop Goes the Dad',   d:'Explode on the air valve',               t:()=>ST().pops>=1},
  {id:'gadget',  n:'Gadget Guy',         d:'Use beans, towel and splat',             t:()=>ST().pw_beans>=1&&ST().pw_towel>=1&&ST().pw_splat>=1},
- {id:'ach10',   n:'Trophy Hunter',      d:'Unlock 10 achievements',                 t:()=>achCount()>=10,  p:()=>[achCount(),10]}
+ {id:'ach10',   n:'Trophy Hunter',      d:'Unlock 10 achievements',                 t:()=>achCount()>=10,  p:()=>[achCount(),10]},
+ {id:'contract_first',n:'First Contract',d:'Clear 1 contract',t:()=>contractAwardProgress().clear>=1,p:()=>[contractAwardProgress().clear,1]},
+ {id:'contract_regular',n:'Contract Regular',d:'Clear 25 contracts',t:()=>contractAwardProgress().clear>=25,p:()=>[contractAwardProgress().clear,25]},
+ {id:'contract_veteran',n:'Contract Veteran',d:'Clear 100 contracts',t:()=>contractAwardProgress().clear>=100,p:()=>[contractAwardProgress().clear,100]},
+ {id:'contract_gold',n:'Gold Standard',d:'Three stars on 50 contracts',t:()=>contractAwardProgress().three>=50,p:()=>[contractAwardProgress().three,50]},
+ {id:'contract_districts',n:'District Closer',d:'Clear 10 contract groups',t:()=>contractAwardProgress().groups>=10,p:()=>[contractAwardProgress().groups,10]},
+ {id:'contract_perfect',n:'Perfect Districts',d:'Three-star 5 contract groups',t:()=>contractAwardProgress().perfect>=5,p:()=>[contractAwardProgress().perfect,5]}
 ];
 const achCount=()=>ACH.reduce((n,a)=>n+(PD.ach[a.id]?1:0),0);
 const toasts=[];
@@ -8461,7 +8479,7 @@ function drawEditor(){
 function onWin(){
   const st=men>=2?3:men>=1?2:1,sc=Math.round(score);
   if(CL&&CL.custom){if(testing||true)ST().customWins++}
-  else{const hadValve=valveOpen(),hadArt=artUnlocked(),reveal=level===1098&&LEVELS.length>=1110&&!(PD.stars[level]>0);PD.stars[level]=Math.max(PD.stars[level]||0,st);PD.best[level]=Math.max(PD.best[level]||0,sc);ST().wins++;
+  else{const hadValve=valveOpen(),hadArt=artUnlocked(),reveal=level===1098&&LEVELS.length>=1110&&!(PD.stars[level]>0);if(level>=CONTRACT_START&&level<CONTRACT_START+CONTRACTS.length&&st>(PD.stars[level]||0))contractAwardCache=null;PD.stars[level]=Math.max(PD.stars[level]||0,st);PD.best[level]=Math.max(PD.best[level]||0,sc);ST().wins++;
     if(!hadValve&&valveOpen())toast('ach','Air valve unlocked!','select AIR VALVE from the toolbar');
     if(!hadArt&&artUnlocked())toast('ach','GOLDEN CELS UNLOCKED','Options > Gameplay > Art Style');if(reveal){selTab=5;trialDistrict=0;toast('ach','CHAPTER 4 UNLOCKED','Secret City - 100 levels')}}
   const used=lv.shots;if(used<=1)ST().oneShots++;

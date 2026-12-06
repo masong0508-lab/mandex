@@ -1,0 +1,7 @@
+# Contract career achievements
+
+Six optional milestones are appended to the existing achievement lists: first contract, 25 and 100 distinct clears, 50 three-star jobs, 10 cleared groups and five perfected groups. Each uses earned stars rather than replay counts, including the original 16-job and eight-job archive groups. No existing award IDs, campaign levels, contracts, or sequel features are removed. The native achievement word uses bits 25 through 30; the v4 record remains the same size. Browser IDs are appended as strings.
+
+Native unlock checks cache a six-bit derived eligibility mask and invalidate it on a better contract star rating or successful save load. The browser caches the four progress counters and invalidates them on changed contract results, save/load or a new stars object. No new world buffer or persisted counters are needed. The native cache fields are transient. The old archive converter continues to validate the original archive's 25-bit format.
+
+Standalone C compilation of the shared progress header passed 2,284 fixtures (all prefixes/rating combinations and every single missing job); the production browser projection passed the same 2,284 fixtures and confirmed 100 repeat queries for all six awards did not rescan the 456 records. The native integrated achievement test now covers repeat wins, three-star upgrades, old-save discovery and round-trip of the new bits. Full cross-port compilation, rendered award lists and emulator tests remain pending. No device FPS gain is claimed.

@@ -15,6 +15,8 @@ typedef struct {
   /* per-level, reset by mx_meta_level_start */
   int lv_booms, lv_shots;
   int seen_st_inflated, seen_st_pops, seen_pw[4];   /* last values read from the world */
+  /* Derived cache, never serialized; invalidated by contract star changes and load. */
+  uint8_t contract_awards_valid, contract_awards_mask;
 } MxStats;
 
 void mx_meta_init(MxStats *s);
@@ -27,7 +29,7 @@ int  mx_stars_for(const MxWorld *w);                   /* 3 stars with 2+ men le
 void mx_meta_win(MxStats *s, const MxWorld *w);        /* when state becomes MX_WIN (once): stars, wins, one-shots, bestScore and best[level].  Read the old best[level] BEFORE calling if you want a NEW BEST! test. */
 int  mx_meta_next_unlock(MxStats *s);                  /* newly met achievement index or -1 */
 
-#define MX_NUM_ACH 25
+#define MX_NUM_ACH 31
 const char *mx_ach_name(int i);
 const char *mx_ach_desc(int i);
 
