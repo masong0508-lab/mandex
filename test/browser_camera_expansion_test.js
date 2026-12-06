@@ -11,7 +11,7 @@ function expansionRegression(html,assert,section){
      ${cut('function eState(){','function eCell(')}
      return {E,buttons,patterns:E_STARTERS,pattern:eStarterPattern,apply:eApplyStarter,undo:eUndo,draw:drawStarterMenu,validate:validateSharedLevel};
    `)();
-   assert(create.patterns.length===90,'18 legacy and 72 expansion starter structures');
+   assert(create.patterns.length===106,'18 legacy, 72 district and 16 connected starter structures');
    const seen=new Set();
    for(let kind=0;kind<create.patterns.length;kind++){
      const a=create.pattern(kind),b=create.pattern(kind);
@@ -39,9 +39,9 @@ function expansionRegression(html,assert,section){
      }
      create.apply(kind);assert(create.E.id===-1,'new design cannot overwrite old project');create.undo();assert(create.E.id===1,'undo restores project identity');
    }
-   assert(seen.size===90,'90 distinct structures');
+   assert(seen.size===106,'106 distinct structures');
    const all=new Set();
-   for(let p=0;p<15;p++){
+   for(let p=0;p<18;p++){
      create.buttons.length=0;create.draw(0,0,416);
      for(const b of create.buttons){
        assert(b.x>=0&&b.x+b.w<=416&&b.y+b.h<=290,'desktop starter buttons fit');
@@ -49,7 +49,7 @@ function expansionRegression(html,assert,section){
      }
      const next=create.buttons.find(b=>b.n==='NEXT >');assert(next,'next starter page exists');next.fn();
    }
-   assert(all.size===90,'all 90 designs reachable in desktop picker');
+   assert(all.size===106,'all 106 designs reachable in desktop picker');
    create.buttons.length=0;create.draw(0,0,516,216);
    for(const b of create.buttons)assert(b.x>=0&&b.x+b.w<=516&&b.y+b.h<=216,'portrait starter picker fits minimum height');
    assert(create.buttons.filter(b=>create.patterns.includes(b.n)).length===6,'portrait shows six choices per page');

@@ -984,12 +984,26 @@ static void story_campaign(void)
     /* Unlock, play and replay every new district patrol. The campaign
        progress and original contact catalogue remain independent. */
     walk_to(GH_WATCH_BOARD);
+    tap(GH_USE);
+    CHECK(actor->work_watch && actor->watch_selected==0);
+    jump_signal(actor->site.tag[0],gh_site_signal_height(actor,0));
+    CHECK(actor->work_tags==1);
+    walk_to(GH_WORK_EXIT_X);tap(GH_USE);
+    CHECK(actor->area==GH_WHARF && !gh_watch_completed_mask(actor) && !actor->watch_best[0]);
     for(int i=0;i<GH_WATCH_COUNT;++i){
         tap(GH_USE);
         CHECK(actor->area==GH_WORKSITE && actor->work_watch && actor->watch_selected==i);
         CHECK(actor->site.required==7 && actor->story_routes_done==34);
         CHECK(actor->work_par==gh_watch_trial_par(&actor->site) && actor->work_elapsed<3);
-        if(i==0)hold(0,actor->work_par+120);
+        if(i==0){
+            jump_signal(actor->site.tag[0],gh_site_signal_height(actor,0));
+            CHECK(actor->work_tags==1);
+            walk_to(GH_WORK_CONTACT_X);tap(GH_JUMP|GH_USE);
+            CHECK(actor->work_watch && actor->watch_selected==0 && actor->grounded);
+            CHECK(!actor->work_tags && !actor->work_finished && actor->work_elapsed<3);
+            CHECK(!gh_watch_completed_mask(actor) && !actor->watch_best[0]);
+            hold(0,actor->work_par+120);
+        }
         dispatch_sector();
         CHECK(actor->watch_best[i]==actor->work_elapsed);
         if(i==0)CHECK(!(actor->watch_gold&1u) && actor->watch_best[0]>actor->work_par);
@@ -1004,6 +1018,14 @@ static void story_campaign(void)
     CHECK(gh_watch_completed_mask(actor)==GH_WATCH_ALL && actor->story_routes_done==34);
     CHECK(actor->work_pace && (actor->watch_gold&1u) && actor->watch_best[0]<old_best);
     int elapsed=actor->work_elapsed;hold(0,75);CHECK(actor->work_elapsed==elapsed);
+    int gold_best=actor->watch_best[0];unsigned gold_mask=actor->watch_gold;
+    tap(GH_JUMP|GH_USE);
+    CHECK(actor->work_watch && actor->watch_selected==0 && actor->grounded);
+    CHECK(!actor->work_finished && !actor->work_tags && actor->work_elapsed<3);
+    CHECK(actor->watch_best[0]==gold_best && actor->watch_gold==gold_mask);
+    CHECK(gh_watch_completed_mask(actor)==GH_WATCH_ALL);
+    hold(0,actor->work_par+120);patrol_direct();
+    CHECK(actor->watch_best[0]==gold_best && actor->watch_gold==gold_mask && !actor->work_pace);
     tap(GH_USE);CHECK(actor->area==GH_WHARF);
     tap(GH_USE);CHECK(actor->work_watch && actor->watch_selected==1);
     old_best=actor->watch_best[1];unsigned old_gold=actor->watch_gold;
@@ -1012,7 +1034,10 @@ static void story_campaign(void)
     CHECK(gh_watch_completed_mask(actor)==GH_WATCH_ALL);
     tap(GH_RESTART);CHECK(!actor->crises_done && !actor->crises_clean && !actor->crisis_pending && !actor->crisis.active);
     CHECK(!gh_watch_completed_mask(actor) && !actor->watch_gold && !actor->work_watch && actor->watch_selected==-1);
-    for(int i=0;i<GH_WATCH_COUNT;++i)CHECK(!actor->watch_best[i]);CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
+    for(int i=0;i<GH_WATCH_COUNT;++i){
+        CHECK(!actor->watch_best[i]);
+    }
+    CHECK(!actor->story_done && !actor->jobs_completed && !actor->briefings_seen && !actor->briefing_ticks);
 }
 
 /* Exhaust every completion-mask/selection pair, including full replay.
@@ -1039,6 +1064,8 @@ static void patrol_catalog(void){
             int expected=(prev+1+GH_WATCH_COUNT)%GH_WATCH_COUNT;
             if(mask!=GH_WATCH_ALL)while(mask&(1u<<expected))expected=(expected+1)%GH_WATCH_COUNT;
             CHECK(gh_watch_next(mask,prev)==expected);
+            int resume=prev>=0 && !(mask&(1u<<prev))?prev:expected;
+            CHECK(gh_watch_resume(mask,prev)==resume);
             int medal=-1;
             if(mask){
                 medal=(prev+1+GH_WATCH_COUNT)%GH_WATCH_COUNT;

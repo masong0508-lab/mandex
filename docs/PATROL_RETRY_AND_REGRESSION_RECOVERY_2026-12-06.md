@@ -1,0 +1,7 @@
+# Patrol retry and integration regression recovery
+
+The preceding host and browser-creator failures were traced to the older camera-expansion gate expecting 90 blueprints. Update that gate to 106 maps and 18 picker pages, retaining all structural, clearance, shareability, undo, wallpaper, particle, animation and wobble assertions. The complete updated test passed using the production browser JavaScript in a standalone harness (120 wallpaper cases, 45 exact-state wobble cases).
+
+The sequel strict host compiler rejected a concatenated test assertion after a for loop; separate the assertions and brace the loop, retaining all tests. The gameplay improvement adds same-route restart with Jump+Use at the patrol entrance, contact or terminal. Plain Use at the wharf resumes the unfinished route instead of skipping it. New attempts reset the live clock, signals and physical props, not saved-in-session clears, personal bests or gold. No campaign, contact, or ordinary interaction rules change. Completion messages identify completion of the first and second circuits even when gold is earned.
+
+The campaign test now exits an unfinished patrol after a checkpoint, resumes it, retries through actual input, checks fresh attempt state and repeats a previously gold route at a slower time to verify that records are not overwritten. The selection test covers every completion mask and selection. Full integrated sequel compilation, campaign and console verification remain pending CI.

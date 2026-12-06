@@ -258,8 +258,9 @@ const char *gh_prompt(void)
     case CONTACT_BOARD:  return state.wharf_done?"USE  Contact directory":"USE  Directory (ferry first)";
     case STORY_GATE:     return state.story_done==GH_CHAPTERS?"USE  Replay finale":state.wharf_done?"USE  Continue campaign":"USE  Ferry gate (locked)";
     case WATCH_BOARD:    return "USE Patrol / Jump+Use medals";
-    case WORK_EXIT:      return "USE  Return to Lantern Wharf";
+    case WORK_EXIT:      return state.work_watch?"USE Exit / Jump+Use retry":"USE  Return to Lantern Wharf";
     case WORK_CONTACT:
+        if(state.work_watch)return "USE Tips / Jump+Use retry";
         if(state.site.mode==GH_JOB_RETURN && (state.work_finished||gh_work_ready(&state)))
             return state.work_finished?"USE  Continue":"USE  Deliver to contact";
         return state.work_story?"USE  Story briefing":"USE  Speak to contact";
@@ -276,8 +277,10 @@ const char *gh_prompt(void)
         if(gh_repair_site(&state))return state.work_tags&4?"USE  Main power online":"USE  Restore main power";
         return state.work_tags&4?"USE  Inspection stamped":"USE  Stamp inspection";
     case WORK_SKY:       return state.work_sky?"Cache secured":"USE  Recover sky cache";
-    case WORK_FINISH:    return state.work_finished?"USE  Continue":
-        state.site.mode==GH_JOB_RETURN?"USE  Check dispatch":"USE  Finish assignment";
+    case WORK_FINISH:
+        if(state.work_watch)return state.work_finished?"USE Return / Jump+Use replay":"USE Finish / Jump+Use retry";
+        return state.work_finished?"USE  Continue":
+            state.site.mode==GH_JOB_RETURN?"USE  Check dispatch":"USE  Finish assignment";
     default:
         return gh_can_launch_cargo(&state) &&
             gh_phys_launch_candidate(&state.physics,state.x,state.y,state.facing)>=0?
@@ -361,17 +364,26 @@ static void start_work(int id,int chapter)
 {
     start_work_route(id,chapter,chapter?state.story_stage:GH_SECTOR_STREET,0);
 }
-static void start_watch(int medals)
+static void start_watch_route(int index)
 {
-    unsigned completed=gh_watch_completed_mask(&state);
-    int next=medals?gh_watch_medal_next(completed,state.watch_gold,state.watch_selected):
-        gh_watch_next(completed,state.watch_selected);
-    if(next<0){say("No cleared patrol needs a gold medal.");return;}
-    state.watch_selected=next;
+    state.watch_selected=gh_watch_index(index);
     int chapter=gh_watch_chapter(state.watch_selected);
     int id=gh_watch_ordered(state.watch_selected)?gh_watch_job_id(state.watch_selected):
         gh_story_sector_id(chapter,GH_SECTOR_RELAY);
     start_work_route(id,chapter,GH_SECTOR_RELAY,1);
+}
+static void start_watch(int medals)
+{
+    unsigned completed=gh_watch_completed_mask(&state);
+    int next=medals?gh_watch_medal_next(completed,state.watch_gold,state.watch_selected):
+        gh_watch_resume(completed,state.watch_selected);
+    if(next<0){say("No cleared patrol needs a gold medal.");return;}
+    start_watch_route(next);
+}
+/* Restart only the current patrol, never the story or a contact job. */
+static int watch_retry_interest(enum Interest object){
+    return state.area==GH_WORKSITE && state.work_watch &&
+        (object==WORK_EXIT || object==WORK_CONTACT || object==WORK_FINISH);
 }
 
 static void return_work(void)
@@ -450,9 +462,10 @@ static void complete_work(void)
             if(state.work_pace)state.watch_gold|=(uint16_t)(1u<<index);
         }
         unsigned completed=gh_watch_completed_mask(&state);
-        say(state.work_pace?(personal?"Gold! New best. Use to return.":"Gold pace! Use to return."):
-            completed==GH_WATCH_ALL?"All sixteen patrols complete!":
+        say(completed==GH_WATCH_ALL?
+            (state.work_pace?"All sixteen clear! Gold pace.":"All sixteen patrols complete!"):
             completed==255?"First circuit clear. Ordered patrols await!":
+            state.work_pace?(personal?"Gold! New best. Use to return.":"Gold pace! Use to return."):
             personal?"Patrol complete. Best time recorded.":"Patrol complete. Use to return.");
         return;
     }
@@ -558,6 +571,11 @@ static void board_step(unsigned buttons,unsigned pressed)
 static void use(void)
 {
     enum Interest object = nearby();
+    if((previous_buttons&GH_JUMP)&&watch_retry_interest(object)){
+        start_watch_route(state.watch_selected);
+        say("Patrol restarted. Set a new best!");
+        return;
+    }
     switch (object) {
     case EEL_STALL:
     case DUMPLING_STALL:
@@ -1157,9 +1175,10 @@ void gh_step(unsigned buttons)
             }else if(!state.slam_active)punch();
         }
         if ((pressed & GH_USE) && !state.kiss_ticks){
-            int medal_shortcut=(buttons&GH_JUMP)&&nearby()==WATCH_BOARD;
+            enum Interest object=nearby();
+            int watch_shortcut=(buttons&GH_JUMP)&&(object==WATCH_BOARD||watch_retry_interest(object));
             use();
-            if(medal_shortcut)pressed&=~GH_JUMP;
+            if(watch_shortcut)pressed&=~GH_JUMP;
         }
     }
     if(state.board_open || state.briefing_ticks || state.chapter_ticks || state.duel.active || state.crisis.active)return;

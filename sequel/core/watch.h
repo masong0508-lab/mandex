@@ -47,6 +47,13 @@ static inline int gh_watch_next(unsigned completed,int previous){
     }
     return (previous+1+GH_WATCH_COUNT)%GH_WATCH_COUNT;
 }
+/* Ordinary Use resumes an abandoned unfinished route. A completed
+   selection still advances in the established circuit/replay order. */
+static inline int gh_watch_resume(unsigned completed,int previous){
+    if(previous>=0 && previous<GH_WATCH_COUNT &&
+       !(completed&(1u<<previous)))return previous;
+    return gh_watch_next(completed,previous);
+}
 static inline int gh_watch_signal_open(int index,int tags,int i){
     if(i<0 || i>=3)return 0;
     int prior=(1<<i)-1;
