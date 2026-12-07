@@ -322,9 +322,10 @@ static const u16 FONT_OUTLINE[][7]={MX_DS_FONT_GLYPHS(MX_OG)};
 /* The caller guarantees a fully visible 5x7 footprint. Paint the final
    palette index once per covered pixel, retaining transparent background. */
 static inline void glyph1_outline(u8 *b,int x,int y,int gi,u8 col,u8 outline){
-  u8 *d=b+(y-1)*256+x-1;
+  u8 *base=b+(y-1)*256+x-1;
   const u16 *rows=FONT_OUTLINE[gi];
-  for(int r=0;r<7;r++,d+=256){
+  for(int r=0;r<7;r++){
+    u8 *d=base+r*256;
     const unsigned p=rows[r];
 #define MX_WRITE_GLYPH_PIXEL(X,B) if(p&(B))d[X]=(p&((B)<<5))?col:outline
     MX_WRITE_GLYPH_PIXEL(0,16u);MX_WRITE_GLYPH_PIXEL(1,8u);
