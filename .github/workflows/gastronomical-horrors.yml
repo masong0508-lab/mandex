@@ -50,6 +50,8 @@ jobs:
           /tmp/gh-motion
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/raster_fastpath_test.c -o /tmp/gh-raster
           /tmp/gh-raster
+          gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_RASTER_CLIP sequel/test/raster_fastpath_test.c -o /tmp/gh-raster-reference
+          /tmp/gh-raster-reference
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/scenery_bounds_test.c -o /tmp/gh-scenery
           gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_SCENERY_BOUNDS sequel/test/scenery_bounds_test.c -o /tmp/gh-scenery-reference
           /tmp/gh-scenery > /tmp/gh-scenery.actual

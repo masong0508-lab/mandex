@@ -1311,14 +1311,35 @@ function clearLinks(i){
 }
 function wobZero(i){ox[i]=oy[i]=ovx[i]=ovy[i]=0}
 function wobAdd(i,vx,vy){const s=1/MAT[grid[i]].d;ovx[i]=clamp(ovx[i]+vx*s,-WOB_VMAX,WOB_VMAX);ovy[i]=clamp(ovy[i]+vy*s,-WOB_VMAX,WOB_VMAX)}
-function wobKick(cx,cy,r,vx,vy){   // a shove (cells/s at the centre, fading to nothing at radius r)
-  for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){const x=cx+i,y=cy+j,d2=i*i+j*j;if(!inb(x,y)||y>=ROWS-1||d2>r*r)continue;
-    const k=idx(x,y);if(!grid[k])continue;const f=1-Math.sqrt(d2)/(r+1);wobAdd(k,vx*f,vy*f)}
-  wobOn=true;wobQuiet=0}
+function wobKick(cx,cy,r,vx,vy){
+  // Impact coordinates/radii are integer cell units. Clip the rectangle
+  // before visiting cells, retaining the exact original circle and order.
+  const left=Math.max(-r,-cx),right=Math.min(r,COLS-1-cx),
+        top=Math.max(-r,-cy),bottom=Math.min(r,ROWS-2-cy),rr=r*r;
+  for(let j=top;j<=bottom;j++){
+    const row=(cy+j)*COLS+cx,j2=j*j;
+    for(let i=left;i<=right;i++){
+      const d2=i*i+j2;if(d2>rr)continue;
+      const k=row+i;if(!grid[k])continue;
+      const f=1-Math.sqrt(d2)/(r+1);wobAdd(k,vx*f,vy*f);
+    }
+  }
+  wobOn=true;wobQuiet=0;
+}
 function wobBlast(cx,cy,r,speed){
-  for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){const x=cx+i,y=cy+j,d2=i*i+j*j;if(!inb(x,y)||y>=ROWS-1||d2>r*r)continue;
-    const k=idx(x,y);if(!grid[k])continue;const d=Math.sqrt(d2),f=1-d/(r+1),dx=d2?i/d:0,dy=d2?j/d:-1,v=speed*f;wobAdd(k,dx*v,dy*v)}
-  wobOn=true;wobQuiet=0}
+  const left=Math.max(-r,-cx),right=Math.min(r,COLS-1-cx),
+        top=Math.max(-r,-cy),bottom=Math.min(r,ROWS-2-cy),rr=r*r;
+  for(let j=top;j<=bottom;j++){
+    const row=(cy+j)*COLS+cx,j2=j*j;
+    for(let i=left;i<=right;i++){
+      const d2=i*i+j2;if(d2>rr)continue;
+      const k=row+i;if(!grid[k])continue;
+      const d=Math.sqrt(d2),f=1-d/(r+1),dx=d2?i/d:0,dy=d2?j/d:-1,v=speed*f;
+      wobAdd(k,dx*v,dy*v);
+    }
+  }
+  wobOn=true;wobQuiet=0;
+}
 const FD=new Float32Array(MAT.length),INVD=new Float32Array(MAT.length);for(let m=1;m<MAT.length;m++)INVD[m]=1/MAT[m].d;
 function crackFx(x,y,m,d){const px=(x+.5+(d===0?.5:0))*V,py=(y+.5+(d===2?.5:0))*V;lordShock(px,py,5*V,.45);SFX.crack();
   dust(px,py,1,6);

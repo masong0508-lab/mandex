@@ -56,6 +56,22 @@ static void line(int x, int y, int tx, int ty, Color c) {
     if(x==tx){int a=y<ty?y:ty,b=y>ty?y:ty;rect(x,a,1,b-a+1,c);return;}
     int dx = tx > x ? tx-x : x-tx, sx = x < tx ? 1 : -1;
     int dy = ty > y ? y-ty : ty-y, sy = y < ty ? 1 : -1, err = dx + dy;
+#ifndef GH_REFERENCE_RASTER_CLIP
+    /* Every Bresenham point lies in the endpoint rectangle. Advance a
+       linear framebuffer index for fully visible diagonal strokes. */
+    if((unsigned)x<GH_WIDTH&&(unsigned)tx<GH_WIDTH&&
+       (unsigned)y<GH_HEIGHT&&(unsigned)ty<GH_HEIGHT){
+        int pos=y*GH_WIDTH+x, stride=sy*GH_WIDTH;
+        for(;;){
+            surface[pos]=c;
+            if(x==tx&&y==ty)break;
+            int twice=2*err;
+            if(twice>=dy){err+=dy;x+=sx;pos+=sx;}
+            if(twice<=dx){err+=dx;y+=sy;pos+=stride;}
+        }
+        return;
+    }
+#endif
     for (;;) {
         plot(x,y,c);
         if (x == tx && y == ty) break;
@@ -128,6 +144,13 @@ void gh_text(uint16_t *dst, int x, int y, const char *text, Color color, int sca
     if (!dst || !text || scale < 1) return;
     for (; *text; ++text) {
         if (*text == '\n') { x = left; y += 8*scale; continue; }
+#ifndef GH_REFERENCE_RASTER_CLIP
+        /* Keep newline handling and logical advances, but do not visit
+           bits or scaled pixels for a glyph outside the framebuffer. */
+        if(scale<=16 && (x<=-5*scale||x>=GH_WIDTH||y<=-7*scale||y>=GH_HEIGHT)){
+            x+=6*scale;continue;
+        }
+#endif
         const unsigned char *letter = *text >= 'a' && *text <= 'z' ?
             lowercase[*text-'a'] : lettering[glyph((unsigned char)*text)];
         /* In-bounds glyphs need only visit set bits, not the empty
@@ -167,7 +190,13 @@ static const unsigned char small_letters[][3] = {
     {7,24,7},{31,8,31},{27,4,27},{3,28,3},{25,21,19}
 };
 static void sign(int x, int y, const char *s, Color c) {
+#ifndef GH_REFERENCE_RASTER_CLIP
+    if(y<=-5||y>=GH_HEIGHT)return;
+    while (*s && x<GH_WIDTH) {
+        if(x<=-3){++s;x+=4;continue;}
+#else
     while (*s) {
+#endif
         if (*s >= 'A' && *s <= 'Z') {
             const unsigned char *g = small_letters[*s-'A'];
             for (int a=0;a<3;++a) for (int b=0;b<5;++b)

@@ -51,6 +51,13 @@ static void ref_text(int x,int y,const char *text,Color color,int scale){
         x+=6*scale;
     }
 }
+static void ref_sign(int x,int y,const char *s,Color c){
+    for(;*s;++s,x+=4)if(*s>='A'&&*s<='Z'){
+        const unsigned char *g=small_letters[*s-'A'];
+        for(int a=0;a<3;++a)for(int b=0;b<5;++b)
+            if(g[a]&(1<<b))ref_plot(x+a,y+b,c);
+    }
+}
 int main(void){
     unsigned lines=0,disks=0;
     for(int k=0;k<6000;++k){
@@ -67,6 +74,16 @@ int main(void){
             fprintf(stderr,"Raster mismatch at primitive %d\n",k);return EXIT_FAILURE;
         }
     }
+    /* Additional in-bounds diagonal, reversed and edge-grazing lines. */
+    for(int k=0;k<6000;++k){
+        int x=range(0,GH_WIDTH-1),y=range(0,GH_HEIGHT-1);
+        int tx=range(0,GH_WIDTH-1),ty=range(0,GH_HEIGHT-1);
+        Color c=(Color)(0x8000u|(rng()&32767u));
+        line(x,y,tx,ty,c);ref_line(x,y,tx,ty,c);++lines;
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Visible line mismatch %d\n",k);return EXIT_FAILURE;
+        }
+    }
     static const char alphabet[]="ABCXYZabcxyz0123456789 :!?-.,/()[]\n";
     unsigned texts=0;
     for(int k=0;k<1200;++k){
@@ -81,6 +98,27 @@ int main(void){
         }
         ++texts;
     }
-    printf("GH_RASTER_PARITY_PASS lines=%u disks=%u text_runs=%u complete RGB555 framebuffer equality\n",lines,disks,texts);
+    /* Include multi-line strings which begin entirely offscreen and
+       eventually enter the viewport, plus the fallback large scales. */
+    for(int k=0;k<1600;++k){
+        const char *label="OUTSIDE ABC 123\nMarket Lane\nNight Watch!";
+        int x=range(-200,GH_WIDTH+40),y=range(-240,GH_HEIGHT+40),scale=range(1,20);
+        Color c=(Color)(0x8000u|(rng()&32767u));
+        gh_text(surface,x,y,label,c,scale);ref_text(x,y,label,c,scale);++texts;
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Culled text mismatch %d scale %d\n",k,scale);return EXIT_FAILURE;
+        }
+    }
+    unsigned signs=0;
+    for(int k=0;k<2400;++k){
+        char label[24];for(int i=0;i<23;++i)label[i]=alphabet[rng()%(sizeof alphabet-1)];label[23]=0;
+        int x=range(-120,GH_WIDTH+40),y=range(-12,GH_HEIGHT+12);
+        Color c=(Color)(0x8000u|(rng()&32767u));
+        sign(x,y,label,c);ref_sign(x,y,label,c);++signs;
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Sign mismatch %d\n",k);return EXIT_FAILURE;
+        }
+    }
+    printf("GH_RASTER_PARITY_PASS lines=%u disks=%u text_runs=%u signs=%u complete RGB555 framebuffer equality\n",lines,disks,texts,signs);
     return EXIT_SUCCESS;
 }
