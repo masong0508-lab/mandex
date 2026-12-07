@@ -387,40 +387,17 @@ static inline int gh_phys_body_step(GhPhysics *p,GhBody *b,int width,int floor,i
     gh_phys_integrate(b,width,floor,roof,l,r,wall);
     return !!(b->vx||b->vy||!gh_phys_supported(b,floor,roof,l,r));
 }
-static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall,int reference){
-    if(!p->active)return;
+/* Same ordered momentum transfers. A compact slot list is a temporary
+   snapshot of live cargo, not a reordered physics pool. Retest hp on
+   every contact because an earlier pair can destroy either participant. */
+static inline int gh_phys_pair_pass(GhPhysics *p,const uint8_t *slots,int count,int reference){
     int active=0;
-    for(int i=0;i<GH_POSE_JOINTS;++i){
-        if(!reference && !p->pose[i] && !p->pose_v[i])continue;
-        int v=(p->pose_v[i]-p->pose[i]/4)*3/4;
-        int x=gh_phys_clamp(p->pose[i]+v,-64,64);
-        /* Integer division can leave offsets 4..7 permanently awake. */
-        if(gh_phys_abs(x)<=7 && gh_phys_abs(v)<=3)x=v=0;
-        p->pose[i]=(int16_t)x;p->pose_v[i]=(int16_t)v;
-        active|=!!(x||v);
-    }
-    int moving=0;
-    for(int i=0;i<p->prop_count;++i){
-        GhBody *b=&p->props[i];
-        if(!b->hp)continue;
-        if(p->stacked[i]){
-            if(gh_phys_stack_supported(p,i))continue;
-            p->stacked[i]=0;
-        }
-        if(!reference && !b->vx && !b->vy &&
-           b->y==(floor-b->size)*GH_PHYS_Q)continue;
-        int ox=b->x,ovx=b->vx;
-        active|=gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
-        if(gh_phys_abs(ovx)>=56)
-            active|=gh_phys_cargo_support_contact(p,b,ox,ovx,floor);
-        moving|=b->hp && b->vx!=0;
-    }
-    /* Every stationary pair fails the existing relative-speed test.
-       Keep the exact original order when a transfer is possible. */
-    if(reference||moving)for(int i=0;i<p->prop_count;++i){
+    for(int a_slot=0;a_slot<count;++a_slot){
+        int i=slots?slots[a_slot]:a_slot;
         GhBody *a=&p->props[i];
         if(!reference && !a->hp)continue;
-        for(int j=i+1;j<p->prop_count;++j){
+        for(int b_slot=a_slot+1;b_slot<count;++b_slot){
+            int j=slots?slots[b_slot]:b_slot;
             GhBody *b=&p->props[j];
             /* A fatal contact retains its impulse and debris, but that
                source cannot transfer momentum again after destruction. */
@@ -441,6 +418,50 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
             active=1;
         }
     }
+    return active;
+}
+static inline int gh_phys_cargo_pairs(GhPhysics *p,int moving,int dead,int reference){
+    if(reference)return gh_phys_pair_pass(p,0,p->prop_count,1);
+    if(!moving||p->prop_count-dead<2)return 0;
+    /* Dense or almost-dense pools keep the direct-index path. Only
+       collect the ten-byte local list after multiple props are gone. */
+    if(dead>=2){
+        uint8_t slots[GH_PROPS];int count=0;
+        for(int i=0;i<p->prop_count;++i)if(p->props[i].hp)slots[count++]=(uint8_t)i;
+        return gh_phys_pair_pass(p,slots,count,0);
+    }
+    return gh_phys_pair_pass(p,0,p->prop_count,0);
+}
+static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall,int reference){
+    if(!p->active)return;
+    int active=0;
+    for(int i=0;i<GH_POSE_JOINTS;++i){
+        if(!reference && !p->pose[i] && !p->pose_v[i])continue;
+        int v=(p->pose_v[i]-p->pose[i]/4)*3/4;
+        int x=gh_phys_clamp(p->pose[i]+v,-64,64);
+        /* Integer division can leave offsets 4..7 permanently awake. */
+        if(gh_phys_abs(x)<=7 && gh_phys_abs(v)<=3)x=v=0;
+        p->pose[i]=(int16_t)x;p->pose_v[i]=(int16_t)v;
+        active|=!!(x||v);
+    }
+    int moving=0,dead=0;
+    for(int i=0;i<p->prop_count;++i){
+        GhBody *b=&p->props[i];
+        if(!b->hp){++dead;continue;}
+        if(p->stacked[i]){
+            if(gh_phys_stack_supported(p,i))continue;
+            p->stacked[i]=0;
+        }
+        if(!reference && !b->vx && !b->vy &&
+           b->y==(floor-b->size)*GH_PHYS_Q)continue;
+        int ox=b->x,ovx=b->vx;
+        active|=gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
+        if(gh_phys_abs(ovx)>=56)
+            active|=gh_phys_cargo_support_contact(p,b,ox,ovx,floor);
+        if(!b->hp)++dead;
+        moving|=b->hp && b->vx!=0;
+    }
+    active|=gh_phys_cargo_pairs(p,moving,dead,reference);
     active|=gh_phys_frame_tick(p,&p->frame,floor);
     active|=gh_phys_frame_tick(p,&p->frame_b,floor);
     active|=gh_phys_loft_tick(p,floor);

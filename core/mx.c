@@ -494,30 +494,63 @@ static void wob_add(MxWorld *w, int i, real vx, real vy){
   w->ovy[i] = rclamp(w->ovy[i] + rmul(vy, s), -WOB_VMAX, WOB_VMAX);
 }
 /* a shove (vx,vy cells/s at the centre, fading to nothing at radius r) */
+/* Clip the scan before visiting cells, not the force or distance.
+   Current callers use integer cell coordinates and small radii (2..14). */
+static inline void wob_impact_bounds(int cx,int cy,int r,int *left,int *right,int *top,int *bottom){
+  *left=*top=-r;*right=*bottom=r;
+#ifndef MX_REFERENCE_IMPACT_BOUNDS
+  if(cx+*left<0)*left=-cx;
+  if(cx+*right>=MX_COLS)*right=MX_COLS-1-cx;
+  if(cy+*top<0)*top=-cy;
+  if(cy+*bottom>=MX_ROWS-1)*bottom=MX_ROWS-2-cy;
+#else
+  (void)cx;(void)cy;
+#endif
+}
 static void wob_kick(MxWorld *w, int cx, int cy, int r, real vx, real vy){
   if(!w->wob_enabled) return;
-  for(int j = -r; j <= r; j++) for(int i = -r; i <= r; i++){
-    int x = cx + i, y = cy + j, d2 = i * i + j * j;
-    if(!INB(x, y) || y >= MX_ROWS - 1 || d2 > r * r) continue;
-    int k = IDX(x, y);
+  int left,right,top,bottom;
+  wob_impact_bounds(cx,cy,r,&left,&right,&top,&bottom);
+  const int rr=r*r;
+  for(int j=top;j<=bottom;j++){
+    const int row=IDX(cx,cy+j),j2=j*j;
+    for(int i=left;i<=right;i++){
+      int d2=i*i+j2;
+#ifdef MX_REFERENCE_IMPACT_BOUNDS
+      const int x=cx+i,y=cy+j;
+      if(!INB(x,y)||y>=MX_ROWS-1)continue;
+#endif
+      if(d2>rr)continue;
+      int k=row+i;
     if(!w->grid[k]) continue;
     real f = RI(1) - rdiv(rsqrt(RI(d2)), RI(r + 1));
     wob_add(w, k, rmul(vx, f), rmul(vy, f));
+    }
   }
   w->wob_on = 1; w->wob_quiet = 0;
 }
 /* an outward pulse (explosions) */
 static void wob_blast(MxWorld *w, int cx, int cy, int r, real speed){
   if(!w->wob_enabled) return;
-  for(int j = -r; j <= r; j++) for(int i = -r; i <= r; i++){
-    int x = cx + i, y = cy + j, d2 = i * i + j * j;
-    if(!INB(x, y) || y >= MX_ROWS - 1 || d2 > r * r) continue;
-    int k = IDX(x, y);
+  int left,right,top,bottom;
+  wob_impact_bounds(cx,cy,r,&left,&right,&top,&bottom);
+  const int rr=r*r;
+  for(int j=top;j<=bottom;j++){
+    const int row=IDX(cx,cy+j),j2=j*j;
+    for(int i=left;i<=right;i++){
+      int d2=i*i+j2;
+#ifdef MX_REFERENCE_IMPACT_BOUNDS
+      const int x=cx+i,y=cy+j;
+      if(!INB(x,y)||y>=MX_ROWS-1)continue;
+#endif
+      if(d2>rr)continue;
+      int k=row+i;
     if(!w->grid[k]) continue;
     real d = rsqrt(RI(d2)), f = RI(1) - rdiv(d, RI(r + 1));
     real dx = d2 ? rdiv(RI(i), d) : 0, dy = d2 ? rdiv(RI(j), d) : -RI(1);
     real v = rmul(speed, f);
     wob_add(w, k, rmul(dx, v), rmul(dy, v));
+    }
   }
   w->wob_on = 1; w->wob_quiet = 0;
 }
