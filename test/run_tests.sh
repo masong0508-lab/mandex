@@ -235,6 +235,13 @@ for mode in float fixed; do
   ./rubble_broadphase_$mode
 done
 if command -v node >/dev/null 2>&1;then node rubble_broadphase_web_test.js;fi
+echo "--- native enemy grounding and current sector names (fixed/float) ---"
+for mode in float fixed; do
+  defs=""
+  test "$mode" = fixed && defs="-DMX_FIXED"
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -I../core target_ground_test.c -lm -o /tmp/mx_target_ground_$mode
+  /tmp/mx_target_ground_$mode
+done
 echo "--- exact demolition cell count (fixed/float) ---"
 for mode in float fixed; do
   defs=""

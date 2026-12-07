@@ -62,6 +62,7 @@ void gfx_dither(u8 *b, int x, int y, int w, int h, u8 c);   /* checkerboard fill
 /* text: 3x5 font, `sc` = integer scale */
 int  gfx_text_w(const char *s, int sc);
 void gfx_text(u8 *b, int x, int y, const char *s, u8 col, int sc);
+void gfx_text_fit(u8 *b,int x,int y,const char *s,u8 col,int sc,int max_width);
 void gfx_text_o(u8 *b, int x, int y, const char *s, u8 col, u8 outline, int sc);
 void gfx_text_c(u8 *b, int cx, int y, const char *s, u8 col, u8 outline, int sc);
 const char *gfx_int(int v);                           /* static buffer, rotating */

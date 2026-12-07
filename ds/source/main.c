@@ -1459,11 +1459,23 @@ static void top_hud(u8 *b){
   gfx_rect(b, 0, 0, 256, 11, C_UIBG); gfx_rect(b, 0, 11, 256, 1, C_UILINE);
   gfx_text(b,4,3,"LV",C_GOLD,1);
   const char *lv=gfx_int(world.level+1);int namex=14+gfx_text_w(lv,1)+2;
-  gfx_text(b,14,3,lv,C_GOLD,1);gfx_text(b,namex,3,nm,C_WHITE,1);
-  if(mx_level_stage_count(world.level)>1){int n=mx_level_stage_count(world.level),d=world.district+1;char stage[]="00/00";stage[0]='0'+d/10;stage[1]='0'+d%10;stage[3]='0'+n/10;stage[4]='0'+n%10;gfx_text(b,174,3,stage,C_GOLD,1);}
-  const char *sc = gfx_int(disp_score);
-  gfx_text(b, 252 - gfx_text_w(sc, 1), 3, sc, C_GOLD, 1);
-  gfx_text(b, 252 - gfx_text_w(sc, 1) - 6, 3, "$", C_GOLD2, 1);
+  const char *sc=gfx_int(disp_score);
+  const int scorex=252-gfx_text_w(sc,1),dollarx=scorex-6;
+  int name_end=dollarx-3;
+  gfx_text(b,14,3,lv,C_GOLD,1);
+  int stages=mx_level_stage_count(world.level);
+  if(stages>1){
+    int d=world.district+1;
+    char stage[]="00/00";
+    stage[0]='0'+d/10;stage[1]='0'+d%10;stage[3]='0'+stages/10;stage[4]='0'+stages%10;
+    int stagex=dollarx-4-gfx_text_w(stage,1);
+    if(stagex>174)stagex=174;
+    name_end=stagex-3;
+    gfx_text(b,stagex,3,stage,C_GOLD,1);
+  }
+  gfx_text_fit(b,namex,3,nm,C_WHITE,1,name_end-namex);
+  gfx_text(b,scorex,3,sc,C_GOLD,1);
+  gfx_text(b,dollarx,3,"$",C_GOLD2,1);
   /* demolition meter */
   int pct = demolished_pct();
   gfx_rect(b, 4, 15, 62, 6, C_UIBG); gfx_rect(b, 5, 16, 60, 4, C_DARK);
@@ -1533,7 +1545,7 @@ static void banner(u8 *b){
   gfx_rect(b, 0, 69, 256, 1, C_UILINE); gfx_rect(b, 0, 114, 256, 1, C_UILINE);
   { int d=world.district+1,n=mx_level_stage_count(world.level);char dn[]="STAGE 00 OF 00";dn[6]='0'+d/10;dn[7]='0'+d%10;dn[12]='0'+n/10;dn[13]='0'+n%10;
     gfx_text_c(b, 128 - slide, 76, mx_level_stage_count(world.level)>1 ? dn : "LEVEL", C_GOLD, C_BLACK, 1); }
-  {const char *nm=mx_level_name(world.level);gfx_text_c(b,128+slide,84,nm,C_WHITE,C_BLACK,gfx_text_w(nm,2)>244?1:2);}
+  {const char *nm=mx_stage_name(&world);gfx_text_c(b,128+slide,84,nm,C_WHITE,C_BLACK,gfx_text_w(nm,2)>244?1:2);}
   gfx_text_c(b, 128 - slide, 102, mx_stage_tactic(&world), C_PINK, C_BLACK, 1);
 }
 

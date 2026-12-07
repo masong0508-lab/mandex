@@ -369,8 +369,18 @@ static void glyphN(u8 *b, int x, int y, u16 g, u8 col, int sc){
     }
   }
 }
+#ifndef MX_DS_TEXT_VIEW_CULL
+#define MX_DS_TEXT_VIEW_CULL 1
+#endif
 void gfx_text(u8 *b, int x, int y, const char *s, u8 col, int sc){
+#if MX_DS_TEXT_VIEW_CULL
+  const int clip=sc>0&&sc<=8;
+  if(clip&&(y<=-5*sc||y>=192))return;
+  if(clip)while(*s&&x<=-3*sc){s++;x+=4*sc;}
+  for(;*s&&(!clip||x<256);s++,x+=4*sc){
+#else
   for(; *s; s++, x += 4 * sc){
+#endif
     int gi = glyph_index(*s);
     if(gi < 0) continue;
     if(sc == 1) glyph1(b, x, y, FONT[gi], col); else glyphN(b, x, y, FONT[gi], col, sc);
@@ -379,7 +389,16 @@ void gfx_text(u8 *b, int x, int y, const char *s, u8 col, int sc){
 /* the outline: the glyph shifted by (-1,0) (+1,0) (0,-1) (0,+1) (+1,+1) in the outline colour, then the glyph itself.  Done glyph by glyph (the 1 px outline
    never reaches the next glyph's fill, there is a gap of `sc` pixels), which gives exactly the pixels the five-pass version produced. */
 void gfx_text_o(u8 *b, int x, int y, const char *s, u8 col, u8 outline, int sc){
+#if MX_DS_TEXT_VIEW_CULL
+  /* Retain the one-pixel outline on every edge, including the right
+     and bottom shadow. Never reorder glyphs that overlap each other. */
+  const int clip=sc>0&&sc<=8;
+  if(clip&&(y<=-5*sc-1||y>=193))return;
+  if(clip)while(*s&&x<=-3*sc-1){s++;x+=4*sc;}
+  for(;*s&&(!clip||x<257);s++,x+=4*sc){
+#else
   for(; *s; s++, x += 4 * sc){
+#endif
     int gi = glyph_index(*s);
     if(gi < 0) continue;
     u16 g = FONT[gi];
@@ -397,6 +416,22 @@ void gfx_text_o(u8 *b, int x, int y, const char *s, u8 col, u8 outline, int sc){
       glyphN(b, x, y, g, col, sc);
     }
   }
+}
+/* Plain text confined to a caller's HUD column; preserve full names
+   when they fit and use a small ellipsis rather than overwrite another field. */
+void gfx_text_fit(u8 *b,int x,int y,const char *s,u8 col,int sc,int max_width){
+  if(sc<=0||sc>8||max_width<3*sc)return;
+  unsigned cap=((unsigned)max_width+(unsigned)sc)/(4u*(unsigned)sc);
+  if(cap>64)cap=64;
+  unsigned n=0;
+  while(n<cap&&s[n])n++;
+  if(!s[n]){gfx_text(b,x,y,s,col,sc);return;}
+  char label[65];
+  unsigned keep=n>3?n-3:0;
+  memcpy(label,s,keep);
+  for(;keep<n;keep++)label[keep]='.';
+  label[n]=0;
+  gfx_text(b,x,y,label,col,sc);
 }
 void gfx_text_c(u8 *b, int cx, int y, const char *s, u8 col, u8 outline, int sc){
   gfx_text_o(b, cx - gfx_text_w(s, sc) / 2, y, s, col, outline, sc);

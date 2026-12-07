@@ -2688,6 +2688,24 @@ static int collapse_survive(MxWorld *w, MxTarget *t){
 #endif
 }
 
+/* All three ground samples use the same row. Retain solid_cell's
+   unconditional below-map floor and skip duplicate column probes. */
+static int target_grounded(const MxWorld *w,real x,real feet){
+#ifdef MX_REFERENCE_TARGET_GROUND
+  return solid_at(w,x,feet)||solid_at(w,x-R(0.5),feet)||solid_at(w,x+R(0.5),feet);
+#else
+  const int gy=rfloor(feet);
+  if(gy>=MX_ROWS)return 1;
+  if(gy<0)return 0;
+  const uint8_t *row=w->grid+gy*MX_COLS;
+  const int mid=rfloor(x);
+  if((unsigned)mid<MX_COLS&&row[mid])return 1;
+  const int left=rfloor(x-R(0.5));
+  if(left!=mid&&(unsigned)left<MX_COLS&&row[left])return 1;
+  const int right=rfloor(x+R(0.5));
+  return right!=mid&&(unsigned)right<MX_COLS&&row[right]!=0;
+#endif
+}
 static void upd_targets(MxWorld *w, real dt){
   for(int i = 0; i < w->ntargets; i++){
     MxTarget *t = &w->targets[i];
@@ -2695,7 +2713,7 @@ static void upd_targets(MxWorld *w, real dt){
     t->t += dt; if(t->inv > 0) t->inv -= dt;
     lord_ai(w, t, dt);
     real r = R(0.875);
-    int gr = solid_at(w, t->x, t->y + r + R(0.125)) || solid_at(w, t->x - R(0.5), t->y + r + R(0.125)) || solid_at(w, t->x + R(0.5), t->y + r + R(0.125));
+    int gr=target_grounded(w,t->x,t->y+r+R(0.125));
     if(gr){
       if(t->vy > R(53.75)){ if(!collapse_survive(w,t))kill_hard(w,t); continue; }                           /* a very hard landing kills */
       if(t->vy > R(37.5) && t->inv <= 0){ t->stun = R(0.8); t->inv = R(0.8); ev(w, EV_OOF, t->x, t->y, 0, RI(t->hp), 0); }   /* a hard one only stuns */
@@ -3385,7 +3403,13 @@ static void hq_next_district(MxWorld *w){
   ev(w, EV_DISTRICT, 0, 0, d, RI(mx_stage_bonus(level)), 0);
 }
 
-const char *mx_stage_name(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return w->level==MX_MOUNTAIN_LEVEL?MX_TRIALS[mx_trial_source_index(l)].name:mx_level_name(w->level);}
+const char *mx_stage_name(const MxWorld *w){
+  int l=mx_stage_source(w->level,w->district);
+  /* The active sector can differ from the selectable relay mission ID.
+     Metro maps use private IDs; ordinary sectors use public names. */
+  if(l>=MX_METRO_START&&l<MX_METRO_START+MX_METRO_STAGES)return MX_TRIALS[mx_trial_source_index(l)].name;
+  return mx_level_name(l);
+}
 int mx_metro_tower_height(const MxWorld *w){return w->level==MX_MOUNTAIN_LEVEL&&w->district>=0&&w->district<MX_METRO_STAGES?MX_METRO_TOWER_FEET[w->district][2]:0;}
 const char *mx_stage_tactic(const MxWorld *w){int l=mx_stage_source(w->level,w->district);return l>=MX_METRO_START&&l<MX_METRO_START+MX_METRO_STAGES?MX_TRIALS[mx_trial_source_index(l)].tip:mx_level_tactic(l);}
 void mx_set_wobble_budget(MxWorld *w, int cells){ w->wob_budget = cells < 0 ? 0 : cells; if(!cells) w->wob_shift = 0; }
