@@ -305,7 +305,7 @@ function springTest() {
   // and across replacement backing buffers of the same length.
   const replace=makeSpring(springSource),bytewise=makeSpring(BASELINE);
   let replacements=0;
-  for(const width of [120,360,360,120,121]){
+  for(const width of [120,360,360,120,7,31,121,359]){
     const scene=synthetic(width,true);
     for(let n=0;n<2;++n){
       for(const sim of [replace,bytewise])sim.reset(scene,.3,0xa921+n,true);

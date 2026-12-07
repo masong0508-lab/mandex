@@ -891,16 +891,27 @@ function zoneAdvance(move=true){
   if(!CL.slings)return false;
   // Pay each genuinely cleared non-final district exactly once, even
   // if the player manually switches slings or clears districts out of order.
+  // Alive targets cannot change during the reward/route calculation.
+  // Build one zone mask for ordinary stages; retain scalar queries for
+  // any future stage with more than 32 slings or invalid zone IDs.
+  const nZones=CL.slings.length;
+  let liveMask=0;
+  if(nZones<=32)for(const t of targets){
+    const z=t.zone;
+    if(t.alive&&Number.isInteger(z)&&z>=0&&z<nZones)liveMask|=1<<z;
+  }
+  const zoneLive=z=>nZones<=32&&Number.isInteger(z)&&z>=0&&z<nZones
+    ? !!(liveMask&(1<<z)) : targets.some(t=>t.alive&&t.zone===z);
   let paid=0;
-  for(let z=0;z<CL.slings.length-1;z++){
-    if(zonePaid[z]||targets.some(t=>t.alive&&t.zone===z))continue;
+  for(let z=0;z<nZones-1;z++){
+    if(zonePaid[z]||zoneLive(z))continue;
     zonePaid[z]=1;paid+=CL.zoneMen||4;score+=3000;
   }
   if(paid){men+=paid;flash=Math.max(flash,.5);SFX.wooo&&SFX.wooo();}
-  if(move&&!targets.some(t=>t.alive&&t.zone===slingK)){
-    for(let n=1;n<CL.slings.length;n++){
-      const z=(slingK+n)%CL.slings.length;
-      if(targets.some(t=>t.alive&&t.zone===z)){goSling(z);banner=2.2;break;}
+  if(move&&!zoneLive(slingK)){
+    for(let n=1;n<nZones;n++){
+      const z=(slingK+n)%nZones;
+      if(zoneLive(z)){goSling(z);banner=2.2;break;}
     }
   }
   if(paid)popText(SX,SY-56,'DISTRICT CLEARED!  +'+paid+' MEN','#7dff5a',24);
@@ -1074,7 +1085,19 @@ function paperRoomUpdate(){
     paperFrameInit[n]=0;
   }
 }
-function paperHit(x,y){paperTorn=true;for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++)if(inb(i,j))paper[idx(i,j)]=0}
+function paperHit(x,y){
+  paperTorn=true;
+  // Interior impacts cover nine contiguous row positions; boundary
+  // impacts retain the exact clipped 3x3 footprint.
+  if(x>0&&x<COLS-1&&y>0&&y<ROWS-1){
+    const i=(y-1)*COLS+x-1;
+    paper[i]=paper[i+1]=paper[i+2]=0;
+    paper[i+COLS]=paper[i+COLS+1]=paper[i+COLS+2]=0;
+    paper[i+2*COLS]=paper[i+2*COLS+1]=paper[i+2*COLS+2]=0;
+    return;
+  }
+  for(let j=y-1;j<=y+1;j++)for(let i=x-1;i<=x+1;i++)if(inb(i,j))paper[idx(i,j)]=0;
+}
 function kill(x,y,bvx,bvy){
   const i=idx(x,y),m=grid[i];if(!m)return 0;const h=hp[i];grid[i]=0;hp[i]=0;anch[i]=0;paperHit(x,y);paperDirty=true;needSupport=true;markDmg(x,y);if(chunks.length)wakeAt(x*V+V/2,y*V+V/2,V*3);score+=10;onCell();wobZero(i);clearLinks(i);sandOn=true;
   const px=x*V+V/2,py=y*V+V/2,c=MAT[m].c;bvx=(bvx||0)*.25;bvy=(bvy||0)*.25;
@@ -1276,7 +1299,16 @@ function processExpl(){let head=0;
 // offsets ox/oy are in cells, velocities in cells/s.  Hits inject velocity that travels as a wave; a joint that
 // shears past its break strain SNAPS and supportPass() then treats it as a gap, so a swaying building topples.
 const WOB_STEPS=3,LEANK=.06,HOMEK=6,WOB_VMAX=45,WOB_OMAX=3;
-function clearLinks(i){const x=i%COLS,y=(i/COLS)|0;brk[i]=0;for(let d=0;d<4;d++){const nx=x+DX[d],ny=y+DY[d];if(inb(nx,ny))brk[idx(nx,ny)]&=~(1<<(d^1))}}
+function clearLinks(i){
+  // The caller supplies an in-bounds cell index. Clear reciprocal
+  // joints in the existing right/left/down/up order without row division.
+  const x=i%COLS;
+  brk[i]=0;
+  if(x<COLS-1)brk[i+1]&=~2;
+  if(x>0)brk[i-1]&=~1;
+  if(i<(ROWS-1)*COLS)brk[i+COLS]&=~8;
+  if(i>=COLS)brk[i-COLS]&=~4;
+}
 function wobZero(i){ox[i]=oy[i]=ovx[i]=ovy[i]=0}
 function wobAdd(i,vx,vy){const s=1/MAT[grid[i]].d;ovx[i]=clamp(ovx[i]+vx*s,-WOB_VMAX,WOB_VMAX);ovy[i]=clamp(ovy[i]+vy*s,-WOB_VMAX,WOB_VMAX)}
 function wobKick(cx,cy,r,vx,vy){   // a shove (cells/s at the centre, fading to nothing at radius r)
@@ -1320,7 +1352,7 @@ function wobBatch(dt,count){
   // four-byte words without copying the grid or changing row-major order.
   // Recreate the view on level replacement, not on each simulation tick.
   if(ArrayBuffer.isView(grid)&&grid.BYTES_PER_ELEMENT===1&&
-     !(grid.byteOffset&3)&&!(grid.byteLength&3)&&!(COLS&3)){
+     !(grid.byteOffset&3)&&!(grid.byteLength&3)){
     if(!WOB_GRID_WORDS||WOB_GRID_WORDS.buffer!==grid.buffer||
        WOB_GRID_WORDS.byteOffset!==grid.byteOffset||WOB_GRID_WORDS.byteLength!==grid.byteLength)
       WOB_GRID_WORDS=new Uint32Array(grid.buffer,grid.byteOffset,grid.byteLength/4);
@@ -1331,7 +1363,8 @@ function wobBatch(dt,count){
     WOB_ROWS[y]=occupied;
     for(let x=0;x<COLS;x++){
       const i=row+x;
-      if(words&&!(x&3)&&!words[i>>>2]){x+=3;continue;}
+      // Linear alignment and the remaining row width also cover odd-width maps.
+      if(words&&!(i&3)&&x+3<COLS&&!words[i>>>2]){x+=3;continue;}
       const m=grid[i];if(!m)continue;
       WOB_ACTIVE[occupied]=i;WOB_MATERIAL[occupied]=m;
       // Four material nibbles in original +x,-x,+y,-y order.
