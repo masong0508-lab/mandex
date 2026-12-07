@@ -3405,7 +3405,23 @@ void mx_preview_point(const MxWorld *w, real t, real *ox, real *oy){
   mx_shot_point(&shot, t, ox, oy);
 }
 int mx_targets_alive(const MxWorld *w){ int n = 0; for(int i = 0; i < w->ntargets; i++) n += w->targets[i].alive; return n; }
-int mx_cells_left(const MxWorld *w){ int n = 0; for(int i = 0; i < MX_ROWS * MX_COLS; i++) n += w->grid[i] != 0; return n; }
+int mx_cells_left(const MxWorld *w){
+  int n=0,i=0;
+#ifndef MX_REFERENCE_CELL_COUNT
+  /* Count four occupied byte lanes without carry between lanes.
+     Works for every byte value on either endianness. memcpy keeps
+     the word load alignment-safe. */
+  for(;i+4<=MX_ROWS*MX_COLS;i+=4){
+    uint32_t q;
+    memcpy(&q,w->grid+i,4);
+    const uint32_t nonzero=(((q&0x7f7f7f7fu)+0x7f7f7f7fu)|q);
+    const uint32_t lanes=(nonzero>>7)&0x01010101u;
+    n+=(int)((lanes*0x01010101u)>>24);
+  }
+#endif
+  for(;i<MX_ROWS*MX_COLS;i++)n+=w->grid[i]!=0;
+  return n;
+}
 
 
 /* ============================================== man jiggle

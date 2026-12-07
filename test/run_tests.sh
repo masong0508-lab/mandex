@@ -235,6 +235,13 @@ for mode in float fixed; do
   ./rubble_broadphase_$mode
 done
 if command -v node >/dev/null 2>&1;then node rubble_broadphase_web_test.js;fi
+echo "--- exact demolition cell count (fixed/float) ---"
+for mode in float fixed; do
+  defs=""
+  test "$mode" = fixed && defs="-DMX_FIXED"
+  gcc -std=gnu99 -O2 -Wall $defs -I../core cell_count_test.c ../core/mx.c -lm -o /tmp/mx_cell_count_$mode
+  /tmp/mx_cell_count_$mode
+done
 echo "--- exact rubble transforms, normal components and correction scales (float/fixed) ---"
 for mode in float fixed; do
   defs=""

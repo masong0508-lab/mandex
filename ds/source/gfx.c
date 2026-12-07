@@ -605,6 +605,9 @@ void gfx_bg_before_ground(const View *v, int parallax){
 #endif
 }
 
+#ifndef MX_DS_GROUND_CLIP
+#define MX_DS_GROUND_CLIP 1
+#endif
 void gfx_ground(const View *v){
   int gy = MX_ROWS * v->ppc - v->cy;
   if(gy >= 192) return;
@@ -616,7 +619,11 @@ void gfx_ground(const View *v){
     rowtpl_ok = 1;
   }
   for(int y = gy < -4 ? 0 : gy + 4; y < 192; y++) memcpy(&v->buf[y * 256], rowtpl[((y - gy) & 4) ? 1 : 0][(y * 37) & 15], 256);
-  /* grass blades and the odd flower along the edge (world anchored, so they scroll with the ground) */
+  /* Grass and flowers are strictly above the horizon. If it is at
+     or above the first visible row, all 256 hash probes are invisible. */
+#if MX_DS_GROUND_CLIP
+  if(gy>0)
+#endif
   for(int x = 0; x < 256; x++){
     int wx = x + v->cx, hsh = (wx * 2654435761u) >> 28;
     if(hsh < 5) gfx_px(v->buf, x, gy - 1 - (hsh & 1), hsh & 1 ? C_GRASS : C_GRASS2);
@@ -628,7 +635,15 @@ void gfx_ground(const View *v){
     int ph = ppc * 5 / 2, step = ppc * 9 / 4 + 1;
     gfx_rect(v->buf, fx0, gy - ppc * 7 / 4, fx1 - fx0, ppc / 2 + 1, C_FENCE);
     gfx_rect(v->buf, fx0, gy - ppc * 3 / 4, fx1 - fx0, ppc / 2 + 1, C_FENCE);
-    for(int px = fx0; px < fx1; px += step){
+    int first=fx0;
+#if MX_DS_GROUND_CLIP
+    /* Skip only posts whose fill AND one-pixel shadow are wholly left
+       of the screen. Preserve the world's original post spacing. */
+    if(first+ppc<0)first+=((-ppc-first+step-1)/step)*step;
+    for(int px=first;px<fx1&&px<256;px+=step){
+#else
+    for(int px=first;px<fx1;px+=step){
+#endif
       gfx_rect(v->buf, px, gy - ph, ppc, ph, C_FENCE);
       gfx_rect(v->buf, px + ppc, gy - ph, 1, ph, C_FENCE2);
     }

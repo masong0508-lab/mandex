@@ -1,0 +1,7 @@
+# Demolition meter and offscreen ground fast paths
+
+Starting from main at 9b72226b. Native occupied-grid count now counts four byte lanes per iteration with an endian-independent integer expression and a safe memcpy load. All material IDs and all nonzero byte values retain the same count. No cache invalidation or additional writable state is needed.
+
+The DS ground renderer now omits the grass/flower loop entirely when its horizon is at or above the visible screen and skips fence posts wholly outside the camera, including their one-pixel shadow. Partially visible posts retain their exact world-anchored spacing; the dirt and fence rails are unchanged.
+
+Local standalone C validation with -O2 -Wall -Wextra -fsanitize=undefined,bounds passed 5,120 occupancy-grid cases (4,096 seeded density fixtures plus every byte value in each lane) and 12,000 guarded scenery-prop framebuffer comparisons. The harness copied the changed algorithms and old reference formulas; it was not a complete production game build. New CI tests exercise the actual native count function in fixed and float, the actual DS ground renderer versus an unculled reference (12,000 full-frame cases), and the existing 60-level DS sampled render hashes. The whole-world A/B benchmark also retains the old cell-count option. No level, asset, save format, physics frequency, or framebuffer resolution changes. Integrated results and actual FPS gains are not yet measured.
