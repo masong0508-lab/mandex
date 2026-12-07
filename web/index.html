@@ -857,7 +857,7 @@ function load(l,custom){
   const wasMountain=level>=1099&&level<=1109;resetPlayInput();CAM.manual=false;CAM.reset=true;CAM.snap=true;CAM.hold=0;level=custom?-1:l;CL=custom||LEVELS[l]||CONTRACTS[l-CONTRACT_START];
   if(!custom&&(l>=640&&l<660||l>=1080&&l<1099||l===1109)){
     const n=l===1109?18:l>=1080?6:3,d=Math.max(0,Math.min(n-1,phase|0)),source=l===1109?finaleSource(d):l-20*(n-1)+20*d,layout=source>=CONTRACT_START+CONTRACTS.length?trialLayout(1050+source-CONTRACT_START-CONTRACTS.length):LEVELS[source];
-    CL={...layout,name:l===1109?layout.name:LEVELS[l].name,relayPhase:d,relayCount:n,summitReached:false};
+    CL={...layout,name:l===1109?layout.name:LEVELS[l].name,stageName:layout.name,relayPhase:d,relayCount:n,summitReached:false};
   }
   const oldCols=COLS;
   setWorld(CL.cols||120);if(oldCols===COLS&&(level<1099||level>1109)&&(wasMountain||typeof CEL_ACTIVE!=='undefined'&&CEL_ACTIVE))buildBG();
@@ -5454,6 +5454,18 @@ function scenePose(body,angle,limit){
   }
   return out;
 }
+/* Zero-copy view of the current voxel grid. Rebuild only when a level
+   replaces its typed array; destruction and welding are visible immediately.
+   Non-aligned views and non-typed fixtures keep the original scalar scan. */
+let standingWordGrid=null,standingWords=null;
+function standingTileWords(g){
+  if(standingWordGrid!==g){
+    standingWordGrid=g;standingWords=null;
+    if(ArrayBuffer.isView(g)&&g.BYTES_PER_ELEMENT===1&&!(g.byteOffset&3)&&g.length>=4)
+      standingWords=new Uint32Array(g.buffer,g.byteOffset,Math.floor(g.length/4));
+  }
+  return standingWords;
+}
 function draw(){
   hits=[];
   ctx.setTransform(typeof cv!=='undefined'?cv.width/W:1,0,0,typeof cv!=='undefined'?cv.height/H:1,0,0);
@@ -5490,7 +5502,17 @@ function draw(){
   const cx1=tileCull?Math.min(COLS,Math.ceil((CAM.x+W/CAM.z+tilePad)/V)+1):COLS;
   const cy0=tileCull?Math.max(0,Math.floor((CAM.y-tilePad)/V)-1):0;
   const cy1=tileCull?Math.min(ROWS,Math.ceil((CAM.y+H/CAM.z+tilePad)/V)+1):ROWS;
-  for(let y=cy0;y<cy1;y++)for(let x=cx0;x<cx1;x++){const i=idx(x,y),m=grid[i];if(!m)continue;const r=hp[i]/MAT[m].hp;let px=x*V,py=y*V;
+  const tileWords=standingTileWords(grid);
+  for(let y=cy0;y<cy1;y++)for(let x=cx0;x<cx1;x++){
+    const i=idx(x,y),m=grid[i];
+    if(!m){
+      // Skip three more empty tiles only within this visible row.
+      // Alignment is relative to the linear index, not the column,
+      // so odd-width custom maps use the same safe bounds.
+      if(tileWords&&!(i&3)&&x+3<cx1&&tileWords[i>>>2]===0)x+=3;
+      continue;
+    }
+    const r=hp[i]/MAT[m].hp;let px=x*V,py=y*V;
     if(wobOn){px=Math.round(px+ox[i]*V);py=Math.round(py+oy[i]*V)}   // swaying with the wobble
     ctx.drawImage(SPR[m][hsh(x,y)&3][r>.66?0:r>.33?1:2],px,py,V,V);
     if(brk[i]){ctx.fillStyle=m===GLASS?'rgba(255,255,255,.95)':'rgba(15,8,4,.8)';const b=brk[i];   // snapped joints show as cracks
@@ -5607,10 +5629,11 @@ function flightAction(m){
   if(m.pwr==='beans'&&!m.beaned)return 'FART JET';
   return m.dive?'DIVING...':'BELLY FLOP';
 }
+function activeStageName(){return CL.stageName||CL.name}
 function drawHUD(){
   drawWalkHUD();
   const P=W<700;ctx.fillStyle='rgba(15,18,30,.72)';ctx.fillRect(0,0,W,P?62:34);ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(0,0,W,2);
-  {const nm=`${CL.custom?'CUSTOM':'LV '+(level+1)}  ${CL.name.toUpperCase()}${CL.relayPhase!=null?' '+(CL.relayPhase+1)+'/'+CL.relayCount:CL.slings?' '+(slingK+1)+'/3':''}`;uiText(nm,10,3,P?285:250,28,{size:18,min:11,color:'#ffd23f',align:'left',stroke:'#000'})}
+  {const nm=`${CL.custom?'CUSTOM':'LV '+(level+1)}  ${activeStageName().toUpperCase()}${CL.relayPhase!=null?' '+(CL.relayPhase+1)+'/'+CL.relayCount:CL.slings?' '+(slingK+1)+'/3':''}`;uiText(nm,10,3,P?285:250,28,{size:18,min:11,color:'#ffd23f',align:'left',stroke:'#000'})}
   const objective=objectiveSnapshot(),lb=objective.remaining;
   txt(`LANDLORDS ${lb}/${objective.total}`,P?12:Math.max(430,300+men*Math.min(20,230/Math.max(1,men))+24),P?54:24,18,lb?'#ff8a8a':'#7dff5a','left');
   if(state==='play'&&tntLiveFuses>0){
@@ -5688,7 +5711,7 @@ function drawHUD(){
       }
     }
   }
-  if(banner>0&&state==='play'){ctx.globalAlpha=Math.min(1,banner);trialTextFit(CL.name+(CL.relayPhase!=null?'  STAGE '+(CL.relayPhase+1)+'/'+CL.relayCount:''),W/2,180,W-30,32,'#fff');trialTextFit(CL.tip||'Evict landlords. Falling TNT may survive!',W/2,214,W-30,20,'#ffd23f');if(level>=1099&&level<=1109){const metro=level===1109&&CL.relayPhase<7;const label=metro?'TOWERS '+METRO_TOWER_FEET[CL.relayPhase].join(' / ')+' FT':'ALTITUDE '+(200*(level===1109?CL.relayPhase-6:level-1098))+' FT';txt(label,W/2,244,17,'#d9efff','center');}ctx.globalAlpha=1}
+  if(banner>0&&state==='play'){ctx.globalAlpha=Math.min(1,banner);trialTextFit(activeStageName()+(CL.relayPhase!=null?'  STAGE '+(CL.relayPhase+1)+'/'+CL.relayCount:''),W/2,180,W-30,32,'#fff');trialTextFit(CL.tip||'Evict landlords. Falling TNT may survive!',W/2,214,W-30,20,'#ffd23f');if(level>=1099&&level<=1109){const metro=level===1109&&CL.relayPhase<7;const label=metro?'TOWERS '+METRO_TOWER_FEET[CL.relayPhase].join(' / ')+' FT':'ALTITUDE '+(200*(level===1109?CL.relayPhase-6:level-1098))+' FT';txt(label,W/2,244,17,'#d9efff','center');}ctx.globalAlpha=1}
   if(CAM.on&&state==='play'&&man.mode==='aim'&&dragging){const q=toScreen(man.x,man.y);if(q[0]<14){const yy=clamp(q[1],90,H-110);ctx.save();ctx.fillStyle='rgba(15,18,30,.78)';ctx.strokeStyle='#fff';ctx.lineWidth=2;rrect(4,yy-18,64,36,10);ctx.fill();ctx.stroke();ctx.fillStyle='#ffd23f';ctx.beginPath();ctx.moveTo(12,yy);ctx.lineTo(24,yy-9);ctx.lineTo(24,yy+9);ctx.closePath();ctx.fill();ctx.restore();txt('YOU',48,yy+5,13,'#fff','center')}}
   if(state==='play'){
     btn(W-232,3,84,28,testing?'EDITOR':'MENU',backFromPlay,{size:13});
@@ -8546,7 +8569,7 @@ function webSimSteps(elapsed){
   webSimCarry=Math.max(0,webSimCarry-steps*WEB_SIM_DT);
   return steps;
 }
-let last=performance.now(),frameDt=.016,webLastDraw=-Infinity,webNextDraw=-Infinity,webDrawCap=0,webDrawState='',webDrawMode='',webDrawW=0,webDrawH=0;
+let last=performance.now(),frameDt=.016,webLastDraw=-Infinity,webNextDraw=-Infinity,webDrawCap=0,webDrawState='',webDrawMode='',webDrawW=0,webDrawH=0,webDrawPicker=false;
 function webNextPaint(t,cap,next,force){const period=1000/cap;return force?t+period:Math.max(t-period,next)+period}
 document.addEventListener('visibilitychange',()=>{
   last=performance.now();webLastDraw=webNextDraw=-Infinity;webSimCarry=0;resetWebPerfSample();
@@ -8572,7 +8595,7 @@ function loop(t){
     sceneAlpha=state==='play'&&!WEB_UI.toolPicker?clamp(webSimCarry/WEB_SIM_DT,0,1):1;
     if(!WEB_UI.toolPicker)camTick(Math.min(.067,raw));musUpdate();
     const mode=(man&&man.mode||''),cap=state==='play'?webRenderCap(OPT()):60;
-    const force=state!==webDrawState||mode!==webDrawMode||cv.width!==webDrawW||cv.height!==webDrawH||cap!==webDrawCap;
+    const force=state!==webDrawState||mode!==webDrawMode||cv.width!==webDrawW||cv.height!==webDrawH||cap!==webDrawCap||WEB_UI.toolPicker!==webDrawPicker;
     if(force||t+1>=webNextDraw){
       const drawStart=frameMeterVisible?performance.now():0;
       frameDt=Math.min(.067,Math.max(0,(t-webLastDraw)/1000));
@@ -8580,7 +8603,7 @@ function loop(t){
       draw();if(frameMeterVisible&&state==='play')drawFrameMeter();painted=true;webLastDraw=t;
       if(frameMeterVisible)drawCPU=performance.now()-drawStart;
       webNextDraw=webNextPaint(t,cap,webNextDraw,force);webDrawCap=cap;
-      webDrawState=state;webDrawMode=mode;webDrawW=cv.width;webDrawH=cv.height;
+      webDrawState=state;webDrawMode=mode;webDrawW=cv.width;webDrawH=cv.height;webDrawPicker=WEB_UI.toolPicker;
     }
     webPerfSample(OPT(),raw,performance.now()-started,state==='play'&&!WEB_UI.toolPicker);
   }catch(e){console.error(e)}

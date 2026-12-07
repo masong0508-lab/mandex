@@ -93,6 +93,8 @@ jobs:
         run: node test/browser_dead_rubble_test.js
       - name: Recovered result clips, particle randomness and distant sleeper parity
         run: sh test/run_recovery_presentation_tests.sh
+      - name: Exact standing tile painter on wide maps and responsive picker
+        run: node test/browser_tile_word_test.js
       - name: Exact browser spring state and bounded cloud draw work
         run: bash test/run_browser_frame_work_tests.sh
       - name: Deliberate Metro lift input and preserved automatic routes

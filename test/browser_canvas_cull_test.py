@@ -48,6 +48,7 @@ HARNESS = r"""
   const patches = [
     ['const paperCull=camOn,', 'const paperCull=false,'],
     ['const tileCull=camOn,', 'const tileCull=false,'],
+    ['const tileWords=standingTileWords(grid);', 'const tileWords=null;'],
     ['const rubbleCull=camOn,', 'const rubbleCull=false,'],
     ['const actorCull=camOn,', 'const actorCull=false,']
   ];
