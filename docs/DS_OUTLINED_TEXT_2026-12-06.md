@@ -1,0 +1,7 @@
+# Pixel-identical outlined HUD text fast path — 2026-12-06
+
+Starting from 0980d3e0. Its simulation A/B run 47717792425 passed 1,566 levels in fixed and float and measured cumulative reference-vs-optimized host improvements of 8.34% and 8.29% respectively. DS and Dreamcast builds and the ROM workflow succeeded. These measurements are host CPU times, not hardware FPS.
+
+The DS renderer formerly stamped each scale-one outlined glyph six times, five outlines then the fill. Fully visible scale-one glyphs now use seven precomputed packed rows generated from the same canonical 49-glyph font. Each covered pixel is written once, using the original palette color or outline color, with transparent pixels untouched. Clipped text, larger fonts, glyph order and centering retain the previous path. The immutable table occupies 686 bytes; there are no new writable buffers or save-format changes. The shared indexed renderer also serves native cutscene surfaces.
+
+A standalone C harness exercising the same packed-mask equations and row writes passed UBSan/bounds and 98,304 comparisons (all 32,768 possible 3x5 glyph bitmaps, three color styles). Added a production-renderer guard test with 13,604 complete framebuffer comparisons per reference/optimized mode, covering every glyph, clipped edges, multi-character strings, centering and scales 1–3. The existing 60-level render hash A/B now includes the outline switch. Integrated tests, host timing and actual hardware FPS for this commit remain to be measured.

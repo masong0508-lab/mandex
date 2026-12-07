@@ -296,14 +296,45 @@ void gfx_dither(u8 *b, int x, int y, int w, int h, u8 c){
 
 /* --------------------------------------------------------------------- font */
 #define G(a, b, c, d, e) ((u16)(((a) << 12) | ((b) << 9) | ((c) << 6) | ((d) << 3) | (e)))
-static const u16 FONT[] = {
-  G(2,5,7,5,5), G(6,5,6,5,6), G(3,4,4,4,3), G(6,5,5,5,6), G(7,4,6,4,7), G(7,4,6,4,4), G(3,4,5,5,3), G(5,5,7,5,5), G(7,2,2,2,7),
-  G(1,1,1,5,2), G(5,5,6,5,5), G(4,4,4,4,7), G(5,7,7,5,5), G(6,5,5,5,5), G(2,5,5,5,2), G(6,5,6,4,4), G(2,5,5,6,3), G(6,5,6,5,5),
-  G(3,4,2,1,6), G(7,2,2,2,2), G(5,5,5,5,7), G(5,5,5,5,2), G(5,5,7,7,5), G(5,5,2,5,5), G(5,5,2,2,2), G(7,1,2,4,7),   /* A..Z */
-  G(7,5,5,5,7), G(2,6,2,2,7), G(6,1,2,4,7), G(6,1,2,1,6), G(5,5,7,1,1), G(7,4,6,1,6), G(3,4,7,5,7), G(7,1,2,2,2), G(7,5,7,5,7), G(7,5,7,1,6), /* 0..9 */
-  G(0,0,0,0,2), G(2,2,2,0,2), G(0,0,7,0,0), G(0,2,0,2,0), G(0,2,7,2,0), G(6,1,2,0,2), G(1,1,2,4,4), G(3,6,2,3,6), G(2,2,0,0,0), G(0,0,0,2,4),
-  G(5,1,2,4,5), G(1,2,4,2,1), G(4,2,1,2,4)    /* . ! - : + ? / $ ' , % < > */
-};
+/* One canonical glyph list generates both the original bitmap and the
+   immutable outlined row masks. Keep the letter/digit/punctuation order. */
+#define MX_DS_FONT_GLYPHS(G) \
+  G(2,5,7,5,5), G(6,5,6,5,6), G(3,4,4,4,3), G(6,5,5,5,6), G(7,4,6,4,7), G(7,4,6,4,4), G(3,4,5,5,3), \
+  G(5,5,7,5,5), G(7,2,2,2,7), G(1,1,1,5,2), G(5,5,6,5,5), G(4,4,4,4,7), G(5,7,7,5,5), G(6,5,5,5,5), \
+  G(2,5,5,5,2), G(6,5,6,4,4), G(2,5,5,6,3), G(6,5,6,5,5), G(3,4,2,1,6), G(7,2,2,2,2), G(5,5,5,5,7), \
+  G(5,5,5,5,2), G(5,5,7,7,5), G(5,5,2,5,5), G(5,5,2,2,2), G(7,1,2,4,7), G(7,5,5,5,7), G(2,6,2,2,7), \
+  G(6,1,2,4,7), G(6,1,2,1,6), G(5,5,7,1,1), G(7,4,6,1,6), G(3,4,7,5,7), G(7,1,2,2,2), G(7,5,7,5,7), \
+  G(7,5,7,1,6), G(0,0,0,0,2), G(2,2,2,0,2), G(0,0,7,0,0), G(0,2,0,2,0), G(0,2,7,2,0), G(6,1,2,0,2), \
+  G(1,1,2,4,4), G(3,6,2,3,6), G(2,2,0,0,0), G(0,0,0,2,4), G(5,1,2,4,5), G(1,2,4,2,1), G(4,2,1,2,4)
+static const u16 FONT[] = { MX_DS_FONT_GLYPHS(G) };
+#ifndef MX_DS_FAST_TEXT_OUTLINE
+#define MX_DS_FAST_TEXT_OUTLINE 1
+#endif
+#if MX_DS_FAST_TEXT_OUTLINE
+/* Low five bits = covered pixels; high five bits = original fill.
+   P/C/N are previous/current/next 3-bit glyph rows. The five original
+   outline stamps (left/right/up/down/down-right) produce this union. */
+#define MX_OROW(P,C,N) ((u16)(((C)<<6)|((C)<<2)|(C)|((P)<<1)|(P)|((N)<<1)|((C)<<1)))
+#define MX_OG(A,B,C,D,E) {MX_OROW(0,0,A),MX_OROW(0,A,B),MX_OROW(A,B,C),MX_OROW(B,C,D),MX_OROW(C,D,E),MX_OROW(D,E,0),MX_OROW(E,0,0)}
+static const u16 FONT_OUTLINE[][7]={MX_DS_FONT_GLYPHS(MX_OG)};
+#undef MX_OG
+#undef MX_OROW
+/* The caller guarantees a fully visible 5x7 footprint. Paint the final
+   palette index once per covered pixel, retaining transparent background. */
+static inline void glyph1_outline(u8 *b,int x,int y,int gi,u8 col,u8 outline){
+  u8 *d=b+(y-1)*256+x-1;
+  const u16 *rows=FONT_OUTLINE[gi];
+  for(int r=0;r<7;r++,d+=256){
+    const unsigned p=rows[r];
+#define MX_WRITE_GLYPH_PIXEL(X,B) if(p&(B))d[X]=(p&((B)<<5))?col:outline
+    MX_WRITE_GLYPH_PIXEL(0,16u);MX_WRITE_GLYPH_PIXEL(1,8u);
+    MX_WRITE_GLYPH_PIXEL(2,4u);MX_WRITE_GLYPH_PIXEL(3,2u);
+    MX_WRITE_GLYPH_PIXEL(4,1u);
+#undef MX_WRITE_GLYPH_PIXEL
+  }
+}
+#endif
+#undef MX_DS_FONT_GLYPHS
 static int glyph_index(int c){
   if(c >= 'a' && c <= 'z') c -= 32;
   if(c >= 'A' && c <= 'Z') return c - 'A';
@@ -352,6 +383,12 @@ void gfx_text_o(u8 *b, int x, int y, const char *s, u8 col, u8 outline, int sc){
     if(gi < 0) continue;
     u16 g = FONT[gi];
     if(sc == 1){
+#if MX_DS_FAST_TEXT_OUTLINE
+      if(x>=1&&x<=252&&y>=1&&y<=186){
+        glyph1_outline(b,x,y,gi,col,outline);
+        continue;
+      }
+#endif
       glyph1(b, x - 1, y, g, outline); glyph1(b, x + 1, y, g, outline); glyph1(b, x, y - 1, g, outline); glyph1(b, x, y + 1, g, outline); glyph1(b, x + 1, y + 1, g, outline);
       glyph1(b, x, y, g, col);
     } else {

@@ -13,6 +13,7 @@ on:
       - "test/n3ds_render.c"
       - "test/dc_render.c"
       - "test/ds_render.c"
+      - "test/ds_text_outline_test.c"
       - "test/*result_body*"
       - "test/run_native_polish_tests.sh"
       - "core/**"
@@ -35,6 +36,15 @@ jobs:
           sh test/run_native_polish_tests.sh
           sh test/run_result_body_tests.sh
           sh test/run_native_result_body_tests.sh
+      - name: Compare actual DS outlined text with independent guarded pixel reference
+        run: |
+          set -eu
+          for fast in 0 1; do
+            gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED -DMX_DS_FAST_TEXT_OUTLINE=$fast \
+              -Itest/stubs -Icore -Iart -Ids/source \
+              test/ds_text_outline_test.c core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/ds_text_outline_$fast
+            /tmp/ds_text_outline_$fast
+          done
       - name: Check the browser game JavaScript parses
         run: |
           python3 - <<'PY'
@@ -49,7 +59,7 @@ jobs:
       - name: Build baseline and optimized DS aim/particle paths
         run: |
           for fast in 0 1; do
-            gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED -DMX_DS_PROFILE_HOST -DMX_DS_AIM_CACHE=$fast -DMX_DS_PARTICLE_HINT=$fast -DMX_DS_WALL_DIRECT_RUNS=0 -DMX_DS_FACADE_CACHE=$fast -DMX_DS_WALL_INLINED=$fast \
+            gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED -DMX_DS_PROFILE_HOST -DMX_DS_AIM_CACHE=$fast -DMX_DS_PARTICLE_HINT=$fast -DMX_DS_WALL_DIRECT_RUNS=0 -DMX_DS_FACADE_CACHE=$fast -DMX_DS_WALL_INLINED=$fast -DMX_DS_FAST_TEXT_OUTLINE=$fast \
               -Itest/stubs -Icore -Iart -Ids/source \
               test/ds_render.c ds/source/gfx.c ds/source/sfx.c ds/source/intro.c \
               core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/ds_aim_$fast
