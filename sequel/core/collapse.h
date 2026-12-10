@@ -39,17 +39,19 @@ static inline void gh_collapse_init(GhCollapse *c,int center,int floor,int style
     /* Five bays, read from the street up. Each pair of masks specifies
        occupied bays and the continuous deck directly above them.
        Viaduct, tiered tower, high gantry, vault, refinery, skybridge. */
-    static const uint8_t plan[6][4][2]={
+    static const uint8_t plan[8][4][2]={
         {{21,31},{10,10}},
         {{31,31},{14,14},{6,6},{4,4}},
         {{17,17},{17,31},{21,31}},
         {{27,31},{31,31},{14,14}},
         {{31,31},{27,27},{9,9},{8,8}},
-        {{27,27},{27,31},{31,31},{17,17}}
+        {{27,27},{27,31},{31,31},{17,17}},
+        {{31,31},{14,14},{4,4}}, /* detached townhouses */
+        {{31,31},{31,31}}       /* terraced houses / shops */
     };
     *c=(GhCollapse){0};
     c->center=(int16_t)center;
-    c->style=(uint8_t)gh_phys_clamp(style,0,5);
+    c->style=(uint8_t)gh_phys_clamp(style,0,7);
     /* Keep variation independent of the caller's seed spacing. */
     uint32_t roll=seed*1664525u+1013904223u;
     int stride=26+2*(int)((roll>>12)%3), rise=24+2*(int)((roll>>24)&3u);

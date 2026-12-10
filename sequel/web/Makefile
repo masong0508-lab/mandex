@@ -6,6 +6,7 @@ ENGINE := build/market.wasm
 HTML := build/gastronomical-horrors.html
 EXPORTS := gh_init gh_step gh_draw gh_pixels gh_state gh_caption gh_area gh_prompt gh_board_selection gh_location_name gh_route_percent
 EXPORTS += gh_wreck_number gh_wreck_progress gh_wreck_restore gh_wreck_controls
+EXPORTS += gh_town_progress gh_town_restore gh_town_total gh_town_mode
 OPTIMIZE ?= -O2
 # Prioritize execution speed in the mobile browser over minimum binary size.
 CFLAGS := --target=wasm32 -mbulk-memory -std=c11 $(OPTIMIZE) -Wall -Wextra -ffreestanding -nostdlib -I$(CORE)

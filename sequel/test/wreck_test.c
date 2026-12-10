@@ -49,6 +49,8 @@ static void hold(unsigned key,int count){
     while(count-->0)tick(key);
 }
 static void tap(unsigned key){
+    /* Explicitly enter preserved arcade mode in the marathon suite. */
+    if(key==GH_USE&&gh_wreck_entrance(s))key|=GH_JUMP;
     tick(key);
     tick(0);
 }

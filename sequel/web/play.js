@@ -38,6 +38,24 @@
     }
   }
   restoreRun();
+  const townKey = "mandex.gh.districts.v1";
+  let townCheckpoint = Array(50).fill(0), townTotal = 0;
+  function storedTown() {
+    let a;
+    try {a=JSON.parse(localStorage.getItem(townKey)||"null");}catch(e){if(e instanceof SyntaxError)a=null;else throw e;}
+    return Array.from({length:50},(_,i)=>Array.isArray(a)&&Number.isInteger(a[i])&&a[i]>=0&&a[i]<=(i===49?21:20)?a[i]:0);
+  }
+  function restoreTown(){
+    try { const a=storedTown();townCheckpoint=townCheckpoint.map((n,i)=>Math.max(n,a[i])); } catch {canSave=false;}
+    for(let i=0;i<50;i++)game.gh_town_restore(i,townCheckpoint[i]);
+    townTotal=game.gh_town_total();
+  }
+  function saveTown(){
+    const total=game.gh_town_total();if(total<=townTotal)return;
+    townTotal=total;for(let i=0;i<50;i++)townCheckpoint[i]=Math.max(townCheckpoint[i],game.gh_town_progress(i));
+    try {if(canSave){const a=storedTown();localStorage.setItem(townKey,JSON.stringify(townCheckpoint.map((n,i)=>Math.max(n,a[i]))));}}catch{canSave=false;}
+  }
+  restoreTown();
 
   const frame = context.createImageData(screen.width, screen.height);
   const rgba = new Uint32Array(frame.data.buffer);
@@ -70,7 +88,7 @@
   let lastPercent = -1;
   let lastBoard = -2;
   let lastArea = -1;
-  let lastControl = -1;
+  let lastControl = -1, lastTown = -1, lastTownTotal = -1;
   // gh_wreck_controls() describes the action at Mandex's feet.
   const entrance = 1, pad = 2, drawing = 3, full = 4, airborne = 5, chooser = 6, finish = 7;
   function readText(ptr) {
@@ -91,22 +109,24 @@
     const ptr = game.gh_caption();
     const prompt = game.gh_prompt();
     const area = game.gh_wreck_number();
-    const control = game.gh_wreck_controls();
+    const control = game.gh_wreck_controls(), town = game.gh_town_mode();
+    const total=game.gh_town_total();
     if (area || lastArea > 0) saveRun();
-    if (ptr !== lastCaption || prompt !== lastPrompt || board !== lastBoard || area !== lastArea) {
-      const cue = area ? `Wreck Run, area ${area} of ${areaCount}.` : "";
+    if(town || lastTown>0)saveTown();
+    if (ptr !== lastCaption || prompt !== lastPrompt || board !== lastBoard || area !== lastArea || town!==lastTown || total!==lastTownTotal) {
+      const cue = town ? `District jobs: ${total} of ${areaCount} delivered.` : area ? `Wreck Run, area ${area} of ${areaCount}.` : "";
       caption.textContent = [cue, readText(ptr), readText(prompt)].filter(Boolean).join(" ");
       lastCaption = ptr;
       lastPrompt = prompt;
     }
     const name = game.gh_location_name();
-    if (name !== lastLocation || area !== lastArea || (control === entrance) !== (lastControl === entrance)) {
+    if (name !== lastLocation || area !== lastArea || town!==lastTown || total!==lastTownTotal || (control === entrance) !== (lastControl === entrance)) {
       const district = readText(name);
       location.textContent = district;
-      screen.setAttribute("aria-label", area ? `Wreck Run, ${district}, area ${area}` : district);
+      screen.setAttribute("aria-label", town ? `${district}, ${town===1?"district hub":`property ${area}`}` : area ? `Wreck Run, ${district}, area ${area}` : district);
       series.toggleAttribute("data-run", area > 0 || control === entrance);
-      series.textContent = area ? `Wreck Run · ${area}/${areaCount}`
-        : control === entrance ? `Use · Wreck Run ${Math.min(checkpoint + 1, areaCount)}`
+      series.textContent = town ? `District jobs · ${total}/${areaCount}` : area ? `Wreck Run · ${area}/${areaCount}`
+        : control === entrance ? `Use · District hub / Jump+Use Wreck Run`
         : seriesTitle;
       lastLocation = name;
     }
@@ -132,6 +152,7 @@
       });
     }
     lastControl = control;
+    lastTown=town;lastTownTotal=total;
     lastArea = area;
     lastBoard = board;
     return painted;
@@ -277,13 +298,15 @@
     } else if (control === finish) {
       labels = ["—", "—", "Pick another area", "Return to the market"];
       tip = "The cart made it through the final arch!";
+    } else if (game.gh_town_mode()===1) {
+      tip = "Walk to a named street and press Use. Recover one permit from each street to open the next district. Jump+Use at a door replays its first property.";
     } else if (run) {
       labels = ["Run / steer", "Jump", "Hold to punch / tap to dive", "Hold, then release to launch"];
-      tip = "Break the gold supports and run through the right gate. With 8 parts, press Use away from a pad for a cart rush. Use the left arch to return.";
+      tip = game.gh_town_mode()===2 ? "Break the supports, scare off the guard, recover the permit and cross the right gate to deliver it. Use the left arch to abandon the job." : "Break the gold supports and run through the right gate. With 8 parts, press Use away from a pad for a cart rush. Use the left arch to return.";
     } else if (game.gh_area() === 3) {
       tip = "Hold Jump in midair and press Punch to slam down.";
     } else if (game.gh_area() === 0) {
-      tip = "Use at the start enters Wreck Run. Go left to pick an area or right for the story. Hold Use at the rooftop sling and release to launch.";
+      tip = "Use at the start enters the district hub. Jump+Use resumes arcade Wreck Run. Left picks arcade areas, right follows the story.";
     }
     ["move", "jump", "punch", "use"].forEach((id, i) => {
       document.querySelector(`#${id}-help`).textContent = labels[i];
@@ -315,7 +338,7 @@
       for(let i=0;i<steps;i++){
         const buttons = sampleButtons();
         game.gh_step(buttons);
-        if (buttons === 32) restoreRun();
+        if (buttons === 32) {restoreRun();restoreTown();}
       }
       elapsed=Math.max(0,elapsed-steps*step);
       const painted=steps>0&&draw();

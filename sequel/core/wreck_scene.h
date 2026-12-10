@@ -9,8 +9,15 @@ static void wreck_sky(int road,int theme,int frame){
         C(0x478887),C(0xc25743),C(0x578d70),C(0x735994),C(0xe09559)};
     static const Color mist[]={C(0xe69775),C(0xf2a172),C(0xc1f1e0),C(0xe4a0ce),C(0xfabb66),
         C(0x93d4b6),C(0xeea343),C(0xe5d482),C(0xf695a5),C(0xffe2a2)};
+    /* Non-overlapping visible bands: the later road covers rows >=146.
+       Saves 56 full-width row fills without changing any final pixel. */
+#ifndef GH_REFERENCE_SKY_BANDS
+    rect(0,0,256,36,C(0x262744));rect(0,36,256,22,C(0x433951));
+    rect(0,58,256,30,dusk[theme]);rect(0,88,256,58,mist[theme]);
+#else
     rect(0,0,256,60,C(0x262744));rect(0,36,256,34,C(0x433951));
     rect(0,58,256,43,dusk[theme]);rect(0,88,256,65,mist[theme]);
+#endif
     for(int k=0;k<42;++k){
         unsigned v=pattern(k+91);
         int x=((int)(v&255)-road/15)&255;
@@ -141,8 +148,9 @@ static void wreck_hud(const GhState *s){
     gh_four_digits(w->number,num);
     count[0]+=(char)w->done;count[2]+=(char)w->count;
     rect(0,0,256,17,UI_INK);
-    gh_text(surface,5,5,num,UI_AMBER,1);gh_text(surface,29,5,"/1001",UI_MUTED,1);
-    const char *district=gh_chapter_name(w->theme+1);
+    if(s->town.active){char addr[]="NO 00";int a=gh_town_address(w->number);addr[3]=(char)('0'+a/10);addr[4]=(char)('0'+a%10);gh_text(surface,5,5,addr,UI_AMBER,1);}
+    else {gh_text(surface,5,5,num,UI_AMBER,1);gh_text(surface,29,5,"/1001",UI_MUTED,1);}
+    const char *district=s->town.active?gh_town_name(s->town.route):gh_chapter_name(w->theme+1);
     gh_text(surface,133-3*label_length(district),5,district,w->link?UI_MINT:UI_TEXT,1);
     disk(217,8,5,gh_wreck_all(w)?JADE:BRASS);disk(217,8,3,INK);plot(217,8,CREAM);
     gh_text(surface,229,5,count,gh_wreck_all(w)?AQUA:GOLD,1);
@@ -156,7 +164,8 @@ static void wreck_hud(const GhState *s){
         gh_text(surface,212,165,"PAR",UI_AMBER,1);
         gh_text(surface,236,165,left+2,UI_TEXT,1);
     }else gh_text(surface,211,165,"NO PAR",UI_MUTED,1);
-    if(w->chain_ticks){
+    if(s->town.active){char permit[]="PERMIT 0/0";permit[7]+=(char)w->permit_taken;permit[9]+=(char)w->permit_required;gh_text(surface,124,165,permit,UI_MINT,1);}
+    else if(w->chain_ticks){
         gh_four_digits(w->chain,chain);
         gh_text(surface,124,165,chain+1,CREAM,1);gh_text(surface,147,165,"CHAIN",UI_AMBER,1);
         rect(124,173,w->chain_ticks*53/135,1,BRASS);
@@ -179,6 +188,10 @@ static void wreck_hud(const GhState *s){
         break;
     }
     int a=target-s->camera;
+    if(w->done==w->count && w->permit_taken<w->permit_required){
+        for(int i=0;i<w->permit_required;++i)if(w->guard_phase[i]!=2){target=w->guard_x[i];break;}
+        a=target-s->camera;
+    }
     if(a<6 || a>=250 || (target<s->x-15 && s->grounded && !gh_wreck_all(w))){
         int d=target<s->x?-1:1,b=d<0?7:248;
         Color c=gh_wreck_all(w)?AQUA:GOLD;
@@ -219,6 +232,60 @@ static void wreck_board(const GhState *s){
         gh_text(surface,53,155,"PUNCH back     USE start",AQUA,1);
     }
 }
+/* Physical junction street: five property routes and three transport
+   doors. No abstract selector is needed to reach any district job. */
+static void town_scene(const GhState *s){
+    const GhTown *t=&s->town;
+    int cam=s->camera;
+    wreck_sky(cam+t->district*1104,t->district,s->frame);
+    for(int i=0;i<5;++i){
+        int route=t->district*5+i,x=gh_town_door_x(route)-cam;
+        if(!sees(x-73,147))continue;
+        int y=94-(i==4?22:i==2?12:0);
+        Color wall=work_wall[t->district],trim=work_trim[t->district];
+        rect(x-62,y,125,GH_GROUND-y,INK);rect(x-60,y+2,121,GH_GROUND-y-2,wall);
+        rect(x-65,y-4,131,5,trim);
+        for(int j=-48;j<=48;j+=24){rect(x+j-7,y+10,15,22,INK);rect(x+j-6,y+11,13,19,BRASS);rect(x+j-5,y+12,11,16,CREAM);rect(x+j,y+11,1,19,WOOD);rect(x+j-6,y+21,13,1,WOOD);}
+        if(i==0||i==4){for(int k=0;k<17;++k)rect(x-3-k*3,y-20+k,7+k*6,1,k%3?RUST:BRASS);}
+        if(i==1){rect(x-61,y+34,123,7,BRASS);for(int j=-58;j<60;j+=16)rect(x+j,y+35,8,7,PEACH);}
+        if(i==3){for(int j=-55;j<55;j+=18)rect(x+j,y+36,11,15,SLATE);}
+        rect(x-16,GH_GROUND-33,33,33,INK);rect(x-13,GH_GROUND-30,27,30,DEEP);
+        rect(x-11,GH_GROUND-28,23,28,gh_town_next(t,route)?TEAL:WOOD);plot(x+7,GH_GROUND-15,GOLD);
+        rect(x-67,y-15,135,11,INK);
+        const char *name=gh_town_name(route);gh_text(surface,x-3*label_length(name),y-13,name,CREAM,1);
+        char progress[]="00/00";int n=t->progress[route],cap=gh_town_count(route);
+        progress[0]=(char)('0'+n/10);progress[1]=(char)('0'+n%10);progress[3]=(char)('0'+cap/10);progress[4]=(char)('0'+cap%10);
+        rect(x-22,GH_GROUND-44,45,10,INK);gh_text(surface,x-15,GH_GROUND-42,progress,n==cap?AQUA:GOLD,1);
+    }
+    static const int station[]={GH_TOWN_EXIT,GH_TOWN_WEST,GH_TOWN_EAST};
+    static const char *const names[]={"STORY","WEST","EAST"};
+    for(int i=0;i<3;++i){
+        int x=station[i]-cam;if(!sees(x-32,65))continue;
+        int open=i==0||(i==1?t->district>0:gh_town_unlocked(t,t->district+1,s->story_done));
+        wreck_exit(x,GH_GROUND,open,s->frame);
+        rect(x-27,97,55,11,INK);gh_text(surface,x-3*label_length(names[i]),99,names[i],open?AQUA:GOLD,1);
+    }
+    actors(s);
+    rect(0,0,256,25,UI_INK);
+    const char *district=gh_chapter_name(t->district+1);
+    gh_text(surface,5,4,district,CREAM,1);
+    char total[5];gh_four_digits(t->total,total);gh_text(surface,206,4,total,GOLD,1);
+    gh_text(surface,5,15,"DISTRICT STREETS",UI_MUTED,1);
+    gh_four_digits(gh_town_district_total(t,t->district),total);gh_text(surface,206,15,total+1,AQUA,1);
+    rect(0,162,256,30,UI_INK);
+    int r=-1;
+    for(int i=0;i<5;++i)if(gh_phys_abs(s->x-gh_town_door_x(t->district*5+i))<=GH_TOWN_REACH)r=t->district*5+i;
+    if(r>=0){
+        int n=gh_town_next(t,r);const char *name=gh_town_name(r);
+        gh_text(surface,5,164,name,GOLD,1);
+        if(n){char addr[]="No. 00";int a=gh_town_address(n);addr[4]=(char)('0'+a/10);addr[5]=(char)('0'+a%10);
+            gh_text(surface,151,164,addr,CREAM,1);
+            gh_text(surface,5,174,gh_town_property(r,a-1),UI_TEXT,1);
+        }else gh_text(surface,5,174,t->progress[r]==gh_town_count(r)?"All permits delivered":"Final estate locked",UI_TEXT,1);
+    }
+    const char *prompt=gh_prompt();
+    gh_text(surface,5,184,prompt,UI_TEXT,1);
+}
 static void wreck_scene(const GhState *s){
     const GhWreck *w=&s->wreck;
     if(w->selecting || w->delivered){wreck_board(s);return;}
@@ -227,10 +294,10 @@ static void wreck_scene(const GhState *s){
     wreck_exit(GH_WRECK_ARCH-cam,GH_GROUND,1,t);
     if(cam<115){
         int a=GH_WRECK_ARCH-cam;
-        rect(a-18,97,37,9,TEAL);sign(a-11,99,w->link?"WHARF":"MARKET",MILK);
+        rect(a-18,97,37,9,TEAL);sign(a-11,99,w->link?"WHARF":s->town.active?"STREET":"MARKET",MILK);
     }
     wreck_exit(w->gate-cam,GH_GROUND,gh_wreck_all(w),t);
-    if(!w->link && w->number<GH_WRECK_AREAS && gh_wreck_all(w)){
+    if(!s->town.active && !w->link && w->number<GH_WRECK_AREAS && gh_wreck_all(w)){
         int x=w->gate-cam+GH_WRECK_START-GH_WRECK_ARCH;
         int kind=gh_wreck_kind(w->number+1,0);
         if(kind==GH_DROP)wreck_rail(x,x+134);
@@ -239,11 +306,25 @@ static void wreck_scene(const GhState *s){
     for(int i=0;i<w->count;++i){
         int x=w->pad[i]-cam,kind=w->kind[i],loaded=s->mode==GH_CHARGE && w->loaded==i;
         if(kind==GH_DROP)wreck_rail(x,w->span[i].center-cam);
-        wreck_building(&w->span[i],cam,w->theme,t);
+        /* Cull only untouched structures, whose blocks cannot have drifted. */
+#ifndef GH_REFERENCE_WRECK_CULL
+        if(w->span[i].broken || sees(w->span[i].center-cam-104,209))
+#endif
+            wreck_building(&w->span[i],cam,w->theme,t);
         if(loaded && kind==GH_DROP){
             wreck_pad_art(x,GH_GROUND,kind,t,s->charge);
             wreck_hoist(s->x-cam,t,s->charge);
         }else wreck_launcher(x,GH_GROUND,kind,t,loaded?s->charge:0);
+    }
+    for(int i=0;i<w->permit_required;++i){
+        int x=w->guard_x[i]-cam,y=GH_GROUND;
+        if(!sees(x-16,33)||w->guard_phase[i]==2)continue;
+        if(w->guard_phase[i]==1){rect(x-5,y-10,11,8,INK);rect(x-4,y-9,9,6,GOLD);rect(x-2,y-7,5,1,CREAM);continue;}
+        rect(x-7,y-21,15,15,INK);rect(x-5,y-20,11,13,WINE);
+        disk(x,y-26,7,INK);disk(x,y-26,5,PEACH);rect(x-8,y-32,16,3,SLATE);
+        plot(x-2,y-26,INK);plot(x+3,y-26,INK);
+        rect(x-7,y-7,5,7,DEEP);rect(x+3,y-7,5,7,DEEP);
+        line(x-5,y-18,x-10,y-12-(t/5&3),BRASS);line(x+5,y-18,x+10,y-12+(t/5&3),BRASS);
     }
     physics_bodies(s);
     if(s->mode==GH_CHARGE)wreck_guide(s);

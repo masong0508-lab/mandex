@@ -9,16 +9,82 @@ void gh_wreck_restore(int n){
         state.wreck.cleared=n;
 }
 
+int gh_town_progress(int route){return gh_town_valid(route)?state.town.progress[route]:0;}
+int gh_town_total(void){return state.town.total;}
+int gh_town_mode(void){return state.area==GH_TOWN?1:state.area==GH_WRECK&&state.town.active?2:0;}
+void gh_town_restore(int route,int count){
+    if(state.area==GH_MARKET)gh_town_import(&state.town,route,count);
+}
+static void town_enter(int district,int x,int origin){
+    state.town.active=0;state.town.district=clamp(district,0,9);
+    state.town.origin=origin;
+    enter_street(GH_TOWN,x);
+    state.facing=1;
+    say("Choose a street. Deliver permits to open the next district.");
+}
+static int town_near(int x){return gh_phys_abs(state.x-x)<=GH_TOWN_REACH;}
+static int town_door(void){
+    for(int i=0;i<5;++i)if(town_near(GH_TOWN_DOOR+i*GH_TOWN_SPACING))return state.town.district*5+i;
+    return -1;
+}
+static const char *town_prompt(void){
+    const GhTown *t=&state.town;
+    if(town_near(GH_TOWN_EXIT))return t->origin==GH_WHARF?"USE  Return to Lantern Wharf":"USE  Return to Midnight Market";
+    if(town_near(GH_TOWN_WEST))return t->district?"USE  Previous district":"First district. Five streets east.";
+    if(town_near(GH_TOWN_EAST))return t->district==9?"Last district. Finish every address.":gh_town_unlocked(t,t->district+1,state.story_done)?"USE  Travel to next district":"Clear one property on each street.";
+    int r=town_door();
+    if(r<0)return "Follow the signs to a property.";
+    if(!gh_town_next(t,r))return t->progress[r]==gh_town_count(r)?"Street cleared! USE to revisit.":"Final estate needs all 1000 permits.";
+    return "USE Next property / JUMP+USE replay";
+}
+static void wreck_begin(int n,int through);
+static void town_step(unsigned buttons,unsigned pressed,int dir){
+    GhTown *t=&state.town;
+    if((pressed&GH_USE)&&state.grounded){
+        if(town_near(GH_TOWN_EXIT)){
+            int origin=t->origin;
+            enter_street(origin,origin==GH_WHARF?GH_WHARF_EXIT:32);
+            state.facing=1;say("Back at the main story street.");return;
+        }
+        if(town_near(GH_TOWN_WEST)){
+            if(t->district>0)town_enter(t->district-1,GH_TOWN_EAST,t->origin);
+            return;
+        }
+        if(town_near(GH_TOWN_EAST)){
+            if(gh_town_unlocked(t,t->district+1,state.story_done))town_enter(t->district+1,GH_TOWN_WEST,t->origin);
+            else say(t->district==9?"End of the transport line.":"Deliver a permit from each of the five streets.");
+            return;
+        }
+        int r=town_door();
+        if(r>=0){
+            int n=gh_town_next(t,r);
+            if((buttons&GH_JUMP)||t->progress[r]==gh_town_count(r))n=gh_town_first(r);
+            if(!n){say("The last estate opens after all 1000 addresses.");return;}
+            t->route=r;t->active=1;wreck_begin(n,0);return;
+        }
+    }
+    if(dir)state.facing=dir;
+    state.vx=dir*3;
+    state.x=clamp(state.x+state.vx,12,GH_TOWN_WIDTH-12);
+    if((pressed&GH_JUMP)&&state.grounded){state.grounded=0;state.mode=GH_AIR;state.vy=-7;gravity_phase=0;}
+    if(!state.grounded){
+        state.y+=state.vy;gh_gravity_tick(&state.vy,&gravity_phase);
+        if(state.y>=GH_GROUND){state.y=GH_GROUND;state.grounded=1;state.mode=GH_WALK;state.vy=0;}
+    }else update_walk_distance();
+    update_camera();
+}
+
 static void wreck_return(void){
     if(state.wreck.link){
-        state.wreck.link=0;
+        state.wreck.link=0;state.town.active=0;
         return_work();
         state.x=GH_STORY_GATE;update_camera();
         return;
     }
+    if(state.town.active){town_enter(state.town.district,gh_town_door_x(state.town.route),state.town.origin);return;}
     enter_street(GH_MARKET,32);
     state.facing=1;
-    say("Right for the stalls. Left for area select.");
+    say("Right for the stalls. Left for arcade selection.");
 }
 static void wreck_begin(int n,int through){
     GhWreck *w=&state.wreck;
@@ -37,6 +103,7 @@ static void wreck_begin(int n,int through){
     w->number=n;
     w->theme=gh_wreck_district(n);
     w->loaded=-1;
+    if(state.town.active)w->load=state.town.cart;
     w->cart_x=start-26;
     w->arrival=105;
     state.facing=1;
@@ -67,11 +134,25 @@ static void wreck_begin(int n,int through){
         last=style;
         w->pad[i]=station;
         w->kind[i]=gh_wreck_kind(n,i);
+        if(state.town.active && w->kind[i]!=GH_FABLED){
+            int family=state.town.route%5;
+            if(family==GH_TOWN_RESIDENTIAL || (family==GH_TOWN_SHOPS&&!(i&1))){
+                style=6+(int)((k>>5)&1u);
+                if(w->kind[i]==GH_FLING)w->kind[i]=(i&1)?GH_DROP:GH_BLAST;
+            }else if(family==GH_TOWN_CIVIC)style=(int[]){3,2,0,4}[i];
+            else if(family==GH_TOWN_FREIGHT)style=(int[]){2,4,0,5}[i];
+            else if(family==GH_TOWN_ESTATE)style=(int[]){1,5,3,1}[i];
+        }
         int reach=114+(int)((k>>9)%32u);
         if(w->kind[i]==GH_FABLED)reach+=28;
         if(n==1 && !i)reach=114;
         gh_collapse_init(&w->span[i],station+reach,GH_GROUND,style,k,w->theme);
         station+=reach+122+(int)((k>>16)%48u);
+    }
+    if(state.town.active){
+        w->permit_required=n%5==0?2:1;
+        w->guard_x[0]=w->span[0].center+91;
+        w->guard_x[1]=w->span[w->count-1].center+91;
     }
     w->gate=station+18;
     w->width=w->gate+(GH_WIDTH-GH_WRECK_ARCH);
@@ -112,11 +193,12 @@ static const char *wreck_prompt(void){
         if(w->kind[w->loaded]==GH_DROP)return "Release USE to drop on the roof";
         return state.charge==GH_MAX_CHARGE?"Release USE for full power!":"Hold USE to aim. Release to fly.";
     }
+    if(w->done==w->count && w->permit_taken<w->permit_required)return "Find the guard and recover the permit.";
     if(state.grounded && state.x>w->gate-60 && !gh_wreck_all(w))
         return "< Missed a gold support. Follow arrow.";
     if(w->catch_pad)return "Keep holding USE to catch the next pad";
     if(state.grounded && state.x<=GH_WRECK_ARCH+10)
-        return w->link?"USE  Return to wharf":"USE  Return to market";
+        return w->link?"USE  Return to wharf":state.town.active?"USE  Return to district":"USE  Return to market";
     int i=gh_wreck_pad(&state);
     if(i>=0){
         static const char *const help[]={
@@ -128,6 +210,7 @@ static const char *wreck_prompt(void){
         return help[w->kind[i]];
     }
     if(gh_wreck_all(w) && w->link)return "Gate open! Right to continue the story >";
+    if(gh_wreck_all(w) && state.town.active)return "Deliver the permit at the right gate >";
     if(gh_wreck_all(w))return w->number==GH_WRECK_AREAS?
         "Deliver the cart through the arch >":"Hold USE to rush into the next launch >";
     if(!state.grounded)return state.slam_active?"Brace for impact!":"Steer L/R. PUNCH to dive.";
@@ -329,6 +412,36 @@ static void wreck_move(unsigned buttons,unsigned pressed,int dir){
         }
     }
 }
+/* Cartoon street toughs patrol, then flee and leave a permit.
+   Replays and abandoned jobs cannot farm route credit. */
+static void wreck_guards(unsigned buttons){
+    GhWreck *w=&state.wreck;
+    for(int i=0;i<w->permit_required;++i){
+        if(w->guard_phase[i]==2)continue;
+        int home=(i?w->span[w->count-1].center:w->span[0].center)+91;
+        if(w->guard_phase[i]==0){
+            int phase=(state.frame/5+i*9)%32;
+            w->guard_x[i]=home+(phase<16?phase:32-phase)-8;
+            if(w->guard_delay[i])--w->guard_delay[i];
+            if(gh_phys_abs(state.x-w->guard_x[i])<=30&&state.y>=GH_GROUND-33){
+                if((buttons&GH_PUNCH)||w->boost||w->flight){
+                    w->guard_phase[i]=1;
+                    gh_phys_burst(&state.physics,w->guard_x[i],GH_GROUND-12,state.facing,GH_MAT_METAL,0);
+                    say("Guard fled! Recover the dropped permit.");
+                }else if(!w->guard_delay[i]&&state.grounded){
+                    int away=state.x<w->guard_x[i]?-1:1;
+                    state.x=clamp(state.x+away*6,33,w->gate-16);
+                    state.vx=0;w->guard_delay[i]=30;
+                    say("Watch the guard. Punch or rush past.");
+                }
+            }
+        }
+        if(w->guard_phase[i]==1&&gh_phys_abs(state.x-w->guard_x[i])<=30&&state.y>=GH_GROUND-27){
+            w->guard_phase[i]=2;++w->permit_taken;
+            say("Permit recovered. Clear all structures and deliver.");
+        }
+    }
+}
 static void wreck_step(unsigned buttons,unsigned pressed,int dir){
     GhWreck *w=&state.wreck;
     if(w->selecting){wreck_browse(pressed,dir);return;}
@@ -384,9 +497,18 @@ static void wreck_step(unsigned buttons,unsigned pressed,int dir){
         wreck_collect(w,c,before);
         w->done+=!!gh_collapse_clear(c);
     }
+    wreck_guards(buttons);
     wreck_cart(w);
     gh_phys_tick(&state.physics,w->width,GH_GROUND,GH_ROOF,1,0,-1);
     if(gh_wreck_all(w) && state.x>=w->gate){
+        if(state.town.active){
+            int credited=gh_town_credit(&state.town,state.town.route,w->number);
+            if(credited)state.town.cart=w->load;
+            if(w->link){w->link=0;state.town.active=0;next_story();return;}
+            town_enter(state.town.district,gh_town_door_x(state.town.route),state.town.origin);
+            say(credited?(state.town.total==GH_WRECK_AREAS?"All city permits delivered!":"Permit delivered. Next address unlocked."):"Revisit complete. No duplicate permit.");
+            return;
+        }
         if(w->number==w->cleared+1)++w->cleared;
         if(w->link){
             w->link=0;

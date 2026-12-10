@@ -37,6 +37,7 @@
 #include "mx_objective.h"
 #include "mx_result_controls.h"
 #include "mx_fps_meter.h"
+#include "mx_frame_clock.h"
 #include "mx_meta.h"
 #include "mx_trial_nav.h"
 #include "mx_contract_card.h"
@@ -1457,7 +1458,16 @@ int main(int argc, char **argv){
   for(int k = 0; k < MX_NMAT; k++) MAXHP[k] = k ? (float)mx_material_hp(k) : 1.0f;
   load_level(0);
   uint32 prev = 0; int prev_trig = 0;
+  #if defined(__sh__)
+  MxFrameClock simulation_clock={0};
+  #endif
+  unsigned pending_walk=0;
   while(1){
+    unsigned requested_steps=1,sim_steps_done=0;
+#if defined(__sh__)
+    if(dc_world_tick_allowed()&&world.state==MX_PLAY)requested_steps=mx_clock_steps(&simulation_clock,timer_ms_gettime64());
+    else mx_clock_reset(&simulation_clock);
+#endif
     sound_tick();
     music_update(mus_pref && !on_title && !in_intro && !paused && world.state == MX_PLAY);
     maple_device_t *dev = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
@@ -1576,9 +1586,20 @@ int main(int argc, char **argv){
     }
     if(on_title){ title_t++; }
     else if(dc_world_tick_allowed()){
-      mx_update(&world, DT);
-      handle_events();
-      mx_meta_events(&stats, &world);
+      if(world.man.mode==MAN_WALK){
+        pending_walk|=(world.man.in_jump?1u:0u)|(world.man.in_punch?2u:0u)|(world.man.in_stomp?4u:0u);
+        if(requested_steps){
+          world.man.in_jump|=(pending_walk&1u)!=0;
+          world.man.in_punch|=(pending_walk&2u)!=0;
+          world.man.in_stomp|=(pending_walk&4u)!=0;
+          pending_walk=0;
+        }
+      }else pending_walk=0;
+      for(unsigned tick=0;tick<requested_steps;++tick){
+        if(tick&&world.state!=MX_PLAY)break;
+        mx_update(&world,DT);++sim_steps_done;
+        handle_events();mx_meta_events(&stats,&world);
+      }
       for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0);
       { static int was = MX_PLAY; if(world.state != MX_PLAY && was == MX_PLAY){
           if(world.state == MX_WIN){ mx_meta_win(&stats, &world); for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0); }
@@ -1625,7 +1646,8 @@ int main(int argc, char **argv){
         dc_draw_ms_window=dc_draw_window_frames=0;
       }
     }
-    dc_frame_complete(dc_world_tick_allowed());
+    if(!dc_world_tick_allowed())pending_walk=0;
+    dc_frame_complete((int)sim_steps_done);
   }
   return 0;
 }

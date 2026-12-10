@@ -21,6 +21,7 @@
 #include "mx_objective.h"
 #include "mx_result_controls.h"
 #include "mx_fps_meter.h"
+#include "mx_frame_clock.h"
 #include "intro.h"
 #include "sfx.h"
 #include "mx_snd.h"
@@ -1827,7 +1828,16 @@ int main(void){
   load_level(0);
   View vt = {&top, 3, 20, 28, 0, 0};                 /* whole level: 360x180 centred on the top screen */
   View vb = {&bot, 4, 0, 0, -24, 0};                 /* the sling at 4 px per voxel; touch maps straight back to cells */
+  #if defined(__arm__)
+  MxFrameClock simulation_clock={0};
+  #endif
+  unsigned pending_walk=0;
   while(aptMainLoop()){
+    unsigned requested_steps=1,sim_steps_done=0;
+#if defined(__arm__)
+    if(app==ST_PLAY&&world.state==MX_PLAY)requested_steps=mx_clock_steps(&simulation_clock,osGetTime());
+    else mx_clock_reset(&simulation_clock);
+#endif
     sound_tick();
     music_update(mus_pref && app == ST_PLAY && world.state == MX_PLAY);
     hidScanInput();
@@ -1998,9 +2008,22 @@ int main(void){
           mi_update_style(&mi,cel_active); if(mi.fx) idle_fx(mi.fx, RTOF(world.man.x), RTOF(world.man.y));
         } else mi_reset(&mi);
       }
-      if(app == ST_PLAY) mx_update(&world, R(1.0 / 60.0));
-      on_events();
-      mx_meta_events(&stats, &world);
+      if(app==ST_PLAY){
+      if(world.man.mode==MAN_WALK){
+        pending_walk|=(world.man.in_jump?1u:0u)|(world.man.in_punch?2u:0u)|(world.man.in_stomp?4u:0u);
+        if(requested_steps){
+          world.man.in_jump|=(pending_walk&1u)!=0;
+          world.man.in_punch|=(pending_walk&2u)!=0;
+          world.man.in_stomp|=(pending_walk&4u)!=0;
+          pending_walk=0;
+        }
+      }else pending_walk=0;
+        for(unsigned tick=0;tick<requested_steps;++tick){
+          if(tick&&world.state!=MX_PLAY)break;
+          mx_update(&world,R(1.0/60.0));++sim_steps_done;
+          on_events();mx_meta_events(&stats,&world);
+        }
+      }
       for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0);
       if(toast_t > 0){ if(++toast_t > 150){ toast_t = 0; toast_id = -1; } }
       if(toast_t == 0 && toast_nq){ toast_id = toast_q[0]; for(int i = 1; i < toast_nq; i++) toast_q[i-1] = toast_q[i]; toast_nq--; toast_t = 1; }
@@ -2166,7 +2189,8 @@ int main(void){
       }
     }
     gfxFlushBuffers(); gfxSwapBuffers(); gspWaitForVBlank();
-    n3_frame_complete(app==ST_PLAY);
+    if(app!=ST_PLAY)pending_walk=0;
+    n3_frame_complete((int)sim_steps_done);
   }
   n3_save_sync();
   if(snd_ok) ndspExit();

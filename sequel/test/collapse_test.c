@@ -77,7 +77,7 @@ static void roof_heap(void){
 int main(void){
     int cases=0,cascades=0,most=0;
     roof_heap();
-    for(int style=0;style<6;++style)for(unsigned n=0;n<1001;++n){
+    for(int style=0;style<8;++style)for(unsigned n=0;n<1001;++n){
         GhCollapse c;
         GhPhysics p={0};
         gh_collapse_init(&c,CENTER,STREET,style,n*40503u,((int)n)%10);

@@ -6,9 +6,15 @@ The **After Hours bathhouse** has its own entrance on the market street. Look up
 
 At the towel hook, Use lets Mandex undress or cover up. Farther along, an adult bather invites him to kiss. You can accept the invitation or keep exploring.
 
-## Wreck Run
+## Connected district jobs
 
-The runaway feast engine is hungry for the city's scrap. Bring the market cart to the Grand Banquet by tearing a road through ten districts. At the **starting sign** in Midnight Market, press **Use** once. Release it, then hold Use on the first pad and let go to blast through the viaduct. Walk right from the market sign to play the original story.
+At the starting sign in Midnight Market, **Use** enters the district junction. Walk to one of five named streets and use its entrance to visit the next property on that street. Each street has 20 addresses, with an extra final property in Banquet Estate. Residential streets contain breakable townhouses and terraces; other streets specialize in shops, civic buildings, freight and estates. Chase off the fictional street guards, collect their permits, break every support and deliver at the far gate to return to the same street entrance. One permit from every street opens the next district transport (story progress can also unlock it). The final property requires the other 1,000 permits. Replays cannot award duplicate credits. Salvage left in your cart carries to the next credited property. The main story and contact jobs retain independent progress. Jump+Use at the Wharf exit visits the Wharf junction.
+
+The browser saves each street separately, including out-of-order district progress; console progress is session-only. **Jump+Use** at the market sign instead resumes the legacy arcade marathon. The leftmost area picker and original story still work.
+
+## Wreck Run (arcade)
+
+The runaway feast engine is hungry for the city's scrap. Bring the market cart to the Grand Banquet by tearing a road through ten districts. At the **starting sign** in Midnight Market, press **Jump+Use** once. Release it, then hold Use on the first pad and let go to blast through the viaduct. Walk right from the market sign to play the original story.
 
 - **Travel by impact.** The boiler fires low and fast. The giant spoon tosses you over roofs. Hold Use to ride a moving crane, then release to drop through the roof. Look for the gold **Fabled Sling** in 34 areas, starting at 30 and ending at 1,001. The marks show the first contact of a shot without steering. Steer in flight or tap Punch to dive early.
 - **Take down the supports.** The gold circles at street level mark the piers. Hit one and the sections above it can come down on the next bay. You can also jump onto surviving floors and punch down through them. Hold Punch on foot to batter a stubborn pier. Follow the arrow back if you missed one. All the piers must fall to open the right arch.

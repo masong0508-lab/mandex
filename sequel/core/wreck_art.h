@@ -249,7 +249,13 @@ static void wreck_room(const GhBlock *b,int x,int y,WreckPaint p,int style,
     rect(l+1,t+2,w-2,h-4,p.dark);rect(l+2,t+2,w-6,h-4,p.mid);
     rect(l+1,t+2,1,h-4,p.edge);rect(r-2,t+2,1,h-4,p.mid);
     rect(l+3,t+2,w-7,h-4,INK);
-    if(style==0||style==1){
+    if(style>=6){
+        /* Sash windows, shutters and lintels on actual destructible rooms. */
+        rect(l+3,t+3,w-7,h-6,shade);rect(x-5,t+4,11,h-9,INK);
+        rect(x-4,t+5,9,h-11,CREAM);rect(x,t+5,1,h-11,WOOD);
+        rect(x-4,y,9,1,WOOD);rect(l+1,t+1,w-2,2,trim);
+        rect(x-6,t+h-4,13,2,BRASS);
+    }else if(style==0||style==1){
         int arches=style==1?2:1;
         int half=style==1?3:w/2-6;
         for(int i=0;i<arches;++i){
@@ -306,7 +312,10 @@ static void wreck_slab(const GhBlock *b,int x,int y,WreckPaint p,int style,
     int l=x-b->w/2,w=b->w,t=y-3;
     Color trim=work_trim[theme],shade=work_wall[theme];
     if(b->kind==GH_CAP){
-        if(style==0||style==2){
+        if(style>=6){
+            for(int j=0;j<9;++j){int d=2+j*(w/2-2)/8;rect(x-d,t-9+j,2*d+1,1,j%3?RUST:BRASS);}
+            rect(l,t-1,w,1,CREAM);
+        }else if(style==0||style==2){
             for(int i=-1;i<=1;++i){
                 int a=x+i*10;
                 rect(a-1,t-8,3,8,INK);rect(a,t-7,1,7,trim);
@@ -397,7 +406,14 @@ static void wreck_building(const GhCollapse *c,int camera,int theme,int frame) {
             line(x+2,t,x+4,t+1,p.dark);
         }else if(b->phase==GH_TUMBLE)wreck_falling(b,x,y,p);
         else{
-            if(b->kind==GH_PIER)wreck_pier(b,x,y,p,frame);
+            if(b->kind==GH_PIER){
+                wreck_pier(b,x,y,p,frame);
+                if(c->style>=6){
+                    int t=y-b->h/2,l=x-b->w/2;
+                    rect(l+2,t+2,b->w-4,3,work_trim[theme]);
+                    rect(x-4,t+b->h-9,9,7,WOOD);plot(x+2,t+b->h-6,GOLD);
+                }
+            }
             else if(b->kind==GH_ROOM)wreck_room(b,x,y,p,c->style,theme,frame);
             else wreck_slab(b,x,y,p,c->style,theme,frame);
             if(b->hp<b->max_hp){

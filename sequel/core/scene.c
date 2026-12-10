@@ -680,7 +680,7 @@ static void market(const GhState *s) {
         int a=26-cam;
         rect(a-20,97,3,44,INK);rect(a-19,98,1,41,BRASS);
         rect(a-23,88,46,17,INK);rect(a-22,89,44,1,GOLD);
-        sign(a-17,93,"WRECK RUN",CREAM);
+        sign(a-19,93,"DISTRICTS",CREAM);
         for(int i=0;i<5;++i)rect(a-20+i*9,101,5,2,TEAL);
         if(gh_wreck_entrance(s)){
             int b=107+(s->frame/12&1);
@@ -2944,6 +2944,7 @@ static void crisis_scene(const GhState *s){
 void gh_draw(void) {
     const GhState *s=gh_state();
     if(s->area==GH_WRECK){wreck_scene(s);return;}
+    if(s->area==GH_TOWN){town_scene(s);return;}
     if(s->crisis.active){crisis_scene(s);return;}
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}

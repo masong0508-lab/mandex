@@ -17,7 +17,11 @@ def check_area(page, number):
 
 def arrive(page, number):
     assert "Wreck Run" in page.locator(".series").text_content()
-    assert tap(page, "e")["area"] == 4
+    page.keyboard.down("Space")
+    page.keyboard.press("e")
+    assert tick(page, 3)["area"] == 4
+    page.keyboard.up("Space")
+    tick(page, 2)
     check_area(page, number)
 
 
@@ -91,8 +95,13 @@ def choose_route(page):
 def touch_launch(page):
     use = page.locator('[data-bit="16"]')
     use.tap(force=True)
-    tick(page, 4)
-    check_area(page, 1)
+    assert tick(page, 4)["area"]==5
+    page.keyboard.down("ArrowRight")
+    tick(page,64)
+    page.keyboard.up("ArrowRight")
+    use.tap(force=True)
+    assert tick(page,4)["area"]==4
+    assert "Lantern Row" in page.locator("#location").text_content()
     # A tap may also emit a compatibility click. It must not fire the pad.
     assert tick(page, 4)["grounded"]
     for w, h in [(320, 568), (568, 320), (360, 640), (640, 360)]:

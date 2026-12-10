@@ -26,7 +26,8 @@ int gh_board_selection(void) {
 const char *gh_location_name(void) {
     const GhState *s = gh_state();
     if (s->board_open) return "Contact directory";
-    if (s->area == GH_WRECK) return gh_chapter_name(s->wreck.theme + 1);
+    if (s->area == GH_TOWN) return gh_chapter_name(s->town.district+1);
+    if (s->area == GH_WRECK) return s->town.active?gh_town_name(s->town.route):gh_chapter_name(s->wreck.theme + 1);
     if (s->area == GH_WORKSITE) return gh_chapter_name(s->site.theme + 1);
     if (s->area == GH_WHARF) return "Lantern Wharf";
     if (s->area == GH_BATH) return "After Hours bathhouse";

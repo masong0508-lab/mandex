@@ -3597,8 +3597,9 @@ void mx_update(MxWorld *w, real dt){
     }
     for(int i = 0; i < w->ntargets; i++){
       MxTarget *t = &w->targets[i];
+      if(!t->alive)continue;
       real dx = t->x - m->x, dy = t->y - m->y, r = MAN_R + R(0.875) + R(0.75);
-      if(t->alive && rmul(dx, dx) + rmul(dy, dy) < rmul(r, r)) kill_target(w, t);
+      if(rmul(dx, dx) + rmul(dy, dy) < rmul(r, r)) kill_target(w, t);
     }
     if(m->t > R(2.6)){ ev(w, EV_POP, m->x, m->y, 0, 0, 0); end_run(w); }
   } else if(m->mode == MAN_WALK){

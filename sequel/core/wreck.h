@@ -19,6 +19,7 @@ typedef struct {
     int load,cart_x,cart_v,parts,chain,chain_ticks,delivered;
     int active_ticks,par,medals,arrival,impact,trail_cursor,fast,road;
     GhPickup pickup[GH_WRECK_TRAIL];
+    int permit_required,permit_taken,guard_x[2],guard_phase[2],guard_delay[2];
 } GhWreck;
 
 static inline unsigned gh_wreck_hash(unsigned v){
@@ -63,5 +64,5 @@ static inline int gh_wreck_contact(const GhWreck *w,int x,int y){
     }
     return 0;
 }
-static inline int gh_wreck_all(const GhWreck *w){return w->done==w->count;}
+static inline int gh_wreck_all(const GhWreck *w){return w->done==w->count && w->permit_taken==w->permit_required;}
 #endif

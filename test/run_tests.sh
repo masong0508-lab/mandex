@@ -97,6 +97,8 @@ if command -v node >/dev/null 2>&1;then
   node browser_case_parry_test.js
   node browser_punch_fx_test.js
 fi
+echo "--- 60 Hz clock under variable display rates ---"
+gcc -std=c99 -O2 -Wall -Wextra -Werror frame_clock_test.c -o /tmp/mx_frame_clock && /tmp/mx_frame_clock
 echo "--- real-time frame meter: rendered FPS vs simulation steps/s ---"
 gcc -std=gnu99 -O2 -I../core fps_meter_test.c -o fps_meter_test && ./fps_meter_test
 echo "--- Browser refresh-rate-independent fixed-step simulation ---"

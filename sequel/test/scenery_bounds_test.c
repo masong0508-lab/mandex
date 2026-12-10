@@ -22,6 +22,17 @@ int main(void){
         memset(surface,0,sizeof surface);
         bath_wall(cam);hash_frame();++shots;
     }
+    /* All district palettes, scroll phases and fixed-building culling.
+       Hash full 256x192 pixels, not a partial backdrop sample. */
+    for(int theme=0;theme<10;++theme)for(int cam=0;cam<=1200;cam+=31){
+        wreck_sky(cam,theme,cam*19);hash_frame();++shots;
+        GhCollapse c;gh_collapse_init(&c,512,GH_GROUND,(cam/31)%8,(unsigned)cam,theme);
+#ifndef GH_REFERENCE_WRECK_CULL
+        if(c.broken||sees(c.center-cam-104,209))
+#endif
+            wreck_building(&c,cam,theme,cam*19);
+        hash_frame();++shots;
+    }
     printf("GH_SCENERY_BOUNDS_PASS shots=%u digest=%016llx\n",shots,(unsigned long long)digest);
     return 0;
 }

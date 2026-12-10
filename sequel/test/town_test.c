@@ -1,0 +1,75 @@
+/* Public input tests for the connected district network. No writes
+   through the game-state observer. The old marathon has its own suite. */
+#include "../core/market.h"
+#include <assert.h>
+#include <stdio.h>
+static const GhState *s;
+static void tap(unsigned b){gh_step(b);gh_step(0);}
+static void walk(int x){
+    for(int n=0;n<600&&gh_phys_abs(s->x-x)>3;++n)gh_step(s->x<x?GH_RIGHT:GH_LEFT);
+    gh_step(0);assert(gh_phys_abs(s->x-x)<=3);
+}
+static void clear_property(void){
+    assert(s->area==GH_WRECK&&s->town.active);
+    for(int i=0;i<1600&&s->area==GH_WRECK;++i){
+        const GhWreck *w=&s->wreck;int target=w->gate;
+        if(w->done==w->count&&w->permit_taken<w->permit_required)
+            for(int j=0;j<w->permit_required;++j)if(w->guard_phase[j]!=2){target=w->guard_x[j];break;}
+        gh_step((s->x>target?GH_LEFT:GH_RIGHT)|GH_PUNCH);
+    }
+    gh_step(0);assert(s->area==GH_TOWN);
+}
+int main(void){
+    GhTown catalog={0};
+    for(int n=1;n<=1001;++n){
+        int r=gh_town_route(n);assert(gh_town_valid(r));assert(gh_town_next(&catalog,r)==n);
+        assert(gh_town_address(n)==catalog.progress[r]+1);
+        assert(gh_town_credit(&catalog,r,n));assert(!gh_town_credit(&catalog,r,n));
+    }
+    assert(catalog.total==1001);
+    gh_init();s=gh_state();tap(GH_USE);assert(s->area==GH_TOWN);
+    walk(GH_TOWN_EAST);tap(GH_USE);assert(s->town.district==0);
+    int properties=0;
+    static const int order[]={2,0,4,1,3};
+    for(int d=0;d<10;++d){
+        assert(s->town.district==d);
+        for(int j=0;j<5;++j){
+            int i=order[j],route=d*5+i;
+            walk(gh_town_door_x(route));tap(GH_USE);
+            assert(s->area==GH_WRECK&&s->town.route==route&&s->wreck.number==gh_town_first(route));
+            if(!i&&!gh_wreck_rare(s->wreck.number))assert(s->wreck.span[0].style>=6);
+            clear_property();++properties;
+            assert(gh_town_progress(route)==1&&gh_town_total()==properties);
+            assert(s->x==gh_town_door_x(route)&&!gh_wreck_progress());
+        }
+        if(d<9){walk(GH_TOWN_EAST);tap(GH_USE);}
+    }
+    walk(GH_TOWN_WEST);tap(GH_USE);assert(s->town.district==8);
+    walk(gh_town_door_x(40));tap(GH_JUMP|GH_USE);assert(s->wreck.number==801);
+    clear_property();assert(gh_town_total()==50&&gh_town_progress(40)==1);
+    walk(GH_TOWN_EXIT);tap(GH_USE);assert(s->area==GH_MARKET);
+    /* Exercise every remaining property through its actual street door,
+       continuing from the first 50 nonsequential jobs. */
+    tap(GH_USE);assert(s->area==GH_TOWN);
+    while(s->town.district>0){walk(GH_TOWN_WEST);tap(GH_USE);}
+    for(int d=0;d<10;++d){
+        for(int i=0;i<5;++i){
+            int r=d*5+i;walk(gh_town_door_x(r));
+            for(int a=1;a<gh_town_count(r);++a){
+                tap(GH_USE);
+                assert(s->area==GH_WRECK&&s->wreck.number==gh_town_first(r)+a);
+                clear_property();++properties;
+                assert(gh_town_progress(r)==a+1);
+            }
+        }
+        if(d<9){walk(GH_TOWN_EAST);tap(GH_USE);}
+    }
+    assert(properties==1001&&gh_town_total()==1001&&!gh_wreck_progress());
+    gh_init();
+    for(int i=0;i<50;++i)gh_town_restore(i,20);
+    assert(gh_town_total()==1000);
+    gh_town_restore(49,21);assert(gh_town_total()==1001);
+    gh_init();gh_town_restore(49,21);assert(gh_town_total()==20);
+    printf("GH_TOWN_PASS addresses=1001 streets=50 playable_properties=%d duplicate_credit=0\n",properties);
+    return 0;
+}

@@ -31,10 +31,11 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
 enum { GH_SILAS=120, GH_RAFE=198 };
 enum { GH_BELL_MISSING, GH_BELL_CARRIED, GH_BELL_FITTED };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
-enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE, GH_WRECK };
+enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE, GH_WRECK, GH_TOWN };
+#include "town.h"
 #include "wreck.h"
 static inline int gh_area_width(int area) {
-  return area==GH_WORKSITE?GH_SITE_MAX_WIDTH:area==GH_WHARF?GH_WHARF_WIDTH:
+  return area==GH_TOWN?GH_TOWN_WIDTH:area==GH_WORKSITE?GH_SITE_MAX_WIDTH:area==GH_WHARF?GH_WHARF_WIDTH:
          area==GH_BATH?GH_BATH_WIDTH:GH_MARKET_WIDTH;
 }
 enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM, GH_CLIMB };
@@ -102,6 +103,7 @@ typedef struct {
   uint16_t watch_gold,watch_best[GH_WATCH_COUNT];
   /* Keep the emulator-visible story prefix intact. */
   GhWreck wreck;
+  GhTown town; /* appended; existing observer offsets stay fixed */
 } GhState;
 static inline int gh_wreck_entrance(const GhState *s){
     return s->area==GH_MARKET && s->grounded && s->y==GH_GROUND && s->x>=19 && s->x<=49;
@@ -117,6 +119,10 @@ static inline int gh_wreck_pad(const GhState *s){
 int gh_wreck_progress(void);
 int gh_wreck_number(void);
 void gh_wreck_restore(int cleared);
+int gh_town_progress(int route);
+void gh_town_restore(int route,int count);
+int gh_town_total(void);
+int gh_town_mode(void);
 static inline unsigned gh_watch_completed_mask(const GhState *s){
   return (unsigned)s->watch_done|((unsigned)s->watch_extra_done<<8);
 }

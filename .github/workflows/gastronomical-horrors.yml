@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'sequel/**'
+      - 'core/mx_frame_clock.h'
       - 'art/manspr.h'
       - 'ds/bare/**'
       - 'tools/ntr_patch.py'
@@ -14,6 +15,7 @@ on:
   pull_request:
     paths:
       - 'sequel/**'
+      - 'core/mx_frame_clock.h'
       - 'art/manspr.h'
       - 'ds/bare/**'
       - 'tools/ntr_patch.py'
@@ -48,6 +50,10 @@ jobs:
           /tmp/gh-collapse
           gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/wreck_test.c -o /tmp/gh-wreck
           /tmp/gh-wreck
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/town_test.c -o /tmp/gh-town
+          /tmp/gh-town
+          gcc -std=c99 -O2 -Wall -Wextra -Werror test/frame_clock_test.c -o /tmp/mx-clock
+          /tmp/mx-clock
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/cargo_pair_test.c -o /tmp/gh-cargo-pairs
           /tmp/gh-cargo-pairs
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/brickwork_test.c sequel/core/scene.c -o /tmp/gh-brick
@@ -59,7 +65,7 @@ jobs:
           gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_RASTER_CLIP sequel/test/raster_fastpath_test.c -o /tmp/gh-raster-reference
           /tmp/gh-raster-reference
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/scenery_bounds_test.c -o /tmp/gh-scenery
-          gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_SCENERY_BOUNDS sequel/test/scenery_bounds_test.c -o /tmp/gh-scenery-reference
+          gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_SCENERY_BOUNDS -DGH_REFERENCE_SKY_BANDS -DGH_REFERENCE_WRECK_CULL sequel/test/scenery_bounds_test.c -o /tmp/gh-scenery-reference
           /tmp/gh-scenery > /tmp/gh-scenery.actual
           /tmp/gh-scenery-reference > /tmp/gh-scenery.expected
           diff -u /tmp/gh-scenery.expected /tmp/gh-scenery.actual

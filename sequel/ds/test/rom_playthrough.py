@@ -182,7 +182,7 @@ def play(rom, state):
         tap(x)
         assert value("area") == 0
         tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
-        tap(x)
+        tap(a | x) # explicit preserved arcade mode
         assert value("area") == 4 and value("x") == 138
         advance(x, 65)
         assert value("charge") == 36 and value("mode") == 2
