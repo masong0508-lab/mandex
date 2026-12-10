@@ -676,6 +676,17 @@ static void market(const GhState *s) {
     rect(x-12,138,22,16,WOOD); rect(x-12,137,22,2,BRASS); rect(x-13,146,24,2,INK);
     line(x-10,140,x+7,152,BRASS); disk(x-7,156,3,INK); disk(x+7,156,3,INK);
     rect(x-9,135,9,3,TEAL); fish(x,134,JADE,AQUA);
+    if(cam<60){
+        int a=26-cam;
+        rect(a-20,97,3,44,INK);rect(a-19,98,1,41,BRASS);
+        rect(a-23,88,46,17,INK);rect(a-22,89,44,1,GOLD);
+        sign(a-17,93,"WRECK RUN",CREAM);
+        for(int i=0;i<5;++i)rect(a-20+i*9,101,5,2,TEAL);
+        if(gh_wreck_entrance(s)){
+            int b=107+(s->frame/12&1);
+            line(a-3,b,a+1,b+4,GOLD);line(a+1,b+4,a+5,b,GOLD);
+        }
+    }
 }
 
 static void sconce(int x,int y,int frame) {
@@ -2100,7 +2111,8 @@ static void actors(const GhState *s) {
     }
     if(s->duel.active){standing(s,x,y,s->facing,0,0);return;}
     if(travel_pose(s,x,y)) return;
-    if(s->area==GH_MARKET && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
+    if((s->area==GH_MARKET || (s->area==GH_WRECK && s->wreck.flight && !s->slam_active))
+       && s->mode==GH_AIR && (s->vx>2 || s->vx<-2))
         flying(s,x,y);
     else if(s->area==GH_WORKSITE && s->ragdoll.ticks>3 && !s->punch_ticks && !gh_carrying_crate(s))
         impact_rig(s,x,y);
@@ -2927,8 +2939,11 @@ static void crisis_scene(const GhState *s){
     interaction(s);
 }
 
+#include "wreck_scene.h"
+
 void gh_draw(void) {
     const GhState *s=gh_state();
+    if(s->area==GH_WRECK){wreck_scene(s);return;}
     if(s->crisis.active){crisis_scene(s);return;}
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}

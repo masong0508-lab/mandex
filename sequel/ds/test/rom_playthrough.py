@@ -181,6 +181,26 @@ def play(rom, state):
         walk(34)
         tap(x)
         assert value("area") == 0
+        tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
+        tap(x)
+        assert value("area") == 4 and value("x") == 138
+        advance(x, 65)
+        assert value("charge") == 36 and value("mode") == 2
+        advance(0, 58)
+        assert value("x") > 255 and value("grounded")
+        # Cross the first demolition gate using real DS inputs. World
+        # coordinates wrap at the arch while the new route keeps moving.
+        farthest = value("x")
+        for _ in range(80):
+            advance(right | b, 6)
+            now = value("x")
+            if farthest > 590 and now < 160:
+                break
+            farthest = max(farthest, now)
+        else:
+            raise AssertionError(f"Wreck Run did not cross the first gate, x={farthest}")
+        assert value("area") == 4
+        print("DS Wreck Run passed charging, steam flight, demolition and the first gate.")
         print(f"DS passed the market, bathhouse, fog bell and return from the bench, touch walking and restart. "
               f"Measured {elapsed} simulation ticks in 120 VBlanks.")
     finally:

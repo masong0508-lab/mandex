@@ -950,6 +950,28 @@ static void watch_chapter(int chapter)
     CHECK(actor->chapters_watched&(1u<<(chapter-1)));
     CHECK(actor->x==x && actor->y==y && actor->story_routes_done==progress);
 }
+static void wreck_between_sectors(void)
+{
+    reach_worksites();
+    walk_to(GH_STORY_GATE);
+    CHECK(strstr(gh_prompt(),"wreck route"));
+    tap(GH_PUNCH);
+    CHECK(actor->area==GH_WRECK && actor->wreck.link && actor->wreck.theme==1);
+    hold(GH_LEFT,22);tap(GH_USE);
+    CHECK(actor->area==GH_WHARF && actor->story_done==2);
+    for(int stage=0;stage<3;++stage){
+        tap(GH_PUNCH);
+        CHECK(actor->area==GH_WRECK && actor->wreck.link);
+        for(int ticks=0;ticks<1200 && actor->area==GH_WRECK;++ticks)
+            hold(GH_RIGHT|GH_PUNCH,1);
+        hold(0,2);
+        CHECK(actor->area==GH_WORKSITE && actor->work_story==3);
+        CHECK(actor->work_stage==stage && actor->story_routes_done==stage+2);
+        CHECK(!gh_wreck_progress() && !actor->jobs_completed);
+        if(stage==0)finish_worksite();
+        if(stage==1)repair_sector();
+    }
+}
 static void story_campaign(void)
 {
     reach_worksites();
@@ -1699,7 +1721,7 @@ int main(int argc, char **argv)
         { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
-        { "campaign", story_campaign }, { "patrol_catalog", patrol_catalog }, { "patrol_clock", patrol_clock }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
+        { "campaign", story_campaign }, { "wreck_links", wreck_between_sectors }, { "patrol_catalog", patrol_catalog }, { "patrol_clock", patrol_clock }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },
         { "bench", rare_bench }, { "skip", skip_bench },
         { "nightlife", nightlife }, { "heat", heat_scoring }, { "crisis_catalog", crisis_catalog }
     };

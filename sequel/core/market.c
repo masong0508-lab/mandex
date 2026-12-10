@@ -7,7 +7,7 @@ enum {
 };
 
 enum Interest {
-    NONE, EEL_STALL, DUMPLING_STALL, BUTCHER_STALL, BATH_DOOR, MARKET_DOOR,
+    NONE, WRECK_RUN, WRECK_PICK, EEL_STALL, DUMPLING_STALL, BUTCHER_STALL, BATH_DOOR, MARKET_DOOR,
     TOWEL, BATHER, SHUTTER, BRICKS, LADDER, SLING, VENT, POT,
     WHARF_DOOR, WHARF_EXIT, FOREMAN, GATE_A, GATE_B, WHARF_LADDER,
     TAG_A, TAG_B, SIGNAL, CLAPPER_RACK, FOG_BELL, CONTACT_BOARD, STORY_GATE,
@@ -88,6 +88,7 @@ static void enter_street(int area, int x)
 void gh_init(void)
 {
     previous_buttons = 0;
+    state.wreck=(GhWreck){0};
     state.frame = 0;
     state.duel=(GhDuel){0};
     state.best_heat=state.silas_visits=0;
@@ -130,6 +131,10 @@ const GhState *gh_state(void)
 {
     return &state;
 }
+
+static void next_story(void);
+static void return_work(void);
+#include "wreck_run.h"
 
 static enum Interest nearby(void)
 {
@@ -186,6 +191,8 @@ static enum Interest nearby(void)
         return NONE;
     }
 
+    if(gh_wreck_entrance(&state))return WRECK_RUN;
+    if(state.area==GH_MARKET && state.y==GH_GROUND && state.x<19)return WRECK_PICK;
     if (close_to(GH_LADDER, USE_REACH)) return LADDER;
     if (state.y == GH_ROOF) {
         if (close_to(GH_SLING, USE_REACH)) return SLING;
@@ -203,8 +210,18 @@ static enum Interest nearby(void)
     return NONE;
 }
 
+/* A completed hand-in can lead directly through a district demolition
+   stretch. Use always preserves the original story path. */
+static int wreck_link_available(void){
+    if(!state.grounded || state.y!=GH_GROUND || state.story_done>=GH_CHAPTERS)return 0;
+    if(state.area==GH_WHARF)return state.wharf_done && close_to(GH_STORY_GATE,USE_REACH);
+    if(state.area!=GH_WORKSITE || !state.work_story || state.work_watch || !state.work_finished)return 0;
+    return close_to(state.site.mode==GH_JOB_RETURN?GH_WORK_CONTACT_X:state.site.terminal,USE_REACH);
+}
+
 const char *gh_prompt(void)
 {
+    if(state.area==GH_WRECK)return wreck_prompt();
     if(state.crisis.active){
         if(state.grounded && close_to(gh_crisis_exit(state.site.width),12))
             return "USE  Return to wharf";
@@ -218,6 +235,7 @@ const char *gh_prompt(void)
     if(state.board_open)return "L/R browse. Jump district. Jump+R new, Jump+L rewards. Use accept. Punch back.";
     if(state.briefing_ticks)return "Move or press USE to leave briefing";
     if(state.chapter_ticks)return "CHAPTER COMPLETE - MOVE OR USE TO CONTINUE";
+    if(wreck_link_available())return "USE  Continue / PUNCH wreck route";
     if(gh_can_slam(&state))return state.slam_active?"Ground slam!":"Hold JUMP + PUNCH to slam";
     if (state.bench_ticks) return "Move or press USE to leave";
     if (state.kiss_ticks) return "Walk to step away";
@@ -226,6 +244,8 @@ const char *gh_prompt(void)
     if (ladder_target) return state.area==GH_WORKSITE?"Worksite ladder":
         state.area==GH_WHARF?"Wharf catwalk ladder":"Kitchen ladder";
     switch (nearby()) {
+    case WRECK_RUN:      return state.wreck.cleared?"USE  Resume Wreck Run. Left to pick.":"USE  Wreck Run  /  Right for story";
+    case WRECK_PICK:     return "USE  Pick any of 1001 wreck areas";
     case EEL_STALL:      return "USE  Eel seller";
     case DUMPLING_STALL: return "USE  Dumpling stall";
     case BUTCHER_STALL:  return "USE  Butcher";
@@ -577,6 +597,12 @@ static void use(void)
         return;
     }
     switch (object) {
+    case WRECK_RUN:
+        wreck_begin(clamp(state.wreck.cleared+1,1,GH_WRECK_AREAS),0);
+        break;
+    case WRECK_PICK:
+        wreck_select(clamp(state.wreck.cleared+1,1,GH_WRECK_AREAS));
+        break;
     case EEL_STALL:
     case DUMPLING_STALL:
     case BUTCHER_STALL:
@@ -1079,6 +1105,7 @@ void gh_step(unsigned buttons)
     if (state.impact_ticks > 0) --state.impact_ticks;
     if (state.bell_ring_ticks > 0) --state.bell_ring_ticks;
     if(state.slam_ticks>0)--state.slam_ticks;
+    if(state.area==GH_WRECK){wreck_step(buttons,pressed,direction);return;}
     if(state.crisis.active){crisis_step(pressed,direction);return;}
     if(state.duel.active){
         if(pressed&GH_USE){
@@ -1131,6 +1158,13 @@ void gh_step(unsigned buttons)
             return;
         }
     }
+    if((pressed&GH_PUNCH) && !(buttons&(GH_JUMP|GH_USE)) && wreck_link_available()){
+        int number=state.area==GH_WHARF?195:
+            100*(state.work_story-1)+6+state.work_stage*27;
+        wreck_begin(number,0);
+        state.wreck.link=1;
+        return;
+    }
     if (state.bench_ticks) {
         if (!(pressed & (GH_LEFT | GH_RIGHT | GH_USE | GH_PUNCH | GH_JUMP))) {
             bench_scene();
@@ -1181,7 +1215,7 @@ void gh_step(unsigned buttons)
             if(watch_shortcut)pressed&=~GH_JUMP;
         }
     }
-    if(state.board_open || state.briefing_ticks || state.chapter_ticks || state.duel.active || state.crisis.active)return;
+    if(state.area==GH_WRECK || state.board_open || state.briefing_ticks || state.chapter_ticks || state.duel.active || state.crisis.active)return;
 
     if (ladder_target || state.mode == GH_STEAM) {
         state.jump_buffer = state.ledge_grace = 0;

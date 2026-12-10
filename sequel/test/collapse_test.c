@@ -1,0 +1,109 @@
+#include <assert.h>
+#include <stdio.h>
+#include "../core/collapse.h"
+
+enum { STREET=159, CENTER=384 };
+
+static void check_supports(const GhCollapse *c){
+    int broken=0;
+    for(int i=0;i<c->count;++i){
+        const GhBlock *b=&c->block[i];
+        assert(b->kind<=GH_CAP && b->material<=GH_MAT_GLASS);
+        assert(b->hp<=b->max_hp && b->max_hp>=1 && b->max_hp<=3);
+        assert((b->phase==GH_FIXED)==!!(c->fixed&(1u<<i)));
+        assert(!!b->hp==(b->phase==GH_FIXED));
+        assert((b->kind==GH_PIER)==!!(c->piers&(1u<<i)));
+        if(b->phase!=GH_FIXED){++broken;continue;}
+        assert(b->supports<(1u<<i));
+        if(b->kind!=GH_PIER)assert(c->fixed&b->supports);
+        assert(b->y-b->h/2>=36 && b->y+b->h/2<=STREET);
+        assert(gh_phys_abs(b->x-c->center)+b->w/2<=77);
+    }
+    assert(broken==c->broken);
+    assert(gh_collapse_clear(c)==(c->broken==c->count));
+}
+
+static void settle(GhCollapse *c,GhPhysics *p){
+    for(int j=0;j<150 && c->active;++j)gh_collapse_step(c,p,STREET);
+    assert(!c->active);
+    for(int i=0;i<c->count;++i){
+        const GhBlock *b=&c->block[i];
+        if(b->phase==GH_FIXED)continue;
+        assert(b->phase==GH_RUBBLE);
+        if(b->supports){
+            assert(b->supports&c->fixed);
+            const GhBlock *roof=&c->block[__builtin_ctz(b->supports)];
+            assert(b->y+b->h/2==roof->y-roof->h/2);
+        }else assert(b->y+b->h/2==STREET);
+    }
+    check_supports(c);
+}
+
+/* A run with no remaining special moves must be finishable on foot.
+   Walk into each obstruction, then punch from the actual collision plane. */
+static int on_foot(GhCollapse c,int face){
+    GhPhysics p={0};
+    int x=CENTER-face*100,goal=CENTER+face*100,hits=0;
+    while(!gh_collapse_clear(&c)){
+        x=gh_collapse_wall(&c,x,STREET,goal);
+        assert(x!=goal);
+        int target=gh_collapse_target(&c,x);
+        assert((target-x)*face>0 && (target-x)*face<=19);
+        assert(gh_collapse_strike(&c,&p,x+14*face,STREET-12,12,1,face)>0);
+        assert(++hits<=15);
+        for(int j=0;j<12;++j)gh_collapse_step(&c,&p,STREET);
+        check_supports(&c);
+    }
+    assert(gh_collapse_wall(&c,x,STREET,goal)==goal);
+    assert(gh_collapse_top(&c,CENTER,0,STREET)==999);
+    assert(p.shard_mask && p.active);
+    settle(&c,&p);
+    return hits;
+}
+/* One tapped gantry cap lands across two other roofs. The fragments
+   should settle there, then fall the rest of the way with the gantry. */
+static void roof_heap(void){
+    GhCollapse c;
+    GhPhysics p={0};
+    gh_collapse_init(&c,350,STREET,2,1740397,5);
+    assert(gh_collapse_strike(&c,&p,379,77,7,1,1)>0);
+    settle(&c,&p);
+    assert(c.block[18].phase==GH_RUBBLE && c.block[18].supports);
+    assert(gh_collapse_strike(&c,&p,350,145,69,3,1)>0);
+    assert(gh_collapse_clear(&c));
+    settle(&c,&p);
+    assert(!c.block[18].supports);
+}
+int main(void){
+    int cases=0,cascades=0,most=0;
+    roof_heap();
+    for(int style=0;style<6;++style)for(unsigned n=0;n<1001;++n){
+        GhCollapse c;
+        GhPhysics p={0};
+        gh_collapse_init(&c,CENTER,STREET,style,n*40503u,((int)n)%10);
+        assert(c.count>=12 && c.count<=GH_BLOCKS && !c.active && !c.broken);
+        assert(!gh_collapse_clear(&c));
+        check_supports(&c);
+        assert(!gh_collapse_strike(&c,&p,CENTER-120,STREET,24,1,1));
+        assert(!p.active && !c.active && !c.broken);
+        for(int face=-1;face<=1;face+=2){
+            int hits=on_foot(c,face);
+            if(hits>most)most=hits;
+        }
+        int x=CENTER-58+(int)(n%5)*29;
+        int y=gh_collapse_top(&c,x,0,STREET);
+        assert(y>=36 && y<STREET);
+        assert(gh_collapse_top(&c,x,y,y)==y);
+        assert(gh_collapse_top(&c,x,y+1,y-1)==999);
+        assert(gh_collapse_strike(&c,&p,x,y,18+(int)(n%36),3,1)>0);
+        int detached=c.broken;
+        assert(detached && c.active && p.shard_mask);
+        settle(&c,&p);
+        if(c.broken>detached)++cascades;
+        ++cases;
+    }
+    assert(cascades>cases/2);
+    printf("GH_COLLAPSE_PASS structures=%d secondary_impacts=%d max_punches=%d\n",
+           cases,cascades,most);
+    return 0;
+}

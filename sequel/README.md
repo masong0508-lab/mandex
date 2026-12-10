@@ -6,6 +6,21 @@ The **After Hours bathhouse** has its own entrance on the market street. Look up
 
 At the towel hook, Use lets Mandex undress or cover up. Farther along, an adult bather invites him to kiss. You can accept the invitation or keep exploring.
 
+## Wreck Run
+
+The runaway feast engine is hungry for the city's scrap. Bring the market cart to the Grand Banquet by tearing a road through ten districts. At the **starting sign** in Midnight Market, press **Use** once. Release it, then hold Use on the first pad and let go to blast through the viaduct. Walk right from the market sign to play the original story.
+
+- **Travel by impact.** The boiler fires low and fast. The giant spoon tosses you over roofs. Hold Use to ride a moving crane, then release to drop through the roof. Look for the gold **Fabled Sling** in 34 areas, starting at 30 and ending at 1,001. The marks show the first contact of a shot without steering. Steer in flight or tap Punch to dive early.
+- **Take down the supports.** The gold circles at street level mark the piers. Hit one and the sections above it can come down on the next bay. You can also jump onto surviving floors and punch down through them. Hold Punch on foot to batter a stubborn pier. Follow the arrow back if you missed one. All the piers must fall to open the right arch.
+- **Fill the cart.** Every piece that breaks loose adds a part, up to 24. Each bright segment of eight fuels a rush. Press Use away from a station or exit to spend one segment and plow through the next building. Quick breaks keep your chain alive. Beat the par clock for a gold delivery. There is no time limit on finishing.
+- **Catch the next ride.** Run right through the open arch, or hold Use past the last building to rush through and automatically catch the next launcher. Release to fire. Your cart load carries over. At the final arch, deliver the cart.
+- **Take the scenic route in the story.** Try Punch at Lantern Wharf's unlocked NEXT gate or at a completed district hand-in before the final chapter ends. Clear one wrecking area and the right arch takes you into the next story sector. Use at the left arch goes back to the wharf. Ordinary Use at hand-in still continues directly.
+- **Return and replay.** Use at the left arch of a regular run goes back to the market. Go all the way left in the market and press Use to pick any area. Left and Right browse, Jump skips a district, Punch backs out, Use plays. From 0001, tap Left once to try the final slingshot. Choosing a later area for practice never grants credit for skipped areas.
+
+There are 1,001 deterministic layouts with 2,936 structures made of 65,770 moving or breakable pieces. Six families of buildings vary in height, span, orientation, pier width, materials and strength. Each area contains two to four structures. Every tenth area and the final delivery have four. Only one stretch is simulated at a time.
+
+The browser remembers consecutive clears in local storage when available. Keep using the same file and browser. When storage is disabled the checkpoint lasts for the tab. Console progress lasts for the current session. Use area select to return to a number after restarting. Cart loads, chains and gold counts last for the current run.
+
 ## Play
 
 Open a successful build and download `gastronomical-horrors.zip` from its **Artifacts** section. Extract the ZIP and open the file for your platform. The browser edition runs offline as a single HTML file. The same build also offers `after-hours-gameplay.mp4`, a 60 fps recording of the bench encounter and the walk back to the butcher. [Builds and footage](https://github.com/masong0508-lab/mandex/actions/workflows/gastronomical-horrors.yml)

@@ -57,7 +57,7 @@ static void draw_touch_panel(uint16_t *dst, const char *exit_hint)
         }
     }
     panel_rect(dst, 16, 139, 224, 1, edge);
-    gh_text(dst, 16, 147, "SLING", mint, 1);
+    gh_text(dst, 16, 147, "LAUNCH", mint, 1);
     gh_text(dst, 70, 147, "HOLD USE, RELEASE TO LAUNCH", paper, 1);
     gh_text(dst, 16, 160, "RESTART", mint, 1);
     gh_text(dst, 70, 160, "START + SELECT", paper, 1);

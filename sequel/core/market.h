@@ -31,7 +31,8 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
 enum { GH_SILAS=120, GH_RAFE=198 };
 enum { GH_BELL_MISSING, GH_BELL_CARRIED, GH_BELL_FITTED };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
-enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE };
+enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE, GH_WRECK };
+#include "wreck.h"
 static inline int gh_area_width(int area) {
   return area==GH_WORKSITE?GH_SITE_MAX_WIDTH:area==GH_WHARF?GH_WHARF_WIDTH:
          area==GH_BATH?GH_BATH_WIDTH:GH_MARKET_WIDTH;
@@ -99,7 +100,23 @@ typedef struct {
   uint8_t watch_extra_done;
   /* Appended session-only time trial records; older offsets stay fixed. */
   uint16_t watch_gold,watch_best[GH_WATCH_COUNT];
+  /* Keep the emulator-visible story prefix intact. */
+  GhWreck wreck;
 } GhState;
+static inline int gh_wreck_entrance(const GhState *s){
+    return s->area==GH_MARKET && s->grounded && s->y==GH_GROUND && s->x>=19 && s->x<=49;
+}
+static inline int gh_wreck_pad(const GhState *s){
+    if(s->area!=GH_WRECK || s->wreck.selecting || s->wreck.delivered)return -1;
+    if(s->mode==GH_CHARGE)return s->wreck.loaded;
+    if(s->grounded && s->y==GH_GROUND)
+        for(int i=0;i<s->wreck.count;++i)
+            if(gh_phys_abs(s->x-s->wreck.pad[i])<=20)return i;
+    return -1;
+}
+int gh_wreck_progress(void);
+int gh_wreck_number(void);
+void gh_wreck_restore(int cleared);
 static inline unsigned gh_watch_completed_mask(const GhState *s){
   return (unsigned)s->watch_done|((unsigned)s->watch_extra_done<<8);
 }
@@ -149,6 +166,7 @@ static inline int gh_can_launch_cargo(const GhState *s){
          s->mode==GH_WALK && !gh_carrying_crate(s);
 }
 static inline int gh_world_width(const GhState *s) {
+  if(s->area==GH_WRECK && s->wreck.width>0)return s->wreck.width;
   return s->area==GH_WORKSITE && s->site.width>0?s->site.width:gh_area_width(s->area);
 }
 static inline int gh_contact_done(const GhState *s,int id) {
