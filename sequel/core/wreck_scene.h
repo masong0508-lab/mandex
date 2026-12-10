@@ -275,14 +275,14 @@ static void town_scene(const GhState *s){
     rect(0,162,256,30,UI_INK);
     int r=-1;
     for(int i=0;i<5;++i)if(gh_phys_abs(s->x-gh_town_door_x(t->district*5+i))<=GH_TOWN_REACH)r=t->district*5+i;
-    if(r>=0){
+    if(gh_town_valid(r)){
         int n=gh_town_next(t,r);const char *name=gh_town_name(r);
         gh_text(surface,5,164,name,GOLD,1);
         if(n){char addr[]="No. 00";int a=gh_town_address(n);addr[4]=(char)('0'+a/10);addr[5]=(char)('0'+a%10);
             gh_text(surface,151,164,addr,CREAM,1);
             gh_text(surface,5,174,gh_town_property(r,a-1),UI_TEXT,1);
         }else gh_text(surface,5,174,t->progress[r]==gh_town_count(r)?"All permits delivered":"Final estate locked",UI_TEXT,1);
-    }
+    }else gh_text(surface,5,164,gh_town_mission(t->district),UI_TEXT,1);
     const char *prompt=gh_prompt();
     gh_text(surface,5,184,prompt,UI_TEXT,1);
 }

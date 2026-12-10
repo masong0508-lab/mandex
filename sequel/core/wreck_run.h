@@ -20,11 +20,12 @@ static void town_enter(int district,int x,int origin){
     state.town.origin=origin;
     enter_street(GH_TOWN,x);
     state.facing=1;
-    say("Choose a street. Deliver permits to open the next district.");
+    say(gh_town_mission(state.town.district));
 }
 static int town_near(int x){return gh_phys_abs(state.x-x)<=GH_TOWN_REACH;}
 static int town_door(void){
-    for(int i=0;i<5;++i)if(town_near(GH_TOWN_DOOR+i*GH_TOWN_SPACING))return state.town.district*5+i;
+    if(state.town.district<0||state.town.district>=GH_TOWN_DISTRICTS)return -1;
+    for(int i=0;i<GH_TOWN_STREETS;++i)if(town_near(GH_TOWN_DOOR+i*GH_TOWN_SPACING))return state.town.district*GH_TOWN_STREETS+i;
     return -1;
 }
 static const char *town_prompt(void){
@@ -33,7 +34,7 @@ static const char *town_prompt(void){
     if(town_near(GH_TOWN_WEST))return t->district?"USE  Previous district":"First district. Five streets east.";
     if(town_near(GH_TOWN_EAST))return t->district==9?"Last district. Finish every address.":gh_town_unlocked(t,t->district+1,state.story_done)?"USE  Travel to next district":"Clear one property on each street.";
     int r=town_door();
-    if(r<0)return "Follow the signs to a property.";
+    if(!gh_town_valid(r))return "Follow the signs to a property.";
     if(!gh_town_next(t,r))return t->progress[r]==gh_town_count(r)?"Street cleared! USE to revisit.":"Final estate needs all 1000 permits.";
     return "USE Next property / JUMP+USE replay";
 }
@@ -43,7 +44,7 @@ static void town_step(unsigned buttons,unsigned pressed,int dir){
     if((pressed&GH_USE)&&state.grounded){
         if(town_near(GH_TOWN_EXIT)){
             int origin=t->origin;
-            enter_street(origin,origin==GH_WHARF?GH_WHARF_EXIT:32);
+            enter_street(origin,origin==GH_WHARF?GH_TOWN_WHARF:32);
             state.facing=1;say("Back at the main story street.");return;
         }
         if(town_near(GH_TOWN_WEST)){
@@ -56,7 +57,7 @@ static void town_step(unsigned buttons,unsigned pressed,int dir){
             return;
         }
         int r=town_door();
-        if(r>=0){
+        if(gh_town_valid(r)){
             int n=gh_town_next(t,r);
             if((buttons&GH_JUMP)||t->progress[r]==gh_town_count(r))n=gh_town_first(r);
             if(!n){say("The last estate opens after all 1000 addresses.");return;}
@@ -193,12 +194,12 @@ static const char *wreck_prompt(void){
         if(w->kind[w->loaded]==GH_DROP)return "Release USE to drop on the roof";
         return state.charge==GH_MAX_CHARGE?"Release USE for full power!":"Hold USE to aim. Release to fly.";
     }
-    if(w->done==w->count && w->permit_taken<w->permit_required)return "Find the guard and recover the permit.";
     if(state.grounded && state.x>w->gate-60 && !gh_wreck_all(w))
         return "< Missed a gold support. Follow arrow.";
     if(w->catch_pad)return "Keep holding USE to catch the next pad";
     if(state.grounded && state.x<=GH_WRECK_ARCH+10)
         return w->link?"USE  Return to wharf":state.town.active?"USE  Return to district":"USE  Return to market";
+    if(w->done==w->count && w->permit_taken<w->permit_required)return "Find the guard and recover the permit.";
     int i=gh_wreck_pad(&state);
     if(i>=0){
         static const char *const help[]={

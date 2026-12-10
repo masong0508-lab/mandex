@@ -42,6 +42,21 @@ static inline const char *gh_town_property(int r,int i){
     };
     return names[(gh_town_valid(r)?r:0)%5][i&3];
 }
+static inline const char *gh_town_mission(int d){
+    static const char *const missions[GH_TOWN_DISTRICTS]={
+        "Free the market's food supply.",
+        "Recover the harbor shipping permits.",
+        "Open the cold-storage supply line.",
+        "Clear the glassworks' blocked freight.",
+        "Reopen the railway dining route.",
+        "Restore access to the canal pumps.",
+        "Reclaim the furnace supply yards.",
+        "Open the seed and garden routes.",
+        "Recover the tower district's permits.",
+        "Clear the banquet's supply network."
+    };
+    return missions[d>=0&&d<GH_TOWN_DISTRICTS?d:0];
+}
 static inline int gh_town_district_total(const GhTown *t,int d){
     int sum=0;if(d<0||d>=10)return 0;
     for(int i=0;i<5;++i)sum+=t->progress[d*5+i];

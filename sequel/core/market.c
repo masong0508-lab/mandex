@@ -12,7 +12,7 @@ enum Interest {
     WHARF_DOOR, WHARF_EXIT, FOREMAN, GATE_A, GATE_B, WHARF_LADDER,
     TAG_A, TAG_B, SIGNAL, CLAPPER_RACK, FOG_BELL, CONTACT_BOARD, STORY_GATE,
     WORK_EXIT, WORK_CONTACT, WORK_LADDER, WORK_GATE, WORK_TAG_A,
-    WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY, WATCH_BOARD, SILAS, RAFE
+    WORK_TAG_B, WORK_TAG_C, WORK_FINISH, WORK_SKY, WATCH_BOARD, SILAS, RAFE, TOWN_STOP
 };
 
 static GhState state;
@@ -170,6 +170,7 @@ static enum Interest nearby(void)
             if (close_to(GH_FOG_BELL,USE_REACH)) return FOG_BELL;
             return close_to(GH_TAG_A,USE_REACH)?TAG_A:NONE;
         }
+        if (state.y==GH_GROUND && close_to(GH_TOWN_WHARF,10)) return TOWN_STOP;
         if (close_to(GH_WHARF_EXIT,USE_REACH)) return WHARF_EXIT;
         if (close_to(GH_FOREMAN,USE_REACH)) return FOREMAN;
         if (close_to(GH_CONTACT_BOARD,USE_REACH)) return CONTACT_BOARD;
@@ -263,6 +264,7 @@ const char *gh_prompt(void)
     case POT:            return state.won ? "USE  Taste again" : "USE  Lift the lid";
     case WHARF_DOOR:     return state.won?"USE  Lantern Wharf":"USE  Wharf gate (locked)";
     case WHARF_EXIT:     return "USE  Return to market";
+    case TOWN_STOP:      return "USE  Wharf district routes";
     case FOREMAN:        return "USE  Dock foreman";
     case SILAS:          return "USE  Talk to Silas";
     case RAFE:           return state.duel.best[0]>=GH_DUEL_UNLOCK?
@@ -690,6 +692,8 @@ static void use(void)
         enter_street(GH_WHARF,GH_WHARF_EXIT);state.facing=1;
         say("Lantern Wharf. Find the missing cargo.");
         break;
+    case TOWN_STOP:
+        town_enter(1,GH_TOWN_EXIT,GH_WHARF);break;
     case WHARF_EXIT:
         if(previous_buttons&GH_JUMP){town_enter(1,GH_TOWN_EXIT,GH_WHARF);break;}
         enter_street(GH_MARKET,GH_WHARF_DOOR);state.facing=-1;
@@ -1165,12 +1169,12 @@ void gh_step(unsigned buttons)
         }
     }
     if((pressed&GH_PUNCH) && !(buttons&(GH_JUMP|GH_USE)) && wreck_link_available()){
-        int number=state.area==GH_WHARF?195:
-            100*(state.work_story-1)+6+state.work_stage*27;
-        /* Story detours belong to the corresponding district street. */
-        int route=gh_town_route(number),job=gh_town_next(&state.town,route);
+        /* Tie story jobs to the location and purpose of the sector. */
+        int district=state.area==GH_WHARF?1:clamp(state.work_story-1,0,9);
+        int family=state.area==GH_WHARF?GH_TOWN_FREIGHT:clamp(state.work_stage+1,1,4);
+        int route=district*GH_TOWN_STREETS+family,job=gh_town_next(&state.town,route);
         state.town.active=1;state.town.route=route;state.town.district=route/5;state.town.origin=GH_WHARF;
-        wreck_begin(job?job:number,0);
+        wreck_begin(job?job:gh_town_first(route),0);
         state.wreck.link=1;
         return;
     }

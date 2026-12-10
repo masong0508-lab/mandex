@@ -1034,6 +1034,10 @@ static void wharf(const GhState *s) {
     rect(0,153,GH_WIDTH,6,DEEP);rect(0,153,GH_WIDTH,2,BRASS);
     for(int x=-(cam%23);x<GH_WIDTH;x+=23){rect(x,154,2,5,WOOD);plot(x+4,155,GOLD);}
     wharf_door(GH_WHARF_EXIT-cam,1);
+    {int x=GH_TOWN_WHARF-cam;
+        rect(x-7,GH_GROUND-26,15,26,TEAL);rect(x-5,GH_GROUND-23,11,23,UI_INK);
+        rect(x-10,GH_GROUND-35,21,8,WOOD);gh_text(surface,x-9,GH_GROUND-33,"HUB",GOLD,1);
+        plot(x+3,GH_GROUND-12,GOLD);}
     int board=GH_CONTACT_BOARD-cam;
     if(sees(board-16,33)){
         rect(board-15,113,31,39,DEEP);rect(board-14,114,29,2,BRASS);

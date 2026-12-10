@@ -43,7 +43,9 @@
   function storedTown() {
     let a;
     try {a=JSON.parse(localStorage.getItem(townKey)||"null");}catch(e){if(e instanceof SyntaxError)a=null;else throw e;}
-    return Array.from({length:50},(_,i)=>Array.isArray(a)&&Number.isInteger(a[i])&&a[i]>=0&&a[i]<=(i===49?21:20)?a[i]:0);
+    const clean=Array.from({length:50},(_,i)=>Array.isArray(a)&&Number.isInteger(a[i])&&a[i]>=0&&a[i]<=(i===49?21:20)?a[i]:0);
+    if(clean[49]===21&&clean.slice(0,49).reduce((n,v)=>n+v,0)!==980)clean[49]=20;
+    return clean;
   }
   function restoreTown(){
     try { const a=storedTown();townCheckpoint=townCheckpoint.map((n,i)=>Math.max(n,a[i])); } catch {canSave=false;}
@@ -286,7 +288,7 @@
     const run = game.gh_wreck_number();
     const control = game.gh_wreck_controls();
     document.querySelector("#paused-location").textContent =
-      run ? `Wreck Run ${run} · ${location.textContent}` : location.textContent;
+      run ? `${game.gh_town_mode()===2?"Property":"Wreck Run"} ${run} · ${location.textContent}` : location.textContent;
     let labels = ["Walk", "Jump", "Punch", "Use / talk"];
     let tip = "Use opens doors, climbs ladders and starts conversations.";
     if (directory) {
@@ -313,9 +315,9 @@
     });
     document.querySelector("#field-tip").textContent = tip;
     const status = document.querySelector("#checkpoint");
-    status.hidden = !run && !checkpoint;
-    status.textContent = `Wreck Run · ${checkpoint} of ${areaCount} cleared. ` +
-      (canSave ? "This browser saves consecutive clears." : "Storage unavailable. Keep this tab open to retain progress.");
+    status.hidden = !run && !checkpoint && !townTotal && !game.gh_town_mode();
+    status.textContent = (game.gh_town_mode() ? `District permits · ${townTotal} of ${areaCount} delivered. ` : `Wreck Run · ${checkpoint} of ${areaCount} cleared. `) +
+      (canSave ? "This browser saves completed routes." : "Storage unavailable. Keep this tab open to retain progress.");
     show(pauseDialog);
   }
   document.querySelector("#pause").addEventListener("click", pause);

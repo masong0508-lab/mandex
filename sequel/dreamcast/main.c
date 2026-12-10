@@ -73,12 +73,19 @@ int main(void) {
         pvr_poly_compile(&headers[i], &context);
     }
     gh_init();
+    #ifdef __sh__
     MxFrameClock clock={0};unsigned queued=0;
+    #endif
     for (unsigned i = 0; ; i ^= 1) {
         unsigned actions=read_controls();
+        #ifdef __sh__
         queued|=actions&(GH_JUMP|GH_PUNCH|GH_USE|GH_RESTART);
         unsigned steps=mx_clock_steps(&clock,timer_ms_gettime64());
         for(unsigned t=0;t<steps;++t){gh_step((actions&~GH_RESTART)|queued);queued=0;}
+        #else
+        /* The adapter harness advances one virtual VBlank per iteration. */
+        gh_step(actions);
+        #endif
         gh_draw();
         present(textures[i], &headers[i], gh_pixels());
     }

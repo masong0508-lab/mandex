@@ -17,7 +17,9 @@ static void clear_property(void){
             for(int j=0;j<w->permit_required;++j)if(w->guard_phase[j]!=2){target=w->guard_x[j];break;}
         gh_step((s->x>target?GH_LEFT:GH_RIGHT)|GH_PUNCH);
     }
-    gh_step(0);assert(s->area==GH_TOWN);
+    gh_step(0);
+    if(s->area!=GH_TOWN)fprintf(stderr,"Property %d stuck at x=%d y=%d, structures %d/%d, permits %d/%d\n",s->wreck.number,s->x,s->y,s->wreck.done,s->wreck.count,s->wreck.permit_taken,s->wreck.permit_required);
+    assert(s->area==GH_TOWN);
 }
 int main(void){
     GhTown catalog={0};

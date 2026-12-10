@@ -119,6 +119,31 @@ def touch_launch(page):
     session.detach()
 
 
+def town_roundtrip(page):
+    assert tap(page, "e")["area"] == 5
+    hold(page,"ArrowRight",171)
+    assert tap(page,"e")["area"] == 4
+    assert page.locator("#screen").get_attribute("aria-label").endswith("property 41")
+    page.keyboard.down("ArrowRight")
+    page.keyboard.down("x")
+    for _ in range(150):
+        if tick(page,10)["area"]==5:
+            break
+    page.keyboard.up("x")
+    page.keyboard.up("ArrowRight")
+    assert tick(page,2)["area"]==5
+    key="mandex.gh.districts.v1"
+    data=page.evaluate("k=>JSON.parse(localStorage.getItem(k))",key)
+    assert data[2]==1 and sum(data)==1,data
+    reload_game(page)
+    assert tap(page,"e")["area"]==5
+    hold(page,"ArrowRight",171)
+    assert tap(page,"e")["area"]==4
+    assert page.locator("#screen").get_attribute("aria-label").endswith("property 42")
+    hold(page,"ArrowLeft",22)
+    assert tap(page,"e")["area"]==5
+    assert page.evaluate("k=>JSON.parse(localStorage.getItem(k))",key)==data
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", type=Path, default=HTML)
@@ -142,6 +167,10 @@ def main():
         reload_game(page)
         arrive(page, 1)
         desk.close()
+        town=browser.new_context(offline=True)
+        town.add_init_script(OBSERVE + TEST_CLOCK)
+        town_roundtrip(open_game(town,html,False,errors))
+        town.close()
 
         mobile = browser.new_context(viewport={"width": 360, "height": 640}, is_mobile=True,
                                      has_touch=True, device_scale_factor=2, offline=True)
