@@ -71,7 +71,8 @@ function trial(cols,density,s){
 }`;
 const weld=section('const OFFS=[[0,0]', '// ---------- rigid body chunks');
 const sandBefore=new Function(sandHarness+weld+'function includeSand(){}\n'+oldSand+'\nreturn trial;')();
-const sandAfter=new Function(sandHarness+weld+section('const sandLeft=','// the floor under a landlord')+'\nreturn trial;')();
+const sandWordView=section('function supportWordView(','function supportWordCandidate(');
+const sandAfter=new Function(sandHarness+weld+'\nlet supportGridWords=null;\n'+sandWordView+section('const sandLeft=','// the floor under a landlord')+'\nreturn trial;')();
 let sandCases=0;
 for(const cols of [120,360])for(const density of [0,.01,.25,.75,.99])for(const seed of [7,91]){
   assert.strictEqual(sandAfter(cols,density,seed),sandBefore(cols,density,seed),'sand diagonal or edge state changed');
