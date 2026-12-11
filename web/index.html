@@ -1448,12 +1448,23 @@ function sandStep(){
   let moved=false;const par=sandT&1;
   // A new level needs one full scan. Falling or welded grains extend each row's span afterward.
   if(sandGrid!==grid){sandLeft.fill(0);sandEnd.fill(COLS);sandGrid=grid}
+  // Share the support solver's zero-copy aligned grid view. Custom
+  // widths still clip word groups to the current row's live interval.
+  supportGridWords=supportWordView(grid,supportGridWords);
+  const words=supportGridWords,pattern=SAND*0x01010101;
   for(let y=ROWS-2;y>=0;y--){
     const end=sandEnd[y];if(!end)continue;
     const row=y*COLS;
     let first=COLS,last=0;
     for(let x=sandLeft[y];x<end;x++){
-      const i=row+x;if(grid[i]!==SAND)continue;
+      const i=row+x;
+      if(grid[i]!==SAND){
+        if(words&&!(i&3)&&x+3<end){
+          const h=words[i>>>2]^pattern;
+          if(!((h-0x01010101)&~h&0x80808080)){x+=3;continue}
+        }
+        continue;
+      }
       let dst=-1;if(!grid[i+COLS])dst=i+COLS;
       else for(let k=0;k<2&&dst<0;k++){const dx=(k^par)?1:-1,nx=x+dx;if(nx>=0&&nx<COLS&&!grid[i+dx]&&!grid[i+COLS+dx])dst=i+COLS+dx}
       if(dst<0){if(!last)first=x;last=x+1;continue}
