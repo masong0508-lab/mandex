@@ -834,7 +834,8 @@ static void include_sand(MxWorld *w, int x, int y){
   if(x < w->sand_left[y]) w->sand_left[y] = (uint8_t)x;
   if(x >= w->sand_end[y]) w->sand_end[y] = (uint8_t)(x + 1);
 }
-static void sand_step(MxWorld *w){
+static void sand_step_impl(MxWorld *w,int reference){
+  const uint32_t pattern=(uint32_t)MX_SAND*0x01010101u;
   int moved = 0, par = w->sand_t & 1;
   /* Discover the authored sand on the first step. Destruction can only
      narrow these spans; falling and welded sand explicitly extend them. */
@@ -850,7 +851,17 @@ static void sand_step(MxWorld *w){
     int first=MX_COLS, last=0;
     for(int x = w->sand_left[y]; x < end; x++){
       int i=row+x;
-      if(w->grid[i] != MX_SAND) continue;
+      if(w->grid[i] != MX_SAND){
+        /* Only skip complete aligned groups within this row. Any sand
+           byte forces the old scalar path, in the same movement order. */
+        if(!reference && !(i&3) && x+3<end){
+          uint32_t word;
+          memcpy(&word,&w->grid[i],4);
+          uint32_t diff=word^pattern;
+          if(!((diff-0x01010101u)&~diff&0x80808080u)){x+=3;continue;}
+        }
+        continue;
+      }
       int dst = -1;
       if(!w->grid[i + MX_COLS]) dst = i + MX_COLS;
       else for(int k = 0; k < 2 && dst < 0; k++){
@@ -875,6 +886,7 @@ static void sand_step(MxWorld *w){
   w->sand_on = moved;
   if(moved) w->need_support = 1;
 }
+static void sand_step(MxWorld *w){ sand_step_impl(w,0); }
 
 /* TNT knocked loose by collapsing walls remains live. Motion alone never
    lights it. Medium collisions have a deterministic 1-in-4 chance; soft
