@@ -1,5 +1,6 @@
 #include <assert.h>
 #include <stdio.h>
+#include <string.h>
 #include "../core/collapse.h"
 
 enum { STREET=159, CENTER=384 };
@@ -74,7 +75,52 @@ static void roof_heap(void){
     settle(&c,&p);
     assert(!c.block[18].supports);
 }
+/* Compare exact production integration against the scalar reference
+   every tick, including same-tick secondary impacts and roof heaps. */
+static void step_parity(void){
+    unsigned cases=0,ticks=0;
+    for(int style=0;style<8;++style)for(unsigned seed=0;seed<128;++seed){
+        GhCollapse a,b;
+        GhPhysics p={0},q={0};
+        gh_collapse_init(&a,CENTER,STREET,style,seed*40503u,(int)(seed%10));
+        memcpy(&b,&a,sizeof b);
+        memcpy(&q,&p,sizeof q);
+        for(int t=0;t<180;++t){
+            if(t%18==0){
+                int x=CENTER+(int)((seed*13u+t*7u)%145u)-72;
+                int y=STREET-10-(int)((seed*19u+t*11u)%94u);
+                int radius=10+(t%23),power=1+(int)((seed+t)%3);
+                int face=(seed+t)&1u?1:-1;
+                assert(gh_collapse_strike(&a,&p,x,y,radius,power,face)==
+                       gh_collapse_strike(&b,&q,x,y,radius,power,face));
+            }
+            gh_collapse_step_impl(&a,&p,STREET,0);
+            gh_collapse_step_impl(&b,&q,STREET,1);
+            assert(a.fixed==b.fixed && a.piers==b.piers &&
+                   a.broken==b.broken && a.active==b.active);
+            for(int i=0;i<a.count;++i){
+                const GhBlock *x=&a.block[i],*y=&b.block[i];
+                assert(x->supports==y->supports && x->x==y->x && x->y==y->y &&
+                       x->vx==y->vx && x->vy==y->vy && x->rx==y->rx && x->ry==y->ry &&
+                       x->w==y->w && x->h==y->h && x->kind==y->kind &&
+                       x->material==y->material && x->hp==y->hp &&
+                       x->max_hp==y->max_hp && x->phase==y->phase && x->tilt==y->tilt);
+            }
+            assert(p.shard_mask==q.shard_mask && p.cursor==q.cursor && p.active==q.active);
+            for(int i=0;i<GH_SHARDS;++i){
+                const GhBody *x=&p.shards[i],*y=&q.shards[i];
+                assert(x->x==y->x && x->y==y->y && x->vx==y->vx && x->vy==y->vy &&
+                       x->life==y->life && x->material==y->material &&
+                       x->size==y->size && x->hp==y->hp && x->angle==y->angle);
+            }
+            ++ticks;
+        }
+        ++cases;
+    }
+    printf("GH_COLLAPSE_SPARSE_PASS structures=%u ticks=%u\n",cases,ticks);
+}
 int main(void){
+    step_parity();
     int cases=0,cascades=0,most=0;
     roof_heap();
     for(int style=0;style<8;++style)for(unsigned n=0;n<1001;++n){
