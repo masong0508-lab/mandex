@@ -1251,10 +1251,14 @@ static inline real ds_ring_next(DsRingAngle *a){
 #define MX_DS_RING_ANGLE_STEP 1
 #endif
 static void draw_parts(const View *v){
-  for(int i = 0; i < (MX_DS_PARTICLE_BOUNDS ? part_high_water : NPART); i++){
+  /* FX stride is 1, 2 or 4. Keep ring exemptions and eliminate
+     per-particle variable division on the ARM9. */
+  const int stride_mask=mx_opt_fx_stride(&opt)-1;
+  const int limit=MX_DS_PARTICLE_BOUNDS?part_high_water:NPART;
+  for(int i=0;i<limit;++i){
     const Part *p = &parts[i];
     if(p->life <= 0) continue;
-    if(p->type!=PT_RING && i%mx_opt_fx_stride(&opt))continue;
+    if(p->type!=PT_RING && (i&stride_mask))continue;
     int px = (p->x * v->ppc >> 6) - v->cx, py = (p->y * v->ppc >> 6) - v->cy;
 #if MX_DS_PARTICLE_VIEW_CULL
     /* Most particles occupy 8px or less beyond their anchor. Only pay
