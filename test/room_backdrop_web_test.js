@@ -29,7 +29,26 @@ grid.fill(0);paperDirty=true;paperRoomUpdate();
 if(paperFrameInit[0]!==0)throw Error('unsupported browser room did not collapse');
 for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)
   if(paper[idx(x,y)])throw Error('floating browser wallpaper remained');
-'web room backdrop: impacts, partial damage and collapse passed';
+// Exact uncapped and capped counts, including partially off-map rooms.
+let seed=0x9d8fe45;
+function random(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed>>>8}
+for(let k=0;k<512;k++){
+  const r={x:random()%40-5,y:random()%24-3,w:1+random()%36,h:1+random()%22};
+  for(let i=0;i<grid.length;i++)grid[i]=random()%100<[10,40,60,95][k%4]?1:0;
+  let full=0;
+  for(let x=r.x;x<r.x+r.w;x++){
+    if(inb(x,r.y-1)&&grid[idx(x,r.y-1)])++full;
+    if(inb(x,r.y+r.h)&&grid[idx(x,r.y+r.h)])++full;
+  }
+  for(let y=r.y;y<r.y+r.h;y++){
+    if(inb(r.x-1,y)&&grid[idx(r.x-1,y)])++full;
+    if(inb(r.x+r.w,y)&&grid[idx(r.x+r.w,y)])++full;
+  }
+  const limit=Math.floor(4*(r.w+r.h)/5)+1;
+  if(roomFrameSupport(r)!==full||roomFrameSupportLimit(r,limit)!==Math.min(full,limit))
+    throw Error('room support cap mismatch '+k);
+}
+'web room backdrop: impacts, partial damage and collapse passed; 512 capped count cases passed';
 `;
 const result=vm.runInNewContext(program,{});
 assert(/passed/.test(result));
