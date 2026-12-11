@@ -595,6 +595,16 @@ static void board_step(unsigned buttons,unsigned pressed)
 static void use(void)
 {
     enum Interest object = nearby();
+    /* On the DS, A is sampled on ARM9 while X arrives through ARM7's
+       frame mailbox. A simultaneous Jump+Use can therefore arrive one
+       or two simulation ticks apart. Honor the intended arcade shortcut
+       during the first 12 pixels of a rising jump at the market door,
+       but not ordinary airborne Use or a late jump elsewhere. */
+    if(object==NONE && (previous_buttons&GH_JUMP) &&
+       state.area==GH_MARKET && state.mode==GH_AIR && !state.grounded &&
+       state.vy<0 && state.y>=GH_GROUND-12 && state.y<GH_GROUND &&
+       state.x>=19 && state.x<=49)
+        object=WRECK_RUN;
     if((previous_buttons&GH_JUMP)&&watch_retry_interest(object)){
         start_watch_route(state.watch_selected);
         say("Patrol restarted. Set a new best!");
