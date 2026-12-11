@@ -39,13 +39,16 @@ int main(void)
         }
         gh_draw();
         u16 *top = (u16 *)gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
-        if (borders) {
+        const unsigned clear_borders = borders != 0;
+        if (clear_borders) {
             memset(top, 0, 40 * 240 * sizeof(u16));
             memset(top + 360 * 240, 0, 40 * 240 * sizeof(u16));
             --borders;
         }
         fill_3ds_image(top + 40 * 240, gh_pixels());
-        GSPGPU_FlushDataCache(top, 400 * 240 * sizeof(u16));
+        /* Both border strips are static after the first two presentations. */
+        if (clear_borders) GSPGPU_FlushDataCache(top, 400 * 240 * sizeof(u16));
+        else GSPGPU_FlushDataCache(top + 40 * 240, 320 * 240 * sizeof(u16));
         gfxScreenSwapBuffers(GFX_TOP, false);
         gspWaitForVBlank();
     }
