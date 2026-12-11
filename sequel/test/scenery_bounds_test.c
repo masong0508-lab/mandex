@@ -33,6 +33,30 @@ int main(void){
             wreck_building(&c,cam,theme,cam*19);
         hash_frame();++shots;
     }
+    /* Cart visibility and pickup independence, including the last
+       few pixels of its widest boost trail and every load threshold.
+       The reference build issues every old draw call. */
+    for(int x=-90;x<GH_WIDTH+90;x+=3)
+        for(int load=0;load<=GH_WRECK_CAP;++load){
+            pose.camera=120;pose.frame=load*7+x+90;
+            pose.wreck.cart_x=x+pose.camera;
+            pose.wreck.cart_v=(load%7-3)*7;
+            pose.wreck.load=load;pose.wreck.boost=load&1;
+            for(int i=0;i<GH_WRECK_TRAIL;++i){
+                pose.wreck.pickup[i].age=(i+load)%3;
+                pose.wreck.pickup[i].x=pose.camera-9+i*25+(x%5);
+                pose.wreck.pickup[i].y=20+i*14+(load%6);
+                pose.wreck.pickup[i].material=i&3;
+            }
+            memset(surface,0,sizeof surface);
+            wreck_trolley(&pose);hash_frame();++shots;
+        }
+    /* Long and short rails, with every tie phase crossing the edges. */
+    for(int x=-900;x<GH_WIDTH+80;x+=7)
+        for(int span=0;span<=1000;span+=47){
+            memset(surface,0,sizeof surface);
+            wreck_rail(x,x+span);hash_frame();++shots;
+        }
     printf("GH_SCENERY_BOUNDS_PASS shots=%u digest=%016llx\n",shots,(unsigned long long)digest);
     return 0;
 }
