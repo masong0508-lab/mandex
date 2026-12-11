@@ -19,6 +19,7 @@ int main(void)
     const u64 frame_ticks = SYSCLOCK_ARM11 / 60;
     uint64_t next_tick = svcGetSystemTick();
     unsigned queued_actions = 0;
+    GhPresentCache presentation={0};
     while (aptMainLoop()) {
         hidScanInput();
         unsigned held = hidKeysHeld(), pressed = hidKeysDown();
@@ -36,6 +37,10 @@ int main(void)
         for (unsigned i = 0; i < ticks; ++i) {
             gh_step((actions & ~GH_RESTART) | queued_actions);
             queued_actions = 0;
+        }
+        if(!gh_present_needed(&presentation,gh_state(),ticks)){
+            gspWaitForVBlank();
+            continue; /* No unchanged scale, cache flush or buffer swap. */
         }
         gh_draw();
         u16 *top = (u16 *)gfxGetFramebuffer(GFX_TOP, GFX_LEFT, NULL, NULL);
