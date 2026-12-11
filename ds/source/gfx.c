@@ -1009,12 +1009,34 @@ static void blit_frame_rot(u8 *b, const MsFrame *fr, int x, int y, int ppc, int 
       continue;
     }
 #endif
+#if MX_DS_ROT_INCREMENTAL
+    /* Deformation is local to two disks. For every row outside either
+       disk (or with zero displacement for that disk), skip its per-pixel
+       distance and weight work. The row's unmodified squash is constant. */
+    const int eyb=j-bcy,eyr=j-rcy;
+    const int dyb2=eyb*eyb,dyr2=eyr*eyr;
+    const int bend_b=jl&&(jg->bx||jg->by)&&dyb2<b2;
+    const int bend_r=jl&&(jg->rx||jg->ry)&&dyr2<r2;
+    const int row_dy=st==256?j:j*256/st;
+#endif
     for(int i=col0;i<=col1;i++){
       int px=x+i;
 #if !MX_DS_CLIP_ROT
       if((unsigned)px>=256u)continue;
 #endif
       int dx=i,dy=j;
+#if MX_DS_ROT_INCREMENTAL
+      if(bend_b){
+        int ex=i-bcx,d2=ex*ex+dyb2;
+        if(d2<b2){int wg=256-((d2*binv)>>8);dx-=(jg->bx*wg)>>8;dy-=(jg->by*wg)>>8;}
+      }
+      if(bend_r){
+        int ex=i-rcx,d2=ex*ex+dyr2;
+        if(d2<r2){int wg=256-((d2*rinv)>>8);dx-=(jg->rx*wg)>>8;dy-=(jg->ry*wg)>>8;}
+      }
+      if(ss!=256)dx=dx*256/ss;
+      if(st!=256)dy=dy==j?row_dy:dy*256/st;
+#else
       if(jl){
         int ex = dx - bcx, ey = dy - bcy, d2 = ex * ex + ey * ey;
         if(d2 < b2){ int wg = 256 - ((d2 * binv) >> 8); dx -= (jg->bx * wg) >> 8; dy -= (jg->by * wg) >> 8; }
@@ -1023,6 +1045,7 @@ static void blit_frame_rot(u8 *b, const MsFrame *fr, int x, int y, int ppc, int 
       }
       if(ss != 256) dx = dx * 256 / ss;
       if(st != 256) dy = dy * 256 / st;
+#endif
       int u = ((dx * cs + dy * sn) >> 12) + ax, v = ((dy * cs - dx * sn) >> 12) + ay;   /* un-rotate */
       if(u < 0 || v < 0) continue;
       int sx = (u * inv) >> 12, sy = (v * inv) >> 12;
