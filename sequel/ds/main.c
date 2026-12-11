@@ -1,5 +1,6 @@
 #include <nds.h>
 #include "panel.h"
+#include "clock.h"
 
 #define DISPLAY_POWER (*(volatile u16 *)0x04000304)
 #define VRAM_B_CONTROL (*(volatile u8 *)0x04000241)
@@ -30,12 +31,11 @@ int main(void)
     unsigned page = 1;
     /* The /64 prescaler gives 523656 timer counts/second. Unlike the
        ARM7 input heartbeat, this clock keeps running during VRAM DMA. */
-    enum { TIMER_HZ = 523656 };
     TIMER0_CONTROL = 0;
     TIMER0_COUNT = 0;
     TIMER0_CONTROL = 0x81;
     u16 previous_time = TIMER0_COUNT;
-    unsigned phase = TIMER_HZ, pending_restart = 0;
+    unsigned phase = GH_DS_TIMER_HZ, queued_actions = 0;
     while (1) {
         scanKeys();
         unsigned held = keysHeld();
@@ -46,13 +46,14 @@ int main(void)
             actions |= touch_action(pen.px, pen.py);
         }
         u16 now = TIMER0_COUNT;
-        phase += (u16)(now - previous_time) * 60u;
+        unsigned ticks = gh_ds_clock_steps(&phase,(u16)(now - previous_time));
         previous_time = now;
-        pending_restart |= actions & GH_RESTART;
-        while (phase >= TIMER_HZ) {
-            gh_step((actions & ~GH_RESTART) | pending_restart);
-            pending_restart = 0;
-            phase -= TIMER_HZ;
+        /* Match 3DS/Dreamcast: retain a brief action across zero-tick
+           presentations, but consume the restart chord only once. */
+        queued_actions |= actions & (GH_JUMP | GH_PUNCH | GH_USE | GH_RESTART);
+        for(unsigned i=0;i<ticks;++i){
+            gh_step((actions & ~GH_RESTART) | queued_actions);
+            queued_actions=0;
         }
         gh_draw();
         dmaCopy(gh_pixels(), BG_GFX + page * PAGE_PIXELS, SCREEN_BYTES);
