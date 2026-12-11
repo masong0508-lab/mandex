@@ -85,7 +85,7 @@ static void sand_parity(void){
       W.sand_t=full.sand_t=step*3;
       full.sand_indexed=0; /* visit every column on every reference step */
       sand_step(&W);
-      sand_step(&full);
+      sand_step_impl(&full,1); /* scalar, full-row reference */
       CHECK(!memcmp(&W,&full,offsetof(MxWorld,sand_indexed)),
             "bounded sand pass changed gameplay, event order or physics state");
     }
