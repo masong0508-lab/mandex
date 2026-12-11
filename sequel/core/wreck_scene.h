@@ -69,15 +69,18 @@ static void wreck_sky(int road,int theme,int frame){
 static void wreck_rail(int x,int end){
     if(end+26<0 || x-26>255)return;
     rect(x-24,18,end-x+48,4,INK);rect(x-24,19,end-x+48,1,LILAC);
+#ifdef GH_REFERENCE_WRECK_CULL
+    for(int a=x-22;a<end+24;a+=11)rect(a,20,5,2,SLATE);
+#else
     /* Preserve the original rail phase, but skip wholly clipped ties. */
     int a=x-22;
     if(a < -4)a+=((-4-a+10)/11)*11;
     int limit=end+24;if(limit>GH_WIDTH)limit=GH_WIDTH;
     for(;a<limit;a+=11)rect(a,20,5,2,SLATE);
+#endif
 }
-static void wreck_trolley(const GhState *s){
+static void wreck_cart_body(const GhState *s,int x){
     const GhWreck *w=&s->wreck;
-    int x=w->cart_x-s->camera;
     int y=157-(w->cart_v && ((w->cart_x/5)&1));
     /* A real load bobs independently of the hero on the caster springs. */
     if(w->load>=1){
@@ -106,10 +109,23 @@ static void wreck_trolley(const GhState *s){
         int a=x-12-s->frame%7;
         line(a-12+i*2,y-14+i*3,a+2,y-14+i*3,i&1?MILK:GOLD);
     }
+}
+static void wreck_trolley(const GhState *s){
+    const GhWreck *w=&s->wreck;
+    int x=w->cart_x-s->camera;
+    /* Includes the widest boost trail, swaying cargo and handle.
+       Pickups have independent world positions, so still draw them. */
+#ifndef GH_REFERENCE_WRECK_CULL
+    if(sees(x-36,73))
+#endif
+        wreck_cart_body(s,x);
     for(int i=0;i<GH_WRECK_TRAIL;++i){
         const GhPickup *p=&w->pickup[i];
         if(!p->age)continue;
         int a=p->x-s->camera;
+#ifndef GH_REFERENCE_WRECK_CULL
+        if(!sees(a-2,5)||p->y+2<0||p->y-2>=GH_HEIGHT)continue;
+#endif
         rect(a-2,p->y-2,5,5,INK);rect(a-1,p->y-1,3,3,p->material&1?AQUA:GOLD);
         plot(a-1,p->y-1,MILK);
     }
