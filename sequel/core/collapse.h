@@ -115,6 +115,7 @@ static inline int gh_collapse_top(const GhCollapse *c,int x,int old_y,int new_y)
     return result;
 }
 static inline int gh_collapse_wall(const GhCollapse *c,int x,int y,int next_x){
+    if(x==next_x)return next_x; /* Neither strict crossing can occur. */
     if((x<c->center-81 && next_x<c->center-81) ||
        (x>c->center+81 && next_x>c->center+81))return next_x;
     for(uint32_t bits=c->fixed&c->piers;bits;bits&=bits-1){
@@ -138,7 +139,7 @@ static inline void gh_collapse_release(GhCollapse *c,int index,int vx,int vy){
 }
 /* Bottom-up failure pass. A cantilever stays up while either end holds.
    Higher courses inherit motion from the support they have just lost. */
-static inline void gh_collapse_loads(GhCollapse *c){
+static inline void gh_collapse_loads_impl(GhCollapse *c,int reference){
     for(uint32_t bits=c->fixed&~c->piers;bits;bits&=bits-1){
         int i=__builtin_ctz(bits);
         GhBlock *b=&c->block[i];
@@ -149,7 +150,16 @@ static inline void gh_collapse_loads(GhCollapse *c){
     }
     /* A heap on a surviving roof rides out the initial collapse. When
        that roof goes too, wake the heap without scoring a second break. */
+    /* Only detached blocks can be resting on a roof. The fixed mask is
+       stable throughout this wake loop; neither branch changes it. */
+    uint32_t valid=c->count==32?UINT32_MAX:((1u<<c->count)-1u);
+    uint32_t released=valid&~c->fixed;
     for(int i=0;i<c->count;++i){
+        if(!reference){
+            if(!released)break;
+            i=__builtin_ctz(released);
+            released&=released-1u;
+        }
         GhBlock *b=&c->block[i];
         if(b->phase==GH_RUBBLE && b->supports && !(b->supports&c->fixed)){
             b->phase=GH_TUMBLE;
@@ -157,17 +167,23 @@ static inline void gh_collapse_loads(GhCollapse *c){
         }
     }
 }
-static inline int gh_collapse_strike(GhCollapse *c,GhPhysics *p,int x,int y,
-                                     int radius,int power,int face){
+static inline void gh_collapse_loads(GhCollapse *c){
+    gh_collapse_loads_impl(c,0);
+}
+static inline int gh_collapse_strike_impl(GhCollapse *c,GhPhysics *p,int x,int y,
+                                          int radius,int power,int face,int reference){
     if(power<1 || radius<0 || gh_phys_abs(x-c->center)>75+radius)return 0;
-    int hits=0;
+    int hits=0,rad2=radius*radius;
     for(uint32_t bits=c->fixed;bits;bits&=bits-1){
         int i=__builtin_ctz(bits);
         GhBlock *b=&c->block[i];
         int dx=gh_phys_abs(x-b->x)-b->w/2,dy=gh_phys_abs(y-b->y)-b->h/2;
+        /* A separated axis cannot overlap the circular strike. Keep
+           inclusive tangency and the old exact squared-distance test. */
+        if(!reference&&(dx>radius||dy>radius))continue;
         if(dx<0)dx=0;
         if(dy<0)dy=0;
-        if(dx*dx+dy*dy>radius*radius)continue;
+        if(dx*dx+dy*dy>rad2)continue;
         ++hits;
         int turn=power>1 && x!=b->x?(b->x>x?1:-1):face;
         int broken=power>=b->hp;
@@ -180,8 +196,12 @@ static inline int gh_collapse_strike(GhCollapse *c,GhPhysics *p,int x,int y,
         }else b->hp=(uint8_t)(b->hp-power);
         if(hits<=3)gh_phys_burst(p,b->x,b->y,turn,b->material,broken);
     }
-    if(hits)gh_collapse_loads(c);
+    if(hits)gh_collapse_loads_impl(c,reference);
     return hits;
+}
+static inline int gh_collapse_strike(GhCollapse *c,GhPhysics *p,int x,int y,
+                                     int radius,int power,int face){
+    return gh_collapse_strike_impl(c,p,x,y,radius,power,face,0);
 }
 static inline void gh_collapse_rest(GhBlock *b,int bottom,uint32_t support,int i){
     b->phase=GH_RUBBLE;
@@ -275,7 +295,7 @@ static inline void gh_collapse_step_impl(GhCollapse *c,GhPhysics *p,int floor,in
         }
         c->active=1;
     }
-    if(c->fixed!=before)gh_collapse_loads(c);
+    if(c->fixed!=before)gh_collapse_loads_impl(c,reference);
 }
 static inline void gh_collapse_step(GhCollapse *c,GhPhysics *p,int floor){
     gh_collapse_step_impl(c,p,floor,0);
