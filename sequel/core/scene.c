@@ -18,7 +18,7 @@ enum {
     STONE=C(0x797586), SLATE=C(0x53516b), LILAC=C(0xa99bb1), MILK=C(0xffedc0)
 };
 
-static Color surface[GH_WIDTH * GH_HEIGHT];
+static Color surface[GH_WIDTH * GH_HEIGHT] __attribute__((aligned(4)));
 
 uint16_t *gh_pixels(void) { return surface; }
 
@@ -27,6 +27,30 @@ static void plot(int x, int y, Color c) {
         surface[y * GH_WIDTH + x] = c;
 }
 
+#ifndef GH_REFERENCE_RASTER_CLIP
+/* Paint the same two RGB555 pixels per aligned 32-bit write. Builtin
+   memcpy keeps the Color array's effective type intact; odd starts and
+   tails stay scalar. Short spans avoid the packed-loop setup. */
+static inline void fill_span(Color *dst,int n,Color c){
+    if(n>=8){
+        const uint32_t pair=(uint32_t)c|((uint32_t)c<<16);
+        if((uintptr_t)dst&2u){*dst++=c;--n;}
+        while(n>=8){
+            void *aligned=__builtin_assume_aligned(dst,4);
+            __builtin_memcpy(aligned,&pair,4);
+            __builtin_memcpy((Color *)aligned+2,&pair,4);
+            __builtin_memcpy((Color *)aligned+4,&pair,4);
+            __builtin_memcpy((Color *)aligned+6,&pair,4);
+            dst+=8;n-=8;
+        }
+        while(n>=2){
+            __builtin_memcpy(__builtin_assume_aligned(dst,4),&pair,4);
+            dst+=2;n-=2;
+        }
+    }
+    while(n-->0)*dst++=c;
+}
+#endif
 static void rect(int x, int y, int w, int h, Color c) {
     int right = x + w, bottom = y + h;
     if (x < 0) x = 0;
@@ -36,14 +60,22 @@ static void rect(int x, int y, int w, int h, Color c) {
     if (x >= right || y >= bottom) return;
     if (x == 0 && right == GH_WIDTH) {
         Color *dst = surface + y * GH_WIDTH;
+#ifdef GH_REFERENCE_RASTER_CLIP
         Color *end = surface + bottom * GH_WIDTH;
         while (dst < end) *dst++ = c;
+#else
+        fill_span(dst,(bottom-y)*GH_WIDTH,c);
+#endif
         return;
     }
     const int width = right - x;
     for (int row = y; row < bottom; ++row) {
         Color *dst = surface + row * GH_WIDTH + x;
+#ifdef GH_REFERENCE_RASTER_CLIP
         for (int i = 0; i < width; ++i) dst[i] = c;
+#else
+        fill_span(dst,width,c);
+#endif
     }
 }
 
