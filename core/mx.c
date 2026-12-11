@@ -292,24 +292,30 @@ static void paper_hit(MxWorld *w, int x, int y){
 /* Background wallpaper does not have physical collision bodies. Track the
    real roof, floor and side posts surrounding each room. Only recheck after
    masonry is lost, so normal gameplay adds no per-frame grid scans. */
-static int paper_frame_support(const MxWorld *w, const MxRoom *r){
+/* A capped count is exact until it reaches the caller's limit. This
+   lets intact rooms bypass the remaining perimeter reads, while the
+   survival roll still receives the full count for damaged rooms. */
+static int paper_frame_support_limit(const MxWorld *w,const MxRoom *r,int limit){
   int n=0,x0=r->x,x1=x0+r->w,y0=r->y,y1=y0+r->h;
   for(int x=x0;x<x1;x++){
-    if(INB(x,y0-1)&&w->grid[IDX(x,y0-1)])n++;
-    if(INB(x,y1)&&w->grid[IDX(x,y1)])n++;
+    if(INB(x,y0-1)&&w->grid[IDX(x,y0-1)]&&++n>=limit)return n;
+    if(INB(x,y1)&&w->grid[IDX(x,y1)]&&++n>=limit)return n;
   }
   for(int y=y0;y<y1;y++){
-    if(INB(x0-1,y)&&w->grid[IDX(x0-1,y)])n++;
-    if(INB(x1,y)&&w->grid[IDX(x1,y)])n++;
+    if(INB(x0-1,y)&&w->grid[IDX(x0-1,y)]&&++n>=limit)return n;
+    if(INB(x1,y)&&w->grid[IDX(x1,y)]&&++n>=limit)return n;
   }
   return n;
+}
+static int paper_frame_support(const MxWorld *w,const MxRoom *r){
+  return paper_frame_support_limit(w,r,2*(MX_COLS+MX_ROWS)+1);
 }
 static void paper_room_update(MxWorld *w){
   w->paper_dirty=0;
   for(int n=0;n<w->nrooms;n++){
     const MxRoom *r=&w->rooms[n];
     int initial=w->room_frame_init[n];
-    if(initial<6||paper_frame_support(w,r)*5>initial*2)continue;
+    if(initial<6||paper_frame_support_limit(w,r,initial*2/5+1)*5>initial*2)continue;
     /* 60% of frame destroyed/detached: no more floating room backdrop. */
     for(int y=r->y;y<r->y+r->h;y++)for(int x=r->x;x<r->x+r->w;x++)
       if(INB(x,y))w->paper[IDX(x,y)]=0;
@@ -2760,7 +2766,7 @@ static int collapse_survive(MxWorld *w, MxTarget *t){
   if(t->collapse_rolled || t->room_id >= w->nrooms) return 0;
   const int rid=t->room_id, initial=w->room_frame_orig[rid];
   if(initial<6) return 0;
-  int left=paper_frame_support(w,&w->rooms[rid]);
+  int left=paper_frame_support_limit(w,&w->rooms[rid],initial*2/5+1);
   if(left*5>initial*2) return 0; /* 60%+ of its frame has gone */
   static const int DX[]={0,-1,1,0,0,-2,2,-1,1};
   static const int DY[]={0,0,0,-1,-2,0,0,-1,-1};
