@@ -1713,10 +1713,9 @@ static void end_run(MxWorld *w){
 }
 
 /* bodies that are really moving: every active one, except that with collapsible buildings sleepers and bodies idling in a re-check do not count */
-static int busy_count(const MxWorld *w){
-  int n = 0;
-  for(int c = 0; c < MX_MAX_CHUNKS; c++){ const MxChunk *ch = &w->chunks[c]; if(ch->active && !ch->rest && (!w->collapse || ch->sleep <= 0)) n++; }
-  return n;
+static int busy_any(const MxWorld *w){
+  for(int c = 0; c < MX_MAX_CHUNKS; c++){ const MxChunk *ch = &w->chunks[c]; if(ch->active && !ch->rest && (!w->collapse || ch->sleep <= 0)) return 1; }
+  return 0;
 }
 void mx_set_collapse(MxWorld *w, int on){
   w->collapse = on != 0;
@@ -3609,9 +3608,9 @@ void mx_update(MxWorld *w, real dt){
       if(walk_tube_step(w,dt)&&lift_press)m->stomp_latch=WALK_STOMP_CONSUMED;
     }
   } else if(m->mode == MAN_WAIT){
-    int nch = busy_count(w);
     w->waitT += dt;
-    if(w->waitT > R(0.7) && (nch == 0 || w->waitT > R(3.5))) next_man(w);
+    /* No settling scan before the earliest release or after its deadline. */
+    if(w->waitT > R(0.7) && (w->waitT > R(3.5) || !busy_any(w))) next_man(w);
   }
 
   if(w->retry_cd > 0 && --w->retry_cd == 0) w->need_support = 1;
@@ -3689,7 +3688,7 @@ void mx_update(MxWorld *w, real dt){
       if(w->winT > R(1.6) && w->district + 1 < mx_level_stage_count(w->level)){ hq_next_district(w); return; }
       if(w->winT > R(1.6)){ w->state = MX_WIN; w->score += w->men * 3000; ev(w, EV_WIN, 0, 0, 0, 0, 0); }
     } else if(w->men == 0 && m->mode == MAN_NONE){
-      if(busy_count(w) == 0){
+      if(!busy_any(w)){
         w->loseT += dt;
         if(w->loseT > R(1.8)){ w->state = MX_LOSE; ev(w, EV_LOSE, 0, 0, 0, 0, 0); }
       } else {
