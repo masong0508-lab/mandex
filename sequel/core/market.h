@@ -266,6 +266,39 @@ static inline void gh_sling_trace(int charge,GhSlingTrace *out) {
     if(land)return;
   }
 }
+/* Presentation cache is local to a console adapter, never a save field.
+   The directory has no time-dependent pixels. Its complete visible key is
+   the selected record, five totals and five earned flags. Other scenes
+   remain animated at the actual simulation cadence. */
+typedef struct {
+    int shown,selected;
+    int totals[5];
+    unsigned marks;
+} GhPresentCache;
+static inline int gh_present_needed(GhPresentCache *cache,const GhState *s,unsigned ticks){
+    if(cache->shown&&!ticks)return 0;
+    int board=s->board_open && s->area!=GH_WRECK && s->area!=GH_TOWN &&
+        !s->crisis.active &&
+        !(s->chapter_ticks&&s->chapter_scene>=1&&s->chapter_scene<=GH_CHAPTERS);
+    if(!board){
+        cache->shown=1;cache->selected=-1;
+        return 1;
+    }
+    const int id=s->job_selected;
+    const int totals[5]={s->jobs_completed,s->jobs_mastered,s->jobs_wrecked,s->jobs_sky,s->jobs_paced};
+    const unsigned marks=(unsigned)gh_contact_done(s,id)|
+        ((unsigned)gh_contact_mastered(s,id)<<1)|
+        ((unsigned)gh_contact_wrecked(s,id)<<2)|
+        ((unsigned)gh_contact_sky(s,id)<<3)|
+        ((unsigned)gh_contact_paced(s,id)<<4);
+    int changed=!cache->shown||cache->selected!=id||cache->marks!=marks;
+    for(int i=0;i<5;++i){
+        changed|=cache->totals[i]!=totals[i];
+        cache->totals[i]=totals[i];
+    }
+    cache->shown=1;cache->selected=id;cache->marks=marks;
+    return changed;
+}
 void gh_init(void);
 void gh_step(unsigned buttons);
 const GhState *gh_state(void);
