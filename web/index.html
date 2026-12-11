@@ -1671,6 +1671,10 @@ function syncChunkPoses(){
   }
 }
 function cleanChunks(dt){
+  // A complete search with no sleepers rules out further wake scans
+  // until a later body goes to rest. Keep the same reverse cleanup and
+  // forward wake order, including chunks created or removed earlier.
+  let sleepersPossible=true;
   for(let k=chunks.length-1;k>=0;k--){const ch=chunks[k];let n=0;
     // Skip the already-compacted live prefix. Only copy after a dead
     // fragment appears, preserving the identity and order of survivors.
@@ -1685,16 +1689,20 @@ function cleanChunks(dt){
     if(ch.hitCd>0)ch.hitCd-=dt;
     if(ch.tntFused){ch.sleep=0;continue} // the fuse cannot vanish when rubble welds
     if(ch.x<-250||ch.x>WW+250||ch.y>WH+300){chunks.splice(k,1);continue}
-    const sp=Math.hypot(ch.vx,ch.vy)+Math.abs(ch.w)*18;
+    const sp=(ch.vx===0&&ch.vy===0?0:Math.hypot(ch.vx,ch.vy))+Math.abs(ch.w)*18;
     if(ch.rest){
       if(!live()||sp>30||(ch.restT+=dt)>2.4+(ch.id%7)*.3)wake(ch);else{ch.vx=ch.vy=ch.w=0;continue}}
-    if(sp>40&&live())for(const o of chunks)if(o.rest){
-      const dx=o.x-ch.x,dy=o.y-ch.y,reach=o.rad+ch.rad+V*2;
-      if(Math.abs(dx)>=reach||Math.abs(dy)>=reach)continue;
-      if(Math.hypot(dx,dy)<reach)wake(o);
+    if(sp>40&&live()&&sleepersPossible){
+      sleepersPossible=false;
+      for(const o of chunks)if(o.rest){
+        sleepersPossible=true;
+        const dx=o.x-ch.x,dy=o.y-ch.y,reach=o.rad+ch.rad+V*2;
+        if(Math.abs(dx)>=reach||Math.abs(dy)>=reach)continue;
+        if(Math.hypot(dx,dy)<reach)wake(o);
+      }
     }
     if(sp<8&&ch.age>.15){ch.sleep+=dt;if(ch.sleep>.5){
-      if(live()){ch.rest=true;ch.restT=0;ch.vx=ch.vy=ch.w=0}else{settleRaw(ch,false);chunks.splice(k,1)}}}else ch.sleep=0}
+      if(live()){ch.rest=true;sleepersPossible=true;ch.restT=0;ch.vx=ch.vy=ch.w=0}else{settleRaw(ch,false);chunks.splice(k,1)}}}else ch.sleep=0}
   if(chunks.length>140&&live()){
     const rs=chunks.filter(c=>c.rest).sort((a,b)=>a.cells.length-b.cells.length);
     for(const c of rs){if(chunks.length<=120)break;settleRaw(c,false);chunks.splice(chunks.indexOf(c),1)}}}
