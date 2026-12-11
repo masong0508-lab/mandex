@@ -75,6 +75,30 @@ static void finish_on_foot(void){
     CHECK(0 && "could not reach next arch");
 }
 
+/* ARM9 A and ARM7 X can be sampled one or two ticks apart on DS.
+   Preserve the explicit shortcut, without making Use generally airborne. */
+static void arcade_entry_chord(void){
+    for(int gap=0;gap<=2;++gap){
+        reset();
+        hold(GH_JUMP,gap);
+        tick(GH_JUMP|GH_USE);
+        CHECK(s->area==GH_WRECK && s->x==GH_WRECK_START && s->grounded);
+        hold(GH_JUMP|GH_USE,7);
+        hold(0,8);
+        CHECK(s->area==GH_WRECK && s->x==GH_WRECK_START && s->grounded);
+    }
+    reset();
+    hold(GH_JUMP,3);
+    tick(GH_JUMP|GH_USE);
+    CHECK(s->area==GH_MARKET && !s->grounded);
+    reset();
+    tick(GH_JUMP);
+    tick(GH_USE);
+    CHECK(s->area==GH_MARKET && !s->grounded);
+    reset();
+    tick(GH_USE);
+    CHECK(s->area==GH_TOWN);
+}
 static void selector_and_progress(void){
     reset();
     browse();
@@ -219,6 +243,7 @@ static uint64_t layout(void){
 }
 int main(void){
     CHECK(GH_WRECK_AREAS==1001);
+    arcade_entry_chord();
     selector_and_progress();
     launch_and_rush();
     opening_shots();
