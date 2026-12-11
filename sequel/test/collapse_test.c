@@ -92,7 +92,7 @@ static void step_parity(void){
                 int radius=10+(t%23),power=1+(int)((seed+t)%3);
                 int face=(seed+t)&1u?1:-1;
                 assert(gh_collapse_strike(&a,&p,x,y,radius,power,face)==
-                       gh_collapse_strike(&b,&q,x,y,radius,power,face));
+                       gh_collapse_strike_impl(&b,&q,x,y,radius,power,face,1));
             }
             gh_collapse_step_impl(&a,&p,STREET,0);
             gh_collapse_step_impl(&b,&q,STREET,1);
