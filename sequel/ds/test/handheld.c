@@ -8,6 +8,7 @@
 #include "../controls.h"
 #include "../../3ds/display.h"
 #include "../../3ds/clock.h"
+#include "../clock.h"
 
 static void check_inputs(void)
 {
@@ -69,8 +70,32 @@ static void check_3ds_clock(void)
     now += 20 * period;
     assert(simulation_ticks(now, &next, period) == 1); /* resumed from sleep */
 }
+static void check_ds_clock(void)
+{
+    /* All rates cross the 16-bit timer wrap repeatedly. Ten elapsed
+       seconds must remain 600 ticks plus the initial opening step. */
+    for(unsigned hz=20;hz<=144;++hz){
+        unsigned phase=GH_DS_TIMER_HZ,ticks=0;
+        uint16_t last=65000;
+        for(unsigned i=0;i<=hz*10;++i){
+            uint16_t now=(uint16_t)(65000u+(uint64_t)i*GH_DS_TIMER_HZ/hz);
+            ticks+=gh_ds_clock_steps(&phase,(uint16_t)(now-last));
+            last=now;
+        }
+        assert(ticks==601);
+    }
+    unsigned phase=GH_DS_TIMER_HZ;
+    for(unsigned i=0;i<1000;++i){
+        assert(gh_ds_clock_steps(&phase,65535u)<=GH_DS_MAX_STEPS);
+        assert(phase<=4u*GH_DS_TIMER_HZ);
+    }
+    assert(gh_ds_clock_steps(&phase,0)==4);
+    assert(gh_ds_clock_steps(&phase,0)==0);
+    assert(phase==0);
+}
 int main(void)
 {
+    check_ds_clock();
     check_inputs();
     check_screen();
     check_3ds_clock();
