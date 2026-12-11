@@ -18,6 +18,13 @@ enum {
     STONE=C(0x797586), SLATE=C(0x53516b), LILAC=C(0xa99bb1), MILK=C(0xffedc0)
 };
 
+enum {
+    UI_INK=C(0x182421), UI_SLATE=C(0x2a3934), UI_PAPER=C(0xf0eadc),
+    UI_TEXT=C(0xf5f1df), UI_MUTED=C(0xb5c2b6), UI_RULE=C(0xacb4a6),
+    UI_PRINT=C(0x414f46), UI_TEAL=C(0x31695a), UI_MINT=C(0xa7d6b7),
+    UI_AMBER=C(0xf1b968)
+};
+
 static Color surface[GH_WIDTH * GH_HEIGHT] __attribute__((aligned(4)));
 
 uint16_t *gh_pixels(void) { return surface; }
@@ -1369,12 +1376,7 @@ static void worksite(const GhState *s) {
     }
     pavement(cam,0);
 }
-enum {
-    UI_INK=C(0x182421), UI_SLATE=C(0x2a3934), UI_PAPER=C(0xf0eadc),
-    UI_TEXT=C(0xf5f1df), UI_MUTED=C(0xb5c2b6), UI_RULE=C(0xacb4a6),
-    UI_PRINT=C(0x414f46), UI_TEAL=C(0x31695a), UI_MINT=C(0xa7d6b7),
-    UI_AMBER=C(0xf1b968)
-};
+
 
 static int label_length(const char *s) {
     int n=0;
