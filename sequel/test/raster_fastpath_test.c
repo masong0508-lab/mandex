@@ -60,6 +60,23 @@ static void ref_sign(int x,int y,const char *s,Color c){
 }
 int main(void){
     unsigned lines=0,disks=0;
+    /* Exercise clipped, narrow, odd-aligned and full-width packed fills
+       independently of lines, disks and the shared scenery painter. */
+    unsigned rectangles=0;
+    for(int k=0;k<2400;++k){
+        int x=range(-GH_WIDTH,GH_WIDTH+24),y=range(-GH_HEIGHT,GH_HEIGHT+24);
+        int w=range(-2,GH_WIDTH*2),h=range(-2,GH_HEIGHT+24);
+        if(k%4==0){x=range(0,GH_WIDTH-1);w=range(0,24);h=range(0,16);}
+        if(k%7==0){x=0;w=GH_WIDTH;}
+        Color c=(Color)(rng()>>16);
+        rect(x,y,w,h,c);
+        for(int j=0;j<h;++j)ref_span(x,y+j,w,c);
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Rectangle mismatch %d\n",k);return EXIT_FAILURE;
+        }
+        ++rectangles;
+    }
+    printf("GH_RECT_FILL_PASS rectangles=%u complete framebuffer equality\n",rectangles);
     for(int k=0;k<6000;++k){
         int x=range(-100,GH_WIDTH+100),y=range(-100,GH_HEIGHT+100);
         Color c=(Color)(0x8000u|(rng()&32767u));
