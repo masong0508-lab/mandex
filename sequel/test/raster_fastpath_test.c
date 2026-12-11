@@ -119,6 +119,25 @@ int main(void){
             fprintf(stderr,"Sign mismatch %d\n",k);return EXIT_FAILURE;
         }
     }
+    /* Reference the original signed-anchor cel painter directly. All
+       authored rows vary in length and contain transparent spaces. */
+    unsigned cels=0;
+    for(int k=0;k<4000;++k){
+        const char *const *rows=k%3==0?head_cel:k%3==1?lover_head:body_cel;
+        int count=k%3==2?16:13;
+        int x=range(-40,GH_WIDTH+40),y=range(-30,GH_HEIGHT+30);
+        int facing=k&1?1:-1;
+        const Color *pal=k&2?man_colors:lover_colors;
+        cel(x,y,facing,rows,count,pal);
+        for(int j=0;j<count;++j)for(int i=0;rows[j][i];++i)
+            if(rows[j][i]!=' ')ref_plot(x+facing*i,y+j,pal[ink_index(rows[j][i])]);
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Cel raster mismatch %d at %d,%d facing %d\n",k,x,y,facing);
+            return EXIT_FAILURE;
+        }
+        ++cels;
+    }
+    printf("GH_CEL_CLIP_PASS cels=%u\n",cels);
     printf("GH_RASTER_PARITY_PASS lines=%u disks=%u text_runs=%u signs=%u complete RGB555 framebuffer equality\n",lines,disks,texts,signs);
     return EXIT_SUCCESS;
 }
