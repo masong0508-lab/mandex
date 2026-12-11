@@ -1435,9 +1435,12 @@ static void draw_aim(const View *v){
 static unsigned n3_particles_rasterized; /* host diagnostic; zero runtime cost */
 #endif
 static void draw_parts(const View *v){
-  for(int i = 0; i < (MX_N3DS_PARTICLE_BOUNDS ? part_high_water : NP); i++) if(parts[i].life > 0){
-    if(i%mx_opt_fx_stride(&console_opt))continue;
-    const Part *q = &parts[i]; int x = VX(v, q->x), y = VY(v, q->y), k = v->ppc >= 4 ? 2 : 1;
+  /* The selected FX stride is fixed throughout this draw. Visit only
+     the slots the old modulo filter would accept, in the same order. */
+  const int stride=mx_opt_fx_stride(&console_opt),k=v->ppc>=4?2:1;
+  const int limit=MX_N3DS_PARTICLE_BOUNDS?part_high_water:NP;
+  for(int i=0;i<limit;i+=stride)if(parts[i].life>0){
+    const Part *q = &parts[i]; int x = VX(v, q->x), y = VY(v, q->y);
 #if MX_N3DS_PARTICLE_VIEW_CULL
     /* Hearts are <=10 px wide and glints have <=9 px arms.
        Conservatively skip only effects fully outside this stereo viewport. */
