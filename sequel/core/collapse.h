@@ -230,11 +230,21 @@ static inline void gh_collapse_contact(GhCollapse *c,GhPhysics *p,GhBlock *a,int
         }
     }
 }
-static inline void gh_collapse_step(GhCollapse *c,GhPhysics *p,int floor){
+static inline void gh_collapse_step_impl(GhCollapse *c,GhPhysics *p,int floor,int reference){
     if(!c->active)return;
     c->active=0;
     uint32_t before=c->fixed;
+    /* Fixed blocks never need integration. Traverse only released slots
+       in the original ascending order, including blocks released by a
+       contact earlier in this same tick. No persistent mask or save field. */
+    uint32_t valid=c->count==32?UINT32_MAX:((1u<<c->count)-1u);
+    uint32_t todo=valid&~c->fixed;
     for(int i=0;i<c->count;++i){
+        if(!reference){
+            if(!todo)break;
+            i=__builtin_ctz(todo);
+            todo&=todo-1u;
+        }
         GhBlock *b=&c->block[i];
         if(b->phase!=GH_TUMBLE)continue;
         int ox=b->x,oy=b->y;
@@ -243,8 +253,16 @@ static inline void gh_collapse_step(GhCollapse *c,GhPhysics *p,int floor){
         b->y=(int16_t)(oy+sy/16);b->ry=(int8_t)(sy%16);
         b->vy=(int8_t)gh_phys_clamp(b->vy+5,-96,104);
         b->tilt=(int8_t)gh_phys_clamp(b->tilt+(b->vx<0?-1:1),-8,8);
-        if(c->fixed && (ox!=b->x || oy!=b->y))
+        if(c->fixed && (ox!=b->x || oy!=b->y)){
+            uint32_t prior=c->fixed;
             gh_collapse_contact(c,p,b,ox,oy);
+            if(!reference && c->fixed!=prior){
+                /* The scalar loop would see newly released HIGHER slots
+                   this tick, but lower/equal slots only next tick. */
+                uint32_t bit=1u<<i;
+                todo|=(prior&~c->fixed)&~(bit|(bit-1u));
+            }
+        }
         if(b->phase==GH_RUBBLE)continue;
         if(b->y+b->h/2>=floor && b->vy>0){
             if(b->vy>54 && b->material!=GH_MAT_GLASS){
@@ -258,5 +276,8 @@ static inline void gh_collapse_step(GhCollapse *c,GhPhysics *p,int floor){
         c->active=1;
     }
     if(c->fixed!=before)gh_collapse_loads(c);
+}
+static inline void gh_collapse_step(GhCollapse *c,GhPhysics *p,int floor){
+    gh_collapse_step_impl(c,p,floor,0);
 }
 #endif
