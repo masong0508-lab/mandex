@@ -1553,6 +1553,12 @@ static void settle(MxWorld *w, MxChunk *ch, int keep_upright){
 }
 
 static void clean_chunks(MxWorld *w, real dt){
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+  /* A negative wake search proves there are no sleepers at that point.
+     New sleepers below invalidate this one-tick hint; a true hint may be
+     conservative after a wake or deletion. Never reorder any contact. */
+  int sleepers_possible = 1;
+#endif
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
     MxChunk *ch = &w->chunks[c];
     if(!ch->active) continue;
@@ -1589,10 +1595,20 @@ static void clean_chunks(MxWorld *w, real dt){
       if(!live(w) || spr > R(3.75) || ch->restT > R(2.4) + rmul(RI(c % 7), R(0.3))) wake_chunk(ch);
       else { ch->vx = ch->vy = ch->w = 0; ch->px = ch->x; ch->py = ch->y; ch->pa = ch->ang; continue; }
     }
-    if(live(w) && rabs(ch->vx) + rabs(ch->vy) > RI(5))     /* a fast body wakes sleepers it is about to hit */
+    if(live(w) && rabs(ch->vx) + rabs(ch->vy) > RI(5)
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+       && sleepers_possible
+#endif
+      ){ /* a fast body wakes sleepers it is about to hit */
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+      sleepers_possible=0;
+#endif
       for(int o = 0; o < MX_MAX_CHUNKS; o++){
         MxChunk *oc = &w->chunks[o];
         if(!oc->active || !oc->rest) continue;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+        sleepers_possible=1;
+#endif
         real dx = oc->x - ch->x, dy = oc->y - ch->y, reach = oc->rad + ch->rad + RI(2);
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
         /* Reject disjoint axes before squaring. Strict contact radius
@@ -1601,18 +1617,33 @@ static void clean_chunks(MxWorld *w, real dt){
 #endif
         if(rmul(dx, dx) + rmul(dy, dy) < rmul(reach, reach)) wake_chunk(oc);
       }
+    }
     /* asleep = barely moved this frame (judge displacement, not velocity: resting contacts
        keep a small residual velocity, especially in fixed point) */
     real moved = rabs(ch->x - ch->px) + rabs(ch->y - ch->py) + rmul(rabs(ch->ang - ch->pa), R(2.25));
     ch->px = ch->x; ch->py = ch->y; ch->pa = ch->ang;
+#ifdef MX_REFERENCE_BUCKET_BOUNDS
     real sp = rdiv(moved, dt);
+#endif
     /* resting contacts can leave a slow creep that never quite stops (seen: a 29-voxel slab sliding
        ~1 cell/s along the ground for 40 s), so the sleep threshold relaxes with age */
     real thr = RI(1) + rmul(ch->age, R(0.25));
     if(thr > RI(5)) thr = RI(5);
+#ifdef MX_REFERENCE_BUCKET_BOUNDS
     if(sp < thr && ch->age > R(0.15)){
+#else
+    if(ch->age > R(0.15) && rdiv(moved, dt) < thr){
+#endif
       ch->sleep += dt;
-      if(ch->sleep > R(0.5)){ if(live(w)){ ch->rest = 1; ch->restT = 0; ch->wt = 0; ch->vx = ch->vy = ch->w = 0; } else settle(w, ch, 0); continue; }
+      if(ch->sleep > R(0.5)){
+        if(live(w)){
+          ch->rest = 1; ch->restT = 0; ch->wt = 0; ch->vx = ch->vy = ch->w = 0;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+          sleepers_possible=1;
+#endif
+        }else settle(w, ch, 0);
+        continue;
+      }
     } else ch->sleep = 0;
     /* second test over a whole second: a resting stack can jitter by +-0.1 cell every frame (never
        "slow" frame to frame, e.g. in fixed point with few substeps) yet go nowhere */
@@ -1621,7 +1652,15 @@ static void clean_chunks(MxWorld *w, real dt){
     if(ch->wt >= RI(1)){
       real mv = rabs(ch->x - ch->rx) + rabs(ch->y - ch->ry) + rmul(rabs(ch->ang - ch->ra), R(2.25));
       ch->wt = 0;
-      if(mv < R(0.75) && ch->age > RI(1)){ if(live(w)){ ch->rest = 1; ch->restT = 0; ch->vx = ch->vy = ch->w = 0; } else settle(w, ch, 0); continue; }
+      if(mv < R(0.75) && ch->age > RI(1)){
+        if(live(w)){
+          ch->rest = 1; ch->restT = 0; ch->vx = ch->vy = ch->w = 0;
+#ifndef MX_REFERENCE_BUCKET_BOUNDS
+          sleepers_possible=1;
+#endif
+        }else settle(w, ch, 0);
+        continue;
+      }
     }
   }
 }
