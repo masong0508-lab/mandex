@@ -29,6 +29,33 @@ static unsigned successful_seed(int chance){
   return 0xffffffffu;
 }
 int main(void){
+  /* Independent uncapped perimeter count across clipped rooms, damage
+     levels and the inclusive 40% threshold. The survivor roll must
+     still get the exact count whenever the structure actually fails. */
+  unsigned seed=0x912ccfa1u;
+  for(int k=0;k<512;++k){
+    seed=seed*1664525u+1013904223u;
+    MxRoom r={.x=(uint8_t)(seed%130),.y=(uint8_t)((seed>>8)%65),
+              .w=(uint8_t)(1+(seed>>16)%40),.h=(uint8_t)(1+(seed>>24)%30)};
+    for(int i=0;i<MX_ROWS*MX_COLS;++i){
+      seed=seed*1664525u+1013904223u;
+      w.grid[i]=(seed>>24)<(unsigned)(64+(k%4)*60)?MX_STONE:0;
+    }
+    int full=0;
+    for(int x=r.x;x<r.x+r.w;++x){
+      if(INB(x,r.y-1)&&w.grid[IDX(x,r.y-1)])++full;
+      if(INB(x,r.y+r.h)&&w.grid[IDX(x,r.y+r.h)])++full;
+    }
+    for(int y=r.y;y<r.y+r.h;++y){
+      if(INB(r.x-1,y)&&w.grid[IDX(r.x-1,y)])++full;
+      if(INB(r.x+r.w,y)&&w.grid[IDX(r.x+r.w,y)])++full;
+    }
+    int limit=(2*(r.w+r.h))*2/5+1;
+    CHECK(paper_frame_support(&w,&r)==full,"uncapped support count changed");
+    CHECK(paper_frame_support_limit(&w,&r,limit)==(full<limit?full:limit),
+          "limited support count changed collapse decision");
+  }
+  puts("ROOM_SUPPORT_CAP_PASS 512 clipped and damaged rooms");
   init(3);
   MxTarget *t=&w.targets[0];
   /* Full room frame: all the roof, floor, and two posts still stand. */
