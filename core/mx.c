@@ -608,6 +608,9 @@ static void wob_list(MxWorld *w){
   /* Occupied indices are appended in row order. A 118-byte stack table
      lets the active-list pass recover coordinates without per-cell division. */
   uint16_t row_end[MX_ROWS-1];
+  /* The floor row is never in the active list; its wob_hot bytes are
+     static zero. One sentinel byte keeps the last neighbor check safe. */
+  uint8_t row_hot[MX_ROWS]={0};
 #endif
   const real cv = MX_WOB_COLD_V * (1 << w->wob_shift), co = MX_WOB_COLD_O * (1 << w->wob_shift);
 #if MX_WOB_PRECOMPUTE_LEAN
@@ -619,6 +622,9 @@ static void wob_list(MxWorld *w){
   for(int y=0;y<MX_ROWS-1;y++){
 #if !MX_WOB_PRECOMPUTE_LEAN
     wob_lean[y]=rmul(LEANK,RI(MX_ROWS-1-y))-HOMEK;
+#endif
+#if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
+    unsigned any_hot=0;
 #endif
     const uint8_t *row=&w->grid[y*MX_COLS];
     for(int x0=0;x0<MX_COLS;x0+=4){
@@ -650,18 +656,28 @@ static void wob_list(MxWorld *w){
         if(y>0&&!(bk&8)&&w->grid[i-MX_COLS])nb|=8;
         wob_hot[i]=(rabs(w->ovx[i])+rabs(w->ovy[i])>cv)||
                    (rabs(w->ox[i])+rabs(w->oy[i])>co);
+#if !defined(MX_REFERENCE_WOB_ROW_SCAN)
+        any_hot|=wob_hot[i];
+#endif
         occ_i[no]=(uint16_t)i;occ_nb[no]=nb;no++;
 #endif
       }
     }
 #if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
     row_end[y]=(uint16_t)no;
+    row_hot[y]=(uint8_t)any_hot;
 #endif
   }
   int n=0;
 #if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
   for(int y=0,k=0;y<MX_ROWS-1;y++){
     const int base=y*MX_COLS,end=row_end[y];
+    /* Every active candidate must be hot itself or touch a hot voxel
+       through one of its four links. Skip a whole occupied row when
+       neither it nor either adjacent row contains such a voxel. */
+    if(!(row_hot[y]||row_hot[y+1]||(y>0&&row_hot[y-1]))){
+      k=end;continue;
+    }
     for(;k<end;k++){
       int i=occ_i[k],nb=occ_nb[k];
       if(!(wob_hot[i]||((nb&1)&&wob_hot[i+1])||
@@ -704,6 +720,11 @@ static MX_HOT void wobble_step(MxWorld *w, real dt
 , const real *fd
 #endif
 ){
+#ifndef MX_REFERENCE_WOB_ROW_SCAN
+  /* No active spring means no velocity or position writes. Quiet-frame
+     bookkeeping still runs in wobble_check after the substeps. */
+  if(!wob_nact)return;
+#endif
 #if !MX_WOB_CACHE_DAMP
   real fd[MX_NMAT];
   for(int m=0;m<MX_NMAT;m++){fd[m]=RI(1)-rmul(MATS[m].damp,dt);if(fd[m]<0)fd[m]=0;}
