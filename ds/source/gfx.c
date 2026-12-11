@@ -888,11 +888,11 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
   if(nw > (int)(sizeof cm / sizeof *cm) || nh > (int)(sizeof rm / sizeof *rm)) return;
   int ss = jg->sx ? 256 + jg->sx : 256, st = jg->sy ? 256 + jg->sy : 256;
   for(int i = 0; i < nw; i++){
-    int u = (i - m - ax) * 256 / ss + ax;                          /* dest column -> unsquashed dest column */
+    int u = ss==256?i-m:(i - m - ax) * 256 / ss + ax;                          /* dest column -> unsquashed dest column */
     cm[i] = (short)((u < 0 || u >= dw) ? -1 : (f > 0 ? u * 4 / ppc : w - 1 - u * 4 / ppc));
   }
   for(int j = 0; j < nh; j++){
-    int u = (j - m - ay) * 256 / st + ay;
+    int u = st==256?j-m:(j - m - ay) * 256 / st + ay;
     rm[j] = (short)((u < 0 || u >= dh) ? -1 : u * 4 / ppc);
   }
   int bcx = (f > 0 ? fr->bcx : w - 1 - fr->bcx) * ppc / 4, bcy = fr->bcy * ppc / 4, br = fr->brad * ppc / 4; if(br < 2) br = 2;
@@ -907,13 +907,34 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
   for(int j=top;j<bottom;j++){
     const int py=by0+j,dyb=j-m-bcy,dyr=j-m-rcy;
     const int dyb2=dyb*dyb,dyr2=dyr*dyr;
+    const int bend_b=(jg->bx||jg->by)&&dyb2<b2;
+    const int bend_r=(jg->rx||jg->ry)&&dyr2<r2;
     u8 *d=&b[py*256];
+    /* Outside both local displacement disks, the row is just the
+       precomputed squash map. Retain transparency and palette handling. */
+    if(!bend_b&&!bend_r){
+      const int sy=rm[j];
+      if(sy<0)continue;
+      const u8 *row=fr->px+sy*w;
+      for(int i=left;i<right;i++){
+        const int sx=cm[i];
+        if(sx<0)continue;
+        const u8 c=row[sx];
+        if(c)d[bx0+i]=man_ink(fr,sx,sy,f,c);
+      }
+      continue;
+    }
     for(int i=left;i<right;i++){
       const int px=bx0+i,dxb=i-m-bcx,dxr=i-m-rcx;
       int ox=0,oy=0;
-      int d2=dxb*dxb+dyb2;
-      if(d2 < b2){ int wgt = 256 - ((d2 * binv) >> 8); ox += (jg->bx * wgt) >> 8; oy += (jg->by * wgt) >> 8; }
-      d2=dxr*dxr+dyr2;
+      if(bend_b){
+        int d2=dxb*dxb+dyb2;
+        if(d2<b2){int wgt=256-((d2*binv)>>8);ox+=(jg->bx*wgt)>>8;oy+=(jg->by*wgt)>>8;}
+      }
+      if(bend_r){
+        int d2=dxr*dxr+dyr2;
+        if(d2<r2){int wgt=256-((d2*rinv)>>8);ox+=(jg->rx*wgt)>>8;oy+=(jg->ry*wgt)>>8;}
+      }
 #else
   for(int j = 0; j < nh; j++){
     int py = y0 - m + j;
@@ -927,8 +948,8 @@ static void blit_frame(u8 *b, const MsFrame *fr, int x, int y, int ppc, int f, i
       int d2 = dxb * dxb + dyb * dyb;
       if(d2 < b2){ int wgt = 256 - ((d2 * binv) >> 8); ox += (jg->bx * wgt) >> 8; oy += (jg->by * wgt) >> 8; }
       d2 = dxr * dxr + dyr * dyr;
-#endif
       if(d2 < r2){ int wgt = 256 - ((d2 * rinv) >> 8); ox += (jg->rx * wgt) >> 8; oy += (jg->ry * wgt) >> 8; }
+#endif
       int si = i - ox, sj = j - oy;
       if(si < 0 || sj < 0 || si >= nw || sj >= nh) continue;
       int sx = cm[si], sy = rm[sj];
