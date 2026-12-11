@@ -93,8 +93,45 @@ static void check_ds_clock(void)
     assert(gh_ds_clock_steps(&phase,0)==0);
     assert(phase==0);
 }
+static void check_presentation_cache(void)
+{
+    static GhState s;
+    static uint8_t marks[5];
+    GhPresentCache cache={0};
+    s.job_bits=&marks[0];s.master_bits=&marks[1];s.wreck_bits=&marks[2];
+    s.sky_bits=&marks[3];s.pace_bits=&marks[4];
+    assert(gh_present_needed(&cache,&s,0)); /* opening picture */
+    assert(!gh_present_needed(&cache,&s,0));
+    assert(gh_present_needed(&cache,&s,1)); /* animated scene */
+    s.board_open=1;
+    assert(gh_present_needed(&cache,&s,1));
+    for(int i=0;i<120;++i){++s.frame;assert(!gh_present_needed(&cache,&s,1));}
+    s.job_selected=1;
+    assert(gh_present_needed(&cache,&s,1));
+    assert(!gh_present_needed(&cache,&s,1));
+    for(int i=0;i<5;++i){
+        marks[i]=2;assert(gh_present_needed(&cache,&s,1));
+        assert(!gh_present_needed(&cache,&s,1));
+    }
+    int *totals[]={&s.jobs_completed,&s.jobs_mastered,&s.jobs_wrecked,&s.jobs_sky,&s.jobs_paced};
+    for(int i=0;i<5;++i){
+        ++*totals[i];assert(gh_present_needed(&cache,&s,1));
+        assert(!gh_present_needed(&cache,&s,1));
+    }
+    s.crisis.active=1;assert(gh_present_needed(&cache,&s,1));assert(gh_present_needed(&cache,&s,1));
+    s.crisis.active=0;assert(gh_present_needed(&cache,&s,1));assert(!gh_present_needed(&cache,&s,1));
+    s.chapter_ticks=9;s.chapter_scene=1;
+    assert(gh_present_needed(&cache,&s,1));assert(gh_present_needed(&cache,&s,1));
+    s.chapter_ticks=0;assert(gh_present_needed(&cache,&s,1));
+    s.area=GH_TOWN;assert(gh_present_needed(&cache,&s,1));assert(gh_present_needed(&cache,&s,1));
+    s.area=GH_WRECK;assert(gh_present_needed(&cache,&s,1));assert(gh_present_needed(&cache,&s,1));
+    s.area=GH_MARKET;s.board_open=0;assert(gh_present_needed(&cache,&s,1));
+    s.board_open=1;assert(gh_present_needed(&cache,&s,1));assert(!gh_present_needed(&cache,&s,1));
+    puts("GH_PRESENT_CACHE_PASS directory keys, zero ticks and scene transitions");
+}
 int main(void)
 {
+    check_presentation_cache();
     check_ds_clock();
     check_inputs();
     check_screen();
