@@ -1598,6 +1598,9 @@ function stepChunks(dt){
       bucketCount++;map.set(k,b)
     }b.push(a)}}
   for(const ch of chunks){
+    // A sleeping highest-ID body cannot initiate a static or pair contact.
+    // Keep it in the hash so a lower-ID body can still hit or wake it.
+    if(ch.rest&&(!pairContacts||ch.id===maxOwner))continue;
     for(const a of ch.cells){
       if(a.dead)continue;
       const gx=Math.floor(a.wx/V),gy=Math.floor(a.wy/V);
@@ -2834,7 +2837,7 @@ function update(dt){
   if(man.jg&&(man.mode==='stuck'||man.mode==='fly'))ragStep(man,dt);
   if(man.mode==='done'){man={mode:'wait',x:-999,y:-999,t:0,a:1,R:14};waitT=0;aftershock()}
   if(CL.slings&&man.mode==='aim'&&!dragging&&!man.chug&&!man.seated&&!(man.stun>0)){const k0=slingK;zoneAdvance();if(slingK!==k0){man.x=SX;man.y=SY}}   // a district that fell apart after the last shot also moves you on
-  if(man.mode==='wait'){waitT+=dt;if(waitT>.7&&(!busy()||waitT>3.5)){zoneAdvance();if(men>0)nextMan();else man={mode:'none',x:-999,y:-999,t:0,a:1,R:14}}}
+  if(man.mode==='wait'){waitT+=dt;if(waitT>.7&&(waitT>3.5||!busy())){zoneAdvance();if(men>0)nextMan();else man={mode:'none',x:-999,y:-999,t:0,a:1,R:14}}}
   processExpl();
   if(needSupport)supportPass();
   for(const ch of chunks)if(ch.hasTnt){ch.tntImpact=0;ch.tntHit=null}
@@ -2854,7 +2857,7 @@ function update(dt){
   if(state==='win'){endT+=dt;if(endT>.34){endT=0;SFX.wig()}}
   if(state==='play'){
     summitVisit();if(aliveTargets()===0&&!summitNeeded()){winT+=dt;if(winT>1.6){if(typeof relayAdvance==='function'&&relayAdvance())return;if(CL.slings)zoneAdvance(false);state='win';hits=[];resultStart=time;endT=0;score+=men*3000;resultVariant=((level+(score|0))%4+4)%4;SFX.ding();onWin()}}
-    else if(men===0&&man.mode==='none'){loseT+=dt;if((!busy()&&loseT>1.8)||loseT>15){state='lose';hits=[];resultStart=time}}}
+    else if(men===0&&man.mode==='none'){loseT+=dt;if(loseT>15||(loseT>1.8&&!busy())){state='lose';hits=[];resultStart=time}}}
 }
 
 // =====================================================================
