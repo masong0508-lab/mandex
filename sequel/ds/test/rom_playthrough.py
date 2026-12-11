@@ -182,8 +182,11 @@ def play(rom, state):
         tap(x)
         assert value("area") == 0
         tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
-        tap(a | x) # explicit preserved arcade mode
-        assert value("area") == 4 and value("x") == 138
+        assert (value("area"), value("x"), value("grounded")) == (0, 32, 1), "Arcade entry must begin at a fresh market"
+        tap(a | x) # explicit preserved arcade mode, including ARM7/ARM9 input skew
+        assert value("area") == 4 and value("x") == 138, (
+            "Arcade shortcut failed", {f: value(f) for f in
+             ("area", "x", "y", "grounded", "mode", "frame", "charge")})
         advance(x, 65)
         assert value("charge") == 36 and value("mode") == 2
         advance(0, 58)
