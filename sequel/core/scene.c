@@ -1498,6 +1498,31 @@ static int ink_index(char ch) {
     }
 }
 static void cel(int x,int y,int facing,const char *const *rows,int count,const Color *pal) {
+#ifndef GH_REFERENCE_RASTER_CLIP
+    /* Cels face either direction from their anchor. Clip the row and
+       column intervals once, rather than projecting and checking every
+       opaque character pixel. Do not read beyond variable-length rows. */
+    if(facing==1||facing==-1){
+        int first_y=y<0?-y:0, end_y=count;
+        if(end_y>GH_HEIGHT-y)end_y=GH_HEIGHT-y;
+        if(first_y>=end_y)return;
+        int first_x=facing==1?-x:x-(GH_WIDTH-1);
+        int end_x=facing==1?GH_WIDTH-x:x+1;
+        if(first_x<0)first_x=0;
+        if(first_x>=end_x)return;
+        for(int j=first_y;j<end_y;++j){
+            const char *row=rows[j];int i=0;
+            while(i<first_x&&row[i])++i;
+            if(i!=first_x)continue;
+            Color *scan=surface+(y+j)*GH_WIDTH;
+            int sx=x+facing*i;
+            for(;i<end_x&&row[i];++i,sx+=facing){
+                char ch=row[i];if(ch!=' ')scan[sx]=pal[ink_index(ch)];
+            }
+        }
+        return;
+    }
+#endif
     for(int j=0;j<count;++j) for(int i=0;rows[j][i];++i) {
         char ch=rows[j][i]; if(ch!=' ') plot(x+facing*i,y+j,pal[ink_index(ch)]);
     }
