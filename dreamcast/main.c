@@ -950,8 +950,10 @@ static void draw_rubble_chunks(void){
 static unsigned dc_particles_rasterized; /* host-only work counter */
 #endif
 static void draw_particles(void){
-  for(int i = 0; i < (MX_DC_PARTICLE_BOUNDS ? part_high_water : 256); i++) if(parts[i].life > 0){
-    if(i%mx_opt_fx_stride(&console_opt))continue;
+  const int stride=mx_opt_fx_stride(&console_opt);
+  const int limit=MX_DC_PARTICLE_BOUNDS?part_high_water:256;
+  /* Do not even visit slots that the selected FX profile suppresses. */
+  for(int i=0;i<limit;i+=stride)if(parts[i].life>0){
     const Part *p = &parts[i];
 #if MX_DC_PARTICLE_VIEW_CULL
     /* Each effect is contained within 32px of its anchor. The 64px pad
