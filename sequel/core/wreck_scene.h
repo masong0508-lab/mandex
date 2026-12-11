@@ -69,7 +69,11 @@ static void wreck_sky(int road,int theme,int frame){
 static void wreck_rail(int x,int end){
     if(end+26<0 || x-26>255)return;
     rect(x-24,18,end-x+48,4,INK);rect(x-24,19,end-x+48,1,LILAC);
-    for(int a=x-22;a<end+24;a+=11)rect(a,20,5,2,SLATE);
+    /* Preserve the original rail phase, but skip wholly clipped ties. */
+    int a=x-22;
+    if(a < -4)a+=((-4-a+10)/11)*11;
+    int limit=end+24;if(limit>GH_WIDTH)limit=GH_WIDTH;
+    for(;a<limit;a+=11)rect(a,20,5,2,SLATE);
 }
 static void wreck_trolley(const GhState *s){
     const GhWreck *w=&s->wreck;
