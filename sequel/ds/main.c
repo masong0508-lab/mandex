@@ -29,6 +29,7 @@ int main(void)
     draw_touch_panel(gh_pixels(), NULL);
     dmaCopy(gh_pixels(), BG_GFX_SUB, SCREEN_BYTES);
     unsigned page = 1;
+    GhPresentCache presentation={0};
     /* The /64 prescaler gives 523656 timer counts/second. Unlike the
        ARM7 input heartbeat, this clock keeps running during VRAM DMA. */
     TIMER0_CONTROL = 0;
@@ -54,6 +55,10 @@ int main(void)
         for(unsigned i=0;i<ticks;++i){
             gh_step((actions & ~GH_RESTART) | queued_actions);
             queued_actions=0;
+        }
+        if(!gh_present_needed(&presentation,gh_state(),ticks)){
+            swiWaitForVBlank();
+            continue; /* Keep the visible VRAM bank; no redundant DMA. */
         }
         gh_draw();
         dmaCopy(gh_pixels(), BG_GFX + page * PAGE_PIXELS, SCREEN_BYTES);
