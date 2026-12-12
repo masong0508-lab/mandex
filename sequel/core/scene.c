@@ -304,7 +304,7 @@ static void moon(int x, int y) {
     rect(x-20,y+8,18,1,C(0x9b788d)); rect(x-25,y+10,18,1,C(0x8e6b83));
 }
 
-static void city(int camera, int frame) {
+static void city_backdrop(int camera) {
     static const Color sky[] = { C(0x27223a), C(0x2e2942), C(0x383047), C(0x47374e),
         C(0x593e56), C(0x714b60), C(0x895b6c), C(0xa06d77), C(0xa77c80) };
     for (int i=0;i<9;++i) rect(0,i*10,GH_WIDTH,i==8?80:10,sky[i]);
@@ -354,6 +354,30 @@ static void city(int camera, int frame) {
         int x=31+i*58-camera/13, y=23+(i*13)%27;
         rect(x,y,8+(i&3)*3,1,C(0x685569)); rect(x-5,y+2,14,1,C(0x655267));
     }
+}
+
+static void city(int camera, int frame) {
+#ifdef GH_REFERENCE_SCENERY_BOUNDS
+    city_backdrop(camera);
+#else
+    /* Only the first 160 rows are opaque. Each parallax layer depends on
+       one integer quotient of the camera. Keep soot out of the snapshot
+       so it still drifts at full speed when the camera stops. */
+    static Color saved[160*GH_WIDTH] __attribute__((aligned(4)));
+    static int last,known,ready;
+    if(!known || camera/3!=last/3 || camera/5!=last/5 ||
+       camera/11!=last/11 || camera/12!=last/12 || camera/13!=last/13){
+        last=camera;known=1;ready=0;
+        city_backdrop(camera);
+    }else if(ready){
+        __builtin_memcpy(surface,saved,sizeof saved);
+    }else{
+        /* Avoid a full buffer copy while panning across distinct keys. */
+        city_backdrop(camera);
+        __builtin_memcpy(saved,surface,sizeof saved);
+        ready=1;
+    }
+#endif
     /* Soot drifting out of the neighborhood's chimneys. */
     for (int i=0;i<7;++i) {
         int x=94+i*67-camera/3, y=54-(frame/10+i*5)%14;

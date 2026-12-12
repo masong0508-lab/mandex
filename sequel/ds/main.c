@@ -7,6 +7,7 @@
 #define VRAM_B_CONTROL (*(volatile u8 *)0x04000241)
 #define TIMER0_COUNT (*(volatile u16 *)0x04000100)
 #define TIMER0_CONTROL (*(volatile u16 *)0x04000102)
+#define SCANLINE (*(volatile u16 *)0x04000006)
 #define MAIN_BG3_CONTROL (*(volatile u16 *)0x0400000e)
 enum {
     BG_DIRECT_COLOR = 0x84, BG_256 = 0x4000, BG_PAGE = 0x0800,
@@ -36,7 +37,7 @@ int main(void)
     TIMER0_CONTROL = 0;
     TIMER0_COUNT = 0;
     TIMER0_CONTROL = 0x81;
-    u16 previous_time = TIMER0_COUNT;
+    u16 previous_time = TIMER0_COUNT, last_swap = previous_time;
     unsigned phase = GH_DS_TIMER_HZ, queued_actions = 0, previous_held = 0;
     while (1) {
         /* A and X must come from a single ARM7 poll, even when several
@@ -65,7 +66,15 @@ int main(void)
         }
         gh_draw();
         dmaCopy(gh_pixels(), BG_GFX + page * PAGE_PIXELS, SCREEN_BYTES);
-        swiWaitForVBlank();
+        /* The new bitmap is already in the hidden bank. If DMA ended
+           inside a new blank, only the page register needs to change.
+           Half a refresh is longer than the entire 71-line blank, so a
+           second submission in the same interval must wait. */
+        unsigned elapsed=(u16)(TIMER0_COUNT-last_swap);
+        unsigned line=SCANLINE;
+        if(line<192 || line>=260 || elapsed<GH_DS_TIMER_HZ/120)
+            swiWaitForVBlank();
+        last_swap=TIMER0_COUNT;
         MAIN_BG3_CONTROL = BG_256 | BG_DIRECT_COLOR | (page ? BG_PAGE : 0);
         page ^= 1;
     }

@@ -34,6 +34,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "mx.h"
+#include "mx_tile_rows.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
 #include "mx_result_controls.h"
@@ -1074,19 +1075,13 @@ static void draw_particles(void){
   }
 }
 static void dc_draw_voxels(int reference){
-  /* The shared grid is 4-byte aligned. A complete empty word has no
-     geometry, so avoid four scalar visits without changing tile order.
-     memcpy avoids aliasing a byte array as uint32_t. */
+  static MxTileRows rows;
+  if(!reference)mx_tile_rows_sync(&rows,world.grid);
   const int wob=world.wob_on;
-  for(int y=0;y<MX_ROWS;++y)for(int x=0;x<MX_COLS;++x){
+  for(int y=0;y<MX_ROWS;++y)for(int k=0;k<(reference?MX_COLS:rows.count[y]);++k){
+    const int x=reference?k:rows.columns[y][k];
     const int i=y*MX_COLS+x,mt=world.grid[i];
-    if(!mt){
-      if(!reference&&!(i&3)&&x+3<MX_COLS){
-        uint32_t word;memcpy(&word,world.grid+i,sizeof word);
-        if(!word)x+=3;
-      }
-      continue;
-    }
+    if(!mt)continue;
     float px=X(x),py=Y(y);
     if(wob){px+=world.ox[i]*PXC;py+=world.oy[i]*PXC;}
     int d=dmg(world.hp[i],mt);

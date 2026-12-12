@@ -465,6 +465,22 @@ static int dc_menu_flow_test(void){
     scalar=dc_hash(fb,sizeof fb);
     memset(fb,0,sizeof fb);cur_hdr=0;nq=0;draw_rooms(0);
     MENU_CHECK(dc_hash(fb,sizeof fb)==scalar,"Dreamcast wallpaper spans preserve seams and torn edges");
+    /* Reuse, then move material across both row and screen boundaries
+       without a level transition. The index must never hide a new tile. */
+    for(int pass=0;pass<3;pass++){
+      if(pass){
+        int y=pass==1?MX_ROWS/2:MX_ROWS-1;
+        for(int x=0;x<MX_COLS;x++){
+          int i=y*MX_COLS+x;
+          world.grid[i]=world.grid[i]?0:MX_WOOD;
+          world.hp[i]=world.grid[i]?RI(40):0;
+        }
+      }
+      memset(fb,0,sizeof fb);cur_hdr=0;nq=0;dc_draw_voxels(1);
+      scalar=dc_hash(fb,sizeof fb);
+      memset(fb,0,sizeof fb);cur_hdr=0;nq=0;dc_draw_voxels(0);
+      MENU_CHECK(dc_hash(fb,sizeof fb)==scalar,"Dreamcast row cache tracks live edits");
+    }
   }
   shx=shy=0;
   DcMenuRepeat repeat={0};

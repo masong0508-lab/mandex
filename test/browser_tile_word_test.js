@@ -13,7 +13,7 @@ const reference=String.raw`  for(let y=cy0;y<cy1;y++)for(let x=cx0;x<cx1;x++){co
     if(brk[i]){ctx.fillStyle=m===GLASS?'rgba(255,255,255,.95)':'rgba(15,8,4,.8)';const b=brk[i];   // snapped joints show as cracks
       if(b&1)ctx.fillRect(px+6,py+1,2,3);if(b&2)ctx.fillRect(px,py+4,2,3);if(b&4)ctx.fillRect(px+3,py+6,4,2);if(b&8)ctx.fillRect(px+1,py,4,2)}}`;
 const env=String.raw`
-const V=8,GLASS=4;
+const V=8,GLASS=4,ROWS=60;
 const MAT=Array.from({length:9},(_,i)=>({hp:10+i*12}));
 const SPR=Array.from({length:9},(_,m)=>Array.from({length:4},(_,v)=>Array.from({length:3},(_,d)=>m*100+v*10+d)));
 const hsh=(x,y)=>Math.imul(x,1234567)^Math.imul(y,9876543);
@@ -26,10 +26,15 @@ function run(g,cols,x0,x1,y0,y1,wob){
   brk=Uint8Array.from(g,(m,i)=>m?i%16:0);
   ox=Float32Array.from(g,(m,i)=>m?(i%11-5)*.55:0);
   oy=Float32Array.from(g,(m,i)=>m?(i%7-3)*.68:0);
+  if(wob){
+    wobBatch(0,0);
+    if(g.byteOffset===0)assert(wobMatches(new Uint32Array(g.buffer)));
+  }
   paint(x0,x1,y0,y1);return trace;
 }
 `;
-function build(src){return new Function(env+helper+'\nfunction paint(cx0,cx1,cy0,cy1){'+src+'\n}\nreturn {run,view:standingTileWords};')()}
+const topology=cut('let WOB_ACTIVE=', 'const WOB_K=')+cut('function wobBatch(dt,count){','  for(let m=1;m<MAT.length;m++)FD[m]')+'}';
+function build(src){return new Function('assert',env+topology+helper+'\nfunction paint(cx0,cx1,cy0,cy1){'+src+'\n}\nreturn {run,view:standingTileWords};')(assert)}
 const before=build(reference),after=build(optimized);
 let seed=483;
 function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed}

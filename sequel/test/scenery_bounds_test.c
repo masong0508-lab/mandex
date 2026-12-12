@@ -22,6 +22,12 @@ int main(void){
         memset(surface,0,sizeof surface);
         bath_wall(cam);hash_frame();++shots;
     }
+    /* Repeated camera keys must restore only the opaque city, with fresh
+       soot and the caller's untouched pixels below the skyline. */
+    for(int cam=-26;cam<=420;cam+=7)for(int tick=0;tick<12;tick++){
+        memset(surface,0x12+tick,sizeof surface);
+        city(cam+(tick>8),tick*13);hash_frame();++shots;
+    }
     /* Compare the phase of every visible kitchen brick mark after
        skipping offscreen repeats, including narrow and extended walls. */
     for(int x=-1150;x<GH_WIDTH+16;x+=13)

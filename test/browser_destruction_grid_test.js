@@ -11,7 +11,7 @@ const oldScan="function wobBatch(dt,count){\n  if(WOB_ACTIVE.length!==grid.lengt
 const newPaper=cut('function paperHit(x,y){','function kill(x,y,bvx,bvy){');
 const newLinks=cut('function clearLinks(i){','function wobZero(i){');
 const newZone=cut('function zoneAdvance(move=true){','function relayAdvance(){');
-const newScan=cut('function wobBatch(dt,count){','  for(let m=1;m<MAT.length;m++)FD[m]');
+const newScan=cut('let wobSnapshot=', 'const WOB_K=')+cut('function wobBatch(dt,count){','  for(let m=1;m<MAT.length;m++)FD[m]');
 let seed=0x5314aa;
 function rnd(){seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed}
 function makeGrid(p,l,cols){
@@ -56,6 +56,9 @@ let scans=0;
 for(const cols of widths)for(const offset of [0,1,4])for(let k=0;k<24;k++){
   const grid=new Uint8Array(new ArrayBuffer(cols*60+offset),offset,cols*60);
   for(let i=0;i<grid.length;i++)grid[i]=(rnd()%100<(k%4)*12)?1+rnd()%8:0;
-  assert.deepEqual(aScan(grid,cols),bScan(grid,cols),'topology '+cols+' '+offset+' '+k);scans++;
+  for(const i of [-1,-1,0,cols-1,grid.length-cols,grid.length-1]){
+    if(i>=0)grid[i]=(grid[i]+1)%9;
+    assert.deepEqual(aScan(grid,cols),bScan(grid,cols),'topology '+cols+' '+offset+' '+k+' '+i);scans++;
+  }
 }
 console.log('WEB_DESTRUCTION_GRID_PASS links='+links+' paper='+papers+' zones='+zones+' topology='+scans);

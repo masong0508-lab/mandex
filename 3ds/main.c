@@ -17,6 +17,7 @@
 #include <stdbool.h>
 #include <math.h>
 #include "mx.h"
+#include "mx_tile_rows.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
 #include "mx_result_controls.h"
@@ -1005,9 +1006,13 @@ static void draw_cells(const View *v){
   int y1=(int)ceilf(v->cy+(sh-v->oy)/(float)p)+high_margin;
   if(x0<0)x0=0; if(x1>MX_COLS)x1=MX_COLS;
   if(y0<0)y0=0; if(y1>MX_ROWS)y1=MX_ROWS;
-  for(int y=y0;y<y1;y++) for(int x=x0;x<x1;x++){
-    int i = y * MX_COLS + x, m = world.grid[i];
-    if(!m) continue;
+  static MxTileRows rows;
+  mx_tile_rows_sync(&rows,world.grid);
+  for(int y=y0;y<y1;y++) for(int k=0;k<rows.count[y];k++){
+    int x=rows.columns[y][k];
+    if(x<x0)continue;
+    if(x>=x1)break;
+    int i=y*MX_COLS+x,m=world.grid[i];
     float fx = x, fy = y;
     if(wob){ fx += RTOF(world.ox[i]); fy += RTOF(world.oy[i]); }
     int sx = VX(v, fx), sy = VY(v, fy);

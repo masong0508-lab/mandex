@@ -981,12 +981,13 @@ static void draw_street_dressing(const View *v){
 #endif
 /* Clip only against opaque screen overlays. A row's possible ink
    includes the full tile and its maximum standing-cell wobble. */
-static void draw_voxels_window(const View *v,int lo,int hi){
+static void draw_voxel_strip(const View *v,int lo,int hi,int left,int end){
   int ppc = v->ppc, wob = world.wob_on;
   const int margin = wob ? MX_WOB_MAX_OFFSET_CELLS : 0;
   int x0 = v->cx / ppc - margin, x1 = (v->cx + 256) / ppc + 1 + margin;
   int y0 = v->cy / ppc - margin, y1 = (v->cy + 192) / ppc + 1 + margin;
-  if(x0 < 0)x0 = 0; if(x1 > MX_COLS)x1 = MX_COLS;
+  if(x0 < left)x0 = left; if(x1 > end)x1 = end;
+  if(x0>=x1)return;
   if(y0 < 0)y0 = 0; if(y1 > MX_ROWS)y1 = MX_ROWS;
   for(int y = y0; y < y1; y++){
     const uint8_t *row = &world.grid[y * MX_COLS];
@@ -1020,6 +1021,9 @@ static void draw_voxels_window(const View *v,int lo,int hi){
   }
 }
 
+static inline void draw_voxels_window(const View *v,int lo,int hi){
+  draw_voxel_strip(v,lo,hi,0,MX_COLS);
+}
 static inline void draw_voxels(const View *v){draw_voxels_window(v,0,192);}
 
 /* The upper and lower DS cameras can see very different pieces of the
@@ -1453,11 +1457,8 @@ static void paint_scenery(const View *v,int parallax,int lo,int hi){
 #ifndef MX_DS_SCENERY_CACHE
 #define MX_DS_SCENERY_CACHE 1
 #endif
-/* The title and the gameplay camera never need this storage together.
-   Save the upper view only through the facade pass: HP, cracks, wobble,
-   rubble, characters and all HUD elements are drawn fresh above it. */
-/* Comparing from the aligned start of rooms through the last paper byte
-   covers nrooms, support counts and both damage flags in one pass. */
+/* Reuse title storage for the close-up. The overview has an independent
+   camera and may be refreshed on a different tick. */
 enum { DS_ROOM_BYTES = offsetof(MxWorld,paper) + sizeof world.paper - offsetof(MxWorld,rooms) };
 typedef struct {
   u8 pixels[sizeof buf_top],grid[sizeof world.grid],rooms[DS_ROOM_BYTES];
@@ -1468,43 +1469,88 @@ static union {
   u8 title[TITLE_DS_W*TITLE_DS_H];
   DsScenery scene;
 } backdrop;
-static enum { BG_EMPTY, BG_TITLE, BG_CANDIDATE, BG_CACHED } backdrop_state;
+enum { BG_EMPTY, BG_TITLE, BG_CANDIDATE, BG_CACHED };
+static int backdrop_state;
+#if MX_DS_SCENERY_CACHE
+typedef struct {
+  uint32_t damage_revision;
+  int left,end;
+} DsMasonry;
+static DsScenery overview;
+static DsMasonry upper_tiles,lower_tiles;
+static int overview_state;
+
+/* A moving tile may overlap its neighbors on either side. Keep the whole
+   strip, including the maximum displacement, in one row-major live pass.
+   The remaining tiles cannot overlap it and can be baked into the sky. */
+static void moving_strip(int *left,int *end){
+  int l=MX_COLS,r=0;
+  if(world.wob_on){
+    if(!world.wob_indexed){l=0;r=MX_COLS;}
+    else for(int y=0;y<MX_ROWS-1;y++){
+      if(world.wob_left[y]<l)l=world.wob_left[y];
+      if(world.wob_end[y]>r)r=world.wob_end[y];
+    }
+  }
+  if(l>=r){*left=*end=0;return;}
+  *left=gfx_clamp(l-MX_WOB_MAX_OFFSET_CELLS,0,MX_COLS);
+  *end=gfx_clamp(r+MX_WOB_MAX_OFFSET_CELLS,0,MX_COLS);
+}
+#endif
 
 static int draw_scenery(const View *v,int parallax,int lo,int hi){
 #if MX_DS_SCENERY_CACHE
-  if(v->buf==buf_top && v->ppc==4 && parallax && lo==0 && hi==192 && world.nrooms){
-    DsScenery *s=&backdrop.scene;
+  const int top=v->buf==buf_top && v->ppc==4 && parallax && lo==0 && hi==192;
+  const int bottom=v->buf==buf_bot && v->ppc==2 && !parallax && lo==0 && hi==164;
+  if((top||bottom) && world.nrooms){
+    DsScenery *s=top?&backdrop.scene:&overview;
+    DsMasonry *tiles=top?&upper_tiles:&lower_tiles;
+    int *state=top?&backdrop_state:&overview_state;
     const int band=world.man.mode==MAN_AIM;
     const int key[]={v->cx,v->cy,world.level,world.district,band,
                      band?vx(v,world.man.x):0,band?vy(v,world.man.y):0};
     _Static_assert(sizeof key==sizeof s->key,"scene key size mismatch");
     const u8 *rooms=(const u8 *)&world+offsetof(MxWorld,rooms);
-    /* Wait for a stable camera before copying. Exact comparisons catch
-       torn wallpaper and exposed windows even when room bounds are fixed. */
-    if(backdrop_state==BG_TITLE || backdrop_state==BG_EMPTY ||
-       memcmp(s->key,key,sizeof key)){
+    if(*state==BG_TITLE || *state==BG_EMPTY || memcmp(s->key,key,sizeof key)){
       memcpy(s->key,key,sizeof key);
-      backdrop_state=BG_CANDIDATE;
-    }else if(backdrop_state==BG_CACHED){
-      if(!memcmp(s->grid,world.grid,sizeof s->grid) &&
-         !memcmp(s->rooms,rooms,sizeof s->rooms)){
-        ds_copy_pixels(v->buf,s->pixels,sizeof s->pixels);
-        DS_LAYER(v,1);
-        DS_LAYER(v,2);
-        return 1;
-      }
-      backdrop_state=BG_CANDIDATE;
+      *state=BG_CANDIDATE;
     }else{
-      paint_scenery(v,parallax,lo,hi);
-      ds_copy_pixels(s->pixels,v->buf,sizeof s->pixels);
-      memcpy(s->rooms,rooms,sizeof s->rooms);
-      memcpy(s->grid,world.grid,sizeof s->grid);
-      backdrop_state=BG_CACHED;
-      return 0;
+      int l,r;
+      moving_strip(&l,&r);
+      const size_t bytes=(size_t)hi*256;
+      if(*state==BG_CACHED){
+        if((l==r || (l>=tiles->left && r<=tiles->end)) &&
+           !memcmp(s->grid,world.grid,sizeof s->grid) &&
+           !memcmp(s->rooms,rooms,sizeof s->rooms) &&
+           tiles->damage_revision==world.damage_revision){
+          ds_copy_pixels(v->buf,s->pixels,bytes);
+          DS_LAYER(v,1);DS_LAYER(v,2);DS_LAYER(v,3);
+          draw_voxel_strip(v,lo,hi,tiles->left,tiles->end);
+          return 1;
+        }
+        *state=BG_CANDIDATE;
+      }else{
+        /* Leave room for the next few columns of spring propagation. */
+        if(l<r){l=gfx_clamp(l-3,0,MX_COLS);r=gfx_clamp(r+3,0,MX_COLS);}
+        tiles->left=l;tiles->end=r;
+        paint_scenery(v,parallax,lo,hi);
+        DS_LAYER(v,3);
+        draw_voxel_strip(v,lo,hi,0,l);
+        draw_voxel_strip(v,lo,hi,r,MX_COLS);
+        ds_copy_pixels(s->pixels,v->buf,bytes);
+        memcpy(s->rooms,rooms,sizeof s->rooms);
+        memcpy(s->grid,world.grid,sizeof s->grid);
+        tiles->damage_revision=world.damage_revision;
+        *state=BG_CACHED;
+        draw_voxel_strip(v,lo,hi,l,r);
+        return 0;
+      }
     }
   }
 #endif
   paint_scenery(v,parallax,lo,hi);
+  DS_LAYER(v,3);
+  draw_voxels_window(v,lo,hi);
   return 0;
 }
 
@@ -1517,8 +1563,6 @@ static void draw_world_window(const View *v, int parallax,int lo,int hi){
 #endif
   DS_LAYER(v,0);
   draw_scenery(v,parallax,lo,hi);
-  DS_LAYER(v,3);
-  draw_voxels_window(v,lo,hi);
   DS_LAYER(v,4);
   draw_roof_trim(v);
   if(world.level==MX_MOUNTAIN_LEVEL&&world.district==MX_MOUNTAIN_STAGES-1){int x=vx(v,RI(105)),y=vy(v,RI(9));gfx_rect(v->buf,x,y-14,1,14,C_WHITE);gfx_rect(v->buf,x+1,y-14,11,6,world.summit_reached?C_GOO:C_GOLD);}
@@ -1927,6 +1971,10 @@ static int result_input(int down,int held,int up,const touchPosition *t){
 }
 
 static void load_level(int l){
+#if MX_DS_SCENERY_CACHE
+  if(backdrop_state!=BG_TITLE)backdrop_state=BG_EMPTY;
+  overview_state=BG_EMPTY;
+#endif
   mx_result_controls_reset(&results);
   mx_load(&world, l); mx_meta_level_start(&stats, &world); valve_equipped=0; apply_options(); was_aim = 0;
 #if MX_DS_FACADE_CACHE
@@ -2216,7 +2264,19 @@ static void present(int bot_dirty){
      Its DMA is already gated by bot_dirty below. */
   if(bot_dirty) DC_FlushRange(buf_bot, sizeof buf_bot);
   cpuStartTiming(0);
+#ifdef MX_BARE_NDS_H
+  /* If rendering has just crossed into a new blanking interval, use
+     it instead of unconditionally waiting another full refresh. Allow
+     31 scanlines per bitmap (observed 24) plus palette/dispatch time.
+     The ARM7 heartbeat also prevents presenting twice in one refresh. */
+  static u16 last_present;
+  u16 tick=MX_IPC->alive,line=*(volatile u16 *)0x04000006;
+  if(tick==last_present || line<192 || line>(bot_dirty?197:228))
+    swiWaitForVBlank();
+  last_present=MX_IPC->alive;
+#else
   swiWaitForVBlank();
+#endif
   ds_vblank_ticks=(int)cpuEndTiming();
   if(title_pal_on != (app == ST_TITLE)){                         /* the top screen's palette: the title picture on the title, the game's otherwise */
     title_pal_on = app == ST_TITLE;

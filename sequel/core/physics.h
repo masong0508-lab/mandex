@@ -450,6 +450,17 @@ static inline int gh_phys_cargo_pairs_selected(GhPhysics *p,unsigned moving,int 
 #endif
     return gh_phys_cargo_pairs(p,!!moving,dead,reference);
 }
+/* With no platforms or interior wall, a moving fragment strictly
+   inside the ground and side bounds has no contact to resolve. Keep the
+   same Q4 update, including the apex tick where both velocities are zero. */
+static inline int gh_phys_free_shard(GhBody *b,int width,int floor){
+    int x=b->x+b->vx,y=b->y+b->vy,r=b->size*GH_PHYS_Q;
+    if(x<r || x>width*GH_PHYS_Q-r || y>=floor*GH_PHYS_Q-r)return 0;
+    b->x=(int16_t)x;b->y=(int16_t)y;
+    b->vy=(int16_t)gh_phys_clamp(b->vy+4,-96,96);
+    if(b->vx||b->vy)b->angle=(uint8_t)((b->angle+(b->vx<0?7:1))&7);
+    return 1;
+}
 static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall,int reference){
     if(!p->active)return;
     int active=0;
@@ -484,14 +495,19 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
     active|=gh_phys_frame_tick(p,&p->frame,floor);
     active|=gh_phys_frame_tick(p,&p->frame_b,floor);
     active|=gh_phys_loft_tick(p,floor);
+    /* A frame can tip earlier in this same tick. Decide after the
+       supports and loft have stepped, once for the entire shard pool. */
+    int open_air=!reference && l>r && wall<0 &&
+        (!p->loft.phase || p->frame.phase!=GH_FRAME_STANDING);
     /* Visit only occupied debris slots, in the original index order. */
     for(uint32_t bits=p->shard_mask;bits;bits&=bits-1){
         unsigned i=(unsigned)__builtin_ctz(bits);
         GhBody *b=&p->shards[i];
         if(--b->life==0){p->shard_mask&=~(1u<<i);continue;}
-        if(reference || b->vx || b->vy || b->y!=(floor-b->size)*GH_PHYS_Q)
-            gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
         active=1;
+        if(!reference && !b->vx && !b->vy && b->y==(floor-b->size)*GH_PHYS_Q)continue;
+        if(open_air && gh_phys_free_shard(b,width,floor))continue;
+        gh_phys_body_step(p,b,width,floor,roof,l,r,wall);
     }
     p->active=(uint8_t)!!active;
 }

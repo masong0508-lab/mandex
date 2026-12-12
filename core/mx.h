@@ -407,6 +407,11 @@ typedef struct {
   int tnt_live;               /* number of separately armed moving TNT voxels */
   uint8_t tnt_soonest;        /* ticks to earliest blast, zero when none */
   uint8_t sand_indexed, sand_left[MX_ROWS], sand_end[MX_ROWS]; /* possible sand columns [left,end) in each row */
+  /* Conservative [left,end) spans of cells with spring state. A world
+     populated directly can leave wob_indexed zero for a full scan. */
+  uint8_t wob_indexed, wob_left[MX_ROWS], wob_end[MX_ROWS];
+  /* Increment on edits to standing HP and broken joints. Resets on load. */
+  uint32_t damage_revision;
 } MxWorld;
 
 /* The caller has at least four cells remaining in the current clipped

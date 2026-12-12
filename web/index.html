@@ -1410,12 +1410,18 @@ function jointBreakLimit(i,j,m,mj){
 // Use the exact smallest severely damaged fracture threshold. Strains
 // below this cannot break any joint, so skip the HP/material reads.
 const WOB_MIN_JOINT=MAT.slice(1).reduce((min,m)=>Math.min(min,m.ymax*.70),Infinity);
-// Rebuild a row-major list of occupied cells and their material topology once per
-// game tick. During spring substeps only velocities, offsets and broken
-// links change; crackFx affects particles and target reactions, not grid.
+// Reuse row-major material topology until a material changes. Check every
+// word, including the floor and cells outside the camera. No edit path
+// needs to remember to invalidate the snapshot.
 // Keep broken bits live, so a fracture takes effect on the very next step.
 let WOB_ACTIVE=new Uint16Array(0),WOB_MATERIAL=new Uint8Array(0),
     WOB_LINKS=new Uint16Array(0),WOB_ROWS=new Uint32Array(0),WOB_GRID_WORDS=null;
+let wobSnapshot=null,wobColumns=0;
+function wobMatches(words){
+  if(!words||!wobSnapshot||wobColumns!==COLS||words.length!==wobSnapshot.length)return false;
+  for(let i=0;i<words.length;i++)if(words[i]!==wobSnapshot[i])return false;
+  return true;
+}
 const WOB_K=MAT.map(a=>a?Float64Array.from(MAT,b=>b?Math.min(a.K,b.K):0):null);
 function wobStep(dt){wobBatch(dt,1)}
 function wobBatch(dt,count){
@@ -1435,21 +1441,29 @@ function wobBatch(dt,count){
       WOB_GRID_WORDS=new Uint32Array(grid.buffer,grid.byteOffset,grid.byteLength/4);
   }else WOB_GRID_WORDS=null;
   const words=WOB_GRID_WORDS;
-  for(let y=0;y<ROWS-1;y++){
-    const row=y*COLS;
-    WOB_ROWS[y]=occupied;
-    for(let x=0;x<COLS;x++){
-      const i=row+x;
-      // Linear alignment and the remaining row width also cover odd-width maps.
-      if(words&&!(i&3)&&x+3<COLS&&!words[i>>>2]){x+=3;continue;}
-      const m=grid[i];if(!m)continue;
-      WOB_ACTIVE[occupied]=i;WOB_MATERIAL[occupied]=m;
-      // Four material nibbles in original +x,-x,+y,-y order.
-      WOB_LINKS[occupied++]=(x+1<COLS?grid[i+1]:0)|
-        ((x>0?grid[i-1]:0)<<4)|(grid[i+COLS]<<8)|((y>0?grid[i-COLS]:0)<<12);
+  if(wobMatches(words)){
+    occupied=WOB_ROWS[ROWS-1];
+  }else{
+    for(let y=0;y<ROWS-1;y++){
+      const row=y*COLS;
+      WOB_ROWS[y]=occupied;
+      for(let x=0;x<COLS;x++){
+        const i=row+x;
+        // Linear alignment and the remaining row width also cover odd-width maps.
+        if(words&&!(i&3)&&x+3<COLS&&!words[i>>>2]){x+=3;continue;}
+        const m=grid[i];if(!m)continue;
+        WOB_ACTIVE[occupied]=i;WOB_MATERIAL[occupied]=m;
+        // Four material nibbles in original +x,-x,+y,-y order.
+        WOB_LINKS[occupied++]=(x+1<COLS?grid[i+1]:0)|
+          ((x>0?grid[i-1]:0)<<4)|(grid[i+COLS]<<8)|((y>0?grid[i-COLS]:0)<<12);
+      }
     }
+    WOB_ROWS[ROWS-1]=occupied;
+    if(words){
+      if(!wobSnapshot||wobSnapshot.length!==words.length)wobSnapshot=new Uint32Array(words.length);
+      wobSnapshot.set(words);wobColumns=COLS;
+    }else wobSnapshot=null;
   }
-  WOB_ROWS[ROWS-1]=occupied;
   for(let m=1;m<MAT.length;m++)FD[m]=Math.max(0,1-MAT[m].damp*dt);
   for(let pass=0;pass<count;pass++){
     for(let y=0;y<ROWS-1;y++){
@@ -5666,20 +5680,30 @@ function draw(){
   const cy0=tileCull?Math.max(0,Math.floor((CAM.y-tilePad)/V)-1):0;
   const cy1=tileCull?Math.min(ROWS,Math.ceil((CAM.y+H/CAM.z+tilePad)/V)+1):ROWS;
   const tileWords=standingTileWords(grid);
-  for(let y=cy0;y<cy1;y++)for(let x=cx0;x<cx1;x++){
-    const i=idx(x,y),m=grid[i];
-    if(!m){
-      // Skip three more empty tiles only within this visible row.
-      // Alignment is relative to the linear index, not the column,
-      // so odd-width custom maps use the same safe bounds.
-      if(tileWords&&!(i&3)&&x+3<cx1&&tileWords[i>>>2]===0)x+=3;
-      continue;
-    }
-    const r=hp[i]/MAT[m].hp;let px=x*V,py=y*V;
-    if(wobOn){px=Math.round(px+ox[i]*V);py=Math.round(py+oy[i]*V)}   // swaying with the wobble
-    ctx.drawImage(SPR[m][hsh(x,y)&3][r>.66?0:r>.33?1:2],px,py,V,V);
-    if(brk[i]){ctx.fillStyle=m===GLASS?'rgba(255,255,255,.95)':'rgba(15,8,4,.8)';const b=brk[i];   // snapped joints show as cracks
-      if(b&1)ctx.fillRect(px+6,py+1,2,3);if(b&2)ctx.fillRect(px,py+4,2,3);if(b&4)ctx.fillRect(px+3,py+6,4,2);if(b&8)ctx.fillRect(px+1,py,4,2)}}
+  // A spring tick may already have indexed this exact grid. A later
+  // collapse or sand step can invalidate it before the first paint.
+  const indexed=wobOn&&tileWords&&tileWords.length*4===grid.length&&wobMatches(tileWords);
+  for(let y=cy0;y<cy1;y++){
+    const listed=indexed&&y<WOB_ROWS.length-1;
+    const end=listed?WOB_ROWS[y+1]:cx1;
+    for(let k=listed?WOB_ROWS[y]:cx0;k<end;k++){
+      const x=listed?WOB_ACTIVE[k]-y*COLS:k;
+      if(x<cx0)continue;
+      if(x>=cx1)break;
+      const i=idx(x,y),m=grid[i];
+      if(!m){
+        // Skip three more empty tiles only within this visible row.
+        // Alignment is relative to the linear index, not the column,
+        // so odd-width custom maps use the same safe bounds.
+        if(tileWords&&!(i&3)&&x+3<cx1&&tileWords[i>>>2]===0)k+=3;
+        continue;
+      }
+      const r=hp[i]/MAT[m].hp;let px=x*V,py=y*V;
+      if(wobOn){px=Math.round(px+ox[i]*V);py=Math.round(py+oy[i]*V)}   // swaying with the wobble
+      ctx.drawImage(SPR[m][hsh(x,y)&3][r>.66?0:r>.33?1:2],px,py,V,V);
+      if(brk[i]){ctx.fillStyle=m===GLASS?'rgba(255,255,255,.95)':'rgba(15,8,4,.8)';const b=brk[i];   // snapped joints show as cracks
+        if(b&1)ctx.fillRect(px+6,py+1,2,3);if(b&2)ctx.fillRect(px,py+4,2,3);if(b&4)ctx.fillRect(px+3,py+6,4,2);if(b&8)ctx.fillRect(px+1,py,4,2)}}
+  }
   /* At high zoom, most collapsed rubble can be beyond the screen.
      Expand the two-voxel margin by the maximum world-space shake offset:
      rotated blocks at every shaking viewport edge still draw.

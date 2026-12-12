@@ -9,7 +9,35 @@ static MxWorld w;
 static uint8_t hot[MX_ROWS*MX_COLS];
 static uint32_t seed=0x98e513f7u;
 static unsigned rnd(void){seed=seed*1664525u+1013904223u;return seed>>16;}
+/* Compare a live, expanding patch to an unrestricted scan on every
+   tick, including a second impact, a budget change and a sleep/reset. */
+static MxWorld full;
+static int live_patch(void){
+  mx_load(&w,39);
+  for(int i=0;i<MX_ROWS*MX_COLS;i++){
+    w.grid[i]=MX_WOOD;w.hp[i]=RI(50);w.brk[i]=0;
+  }
+  for(int t=0;t<160;t++){
+    if(t==0||t==97)wob_kick(&w,3,5,3,RI(10),RI(-6));
+    if(t==37)wob_blast(&w,119,58,6,RI(50));
+    if(t==70)wob_blast(&w,64,12,5,RI(35));
+    if(t==96){mx_set_wobble(&w,0);mx_set_wobble(&w,1);}
+    w.wob_budget=t<45?12:180;w.sand_t=t;
+    full=w;full.wob_indexed=0;
+    wob_list(&full);
+    uint16_t indices[360];uint8_t links[360];
+    int count=wob_nact;
+    memcpy(indices,wob_act,count*sizeof *indices);memcpy(links,wob_nb,count);
+    wob_list(&w);
+    if(count!=wob_nact||full.wob_shift!=w.wob_shift||
+       memcmp(indices,wob_act,count*sizeof *indices)||memcmp(links,wob_nb,count))return 1;
+    if(t==0&&(!w.wob_indexed||w.wob_end[5]>8||w.wob_end[40]))return 1;
+    mx_update(&w,R(1.0/60.0));
+  }
+  return 0;
+}
 int main(void){
+  if(live_patch()){fprintf(stderr,"LIVE_PATCH_FAIL\n");return 1;}
   static const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
   unsigned long long checked=0;
   for(int f=0;f<768;f++){

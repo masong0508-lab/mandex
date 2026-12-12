@@ -1234,6 +1234,28 @@ static void cargo_idle_parity(void)
         }
     }
 }
+static void shard_flight_parity(void)
+{
+    for(int seed=0;seed<256;seed++){
+        GhPhysics a={0};
+        if(seed%4==0){gh_phys_frame(&a,180,GH_GROUND,1);gh_phys_loft(&a,2);}
+        for(int i=0;i<GH_SHARDS;i++){
+            a.shards[i]=(GhBody){.x=(int16_t)((i*19+seed)%400*GH_PHYS_Q),
+                .y=(int16_t)((GH_ROOF-16+(seed+i)%90)*GH_PHYS_Q),
+                .vx=(int16_t)((i*33+seed)%151-75),.vy=(int16_t)((i*7+seed)%201-100),
+                .life=128,.size=(uint8_t)(1+i%5),.material=(uint8_t)(i%4)};
+            a.shard_mask|=1u<<i;
+        }
+        a.active=1;
+        GhPhysics b=a;
+        for(int t=0;t<128;t++){
+            int l=seed&1?40:1,r=seed&1?190:0,wall=seed&2?230:-1;
+            gh_phys_tick_impl(&a,400,GH_GROUND,GH_ROOF,l,r,wall,0);
+            gh_phys_tick_impl(&b,400,GH_GROUND,GH_ROOF,l,r,wall,1);
+            CHECK(!memcmp(&a,&b,sizeof a));
+        }
+    }
+}
 static void dense_cargo_parity(void)
 {
     unsigned checks=0,broken=0;
@@ -1718,7 +1740,7 @@ int main(int argc, char **argv)
         { "profile", profile_geometry }, { "stride", market_stride },
         { "jump_buffer", forgiving_jumps }, { "stalls", stalls }, { "shutter", shutter_and_roof },
         { "sling", sling_and_pot }, { "sling_preview", sling_preview },
-        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
+        { "barrier_feedback", barrier_feedback }, { "physics", physical_wreckage }, { "shard_mask", shard_fast_path }, { "shard_flight", shard_flight_parity }, { "ragdoll", active_ragdoll }, { "collapse", support_collapse }, { "bathhouse", bathhouse },
         { "controls", edge_inputs }, { "encounters", bath_encounters },
         { "wharf", wharf_route }, { "fog_bell", wharf_fog_bell }, { "catalog", district_catalog },
         { "campaign", story_campaign }, { "wreck_links", wreck_between_sectors }, { "patrol_catalog", patrol_catalog }, { "patrol_clock", patrol_clock }, { "contacts", contact_contracts }, { "seek", contact_seek_test }, { "pace", contact_pace }, { "cargo_idle", cargo_idle_parity }, { "dense_cargo", dense_cargo_parity }, { "slam", aerial_slam }, { "stacks", stacked_cargo }, { "launch", cargo_launch }, { "mastery", contact_mastery }, { "wreck", contact_wrecking }, { "loft", loft_traversal }, { "deck_lookup", deck_lookup_parity },

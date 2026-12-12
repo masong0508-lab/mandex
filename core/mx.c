@@ -107,12 +107,21 @@ static const MatProp MATS[MX_NMAT] = {
 static const uint8_t MAT_RGB[MX_NMAT][3] = {
   {0,0,0},{185,133,67},{192,80,58},{143,146,156},{174,232,247},{214,42,42},{123,138,156},{255,110,170},{226,196,120}};
 int mx_material_hp(int m){ return MATS[m].hp; }
+static void wob_reset_spans(MxWorld *w){
+  memset(w->wob_left,MX_COLS,sizeof w->wob_left);
+  memset(w->wob_end,0,sizeof w->wob_end);
+  w->wob_indexed=1;
+}
+static inline void wob_include(MxWorld *w,int x,int y){
+  if(x<w->wob_left[y])w->wob_left[y]=(uint8_t)x;
+  if(x>=w->wob_end[y])w->wob_end[y]=(uint8_t)(x+1);
+}
 void mx_set_wobble(MxWorld *w, int on){
   w->wob_enabled = on != 0;
   if(!on){                                   /* park everything at rest: snapped joints stay snapped */
     memset(w->ox, 0, sizeof w->ox); memset(w->oy, 0, sizeof w->oy);
     memset(w->ovx, 0, sizeof w->ovx); memset(w->ovy, 0, sizeof w->ovy);
-    w->wob_on = 0; w->wob_quiet = 0;
+    w->wob_on = 0; w->wob_quiet = 0; wob_reset_spans(w);
   }
 }
 void mx_target_offset(const MxWorld *w, const MxTarget *t, real *ox, real *oy){
@@ -252,6 +261,7 @@ static int solid_at(const MxWorld *w, real px, real py){ return solid_cell(w, rf
 
 /* forget every snapped joint touching voxel i (it died, or a new voxel is about to occupy it) */
 static void clear_links(MxWorld *w, int i){
+  w->damage_revision++;
 #ifdef MX_REFERENCE_DESTRUCTION_WRITES
   static const int DX4[4] = {1, -1, 0, 0}, DY4[4] = {0, 0, 1, -1};
   int x = i % MX_COLS, y = i / MX_COLS;
@@ -375,7 +385,7 @@ static real damage_cell(MxWorld *w, int x, int y, real d){
     return 0;
   }
   if(w->hp[i] <= d) return kill(w, x, y, 0, 0);
-  w->hp[i] -= d;
+  w->damage_revision++; w->hp[i] -= d;
   return d;
 }
 static real blast(MxWorld *w, int cx, int cy, int r, real power){
@@ -518,6 +528,7 @@ static void init_mats(void){
 
 static void wob_add(MxWorld *w, int i, real vx, real vy){
   if(!w->wob_enabled) return;
+  wob_include(w,i%MX_COLS,i/MX_COLS);
   real s = invd[w->grid[i]];
   w->ovx[i] = rclamp(w->ovx[i] + rmul(vx, s), -WOB_VMAX, WOB_VMAX);
   w->ovy[i] = rclamp(w->ovy[i] + rmul(vy, s), -WOB_VMAX, WOB_VMAX);
@@ -656,6 +667,9 @@ static uint16_t occ_i[MX_ROWS * MX_COLS];
 #if MX_WOB_HOT_PROPAGATE || defined(MX_REFERENCE_WOB_ROW_SCAN) || !MX_WOB_DEFER_LINKS
 static uint8_t occ_nb[MX_ROWS * MX_COLS];
 #endif
+#ifndef MX_WOB_SPANS
+#define MX_WOB_SPANS 1
+#endif
 static void wob_list(MxWorld *w){
   int no = 0;
 #if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
@@ -665,6 +679,10 @@ static void wob_list(MxWorld *w){
   /* The floor row is never in the active list; its wob_hot bytes are
      static zero. One sentinel byte keeps the last neighbor check safe. */
   uint8_t row_hot[MX_ROWS]={0};
+#if MX_WOB_SPANS
+  /* The shared scratch can still contain another world's hot cells. */
+  if(w->wob_indexed)memset(wob_hot,0,sizeof wob_hot);
+#endif
 #endif
   const real cv = MX_WOB_COLD_V * (1 << w->wob_shift), co = MX_WOB_COLD_O * (1 << w->wob_shift);
 #if MX_WOB_PRECOMPUTE_LEAN
@@ -681,7 +699,25 @@ static void wob_list(MxWorld *w){
     unsigned any_hot=0;
 #endif
     const uint8_t *row=&w->grid[y*MX_COLS];
-    for(int x0=0;x0<MX_COLS;x0+=4){
+    int left=0,end=MX_COLS;
+#if MX_WOB_SPANS && !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
+    if(w->wob_indexed){
+      /* A cell can wake only from its own state or a direct neighbor.
+         Include one horizontal neighbor and both adjacent row spans,
+         rounding out to complete grid words. The floor span is empty. */
+      left=w->wob_left[y];end=w->wob_end[y];
+      if(left>0&&left<MX_COLS)left--;
+      if(end>0&&end<MX_COLS)end++;
+      if(y>0){
+        if(w->wob_left[y-1]<left)left=w->wob_left[y-1];
+        if(w->wob_end[y-1]>end)end=w->wob_end[y-1];
+      }
+      if(w->wob_left[y+1]<left)left=w->wob_left[y+1];
+      if(w->wob_end[y+1]>end)end=w->wob_end[y+1];
+      left&=~3;
+    }
+#endif
+    for(int x0=left;x0<end;x0+=4){
       uint32_t q;memcpy(&q,__builtin_assume_aligned(row+x0,4),4);
       if(!q)continue;
       for(int x=x0;x<x0+4;x++){
@@ -873,6 +909,9 @@ static void wobble_check(MxWorld *w){
   real maxv = 0, maxo = 0;
   for(int n = 0; n < wob_nact; n++){
     int i = wob_act[n], m = w->grid[i];
+    /* Neighbors can start moving during integration. Retain even cold
+       cells until sleep, since the adaptive threshold can fall again. */
+    wob_include(w,wob_cx[n],wob_cy[n]);
     real sv = rabs(w->ovx[i]) + rabs(w->ovy[i]), so = rabs(w->ox[i]) + rabs(w->oy[i]);
     if(sv > maxv) maxv = sv;
     if(so > maxo) maxo = so;
@@ -888,7 +927,7 @@ static void wobble_check(MxWorld *w){
       real s = rabs(w->ox[j] - w->ox[i]) + rabs(w->oy[j] - w->oy[i]); \
       if(joint_should_break(w,i,j,m,mj,s)){ \
         w->brk[i] |= (uint8_t)(1 << (D)); w->brk[j] |= (uint8_t)(1 << ((D) ^ 1)); \
-        dz_touch(w, i); dz_touch(w, j); \
+        w->damage_revision++; dz_touch(w, i); dz_touch(w, j); \
         w->need_support = 1; \
         if(w->crack_ev < 4){ \
           w->crack_ev++; \
@@ -910,7 +949,7 @@ static void wobble_check(MxWorld *w){
       real s = rabs(w->ox[j] - w->ox[i]) + rabs(w->oy[j] - w->oy[i]);
       if(joint_should_break(w,i,j,m,mj,s)){
         w->brk[i] |= (uint8_t)(1 << d); w->brk[j] |= (uint8_t)(1 << (d ^ 1));
-        dz_touch(w, i); dz_touch(w, j);
+        w->damage_revision++; dz_touch(w, i); dz_touch(w, j);
         w->need_support = 1;
         if(w->crack_ev < 4){ int y = i / MX_COLS; w->crack_ev++; ev(w, EV_CRACK, RI(x) + R(0.5) + (d == 0 ? R(0.5) : 0), RI(y) + R(0.5) + (d == 2 ? R(0.5) : 0), m, s, 0); }
       }
@@ -921,7 +960,7 @@ static void wobble_check(MxWorld *w){
     if(++w->wob_quiet > 20){
       memset(w->ox, 0, sizeof w->ox); memset(w->oy, 0, sizeof w->oy);
       memset(w->ovx, 0, sizeof w->ovx); memset(w->ovy, 0, sizeof w->ovy);
-      w->wob_on = 0; w->wob_quiet = 0;
+      w->wob_on = 0; w->wob_quiet = 0; wob_reset_spans(w);
     }
   } else w->wob_quiet = 0;
 }
@@ -1905,7 +1944,7 @@ static int aftershock(MxWorld *w, real *cxo, real *cyo){
     int x = i % MX_COLS, y = i / MX_COLS;
     for(int d = 0; d < 4; d++){
       int nx = x + DX4[d], ny = y + DY4[d];
-      w->brk[i] |= (uint8_t)(1 << d);
+      w->damage_revision++; w->brk[i] |= (uint8_t)(1 << d);
       if(INB(nx, ny)) w->brk[IDX(nx, ny)] |= (uint8_t)(1 << (d ^ 1));
     }
     sx += x; sy += y; n++;
@@ -2038,7 +2077,7 @@ static MX_HOT void man_plow(MxWorld *w){
       real h = kill(w, list[k].x, list[k].y, m->vx, m->vy);
       for(int d = 0; d < 4; d++) damage_cell(w, list[k].x + DX[d], list[k].y + DY[d], rmul(h, R(0.18)));
     } else {
-      w->hp[i] -= rdiv(E, cost_per_hp); E = 0; break;
+      w->damage_revision++; w->hp[i] -= rdiv(E, cost_per_hp); E = 0; break;
     }
   }
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
@@ -3614,6 +3653,7 @@ static void load_level(MxWorld *w, int level, int district){
   int keep_sub = w->substeps, keep_wob = w->wob_enabled ? 1 : 0, first = !w->substeps;   /* front-end quality choices survive a reload */
   int keep_valve = w->valve_ok, keep_collapse = w->collapse, keep_nofight = w->nofight, keep_budget = w->wob_budget;
   memset(w, 0, sizeof *w);
+  wob_reset_spans(w);
   w->nofight = keep_nofight; w->wob_budget = keep_budget; w->rng = 0x2545F491u;
   w->dz_lo = MX_ROWS * MX_COLS; w->dz_hi = -1;
   w->bh_lo = 0; w->bh_hi = MX_ROWS + 3;               /* bhead starts zeroed, not -1: the first step clears all of it */
