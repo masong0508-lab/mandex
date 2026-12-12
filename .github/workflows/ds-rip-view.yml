@@ -20,7 +20,7 @@ jobs:
         run: |
           for MODE in 0 1; do
             gcc -std=gnu99 -O1 -Wno-unused-function -DMX_FIXED -DMX_DS_PROFILE_HOST \
-              -DMX_DS_RIP_VIEW_CLIP=$MODE -Itest/stubs -Icore -Iart -Ids/source \
+              -DMX_DS_RIP_VIEW_CLIP=$MODE -DMX_DS_RIP_GROUP_SKIP=$MODE -Itest/stubs -Icore -Iart -Ids/source \
               test/ds_render.c ds/source/gfx.c ds/source/sfx.c ds/source/intro.c \
               core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/mandex-rip-$MODE
           done

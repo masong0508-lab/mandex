@@ -717,6 +717,9 @@ static inline void draw_rooms(const View *v){draw_rooms_window(v,0,192);}
    Iterates known room rectangles rather than scanning the entire 120x60
    world; the reference and inlined renderers retain identical pixels.
    Four isolated palette pixels per torn tile edge, no extra buffers. */
+#ifndef MX_DS_RIP_GROUP_SKIP
+#define MX_DS_RIP_GROUP_SKIP 1
+#endif
 static void draw_room_rips_window(const View *v,int lo,int hi){
   if(!world.paper_torn || v->ppc!=4)return;
   for(int r=0;r<world.nrooms;r++){
@@ -739,10 +742,20 @@ static void draw_room_rips_window(const View *v,int lo,int hi){
     for(int y=y0;y<y1;y++){
       int sy=y*4-v->cy;
       if((unsigned)sy>188u)continue;
-      for(int x=x0;x<x1;x++){
-        int sx=x*4-v->cx;
+      int i=y*MX_COLS+x0,sx=x0*4-v->cx;
+      for(int x=x0;x<x1;x++,i++,sx+=4){
         if((unsigned)sx>252u)continue;
-        int i=y*MX_COLS+x,p=world.paper[i];
+        int p=world.paper[i];
+#if MX_DS_RIP_GROUP_SKIP
+        /* Skip groups which cannot paint a damaged edge. Keep the
+           exact scalar order for holes, boundaries and partial groups. */
+        if(!(i&3)&&x+4<=x1){
+          int quiet=(!p||world.grid[i])&&mx_room_hidden4(world.paper+i,world.grid+i);
+          if(!quiet&&p&&x>0&&x+4<MX_COLS&&y>0&&y+1<MX_ROWS)
+            quiet=mx_ds_rip_intact4(world.paper+i,MX_COLS);
+          if(quiet){x+=3;i+=3;sx+=12;continue;}
+        }
+#endif
         if(!p||world.grid[i])continue;
         u8 *d=v->buf+(size_t)sy*256+sx;
         u8 accent=(u8)(C_WALLD0+((p-1)&3));
@@ -896,6 +909,11 @@ static void draw_roof_trim(const View *v){
     const MxRoom *rm = &world.rooms[r];
     int roof = rm->y - 3;
     if(roof < 1 || rm->w < 5) continue;
+    /* The roof painter itself rejects these bounds. Avoid searching
+       every other room when no roof accent could reach the screen. */
+    int sy=roof*p-v->cy;
+    if(sy < -p || sy >= 192 ||
+       (rm->x+rm->w)*p-v->cx < -p || (rm->x-1)*p-v->cx >= 256)continue;
     int upper = 0;
     for(int j = 0; j < world.nrooms; j++) if(j != r){
       const MxRoom *o = &world.rooms[j];
@@ -906,8 +924,8 @@ static void draw_roof_trim(const View *v){
       if(x < 0 || x >= MX_COLS) continue;
       int i = roof*MX_COLS + x;
       if(!world.grid[i] || world.grid[i-MX_COLS]) continue;
-      int sx=x*p-v->cx, sy=roof*p-v->cy;
-      if(sx < -p || sx >= 256 || sy < -p || sy >= 192) continue;
+      int sx=x*p-v->cx;
+      if(sx < -p || sx >= 256) continue;
       gfx_rect(v->buf, sx, sy, p, 1, C_GOLD2);
       if(p >= 3) gfx_rect(v->buf, sx+p-1, sy+1, 1, p-1, C_HAIR2);
     }

@@ -855,11 +855,13 @@ static int rip_clip_probe(void){
   static const int cameras[][2]={{-3,-5},{0,0},{80,24},{160,40},{252,48},{400,52}};
   unsigned any=0;
   gfx_init();mx_meta_init(&stats);mx_options_default(&opt);
-  for(unsigned l=0;l<sizeof levels/sizeof levels[0];l++){
+  for(unsigned l=0;l<sizeof levels/sizeof levels[0];l++)for(int pattern=0;pattern<3;pattern++){
     load_level(levels[l]);
     for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
       int i=y*MX_COLS+x;
-      if(world.paper[i]&&((x+5*y)%11==0))world.paper[i]=0;
+      if(world.paper[i]&&((pattern==0&&(x+5*y)%11==0)||
+         (pattern==1&&(x/5+y/3)%7==0)||(pattern==2&&x%23==0)))
+        world.paper[i]=0;
     }
     world.paper_torn=1;
     for(unsigned k=0;k<sizeof cameras/sizeof cameras[0];k++){
@@ -872,7 +874,7 @@ static int rip_clip_probe(void){
         lit+=(buf_top[p]!=0);
       }
       any+=lit;
-      printf("DS_RIP_HASH level=%d camera=%u hash=%08x pixels=%u\n",levels[l]+1,k,hash,lit);
+      printf("DS_RIP_HASH level=%d damage=%d camera=%u hash=%08x pixels=%u\n",levels[l]+1,pattern,k,hash,lit);
     }
   }
   if(!any){fputs("FAIL: rip probe drew no damage edges\n",stderr);return 1;}

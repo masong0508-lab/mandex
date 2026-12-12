@@ -1,8 +1,9 @@
 #ifndef MX_DS_TILE_FAST_H
 #define MX_DS_TILE_FAST_H
 #include <stdint.h>
+#include <string.h>
 #ifndef MX_DS_PACKED_TILES
-#define MX_DS_PACKED_TILES 1
+#define MX_DS_PACKED_TILES 0 /* host A/B: median -0.9% gain, 4/60 faster; retain opt-in for native measurement */
 #endif
 /* Full visible opaque tiles only. Both pointers must be aligned before
    using word/halfword copies; odd camera offsets keep the byte path.
@@ -32,6 +33,16 @@ static inline void mx_ds_copy2(uint8_t *d,const uint8_t *t){
 #endif
   d[0]=t[0];d[1]=t[1];d[256]=t[2];d[257]=t[3];
 }
+static inline int mx_ds_paper_nonzero4(const uint8_t *p){
+    uint32_t q;memcpy(&q,p,4);
+    return !((q-0x01010101u)&~q&0x80808080u);
+}
+/* Caller guarantees four cells and both side and vertical neighbors. */
+static inline int mx_ds_rip_intact4(const uint8_t *p,int stride){
+    return p[-1]&&p[4]&&mx_ds_paper_nonzero4(p)&&
+        mx_ds_paper_nonzero4(p-stride)&&mx_ds_paper_nonzero4(p+stride);
+}
+
 /* Intersect the existing tile-row range with the unobscured screen
    band. All world row indices are nonnegative; division truncation
    for negative camera coordinates can only retain extra candidates. */
