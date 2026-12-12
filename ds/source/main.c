@@ -546,7 +546,14 @@ static void draw_rooms(const View *v){
         int i=y*MX_COLS+xa,sy=y*4-v->cy,sx=xa*4-v->cx;
         for(int x=xa;x<xb;x++,i++,sx+=4){
           int p=world.paper[i];
-          if(!p||world.grid[i])continue;
+          if(!p||world.grid[i]){
+#ifndef MX_REFERENCE_ROOM_WORDS
+            if(!(i&3)&&x+3<xb&&mx_room_hidden4(world.paper+i,world.grid+i)){
+              x+=3;i+=3;sx+=12;
+            }
+#endif
+            continue;
+          }
           if((unsigned)sx<=252u&&(unsigned)sy<=188u){
             int pal=(p-1)&3;
             u8 base=(u8)(C_WALL0+pal),accent=(u8)(C_WALLD0+pal);
@@ -563,7 +570,14 @@ static void draw_rooms(const View *v){
         int i=y*MX_COLS+xa,sy=y*2-v->cy,sx=xa*2-v->cx;
         for(int x=xa;x<xb;x++,i++,sx+=2){
           int p=world.paper[i];
-          if(!p||world.grid[i])continue;
+          if(!p||world.grid[i]){
+#ifndef MX_REFERENCE_ROOM_WORDS
+            if(!(i&3)&&x+3<xb&&mx_room_hidden4(world.paper+i,world.grid+i)){
+              x+=3;i+=3;sx+=6;
+            }
+#endif
+            continue;
+          }
           if((unsigned)sx<=254u&&(unsigned)sy<=190u){
             int pal=(p-1)&3;
             u8 base=(u8)(C_WALL0+pal);
@@ -577,6 +591,9 @@ static void draw_rooms(const View *v){
       for(int y=ya;y<yb;y++)for(int x=xa;x<xb;x++){
         int i=y*MX_COLS+x;
         if(world.paper[i]&&!world.grid[i])gfx_wall(v,world.paper[i]-1,x*ppc-v->cx,y*ppc-v->cy);
+#ifndef MX_REFERENCE_ROOM_WORDS
+        else if(!(i&3)&&x+3<xb&&mx_room_hidden4(world.paper+i,world.grid+i))x+=3;
+#endif
       }
     }
   }
