@@ -392,6 +392,35 @@ static int dc_menu_flow_test(void){
     MENU_CHECK(stats.stars[contract]==2&&stats.best[contract]==12345,
                "contract card reload preserves the earned record");
   }
+  /* The native 640x480 settings interface must remain legible and
+     selected rows visually distinct. Exercise the real PVR draw calls. */
+  opt_open=1;mx_opt_open(&opt_menu);
+  for(int page=0;page<MX_OPT_PAGES;++page){
+    mx_opt_page(&opt_menu,page);
+    unsigned last=0;
+    for(int row=0;row<mx_opt_rows(&opt_menu);++row){
+      opt_menu.row=row;
+      memset(fb,0,sizeof fb);cur_hdr=0;nq=0;draw_options();
+      unsigned h=dc_hash(fb,sizeof fb);
+      MENU_CHECK(h!=empty&&h!=last,"settings page renders a distinct selected row");
+      last=h;
+    }
+  }
+  opt_open=0;
+  for(int id=MX_CONTRACT_START;id<MX_TOTAL_LEVELS;++id){
+    const char *brief=mx_contract_brief(id);if(!*brief)brief=mx_level_tactic(id);
+    char line[84];int rows=0;
+    while(*brief){brief=mx_brief_line(brief,line,70);++rows;}
+    if(rows>3){fprintf(stderr,"Contract brief %d requires %d rows\n",id,rows);fail++;break;}
+  }
+  MENU_CHECK(text_w("LV 1110 CITY AND MOUNTAIN",dc_ui_size("LV 1110 CITY AND MOUNTAIN",24,150))<=150.01f,
+             "HUD text fits the reserved column");
+  on_title=0;load_level(7);paused=1;
+  memset(fb,0,sizeof fb);cur_hdr=0;nq=0;draw_all();
+  unsigned unpaused_pixels=dc_hash(fb,sizeof fb);
+  draw_pause_menu();
+  MENU_CHECK(dc_hash(fb,sizeof fb)!=unpaused_pixels,"pause panel paints over frozen gameplay");
+  paused=0;
   /* Exercise the exact predicate used by the production Dreamcast main
      loop. Unlike the cinematic timeline, gameplay must stop completely
      during intro/end movies, title screens, and paused frames. */
