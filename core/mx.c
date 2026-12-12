@@ -1,6 +1,9 @@
 #include "mx.h"
 #include "mx_wob_candidate.h"
 #include "mx_contact_geometry.h"
+#ifndef MX_REFERENCE_RADIAL_CACHE
+#include "mx_radial_cache.h"
+#endif
 #ifndef MX_REFERENCE_WOB_FALLOFF
 #include "mx_wob_falloff.h"
 #endif
@@ -376,11 +379,19 @@ static real damage_cell(MxWorld *w, int x, int y, real d){
 }
 static real blast(MxWorld *w, int cx, int cy, int r, real power){
   real spent = 0, rr = RI(r);
+#ifndef MX_REFERENCE_RADIAL_CACHE
+  const real *falloff=mx_damage_falloff7(r);
+#endif
   for(int j = -r; j <= r; j++) for(int i = -r; i <= r; i++){
     int d2 = i * i + j * j;
     if(d2 > r * r) continue;
+#ifndef MX_REFERENCE_RADIAL_CACHE
+    real f=falloff?falloff[d2]:RI(1)-rdiv(rsqrt(RI(d2)),rr);
+    real p=rmul(power,f);
+#else
     real d = rsqrt(RI(d2));
     real p = rmul(power, RI(1) - rdiv(d, rr));
+#endif
     if(d2 == 0) p += rmul(power, R(0.25));
     spent += damage_cell(w, cx + i, cy + j, p);
   }
@@ -570,8 +581,18 @@ static void wob_blast(MxWorld *w, int cx, int cy, int r, real speed){
       if(d2>rr)continue;
       int k=row+i;
     if(!w->grid[k]) continue;
-    real d = rsqrt(RI(d2)), f = RI(1) - rdiv(d, RI(r + 1));
-    real dx = d2 ? rdiv(RI(i), d) : 0, dy = d2 ? rdiv(RI(j), d) : -RI(1);
+    real f,dx,dy;
+#ifndef MX_REFERENCE_RADIAL_CACHE
+    if(r==14){
+      MxRadialSample radial=mx_wob_radial14(i,j);
+      f=radial.falloff;dx=radial.x;dy=radial.y;
+    }else
+#endif
+    {
+      real d=rsqrt(RI(d2));
+      f=RI(1)-rdiv(d,RI(r+1));
+      dx=d2?rdiv(RI(i),d):0;dy=d2?rdiv(RI(j),d):-RI(1);
+    }
     real v = rmul(speed, f);
     wob_add(w, k, rmul(dx, v), rmul(dy, v));
     }
