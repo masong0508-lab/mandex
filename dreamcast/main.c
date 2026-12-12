@@ -237,8 +237,10 @@ static float YB(float cell){ return OY + cell * PXC; }
 static int glyph(int c){ if(c >= 'a' && c <= 'z') c -= 32; if(c < DCA_FONT_FIRST || c >= DCA_FONT_FIRST + DCA_FONT_N) c = '?'; return c - DCA_FONT_FIRST; }
 static float text_w(const char *s, float size){ float w = 0; for(; *s; s++) w += DCA_FONT[glyph((unsigned char)*s)][2]; return w * size / DCA_FONT_SIZE; }
 static void text(const char *s, float x, float y, float size, uint32 col, int align, float z){
-  float sc = size / DCA_FONT_SIZE, w = text_w(s, size);
-  if(align == 1) x -= w * 0.5f; else if(align == 2) x -= w;
+  float sc = size / DCA_FONT_SIZE;
+  /* Left-aligned labels need no separate width pass. Fitted UI labels
+     already measure once before arriving here. */
+  if(align) { float w=text_w(s,size); x-=align==1?w*.5f:w; }
   for(; *s; s++){
     const short *g = DCA_FONT[glyph((unsigned char)*s)];
     if(*s != ' ') tquad(&hdr_atl, 512, 512, x + (g[2] * 0.5f - 22) * sc, y - 36 * sc, 44 * sc, 48 * sc, g[0], g[1], 44, 48, z, col);
@@ -759,7 +761,7 @@ static void draw_contract_card(void){
   dc_ui_key("A",unlocked?"START JOB":"LOCKED",26,409,190,gold,Z_HUD);
   dc_ui_key("LEFT/RIGHT","JOB",224,409,190,mint,Z_HUD);
   dc_ui_key("UP/DOWN","GROUP",422,409,190,mint,Z_HUD);
-  dc_ui_key("B","OPEN JOB",26,435,190,gold,Z_HUD);
+  dc_ui_key("B","NEXT OPEN JOB",26,435,190,gold,Z_HUD);
   dc_ui_key("B+LEFT","STAR REPLAY",224,435,190,mint,Z_HUD);
   dc_ui_key("B+RIGHT","CAMPAIGN",422,435,190,mint,Z_HUD);
   dc_ui_key("B+UP","PERFECT DISTRICT",26,461,280,mint,Z_HUD);
@@ -1268,7 +1270,7 @@ static void draw_all(void){
       snprintf(buf,sizeof buf,"GOAL: %s %c",name,objective.direction<0?'<':'>');
     else snprintf(buf,sizeof buf,"GOAL: %s",name);
     quad(12,43,305,23,Z_HUD,argb(15,18,30,206));
-    text(buf,21,60,15,objective.phase==MX_OBJ_LAST?argb(255,126,176,255):
+    dc_ui_text(buf,21,60,15,286,objective.phase==MX_OBJ_LAST?argb(255,126,176,255):
       objective.phase==MX_OBJ_SECURE||objective.phase==MX_OBJ_DISTRICT?
         argb(125,255,90,255):argb(255,210,63,255),0,Z_HUD+0.1f);
   }
@@ -1327,41 +1329,49 @@ static void draw_all(void){
     text("PULL BACK WITH THE STICK, RELEASE WITH A!", 340, 330, 18, argb(255, 255, 255, 160 + (int)(95 * sinf(world.time * 5))), 1, Z_HUD);
   if(m->mode == MAN_WALK && world.state == MX_PLAY){                       /* walk levels: the clock and the controls */
     int k = (int)(m->wt * 100.0f / MX_WALK_T); if(k < 0) k = 0; if(k > 100) k = 100;
-    quad(246, 40, 148, 12, Z_HUD, WHITE); quad(247, 41, 146, 10, Z_HUD + 0.05f, argb(40, 40, 50, 255)); quad(247, 41, 146.0f * k / 100.0f, 10, Z_HUD + 0.1f, k > 30 ? argb(125, 255, 90, 255) : argb(255, 74, 74, 255));
+    /* Keep the timer in a separate right column: the objective card
+       occupies x=12..317 and must not be covered by its meter. */
+    const uint32 time_color=k>30?argb(131,227,178,255):argb(255,100,100,255);
+    quad(408,43,220,23,Z_HUD,argb(15,18,30,226));
     char clock[24];snprintf(clock,sizeof clock,"TIME %ds",mx_walk_seconds_left(m));
-    text(clock,238,51,12,k>30?WHITE:argb(255,100,100,255),2,Z_HUD+.1f);
-    if(parry_toast_t>0)text(parry_toast_bonus?"PARRY +150 / +1S":"PARRY +150",320,443,15,argb(255,210,63,255),1,Z_HUD+.1f);
-    const char *help=mx_walk_lift_ready(&world) ? "A JUMP   B PUNCH   X LIFT   L GIVE UP" : "A JUMP   B PUNCH   X SLAM   L GIVE UP";
-    text(help, 320, 466, 14, argb(255, 255, 255, 205), 1, Z_HUD);
+    dc_ui_text(clock,416,59,14,94,time_color,0,Z_HUD+.1f);
+    quad(522,51,96,7,Z_HUD+.05f,argb(61,76,96,255));
+    if(k>0)quad(522,51,96.0f*k/100.0f,7,Z_HUD+.1f,time_color);
+    if(parry_toast_t>0)text(parry_toast_bonus?"PARRY +150 / +1S":"PARRY +150",320,438,15,argb(255,210,63,255),1,Z_HUD+.1f);
+    quad(16,448,608,26,Z_HUD,argb(15,23,37,235));
+    const uint32 hint=argb(131,227,178,255);
+    dc_ui_key("A","JUMP",27,467,135,hint,Z_HUD+.02f);
+    dc_ui_key("B","PUNCH",174,467,135,hint,Z_HUD+.02f);
+    dc_ui_key("X",mx_walk_lift_ready(&world)?"LIFT":"SLAM",321,467,135,hint,Z_HUD+.02f);
+    dc_ui_key("L","GIVE UP",468,467,145,hint,Z_HUD+.02f);
   }
   const char *action=mx_flight_action(&world);
   if(*action){
-    snprintf(buf,sizeof buf,"PRESS A = %s",action);
-    text(buf,320,466,20,argb(255,255,255,205),1,Z_HUD);
+    quad(165,447,310,28,Z_HUD,argb(15,23,37,235));
+    dc_ui_key("A",action,179,466,282,argb(255,210,100,255),Z_HUD+.02f);
   }
   if(world.state == MX_PLAY && m->mode == MAN_AIM){
     MxToolFeedback cue=mx_tool_feedback(&world);
-    if(cue.selected)
-      snprintf(buf,sizeof buf,"X: POWER %s  x%d",mx_power_name(cue.selected),
-               cue.remaining);
-    else snprintf(buf,sizeof buf,"X: POWER NONE  (CYCLE)");
-    text(buf, 12, 466, 14, cue.selected ? argb(255, 210, 63, 255) : argb(255, 255, 255, 200), 0, Z_HUD);
-    text(mx_tool_status_label(cue.phase),12,443,14,
-         cue.phase==MX_SHOT_DAZED?argb(255,92,92,255):
-         cue.phase==MX_SHOT_PULL?argb(125,255,90,255):argb(230,232,244,215),0,Z_HUD);
-    if(cue.selected && cue.remaining>0)
-      text(mx_tool_effect(cue.selected),12,423,13,
-           argb(255,210,63,225),0,Z_HUD);
-    /* Real-time sling tension in the HUD, without an extra art asset. */
+    const uint32 gold=argb(255,210,100,255),mint=argb(131,227,178,255);
+    quad(16,410,332,64,Z_HUD,argb(15,23,37,232));
+    quad(360,410,264,64,Z_HUD,argb(15,23,37,232));
+    if(cue.selected)snprintf(buf,sizeof buf,"%s x%d",mx_power_name(cue.selected),cue.remaining);
+    else snprintf(buf,sizeof buf,"NO POWER SELECTED");
+    dc_ui_key("X",buf,26,431,312,gold,Z_HUD+.02f);
+    dc_ui_text(mx_tool_status_label(cue.phase),27,449,14,308,
+         cue.phase==MX_SHOT_DAZED?argb(255,92,92,255):mint,0,Z_HUD+.1f);
+    if(cue.selected&&cue.remaining>0)
+      dc_ui_text(mx_tool_effect(cue.selected),27,466,13,308,gold,0,Z_HUD+.1f);
+    else dc_ui_text("STICK AIM   A / B LAUNCH",27,466,13,308,WHITE,0,Z_HUD+.1f);
     int power=mx_sling_power_pct(&world);
-    text("POWER",432,425,12,argb(230,232,244,230),0,Z_HUD);
-    quad(484,412,138,13,Z_HUD,argb(40,44,64,230));
+    snprintf(buf,sizeof buf,"SLING POWER %d%%",power);
+    text(buf,372,429,14,WHITE,0,Z_HUD+.1f);
+    quad(372,435,240,9,Z_HUD+.05f,argb(48,66,83,255));
     if(power>0)
-      quad(485,413,136.0f*power/100.0f,11,Z_HUD+0.05f,
-           power>84?argb(255,92,92,255):
-           power>49?argb(255,210,63,255):argb(125,255,90,255));
-    snprintf(buf,sizeof buf,"DOWN: AIR %s   UP: SEAT (3 LEVELS)",world.valve_ok?"ON":"OFF");
-    if(m->inf<=0)text(buf,628,444,12,world.valve_ok?argb(255,210,63,255):argb(255,255,255,155),2,Z_HUD);
+      quad(372,435,240.0f*power/100.0f,9,Z_HUD+.1f,
+           power>84?argb(255,92,92,255):power>49?gold:mint);
+    snprintf(buf,sizeof buf,"DOWN: AIR %s   UP: SEAT",world.valve_ok?"ON":"OFF");
+    if(m->inf<=0)dc_ui_text(buf,372,465,13,239,world.valve_ok?gold:WHITE,0,Z_HUD+.1f);
   }
   toast_tick();
   if(toast_id >= 0){                                                          /* achievement popup: drops in, gold frame, star badge, time bar */
@@ -1388,7 +1398,8 @@ static void draw_all(void){
   if(world.state != MX_PLAY){
     quad(0, 0, 640, 480, Z_END, argb(8, 10, 20, 184));
     int win=world.state==MX_WIN,missed_peak=mx_objective_missed_summit(&world);
-    quad(14,94,225,274,Z_END+0.2f,argb(20,27,46,255));
+    dc_ui_panel(14,94,225,353,Z_END+.1f,argb(131,227,178,255));
+    dc_ui_panel(251,58,375,389,Z_END+.1f,win?argb(131,227,178,255):argb(255,144,142,255));
     draw_result_actor();
     if(results.pose.contacts){
       text(results.body.rear?"BACK":"FRONT",126,116,18,argb(255,210,63,255),1,Z_END+2);
@@ -1425,8 +1436,8 @@ static void draw_all(void){
     const char *prompt="START: TRY AGAIN";
     if(win)prompt=world.level==MX_NUM_LEVELS-1?"THE END - THANKS FOR PLAYING!":
       mx_is_contract(world.level)&&mx_campaign_next(&stats,world.level)<0?"START: CONTRACTS":"START: NEXT LEVEL";
-    text(prompt,438,391,21,argb(255,210,63,255),1,Z_END+2);
-    text("B: RETURN TO TITLE",438,431,20,WHITE,1,Z_END+2);
+    dc_ui_text(prompt,438,391,21,346,argb(255,210,100,255),1,Z_END+2);
+    dc_ui_key("B","RETURN TO LEVEL SELECT",272,430,330,argb(131,227,178,255),Z_END+2);
   }
 }
 
