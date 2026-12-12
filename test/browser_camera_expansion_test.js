@@ -111,12 +111,17 @@ function expansionRegression(html,assert,section){
      }
      let seed=781;
      const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
-     function fixture(width,pattern){
-       COLS=width;const p=new Uint8Array(COLS*ROWS),g=new Uint8Array(COLS*ROWS);
+     function fixture(width,pattern,typed=false,offset=0){
+       COLS=width;
+       const p=typed?new Uint16Array(new ArrayBuffer(COLS*ROWS*2+offset),offset,COLS*ROWS):new Uint8Array(COLS*ROWS);
+       const g=new Uint8Array(COLS*ROWS);
        for(let y=0;y<ROWS;y++)for(let x=0;x<COLS;x++){
          const i=y*COLS+x;p[i]=pattern===0?1:pattern===1?(x<20||x>COLS-20?0:1+(x/31|0)%5):rnd()<.12?0:1+(x/13|0)%5;
          if(pattern===2&&rnd()<.13)g[i]=2;
        }
+       // Typed fixtures exercise the real cached word views. Proxied
+       // fixtures still independently check the scalar fallback's reads.
+       if(typed){paper=p;grid=g;return}
        // Count property reads through the exact array index path.
        paper=new Proxy(p,{get(a,k){if(typeof k==='string'&&/^\\d+$/.test(k))reads++;return a[k]}});
        grid=new Proxy(g,{get(a,k){if(typeof k==='string'&&/^\\d+$/.test(k))reads++;return a[k]}});
@@ -140,6 +145,16 @@ function expansionRegression(html,assert,section){
        cases++;
      }
    }
+   let typedCases=0;
+   for(const width of [120,121,360,119,120])for(const offset of [0,2])for(const pattern of [0,1,2]){
+     render.fixture(width,pattern,true,offset);
+     for(const [x0,x1] of [[0,width],[1,19],[width-21,width]])for(const cel of [false,true])for(const torn of [false,true]){
+       const a=render.reference(x0,x1,3,58,cel,torn),b=render.optimized(x0,x1,3,58,cel,torn);
+       assert(JSON.stringify(a.visible)===JSON.stringify(b.visible),'typed wallpaper word parity '+[width,offset,pattern,x0,x1,cel,torn]);
+       typedCases++;
+     }
+   }
+   console.log('WALLPAPER_TYPED_VIEW_PASS cases='+typedCases);
    assert(newCalls<oldCalls*.6&&newReads<oldReads*.7,'camera culling must materially reduce paint and grid reads');
    console.log('WALLPAPER_CULL_PASS cases='+cases+' paint='+oldCalls+'->'+newCalls+' reads='+oldReads+'->'+newReads);
  }
