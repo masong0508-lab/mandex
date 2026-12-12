@@ -17,6 +17,7 @@
  * All game logic is the shared fixed-point core in ../../core.  This file never uses float.
  */
 #include <nds.h>
+#include <stddef.h>
 #include <string.h>
 #include "mx.h"
 #include "mx_meta.h"
@@ -1436,14 +1437,7 @@ extern void ds_perf_layer(int stage);
 #ifdef MX_NATIVE_POLISH_WORK
 static unsigned ds_bottom_world_draws;
 #endif
-static void draw_world_window(const View *v, int parallax,int lo,int hi){
-#if !MX_DS_HUD_CLIP
-  lo=0;hi=192;
-#endif
-#ifdef MX_NATIVE_POLISH_WORK
-  if(v->buf==buf_bot)ds_bottom_world_draws++;
-#endif
-  DS_LAYER(v,0);
+static void paint_scenery(const View *v,int parallax,int lo,int hi){
   gfx_bg_before_ground(v, parallax);
   DS_LAYER(v,1);
   gfx_ground(v);
@@ -1453,6 +1447,75 @@ static void draw_world_window(const View *v, int parallax,int lo,int hi){
   DS_LAYER(v,2);
   draw_room_layers(v,lo,hi);
   draw_facades(v);
+}
+
+#ifndef MX_DS_SCENERY_CACHE
+#define MX_DS_SCENERY_CACHE 1
+#endif
+/* The title and the gameplay camera never need this storage together.
+   Save the upper view only through the facade pass: HP, cracks, wobble,
+   rubble, characters and all HUD elements are drawn fresh above it. */
+/* Comparing from the aligned start of rooms through the last paper byte
+   covers nrooms, support counts and both damage flags in one pass. */
+enum { DS_ROOM_BYTES = offsetof(MxWorld,paper) + sizeof world.paper - offsetof(MxWorld,rooms) };
+typedef struct {
+  u8 pixels[sizeof buf_top],grid[sizeof world.grid],rooms[DS_ROOM_BYTES];
+  int key[7];
+} DsScenery;
+_Static_assert(sizeof(DsScenery)<=TITLE_DS_W*TITLE_DS_H,"scenery exceeds title storage");
+static union {
+  u8 title[TITLE_DS_W*TITLE_DS_H];
+  DsScenery scene;
+} backdrop;
+static enum { BG_EMPTY, BG_TITLE, BG_CANDIDATE, BG_CACHED } backdrop_state;
+
+static int draw_scenery(const View *v,int parallax,int lo,int hi){
+#if MX_DS_SCENERY_CACHE
+  if(v->buf==buf_top && v->ppc==4 && parallax && lo==0 && hi==192 && world.nrooms){
+    DsScenery *s=&backdrop.scene;
+    const int band=world.man.mode==MAN_AIM;
+    const int key[]={v->cx,v->cy,world.level,world.district,band,
+                     band?vx(v,world.man.x):0,band?vy(v,world.man.y):0};
+    _Static_assert(sizeof key==sizeof s->key,"scene key size mismatch");
+    const u8 *rooms=(const u8 *)&world+offsetof(MxWorld,rooms);
+    /* Wait for a stable camera before copying. Exact comparisons catch
+       torn wallpaper and exposed windows even when room bounds are fixed. */
+    if(backdrop_state==BG_TITLE || backdrop_state==BG_EMPTY ||
+       memcmp(s->key,key,sizeof key)){
+      memcpy(s->key,key,sizeof key);
+      backdrop_state=BG_CANDIDATE;
+    }else if(backdrop_state==BG_CACHED){
+      if(!memcmp(s->grid,world.grid,sizeof s->grid) &&
+         !memcmp(s->rooms,rooms,sizeof s->rooms)){
+        memcpy(v->buf,s->pixels,sizeof s->pixels);
+        DS_LAYER(v,1);
+        DS_LAYER(v,2);
+        return 1;
+      }
+      backdrop_state=BG_CANDIDATE;
+    }else{
+      paint_scenery(v,parallax,lo,hi);
+      memcpy(s->pixels,v->buf,sizeof s->pixels);
+      memcpy(s->rooms,rooms,sizeof s->rooms);
+      memcpy(s->grid,world.grid,sizeof s->grid);
+      backdrop_state=BG_CACHED;
+      return 0;
+    }
+  }
+#endif
+  paint_scenery(v,parallax,lo,hi);
+  return 0;
+}
+
+static void draw_world_window(const View *v, int parallax,int lo,int hi){
+#if !MX_DS_HUD_CLIP
+  lo=0;hi=192;
+#endif
+#ifdef MX_NATIVE_POLISH_WORK
+  if(v->buf==buf_bot)ds_bottom_world_draws++;
+#endif
+  DS_LAYER(v,0);
+  draw_scenery(v,parallax,lo,hi);
   DS_LAYER(v,3);
   draw_voxels_window(v,lo,hi);
   DS_LAYER(v,4);
@@ -1881,15 +1944,14 @@ static void load_level(int l){
 
 /* The title picture (art/title.h, made by tools/gen_title.py from the HTML title): the whole landscape with the man dropping butt-first on a landlord.  It is
    wider than the screen, so the screen pans across it: hold on the logo, glide right to the man, hold, glide back.  It is stored run-length coded and unpacked
-   once.  Its colours live in sub-engine palette slots TITLE_DS_BASE.. (the text colours below them are untouched), so the picture is swapped in only while the
+   on return from gameplay. Its colours live in sub-engine palette slots TITLE_DS_BASE.. (the text colours below them are untouched), so the picture is swapped in only while the
    title is up (see present()). */
-static u8 title_img[TITLE_DS_W * TITLE_DS_H];
-static int title_ready, title_pal_on, title_t;
+static int title_pal_on, title_t;
 static void title_unpack(void){
   int n = 0;
   for(int i = 0; i + 1 < TITLE_DS_RLE_LEN && n < TITLE_DS_W * TITLE_DS_H; i += 2)
-    for(int r = TITLE_DS_RLE[i]; r > 0 && n < TITLE_DS_W * TITLE_DS_H; r--) title_img[n++] = (u8)(TITLE_DS_RLE[i + 1] + TITLE_DS_BASE);
-  title_ready = 1;
+    for(int r = TITLE_DS_RLE[i]; r > 0 && n < TITLE_DS_W * TITLE_DS_H; r--) backdrop.title[n++] = (u8)(TITLE_DS_RLE[i + 1] + TITLE_DS_BASE);
+  backdrop_state=BG_TITLE;
 }
 /* 0..range for tick t: hold (90), glide right (160), hold (150), glide back (160), smoothstep both ways */
 static int title_pan(int t, int range){
@@ -1900,9 +1962,9 @@ static int title_pan(int t, int range){
 }
 
 static void title_top(View *v){
-  if(!title_ready) title_unpack();
+  if(backdrop_state!=BG_TITLE) title_unpack();
   int pan = title_pan(title_t++, TITLE_DS_W - 256);
-  for(int y = 0; y < 192; y++) memcpy(v->buf + y * 256, title_img + y * TITLE_DS_W + pan, 256);
+  for(int y = 0; y < 192; y++) memcpy(v->buf + y * 256, backdrop.title + y * TITLE_DS_W + pan, 256);
   gfx_text(v->buf, 13 - pan, 33, "MANDEX", C_BLACK, 6);                  /* the logo sits in the picture, so it slides away with it */
   gfx_text_o(v->buf, 10 - pan, 30, "MANDEX", C_GOLD, C_RED2, 6);
   gfx_text_o(v->buf, 12, 174, "DRAG + LIFT: FLING   TAP: FLOP", C_WHITE, C_BLACK, 1);

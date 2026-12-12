@@ -6,11 +6,12 @@ name: DS emulated FPS capture
 #   wall_fast:unrolled neighbors, pixel-identical inlined 2/4px tile renderer
 #   full_fast:reference neighbor loop + inlined wallpaper (possible sweet spot)
 # All variants use identical audio and screen redraw policy (30Hz bottom).
-# These are snapshots, not same-simulation-state repeated FPS averages.
+# The screenshots are snapshots. The required HQ clock check below also
+# counts independent emulator refreshes for a fixed number of renders.
 on:
   push:
     branches: [main]
-    paths: ["ds/**", "core/**", ".github/workflows/ds-emulator-fps.yml"]
+    paths: ["ds/**", "core/**", "tools/build_ds_bare.sh", "test/ds_hq_clock.py", ".github/workflows/ds-emulator-fps.yml"]
   workflow_dispatch:
 
 # Do not cancel a running main diagnostic when another improvement lands.
@@ -37,7 +38,9 @@ jobs:
               [ "$MODE" = wob_ref ] && DEF="-DMX_WOB_UNROLL_NB=0 -DMX_DS_WALL_DIRECT_RUNS=0 -DMX_DS_WALL_INLINED=0"
               [ "$MODE" = wall_fast ] && DEF="-DMX_WOB_UNROLL_NB=1 -DMX_DS_WALL_DIRECT_RUNS=0 -DMX_DS_WALL_INLINED=1"
               [ "$MODE" = full_fast ] && DEF="-DMX_WOB_UNROLL_NB=0 -DMX_DS_WALL_DIRECT_RUNS=0 -DMX_DS_WALL_INLINED=1"
-              sh tools/build_ds_bare.sh "out/$N-$MODE.nds" -DMX_FPS_DEMO_LEVEL=$L -DMX_NOSOUND $DEF
+              SYM=""
+              if [ "$N-$MODE" = landlord_hq-wall_fast ]; then SYM="out/$N-$MODE.sym"; fi
+              MX_DS_SYMBOLS="$SYM" sh tools/build_ds_bare.sh "out/$N-$MODE.nds" -DMX_FPS_DEMO_LEVEL=$L -DMX_NOSOUND $DEF
               python3 tools/ntr_patch.py "out/$N-$MODE.nds" "out/$N-$MODE.tmp.nds"
               mv "out/$N-$MODE.tmp.nds" "out/$N-$MODE.nds"
             done
@@ -45,8 +48,26 @@ jobs:
       - uses: actions/upload-artifact@v7
         with:
           name: mandex-ds-fps-autoboot-roms
-          path: out/*.nds
+          path: |
+            out/*.nds
+            out/*.sym
           retention-days: 7
+
+  hq-clock:
+    needs: probe-roms
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with: {name: mandex-ds-fps-autoboot-roms, path: out}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install --only-binary=:all: py-desmume==0.0.9
+      - name: Check every ARM7 tick and measure 420 renders after launch
+        run: python test/ds_hq_clock.py out/landlord_hq-wall_fast.nds out/landlord_hq-wall_fast.sym
 
   emulator:
     needs: probe-roms

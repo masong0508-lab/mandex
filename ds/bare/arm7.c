@@ -14,6 +14,10 @@ typedef struct {
 } Ipc;
 #define IPC ((Ipc *)0x027FF000)
 
+#ifndef MX_ARM7_POLL_LINE
+#define MX_ARM7_POLL_LINE 200
+#endif
+
 #define SPICNT  0x040001C0
 #define SPIDATA 0x040001C2
 #define SPI_ON   0x8000
@@ -81,7 +85,7 @@ void arm7_main(void){
   load_calibration();
   u32 lastv = 0;
   for(;;){
-    while(R16(0x04000006) != 200) ;                 /* VCOUNT: once per frame */
+    while(R16(0x04000006) != MX_ARM7_POLL_LINE) ;   /* VCOUNT: once per frame */
 #ifdef MX_COHERENT_KEYS
     /* Read both sets of physical buttons at the same scanline. */
     const u16 regular=R16(0x04000130);
@@ -106,6 +110,6 @@ void arm7_main(void){
 #endif
     while(IPC->tail != IPC->head){ snd_cmd(IPC->ring[IPC->tail & 63]); IPC->tail = (IPC->tail + 1) & 63; }
     IPC->alive = (u16)(++lastv);
-    while(R16(0x04000006) == 200) ;
+    while(R16(0x04000006) == MX_ARM7_POLL_LINE) ;
   }
 }

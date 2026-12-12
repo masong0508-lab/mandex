@@ -609,9 +609,19 @@ static void make_bg(void){
   for(int c = 1; c < 4; c++) memcpy(bgs[c], bg + c, BGW * BGH - c);
 }
 
+#ifndef MX_DS_LANDLORD_CACHE
+#define MX_DS_LANDLORD_CACHE 1
+#endif
+#if MX_DS_LANDLORD_CACHE
+static void make_landlords(u8 *scratch);
+#endif
+
 void gfx_init(void){
   make_palette();
   make_tiles();
+#if MX_DS_LANDLORD_CACHE
+  make_landlords(bgs[0]); /* reuse the backdrop before make_bg fills it */
+#endif
   make_bg();
 }
 
@@ -1266,7 +1276,7 @@ void spr_man_bust(u8 *b, int x, int y, int ppc){         /* head + shoulders onl
 
 /* Original painter, with legs keyed to accumulated distance when moving:
    no extra overlay rectangles and no dynamic sprite heap allocations. */
-static void spr_landlord_impl(u8 *b, int x, int y, int ppc, int ph, int scared, int moving){
+static void paint_landlord(u8 *b, int x, int y, int ppc, int ph, int scared, int moving){
   int bob = !moving && ((ph >> 4) & 1) && ppc >= 4 ? 1 : 0;
   int step = moving ? (((ph>>2)&1) ? SM(2) : -SM(2)) : 0;
   int lift = moving ? ((ph>>3)&1) : 0;
@@ -1303,6 +1313,64 @@ static void spr_landlord_impl(u8 *b, int x, int y, int ppc, int ph, int scared, 
   gfx_rect(b, x - S(8), hy - S(24), S(16), S(14), C_BLACK);
   gfx_rect(b, x - S(8), hy - S(13), S(16), SM(3), C_GOLD);
   gfx_rect(b, x - S(7), hy - S(23), SM(2), S(8), C_SUIT2);                   /* hat sheen */
+}
+
+#if MX_DS_LANDLORD_CACHE
+/* At each gameplay zoom there are two expressions and five leg poses.
+   Idle bob translates the whole sprite. Equipment and effects stay live.
+   Store only opaque runs as [length, x, y, pixels...], terminated by 0. */
+static u8 lord_small[10][144], lord_large[10][416];
+
+static void make_landlords(u8 *scratch){
+  for(int p=2;p<=4;p+=2)for(int k=0;k<10;k++){
+    u8 *out=p==2?lord_small[k]:lord_large[k];
+    size_t cap=p==2?sizeof lord_small[k]:sizeof lord_large[k], used=0;
+    const int pose=k/2;
+    for(int y=0;y<8*p;y++)memset(scratch+y*256,0,5*p);
+    paint_landlord(scratch,2*p,5*p,p,pose?(pose-1)*4:0,k&1,pose!=0);
+    for(int y=0;y<8*p;y++){
+      const u8 *row=scratch+y*256;
+      for(int x=0;x<5*p;){
+        if(!row[x]){x++;continue;}
+        int start=x++;
+        while(x<5*p && row[x])x++;
+        int n=x-start;
+        if(used+3+n>=cap){out[0]=0;goto next_pose;}
+        out[used++]=(u8)n;
+        out[used++]=(u8)start;
+        out[used++]=(u8)y;
+        memcpy(out+used,row+start,n);
+        used+=n;
+      }
+    }
+    out[used]=0;
+    next_pose: ;
+  }
+}
+
+static int blit_landlord(u8 *b,int x,int y,int ppc,int ph,int scared,int moving){
+  if(ppc!=2 && ppc!=4)return 0;
+  const int pose=moving?1+((ph>>2)&3):0;
+  const int k=pose*2+!!scared;
+  const u8 *run=ppc==2?lord_small[k]:lord_large[k];
+  x-=2*ppc;
+  y+=(!moving && ppc==4 && (ph&16))-5*ppc;
+  if(!run[0] || x<0 || x+5*ppc>256 || y<0 || y+8*ppc>192)return 0;
+  u8 *base=b+y*256+x;
+  while(*run){
+    const int n=run[0];
+    memcpy(base+run[2]*256+run[1],run+3,n);
+    run+=3+n;
+  }
+  return 1;
+}
+#endif
+
+static void spr_landlord_impl(u8 *b,int x,int y,int ppc,int ph,int scared,int moving){
+#if MX_DS_LANDLORD_CACHE
+  if(blit_landlord(b,x,y,ppc,ph,scared,moving))return;
+#endif
+  paint_landlord(b,x,y,ppc,ph,scared,moving);
 }
 
 void spr_landlord(u8 *b, int x, int y, int ppc, int ph, int scared){
