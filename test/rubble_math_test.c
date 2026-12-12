@@ -15,8 +15,32 @@ static real sample(int x){
 #endif
 }
 static int same(real a,real b){return !memcmp(&a,&b,sizeof a);}
+static MxWorld span_world;
+/* Compare ordered candidates against the actual solid_cell oracle,
+   including negative coordinates and the infinite ground. */
+static int check_static_spans(void){
+  unsigned cases=0;
+  for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++)
+    span_world.grid[IDX(x,y)]=(uint8_t)(rnd()>>30);
+  for(int j=-12;j<=MX_ROWS+12;j++)for(int x=-12;x<=MX_COLS+12;x++)
+    for(int l=0;l<=1;l++)for(int r=0;r<=1;r++){
+      int lo=x-l,hi=x+r,old[3],opt[3],a=0,b=0;
+      for(int k=lo;k<=hi;k++)if(solid_cell(&span_world,k,j))old[a++]=k;
+      if(rubble_static_span(j,&lo,&hi)){
+        const uint8_t *row=j<MX_ROWS?&span_world.grid[j*MX_COLS]:0;
+        for(int k=lo;k<=hi;k++)if(!row||row[k])opt[b++]=k;
+      }
+      if(a!=b||memcmp(old,opt,(size_t)a*sizeof *old)){
+        fprintf(stderr,"STATIC_SPAN_FAIL x=%d y=%d\n",x,j);return 0;
+      }
+      ++cases;
+    }
+  printf("STATIC_SPAN_PASS cases=%u\n",cases);
+  return 1;
+}
 int main(void){
   unsigned transforms=0,normals=0,scales=0;
+  if(!check_static_spans())return 1;
   init_tables();
   for(int angle=0;angle<1024;angle++){
 #ifdef MX_FIXED

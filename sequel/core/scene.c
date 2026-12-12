@@ -935,6 +935,11 @@ static void kitchen_wall(int x,int w,int frame) {
     for(int j=0;j<3;++j) {
         int a=x+10+j*70;
         if (a+35>=x+w) break;
+#ifndef GH_REFERENCE_SCENERY_BOUNDS
+        /* Entire rack, cookware, table and drifting steam fit within
+           [a-1,a+42). Keep partial silhouettes at either screen edge. */
+        if(!sees(a-1,43))continue;
+#endif
         rect(a,112,32,2,BRASS);
         for(int i=0;i<3;++i) {
             int h=4+(i%2)*3; rect(a+3+i*10,114,1,h,BRASS);

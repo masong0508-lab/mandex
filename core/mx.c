@@ -1321,6 +1321,19 @@ static inline real rubble_correction_scale(int contacts){
   return rdiv(R(0.9),RI(contacts));
 }
 
+/* Clip standing-grid candidates once per row. Below the map, the
+   original solid_cell treats the ground as infinite in both directions;
+   above it, all candidates are empty. Preserve ascending contact order
+   and read each surviving grid cell live, since impacts can destroy it. */
+static inline int rubble_static_span(int j,int *lo,int *hi){
+  if(j<0)return 0;
+  if(j<MX_ROWS){
+    if(*lo<0)*lo=0;
+    if(*hi>=MX_COLS)*hi=MX_COLS-1;
+  }
+  return *lo<=*hi;
+}
+
 static MX_HOT void step_chunks(MxWorld *w, real dt){
   int bodies=0;
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
@@ -1428,8 +1441,18 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       const int left=gx-(fx<RC),right=gx+(RI(1)-fx<RC);
       const int top=gy-(fy<RC),bottom=gy+(RI(1)-fy<RC);
 #endif
-      for(int j=top;j<=bottom&&!a->dead;j++)for(int k=left;k<=right&&!a->dead;k++){
-        if(!solid_cell(w, k, j)) continue;
+      for(int j=top;j<=bottom&&!a->dead;j++){
+        int k0=left,k1=right;
+#ifndef MX_REFERENCE_STATIC_ROW_SCAN
+        if(!rubble_static_span(j,&k0,&k1))continue;
+        const uint8_t *row=j<MX_ROWS?&w->grid[j*MX_COLS]:0;
+#endif
+        for(int k=k0;k<=k1&&!a->dead;k++){
+#ifdef MX_REFERENCE_STATIC_ROW_SCAN
+        if(!solid_cell(w,k,j))continue;
+#else
+        if(row&&!row[k])continue;
+#endif
         real qx = rclamp(a->wx, RI(k), RI(k + 1)), qy = rclamp(a->wy, RI(j), RI(j + 1));
         real dx = a->wx - qx, dy = a->wy - qy, d2 = rmul(dx, dx) + rmul(dy, dy);
         if(d2 >= rmul(RC, RC)) continue;
@@ -1448,6 +1471,7 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
         }
         if(pen > RI(4)) pen = RI(4);
         resolve_static(w,ch,a,nx,ny,pen,k,j,&inv_mass[c],&mass_ready[c]);
+        }
       }
       if(a->dead||!pair_contacts)continue;
 #ifndef MX_REFERENCE_BUCKET_BOUNDS
