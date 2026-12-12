@@ -346,7 +346,7 @@ for mode in float fixed; do
   defs=""
   test "$mode" = fixed && defs="-DMX_FIXED"
   gcc -std=gnu99 -O2 -Wno-unused-function $defs -I../core support_scan_test.c -lm -o support_scan_$mode
-  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_SUPPORT_SCAN -DMX_REFERENCE_SUPPORT_BOUNDS -I../core support_scan_test.c -lm -o support_scan_reference_$mode
+  gcc -std=gnu99 -O2 -Wno-unused-function $defs -DMX_REFERENCE_SUPPORT_SCAN -DMX_REFERENCE_SUPPORT_BOUNDS -DMX_REFERENCE_SUPPORT_FLOOD -I../core support_scan_test.c -lm -o support_scan_reference_$mode
   before=$(./support_scan_reference_$mode)
   after=$(./support_scan_$mode)
   test "$before" = "$after"

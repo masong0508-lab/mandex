@@ -1,6 +1,7 @@
 #include "mx.h"
 #include "mx_wob_candidate.h"
 #include "mx_contact_geometry.h"
+#include "mx_support_flood.h"
 #ifndef MX_REFERENCE_RADIAL_CACHE
 #include "mx_radial_cache.h"
 #endif
@@ -1138,9 +1139,10 @@ static MX_HOT void support_pass(MxWorld *w){
   w->need_support = 0;
   w->retry_cd = 0;
   memset(w->hb, 255, sizeof w->hb);
+  static const int OFF[4] = {1,-1,MX_COLS,-MX_COLS};
+#if defined(MX_REFERENCE_SUPPORT_FLOOD) || defined(MX_REFERENCE_SUPPORT_BOUNDS)
   unsigned head = 0, tail = 0;
   const unsigned QM = 8191;
-  static const int OFF[4] = {1,-1,MX_COLS,-MX_COLS};
   for(int x = 0; x < MX_COLS; x++){
     int i = IDX(x, MX_ROWS - 1);
     if(w->grid[i]){ w->hb[i] = 0; w->queue[tail++ & QM] = (uint16_t)i; }
@@ -1158,6 +1160,13 @@ static MX_HOT void support_pass(MxWorld *w){
       }
     }
   }
+#else
+  /* Preserve the FIFO and exact relaxation order. A compact material
+     limit table replaces the large material-structure stride. */
+  uint8_t limits[MX_NMAT];
+  for(int m=0;m<MX_NMAT;m++)limits[m]=(uint8_t)MATS[m].lim;
+  mx_support_flood(w->hb,w->grid,w->anch,w->brk,w->queue,limits,MX_COLS,MX_ROWS);
+#endif
   memset(w->vis, 0, sizeof w->vis);
   for(int i = 0; i < MX_ROWS * MX_COLS; i++){
 #ifndef MX_REFERENCE_SUPPORT_SCAN

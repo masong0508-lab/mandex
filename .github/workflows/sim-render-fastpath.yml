@@ -8,6 +8,9 @@ on:
       - "core/mx.c"
       - "core/mx_wob_candidate.h"
       - "core/mx_contact_geometry.h"
+      - "core/mx_support_flood.h"
+      - "test/support_flood_test.c"
+      - "test/support_scan_test.c"
       - "core/mx_radial_cache.h"
       - "test/radial_cache_test.c"
       - "core/mx_wob_falloff.h"
@@ -39,7 +42,8 @@ on:
 
 concurrency:
   group: sim-render-fastpath-${{ github.ref }}
-  cancel-in-progress: true
+  # Do not repeatedly cancel the expensive active main replay gate.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   parity:
@@ -89,6 +93,23 @@ jobs:
             if [ "$mode" = fixed ]; then flags="-DFIXED"; fi
             gcc -std=c99 -O2 -Wall -Wextra -Werror $flags -Icore test/wob_falloff_test.c -lm -o /tmp/mx_wob_falloff
             /tmp/mx_wob_falloff
+          done
+      - name: Compare ordered structural support propagation and entire collapse state
+        run: |
+          set -eu
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -Icore test/support_flood_test.c -o /tmp/support_flood
+          /tmp/support_flood bench
+          for mode in float fixed; do
+            flags=""
+            if [ "$mode" = fixed ]; then flags="-DMX_FIXED"; fi
+            for variant in reference optimized; do
+              ref=""
+              if [ "$variant" = reference ]; then ref="-DMX_REFERENCE_SUPPORT_FLOOD"; fi
+              gcc -std=gnu99 -O2 -Wno-unused-function $flags $ref -Icore test/support_scan_test.c -lm -o /tmp/support_scan
+              /tmp/support_scan > "/tmp/support_${mode}_${variant}.txt"
+            done
+            diff -u "/tmp/support_${mode}_reference.txt" "/tmp/support_${mode}_optimized.txt"
+            cat "/tmp/support_${mode}_optimized.txt"
           done
       - name: Verify exact rubble math and dense contact-state traces
         run: |
