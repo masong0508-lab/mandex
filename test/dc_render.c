@@ -407,6 +407,21 @@ static int dc_menu_flow_test(void){
     }
   }
   opt_open=0;
+  /* Compare real Dreamcast tile rendering in both paths. The grid
+     includes authored levels and a shifted lattice with visible cracks. */
+  for(int k=0;k<4;++k){
+    load_level(k==3?MX_CONTRACT_START:k*13);
+    shx=1.25f;shy=-2.5f;
+    for(int i=0;i<MX_COLS*MX_ROWS;++i)if(world.grid[i]&&i%11==0){
+      world.ox[i]=.35f;world.oy[i]=-.45f;world.brk[i]=1;
+    }
+    world.wob_on=k&1;
+    memset(fb,0,sizeof fb);cur_hdr=0;nq=0;dc_draw_voxels(1);
+    unsigned scalar=dc_hash(fb,sizeof fb);
+    memset(fb,0,sizeof fb);cur_hdr=0;nq=0;dc_draw_voxels(0);
+    MENU_CHECK(dc_hash(fb,sizeof fb)==scalar,"Dreamcast sparse masonry paints identical tiles");
+  }
+  shx=shy=0;
   for(int id=MX_CONTRACT_START;id<MX_TOTAL_LEVELS;++id){
     const char *brief=mx_contract_brief(id);if(!*brief)brief=mx_level_tactic(id);
     char line[84];int rows=0;
