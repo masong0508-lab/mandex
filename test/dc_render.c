@@ -420,8 +420,30 @@ static int dc_menu_flow_test(void){
     unsigned scalar=dc_hash(fb,sizeof fb);
     memset(fb,0,sizeof fb);cur_hdr=0;nq=0;dc_draw_voxels(0);
     MENU_CHECK(dc_hash(fb,sizeof fb)==scalar,"Dreamcast sparse masonry paints identical tiles");
+    for(int i=0;i<MX_COLS*MX_ROWS;++i)if(i%17==0)world.paper[i]=0;
+    world.paper_torn=k&1;
+    memset(fb,0,sizeof fb);cur_hdr=0;nq=0;draw_rooms(1);
+    scalar=dc_hash(fb,sizeof fb);
+    memset(fb,0,sizeof fb);cur_hdr=0;nq=0;draw_rooms(0);
+    MENU_CHECK(dc_hash(fb,sizeof fb)==scalar,"Dreamcast wallpaper spans preserve seams and torn edges");
   }
   shx=shy=0;
+  DcMenuRepeat repeat={0};
+  MENU_CHECK(dc_menu_repeat(&repeat,1,CONT_DPAD_RIGHT)==0,"title hold begins without a duplicate press");
+  int repeats=0,repeat_bad=0;
+  for(unsigned t=1;t<=120;++t){
+    uint32 got=dc_menu_repeat(&repeat,1,CONT_DPAD_RIGHT);
+    uint32 expected=(t>=24&&t<84&&(t-24)%6==0)||(t>=84&&!(t&1u))?CONT_DPAD_RIGHT:0;
+    repeat_bad|=got!=expected;repeats+=!!got;
+  }
+  MENU_CHECK(!repeat_bad&&repeats==29,"title browse delay and accelerated repeat cadence");
+  MENU_CHECK(!dc_menu_repeat(&repeat,1,CONT_B|CONT_DPAD_RIGHT),"shortcut chord cancels browsing repeat");
+  MENU_CHECK(!dc_menu_repeat(&repeat,1,CONT_DPAD_RIGHT),"released modifier starts a new repeat delay");
+  MENU_CHECK(!dc_menu_repeat(&repeat,2,CONT_DPAD_RIGHT),"options value changes never auto-repeat");
+  for(int k=0;k<180;++k)repeat_bad|=!!dc_menu_repeat(&repeat,2,CONT_A);
+  MENU_CHECK(!repeat_bad,"confirmation never repeats");
+  MENU_CHECK(!dc_menu_repeat(&repeat,3,CONT_DPAD_DOWN),"pause context has independent navigation delay");
+  MENU_CHECK(!dc_menu_repeat(&repeat,0,CONT_DPAD_DOWN),"gameplay never receives synthetic menu navigation");
   for(int id=MX_CONTRACT_START;id<MX_TOTAL_LEVELS;++id){
     const char *brief=mx_contract_brief(id);if(!*brief)brief=mx_level_tactic(id);
     char line[84];int rows=0;
