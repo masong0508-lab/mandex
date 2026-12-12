@@ -1083,9 +1083,14 @@ function paperRoomUpdate(){
   for(let n=0;n<interiors.length;n++){
     const r=interiors[n],initial=paperFrameInit[n];
     if(initial<6||roomFrameSupportLimit(r,Math.floor(initial*2/5)+1)*5>initial*2)continue;
-    // A room has lost >=60% of its roof/floor/posts: no hanging back wall.
-    for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)
-      if(inb(x,y))paper[idx(x,y)]=0;
+    // Clip once, then clear contiguous row spans. This preserves the
+    // exact destroyed wallpaper footprint even at custom-map edges.
+    const left=Math.max(0,r.x),right=Math.min(COLS,r.x+r.w);
+    const top=Math.max(0,r.y),bottom=Math.min(ROWS,r.y+r.h);
+    if(left<right)for(let y=top;y<bottom;y++){
+      const row=y*COLS;
+      paper.fill(0,row+left,row+right);
+    }
     paperFrameInit[n]=0;
   }
 }
