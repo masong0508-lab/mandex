@@ -44,3 +44,19 @@ The same 420-render DeSmuME interval produced the following results. Both builds
 | On | 977 | 939 | 38.88 | 37.37 | 26.76 |
 
 The sound-off run still needs to save 20.66 ms to meet the 16.67 ms budget. The host comparison checked every byte of 26,640 two-screen gameplay frames across the first 60 levels. All matched the prior renderer. The copy test checks 272 combinations of buffer lengths and pointer alignments, including the bytes outside the copied region.
+
+## Dispatch build
+
+The touch screen skips sky and dirt transfers under opaque controls. The aiming view now copies 137 sky rows instead of 184. The overview omits 28 dirt rows. Keep the grass, flowers and fence because they can cross the edge of the interface. The bare ARM9 build copies an aligned 64-byte block in two eight-word transfers. Other targets retain the portable copy.
+
+| Landlord HQ, sound off | Refreshes for 420 renders | Rendered FPS | ms per render |
+| --- | ---: | ---: | ---: |
+| Previous release | 938 | 26.79 | 37.33 |
+| Expanded catalog, both changes disabled | 944 | 26.62 | 37.57 |
+| Expanded catalog, both changes enabled | 935 | 26.87 | 37.21 |
+
+Set both `MX_DS_WIDE_COPY=0` and `MX_DS_BACKDROP_CLIP=0` to reproduce the middle row. These changes save 0.36 ms against the same catalog and 0.12 ms against the previous release in this DeSmuME run. The remaining gap to 16.67 ms is 20.54 ms. The runs use adaptive simulation and include display waits, so small differences can vary with the build.
+
+The portable renderer produced identical two-screen buffers with clipping enabled and disabled across 26,640 frames from campaign levels 1–60 and 12,072 frames from the new dispatch jobs. The native clock measurement uses the ARM9 copy path. No physical DS measurements were taken.
+
+With sound enabled and the additional Golden Cels artwork, the same automatic launch took 949 refreshes with both changes disabled and 938 with both enabled. That reduced the mean from 37.77 to 37.33 ms per render.

@@ -6,7 +6,7 @@ const html=fs.readFileSync(path.join(__dirname,'../web/index.html'),'utf8');
 const a=html.indexOf('let contractGroup=-1,contractPage=0'),b=html.indexOf('function drawContractReview(){',a);
 assert(a>=0&&b>a);
 const run=new Function('assert',`
- const CONTRACT_START=1110,CONTRACTS=Array.from({length:456},(_,i)=>({name:'District '+i+' / Open'}));
+ const CONTRACT_START=1110,CONTRACTS=Array.from({length:480},(_,i)=>({name:'District '+i+' / Open'}));
  let PD={stars:{},unlockAll:false},contractRouteCache=null,W=960,H=540;
  const buttons=[],txt=()=>{},btn=(x,y,w,h,n,fn,o)=>buttons.push({x,y,w,h,n,fn,o});
  const choosePr58Progress=()=>{};
@@ -17,7 +17,7 @@ const run=new Function('assert',`
  assert.strictEqual(contractPerfectIndex(0),-1);
  for(let i=0;i<CONTRACTS.length;i++){
    PD.stars[CONTRACT_START+i]=1+i%2;
-   for(let g=0;g<110;g++){assert.strictEqual(contractPerfectIndex(g),i);cases++}
+   for(let g=0;g<116;g++){assert.strictEqual(contractPerfectIndex(g),i);cases++}
    PD.stars[CONTRACT_START+i]=0;
    assert.strictEqual(contractPerfectIndex(contractGroupOf(i)),-1);
    PD.stars[CONTRACT_START+i]=3;

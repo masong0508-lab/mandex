@@ -23,7 +23,7 @@ done
 "$cc" "${n3[@]}" -c core/mx_snd.c -o "$work/n3-mx_snd.o"
 
 for mode in 0 1; do
-  ds_mode=(-DMX_DS_BG_SKY_ROWS="$mode")
+  ds_mode=(-DMX_DS_BG_SKY_ROWS="$mode" -DMX_DS_BACKDROP_CLIP="$mode")
   n3_mode=(-DMX_N3DS_SKY_COLUMN="$mode")
   args=()
   if [[ $mode == 0 ]]; then args=(--reference); fi

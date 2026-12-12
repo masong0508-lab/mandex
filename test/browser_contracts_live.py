@@ -113,7 +113,7 @@ def verify_raw_layouts(page):
         }
         LEVELS.forEach((layout, i) => check(raw(layout), 'Campaign ID ' + i));
         TRIAL_META.forEach((_, i) => check(raw(trialLayout(i)), 'Packed Trial index ' + i));
-        return LEVELS.length === 1110 && TRIAL_META.length === 1057 && CONTRACTS.length === 456;
+        return LEVELS.length === 1110 && TRIAL_META.length === 1057 && CONTRACTS.length === 480;
     }""")
 
 
@@ -141,14 +141,14 @@ def navigate(page):
         *((FIXTURES[i]["name"].split(" / ")[0], i, i + 4) for i in range(24, 96, 4)),
     ]
     assert page.evaluate("Array.from({length:24}, (_, i) => i).filter(contractUnlocked)") == [0, 1, 2, 16]
-    assert page.evaluate("Array.from({length:432}, (_, i) => i + 24).every(contractUnlocked)")
-    assert page.evaluate("CONTRACTS.length===456 && !contractUnlocked(456)")
+    assert page.evaluate("Array.from({length:456}, (_, i) => i + 24).every(contractUnlocked)")
+    assert page.evaluate("CONTRACTS.length===480 && !contractUnlocked(480)")
     assert page.evaluate("contractResumeIndex(-1)===0 && contractGroupCleared(0)===0")
     assert page.evaluate("""() => {
       const old=PD.stars;
       try {
         PD.stars={};
-        for(let g=0;g<110;g++){
+        for(let g=0;g<116;g++){
           const first=contractGroupFirst(g),n=contractGroupSize(g);let expected=0;
           for(let j=0;j<n;j++){PD.stars[CONTRACT_START+first+j]=j%5;expected+=Math.min(3,j%5)}
           const p=contractGroupSummary(g);
@@ -205,13 +205,13 @@ def navigate(page):
             for (let i=0;i<CONTRACTS.length;i++) {
                 PD.stars={};
                 for(let j=0;j<CONTRACTS.length;j++)if(i!==j)PD.stars[CONTRACT_START+j]=3;
-                if(contractResumeIndex(109)!==i||contractResumeIndex(0)!==i)return false;
+                if(contractResumeIndex(115)!==i||contractResumeIndex(0)!==i)return false;
             }
             PD.stars={};for(let i=0;i<CONTRACTS.length;i++)PD.stars[CONTRACT_START+i]=3;
             if(contractResumeIndex(0)!==-1||contractGroupCleared(0)!==16||contractStarIndex(0)!==-1)return false;
             for(let i=0;i<CONTRACTS.length;i++){
                 PD.stars[CONTRACT_START+i]=1+i%2;
-                if(contractStarIndex(109)!==i||contractStarIndex(0)!==i||contractPerfectIndex(109)!==i||contractPerfectIndex(0)!==i)return false;
+                if(contractStarIndex(115)!==i||contractStarIndex(0)!==i||contractPerfectIndex(115)!==i||contractPerfectIndex(0)!==i)return false;
                 PD.stars[CONTRACT_START+i]=3;
             }
             PD.stars[CONTRACT_START]=1;PD.stars[CONTRACT_START+24]=2;
@@ -253,7 +253,7 @@ def navigate(page):
     # Exercise real pagination beyond the recovered catalog and the final
     # appended mission. Do not regenerate the immutable 96 archive fixtures.
     click(page, "< CONTRACT DISTRICTS")
-    for i in (96, 239, 383, 384, 407, 408, 455):
+    for i in (96, 239, 383, 384, 407, 408, 455, 456, 467, 479):
         name, men, walk = page.evaluate(
             "i => [CONTRACTS[i].name, CONTRACTS[i].men, CONTRACTS[i].walk]", i)
         group, mode = name.split(" / ")
@@ -261,15 +261,20 @@ def navigate(page):
         click(page, group)
         find_page(page, mode)
         click(page, mode)
+        if i >= 456:
+            assert page.evaluate("contractReview===" + str(i) + " && !!contractPlan")
+            click(page, "START MISSION")
         assert page.evaluate("state==='play' && level===" + str(1110 + i))
         actual = page.evaluate("() => [CL.name, men, !!CL.walk, targets.length]")
         assert actual[:3] == [name, men, walk] and actual[3] >= 2, actual
+        if i >= 456:
+            assert page.evaluate("tubes.map(t => t.col)") == ["#ff9a3c", "#4fd0ff", "#8cff5a"]
         page.evaluate("onWin()")
         page.keyboard.press("Escape")
         click(page, "< CONTRACT DISTRICTS")
         assert page.evaluate("contractPage===Math.floor(contractGroupOf(" + str(i) + ")/(isPortrait()?8:16))")
         assert button(page, group) is not None
-    assert page.evaluate("PD.stars[1493]>0 && PD.stars[1517]>0 && PD.stars[1565]>0 && PD.stars[1205]===3")
+    assert page.evaluate("PD.stars[1493]>0 && PD.stars[1517]>0 && PD.stars[1565]>0 && PD.stars[1566]>0 && PD.stars[1589]>0 && PD.stars[1205]===3")
 
 
 with sync_playwright() as p:
@@ -279,7 +284,23 @@ with sync_playwright() as p:
         navigate(page)
         if width == 960:
             verify_raw_layouts(page)
+            # Exercise the actual sling, physics and tube transfer on each
+            # dispatch route, independent of the directory win-hook checks.
+            assert page.evaluate("""() => {
+                const pulls=[[-48,76],[-76,44],[-90,-16]];
+                let hits=0;
+                for(let i=456;i<480;i++)for(let j=0;j<3;j++){
+                    if(!startContract(i))throw Error('Locked job '+i);
+                    man.x=SX+pulls[j][0];man.y=SY+pulls[j][1];launch();
+                    for(let step=0;step<42&&!man.tubeT;step++)update(1/60);
+                    const t=tubes[j];
+                    if(!(man.tubeT>0&&t.pulseAt===time&&man.x>=t.bx&&man.x<=t.bx+16))
+                        throw Error('Missed job '+i+' inlet '+j);
+                    hits++;
+                }
+                return hits;
+            }""") == 72
         page.close()
     browser.close()
 
-print("CONTRACT_BROWSER_LIVE_PASS 192 recovered and 14 expanded public loads by pointer and touch, full catalog disjointness")
+print("CONTRACT_BROWSER_LIVE_PASS 192 recovered and 20 expanded public loads by pointer and touch, full catalog disjointness and 72 tube transfers")

@@ -230,12 +230,16 @@ jobs:
           cat >> README.txt <<'TXT'
 
           RECOVERED CONTRACTS:
-            The existing 1,110 campaign levels remain, with 456 separate contracts (96 recovered and 360 added).
+            The existing 1,110 campaign levels remain, with 480 separate contracts (96 recovered and 384 added).
+            Dispatch districts occupy groups 111-116. Match the tube colors or
+            read the inlet order on the job card. The routes change between jobs.
             DS / 3DS: press SELECT on the title selector to switch catalogs.
             Dreamcast: hold B and press D-pad RIGHT on the title selector.
             Browser: open the Contracts tab in level selection.
 
-          DREAMCAST SLING CONTROLS
+          DREAMCAST CONTROLS
+            Use the stick or D-pad to browse levels and groups. Center the stick
+            when opening a menu. Tilt up or down to browse Pause and Settings.
             Pull the stick back. Hold R to lock the pull and use the D-pad
             to fine-tune it. Press A or B to launch. Release R to unlock.
             Pause with START, select AIM RESPONSE and press A to cycle

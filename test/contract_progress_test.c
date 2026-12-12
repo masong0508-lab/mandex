@@ -6,7 +6,7 @@ static MxWorld w;
 int main(void){
   MxStats s,t;MxOptions opt;int outfit;uint32_t seq;
   unsigned char old[5628]={0},disk[MX_JOURNAL_DISK_BYTES]={0};mx_meta_init(&s);
-  CHECK(MX_SAVE_MAX==7908&&MX_JOURNAL_MAX==7920&&MX_JOURNAL_DISK_BYTES==8192&&MX_SAVE_MAX<8192);
+  CHECK(MX_SAVE_MAX==8028&&MX_JOURNAL_MAX==8040&&MX_JOURNAL_DISK_BYTES==8192&&MX_SAVE_MAX<8192);
   memcpy(old,"MXS1",4);old[4]=4;old[5]=86;old[6]=4;
   old[67+60]=2;old[67+1109]=3;old[5622]=17;old[5623]=68;
   mx_journal_put32(old+67+1110+5+4*1109,89123);mx_journal_put32(old+5624,mx_crc32(old,5624));
@@ -62,6 +62,19 @@ int main(void){
   CHECK(mx_journal_unpack(&t,&outfit,&opt,&seq,renewal,sizeof renewal)&&
         seq==101&&t.stars[1517]==3&&t.best[1517]==65432);
   for(int i=1518;i<MX_TOTAL_LEVELS;i++)CHECK(!t.stars[i]&&!t.best[i]);
+  /* v4 from the first 16-block release has the same disk footprint.
+     Use the stored count, including when the rest of the block is padded. */
+  unsigned char complexes[8192]={0};
+  memcpy(complexes,"MXJ1",4);mx_journal_put32(complexes+4,102);
+  unsigned char *q=complexes+8;
+  memcpy(q,"MXS1",4);q[4]=4;q[5]=30;q[6]=6; /* 1566 records */
+  q[67+1565]=2;mx_journal_put32(q+67+1566+5+4*1565,87654);
+  mx_journal_put32(q+7904,mx_crc32(q,7904));
+  mx_journal_put32(complexes+7916,mx_crc32(complexes,7916));
+  CHECK(mx_journal_record_size(complexes,sizeof complexes)==7920);
+  CHECK(mx_journal_unpack(&t,&outfit,&opt,&seq,complexes,7920)&&
+        seq==102&&t.stars[1565]==2&&t.best[1565]==87654);
+  for(int i=1566;i<MX_TOTAL_LEVELS;i++)CHECK(!t.stars[i]&&!t.best[i]);
   mx_load(&w,MX_TOTAL_LEVELS-1);
   CHECK(w.level==MX_TOTAL_LEVELS-1&&w.men==10&&mx_mountain_altitude(&w)==0);
   w.men=3;w.score=56789;mx_meta_win(&s,&w);

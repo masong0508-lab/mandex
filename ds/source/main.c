@@ -1202,11 +1202,11 @@ static void man_with_towel(u8 *b, ClothActor *ta, int x, int y, int ppc, int fac
 }
 
 /* chapter 2 pneumatic tubes: a balloon-held brass mouth to fly into, and the nozzle stub on the wall of the room it posts you into */
+static const u8 tube_colors[MX_MAX_TUBES] = { C_FIRE, C_UILINE, C_GOO };
 static void draw_tubes(const View *v){
-  static const u8 TC[3] = { C_FIRE, C_UILINE, C_GOO };
   int p = v->ppc;
   for(int i = 0; i < world.ntubes; i++){
-    const MxTube *t = &world.tubes[i]; u8 c = TC[i % 3];
+    const MxTube *t = &world.tubes[i]; u8 c = tube_colors[i];
     int ax = vx(v, t->ax), ay = vy(v, t->ay), bx = vx(v, t->bx), by = vy(v, t->by);
     int sway = (((frame >> 4) + i * 3) & 3) - 1, bxx = ax + sway, byy = ay - p * 31 / 4 + (((frame >> 5) + i) & 1);
     gfx_line(v->buf, bxx - p, byy + p * 3, ax - p * 3 / 2, ay - p * 3, C_DARK);                        /* ropes */
@@ -1439,9 +1439,9 @@ extern void ds_perf_layer(int stage);
 static unsigned ds_bottom_world_draws;
 #endif
 static void paint_scenery(const View *v,int parallax,int lo,int hi){
-  gfx_bg_before_ground(v, parallax);
+  gfx_sky_window(v,parallax,lo,hi);
   DS_LAYER(v,1);
-  gfx_ground(v);
+  gfx_ground_window(v,lo,hi);
   draw_street_dressing(v);
   draw_prong_post(v);
   draw_band(v, 0);
@@ -2139,7 +2139,8 @@ static void options_input(int down,const touchPosition *t){
 
 enum { DS_CONTRACT_ACTION_Y = 155, DS_CONTRACT_ACTION_H = 17 };
 static void contract_rect(void *screen,int x,int y,int w,int h,int mat){
-  int col=mat==MX_CARD_TARGET?C_PINK:mat==MX_CARD_PAD?C_GOO:mat==MX_CARD_TUBE?C_GOLD:MATPAL(mat)+1;
+  int col=mat==MX_CARD_TARGET?C_PINK:mat==MX_CARD_PAD?C_GOO:
+          mat>=MX_CARD_TUBE?tube_colors[mat-MX_CARD_TUBE]:MATPAL(mat)+1;
   gfx_rect(screen,8+x,25+y,w,h,col);
 }
 static void title_contract_card(View *v){

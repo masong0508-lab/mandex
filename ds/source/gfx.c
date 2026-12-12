@@ -627,46 +627,58 @@ void gfx_init(void){
 }
 
 /* ---------------------------------------------------------------------- scene */
-static void gfx_bg_rows(const View *v, int parallax, int rows){
+static void gfx_bg_rows(const View *v, int parallax, int start, int rows){
   int xoff = 0, roff = 0;
   if(parallax){
     xoff = gfx_clamp(v->cx >> 1, 0, BGW - 256 - 4);
     roff = gfx_clamp(v->cy >> 2, 0, BGH - 192);
   }
   const u8 *src = bgs[xoff & 3] + (xoff & ~3);
-  for(int y = 0; y < rows; y++) ds_copy_pixels(&v->buf[y * 256], src + (y + roff) * BGW, 256);
+  for(int y = start; y < rows; y++) ds_copy_pixels(&v->buf[y * 256], src + (y + roff) * BGW, 256);
 }
 
 void gfx_bg(const View *v, int parallax){
-  gfx_bg_rows(v,parallax,192);
+  gfx_bg_rows(v,parallax,0,192);
 }
 
 #ifndef MX_DS_BG_SKY_ROWS
 #define MX_DS_BG_SKY_ROWS 1
 #endif
-void gfx_bg_before_ground(const View *v, int parallax){
+#ifndef MX_DS_BACKDROP_CLIP
+#define MX_DS_BACKDROP_CLIP 1
+#endif
+void gfx_sky_window(const View *v,int parallax,int lo,int hi){
+#if !MX_DS_BACKDROP_CLIP
+  lo=0;hi=192;
+#endif
 #if MX_DS_BG_SKY_ROWS
   /* gfx_ground fills every row from the horizon down before any props. */
-  gfx_bg_rows(v,parallax,gfx_clamp(MX_ROWS*v->ppc-v->cy,0,192));
+  gfx_bg_rows(v,parallax,lo,gfx_clamp(MX_ROWS*v->ppc-v->cy,0,hi));
 #else
-  gfx_bg(v,parallax);
+  gfx_bg_rows(v,parallax,lo,hi);
 #endif
 }
 
 #ifndef MX_DS_GROUND_CLIP
 #define MX_DS_GROUND_CLIP 1
 #endif
-void gfx_ground(const View *v){
+void gfx_ground_window(const View *v,int lo,int hi){
+#if !MX_DS_BACKDROP_CLIP
+  lo=0;hi=192;
+#endif
   int gy = MX_ROWS * v->ppc - v->cy;
   if(gy >= 192) return;
   gfx_rect(v->buf, 0, gy, 256, 2, C_GRASS);
   gfx_rect(v->buf, 0, gy + 2, 256, 2, C_GRASS2);
   static u8 rowtpl[2][16][256]; static int rowtpl_ok;                 /* the dirt rows only depend on (y - gy) & 4 and (y * 37) & 15: built once, then one memcpy per row */
-  if(!rowtpl_ok){
+  /* Only skip row copies. The fence and flowers may extend above the
+     visible ground into the playfield, even when all dirt is covered. */
+  int start=gy+4<lo?lo:gy+4;
+  if(start<hi && !rowtpl_ok){
     for(int b = 0; b < 2; b++) for(int o = 0; o < 16; o++){ memset(rowtpl[b][o], b ? C_DIRT2 : C_DIRT, 256); for(int x = o; x < 256; x += 23) rowtpl[b][o][x] = C_DIRT2; }   /* pebbles */
     rowtpl_ok = 1;
   }
-  for(int y = gy < -4 ? 0 : gy + 4; y < 192; y++) ds_copy_pixels(&v->buf[y * 256], rowtpl[((y - gy) & 4) ? 1 : 0][(y * 37) & 15], 256);
+  for(int y=start;y<hi;y++) ds_copy_pixels(&v->buf[y * 256], rowtpl[((y - gy) & 4) ? 1 : 0][(y * 37) & 15], 256);
   /* Grass and flowers are strictly above the horizon. If it is at
      or above the first visible row, all 256 hash probes are invisible. */
 #if MX_DS_GROUND_CLIP

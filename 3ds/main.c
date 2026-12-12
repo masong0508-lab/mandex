@@ -685,11 +685,12 @@ static void ridge_prepare(void){
   ridge_ready=1;
 }
 enum { N3_CONTRACT_ACTION_Y = 178, N3_CONTRACT_ACTION_H = 24 };
+static const u32 tube_colors[MX_MAX_TUBES] = { RGB(255, 154, 60), RGB(79, 208, 255), RGB(140, 255, 90) };
 static void contract_rect(void *screen,int x,int y,int w,int h,int mat){
   u32 col;
   if(mat==MX_CARD_TARGET)col=RGB(255,104,140);
   else if(mat==MX_CARD_PAD)col=RGB(113,242,142);
-  else if(mat==MX_CARD_TUBE)col=RGB(255,200,100);
+  else if(mat>=MX_CARD_TUBE)col=tube_colors[mat-MX_CARD_TUBE];
   else {const uint8_t *rgb=mx_material_rgb(mat);col=RGB(rgb[0],rgb[1],rgb[2]);}
   rect(screen,12+x*2,8+y*2,w*2,h*2,col);
 }
@@ -1356,10 +1357,9 @@ static void draw_man(const View *v){
 }
 /* chapter 2 pneumatic tubes: a balloon-held brass mouth to fly into, and the nozzle stub on the wall it posts you into */
 static void draw_tubes(const View *v){
-  static const u32 TC[3] = { RGB(255, 154, 60), RGB(79, 208, 255), RGB(140, 255, 90) };
   Scr *s = v->s; int p = v->ppc;
   for(int i = 0; i < world.ntubes; i++){
-    const MxTube *t = &world.tubes[i]; u32 c = TC[i % 3];
+    const MxTube *t = &world.tubes[i]; u32 c = tube_colors[i];
     int ax = VX(v, RTOF(t->ax)), ay = VY(v, RTOF(t->ay)), bx = VX(v, RTOF(t->bx)), by = VY(v, RTOF(t->by));
     int balx = ax + (int)(sinf(frame * .02f + i * 2) * 2), baly = ay - p * 31 / 4 + (int)(sinf(frame * .03f + i) * 2);
     line(s, balx - p, baly + p * 3, ax - p * 3 / 2, ay - p * 3, RGB(58, 42, 26)); line(s, balx + p, baly + p * 3, ax + p * 3 / 2, ay - p * 3, RGB(58, 42, 26));

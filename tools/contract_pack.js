@@ -41,6 +41,10 @@ const complexes=new Function(read('content/contract_complexes.js')+'\nreturn com
 assert.equal(complexes.length,48);
 levels.push(...complexes);
 assert.equal(levels.length,456);
+const dispatch=new Function(read('content/contract_dispatch.js')+'\nreturn dispatchContracts();')();
+assert.equal(dispatch.length,24);
+levels.push(...dispatch);
+assert.equal(levels.length,480);
 const stream=[],records=[];
 for(const l of levels){
   const start=stream.length;

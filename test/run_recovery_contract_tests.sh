@@ -23,7 +23,9 @@ for mode in float fixed; do
   cmp test/fixtures/contracts_native.ndjson "$tmp/native.ndjson"
   cc -std=gnu99 -O1 $flags -Icore test/contract_progress_test.c core/mx.c core/mx_meta.c -lm -o "$tmp/progress"
   "$tmp/progress"
+  cc -std=gnu99 -O1 $flags -Icore test/contract_tube_test.c core/mx.c -lm -o "$tmp/tubes"
+  "$tmp/tubes"
 done
 node test/contract_snapshot.js > "$tmp/web.ndjson"
 cmp test/fixtures/contracts_web.ndjson "$tmp/web.ndjson"
-echo '96 raw and loaded contracts match PRs 58 and 59; 456 contracts checked for disjoint layouts and expansion loads'
+echo '96 raw and loaded contracts match PRs 58 and 59; 480 contracts checked for disjoint layouts and expansion loads'

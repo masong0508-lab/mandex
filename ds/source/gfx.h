@@ -69,8 +69,12 @@ const char *gfx_int(int v);                           /* static buffer, rotating
 
 /* scene */
 void gfx_bg(const View *v, int parallax);             /* sky + hills, scrolls at half speed */
-void gfx_bg_before_ground(const View *v, int parallax); /* immediately follow with gfx_ground */
-void gfx_ground(const View *v);
+/* Rows [lo,hi) must be visible, with 0 <= lo <= hi <= 192. Call both
+   functions before adding props or painting the opaque touch screen HUD. */
+void gfx_sky_window(const View *v,int parallax,int lo,int hi);
+void gfx_ground_window(const View *v,int lo,int hi);
+static inline void gfx_bg_before_ground(const View *v,int parallax){gfx_sky_window(v,parallax,0,192);}
+static inline void gfx_ground(const View *v){gfx_ground_window(v,0,192);}
 void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py);
 void gfx_wall(const View *v, int pal, int px, int py);
 

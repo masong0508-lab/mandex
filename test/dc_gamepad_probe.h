@@ -6,7 +6,12 @@ static int game_pad_step(void){
   MxMan *m=&world.man;
   memset(&game_pad,0,sizeof game_pad);
 #define EXPECT(cond) do{if(!(cond)){fprintf(stderr,"DC input poll %d: %s\n",frame,#cond);exit(1);}}while(0)
-  switch(++frame){
+  ++frame;
+  if(frame>=64 && frame<=88){
+    game_pad.joyx=95; /* one tilt and the first held repeat */
+    return 1;
+  }
+  switch(frame){
   case 0:
     title_lv=22;
     game_pad.buttons=CONT_A;
@@ -169,7 +174,80 @@ static int game_pad_step(void){
     break;
   case 43:
     EXPECT(m->seated && !dc_aim.steady);
-    puts("DC_GAMEPAD_PASS radial aim, hold, trim, launch, pause, walk, disconnect, triggers, sensitivity and valve");
+    game_pad.buttons=CONT_START;game_pad.joyy=115;
+    break;
+  case 44:case 45:
+    EXPECT(paused && pause_row==DC_PAUSE_RESUME);
+    game_pad.joyy=115; /* entering a menu while aiming */
+    break;
+  case 46:
+    EXPECT(paused && pause_row==DC_PAUSE_RESUME);
+    break;
+  case 47:
+    game_pad.joyx=-127;
+    break;
+  case 48:
+    EXPECT(paused && !on_title && pause_row==DC_PAUSE_RESUME);
+    break;
+  case 49:
+    game_pad.joyy=84;
+    break;
+  case 50:
+    EXPECT(paused && pause_row==DC_PAUSE_RETRY);
+    game_pad.joyy=55;
+    break;
+  case 51:
+    EXPECT(pause_row==DC_PAUSE_RETRY);
+    game_pad.buttons=CONT_X;
+    break;
+  case 52:
+    EXPECT(opt_open && opt_menu.row==0);
+    break;
+  case 53:
+    game_pad.joyy=108;
+    break;
+  case 54:
+    EXPECT(opt_menu.row==1);
+    game_pad.buttons=CONT_B;
+    break;
+  case 55:
+    EXPECT(paused && !opt_open);
+    game_pad.buttons=CONT_DPAD_LEFT;
+    break;
+  case 56:
+    EXPECT(on_title && title_lv==22);
+    game_pad.buttons=CONT_B|CONT_DPAD_RIGHT;
+    break;
+  case 57:
+    EXPECT(title_lv==MX_CONTRACT_START);
+    break;
+  case 58:
+    game_pad.joyy=-104;
+    break;
+  case 59:
+    EXPECT(title_lv==MX_TOTAL_LEVELS-4 && world.ntubes==3);
+    break;
+  case 60:
+    game_pad.joyx=94;
+    break;
+  case 61:
+    EXPECT(title_lv==MX_TOTAL_LEVELS-3);
+    game_pad.buttons=CONT_DPAD_LEFT;game_pad.joyx=94;
+    break;
+  case 62:
+    EXPECT(title_lv==MX_TOTAL_LEVELS-4);
+    game_pad.joyx=94;
+    break;
+  case 63:
+    EXPECT(title_lv==MX_TOTAL_LEVELS-4);
+    break;
+  case 89:
+    EXPECT(title_lv==MX_TOTAL_LEVELS-2);
+    game_pad.buttons=CONT_A;game_pad.joyx=95;
+    break;
+  case 90:
+    EXPECT(!on_title && world.level==MX_TOTAL_LEVELS-2 && world.ntubes==3);
+    puts("DC_GAMEPAD_PASS radial aim, hold, trim, launch, pause, walk, disconnect, triggers, sensitivity, valve and analog menus");
     exit(0);
   default:abort();
   }

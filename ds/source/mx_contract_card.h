@@ -5,6 +5,7 @@
 #include "mx.h"
 #include <string.h>
 typedef void (*MxCardRect)(void *,int,int,int,int,int);
+/* Tube markers occupy MX_CARD_TUBE through MX_CARD_TUBE+ntubes-1. */
 enum { MX_CARD_TARGET=MX_NMAT, MX_CARD_PAD, MX_CARD_TUBE };
 static inline void mx_contract_plan(const MxWorld *w,MxCardRect rect,void *screen){
   for(int y=0;y<MX_ROWS;y++){
@@ -18,8 +19,8 @@ static inline void mx_contract_plan(const MxWorld *w,MxCardRect rect,void *scree
   for(int i=0;i<w->npads;i++)rect(screen,w->pads[i].x,w->pads[i].y,w->pads[i].w,1,MX_CARD_PAD);
   for(int i=0;i<w->ntubes;i++){
     const MxTube *t=&w->tubes[i];
-    rect(screen,rfloor(t->ax)-1,rfloor(t->ay)-1,3,3,MX_CARD_TUBE);
-    rect(screen,rfloor(t->bx)-1,rfloor(t->by)-1,3,3,MX_CARD_TUBE);
+    rect(screen,rfloor(t->ax)-1,rfloor(t->ay)-1,3,3,MX_CARD_TUBE+i);
+    rect(screen,rfloor(t->bx)-1,rfloor(t->by)-1,3,3,MX_CARD_TUBE+i);
   }
   for(int i=0;i<w->ntargets;i++)rect(screen,rfloor(w->targets[i].x)-1,rfloor(w->targets[i].y)-2,3,3,MX_CARD_TARGET);
 }

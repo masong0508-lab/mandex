@@ -95,6 +95,20 @@ static int background_parity(void){
       fprintf(stderr,"DS ground backdrop differs at ppc=%d scroll=%d x=%d horizon=%d\n",p,scroll,got.cx,horizons[y]);
       return 1;
     }
+    /* The touch HUD fully covers these excluded rows. All other rows
+       must match, even if the horizon or a fence crosses a boundary. */
+    for(int aim=0;aim<2;aim++){
+      int lo=aim?12:0,hi=aim?149:164;
+      memset(actual,0xa1,sizeof actual);
+      gfx_sky_window(&got,scroll,lo,hi);
+      gfx_ground_window(&got,lo,hi);
+      if(memcmp(got.buf+lo*WIDTH,want.buf+lo*WIDTH,(hi-lo)*WIDTH) ||
+         memcmp(actual,expected,GUARD) ||
+         memcmp(actual+sizeof actual-GUARD,expected+sizeof expected-GUARD,GUARD)){
+        fprintf(stderr,"Touch scenery differs at ppc=%d y=%d aim=%d\n",p,horizons[y],aim);
+        return 1;
+      }
+    }
     cases++;
   }
   printf("DS guarded full and ground backdrops: %u identical pairs\n",cases);
@@ -120,8 +134,15 @@ int main(int argc,char **argv){
   unsigned overview_rows=background_rows;
   background_rows=0;
   draw_world(&aim,1);
+  unsigned aim_rows=background_rows;
+  background_rows=0;
+  draw_world_window(&aim,1,12,149);
+  unsigned visible_rows=background_rows;
+  background_rows=aim_rows;
   printf("DS copied backdrop rows: overview %u, aim %u\n",overview_rows,background_rows);
   int reference=argc>1&&!strcmp(argv[1],"--reference");
+  printf("DS aiming sky rows behind touch HUD: %u\n",visible_rows);
+  if(visible_rows!=(reference?192u:137u))return 1;
   if(overview_rows!=(reference?192u:160u)||background_rows!=(reference?192u:184u)){
     fprintf(stderr,"DS world did not limit the backdrop copy to sky rows\n");return 1;
   }

@@ -9,7 +9,10 @@ function section(a,b){
 }
 const start=html.indexOf('CONTRACT_DATA=');
 const data=JSON.parse(html.slice(start+14,html.indexOf(';\nconst CONTRACT_KINDS=',start)));
-assert.strictEqual(data.length,456);
+assert.strictEqual(data.length,480);
+let frozen=2166136261,recipes=JSON.stringify(data.slice(0,456));
+for(let i=0;i<recipes.length;i++)frozen=Math.imul(frozen^recipes.charCodeAt(i),16777619)>>>0;
+assert.strictEqual(frozen,2464428205,'previous 456 recipes unchanged');
 let hash=2166136261,prior=JSON.stringify(data.slice(0,408));
 for(let i=0;i<prior.length;i++)hash=Math.imul(hash^prior.charCodeAt(i),16777619)>>>0;
 assert.strictEqual(hash,554120105,'previous 408 recipes unchanged');
@@ -23,14 +26,31 @@ const build=new Function(`
  return i=>{
    grid=new Uint8Array(7200);hp=new Float32Array(7200);anch=new Uint8Array(7200);
    interiors=[];targets=[];pads=[];tubes=[];CONTRACTS[i].build();
-   return {grid,targets};
+   return {grid,targets,tubes};
  };
 `)();
 const unique=new Map(),lim=[0,6,9,14,2,2,16,8,8];let cells=0,tenants=0;
 for(let i=0;i<data.length;i++){
- const {grid:g,targets:ts}=build(i),key=g.join(',');
+ const {grid:g,targets:ts,tubes}=build(i),key=g.join(',');
  assert(!unique.has(key),'duplicate grid '+i);unique.set(key,i);
  if(i<408)continue;
+ if(i===456){assert.strictEqual(cells,30198);assert.strictEqual(tenants,192);}
+ if(i>=456){
+  assert.strictEqual(tubes.length,3);assert.strictEqual(ts.length,3);
+  const exits=new Set();
+  for(const t of tubes){
+   const x=t.bx/8,y=t.by/8;
+   assert(x>t.ax/8 && y>=4 && y<56);
+   const target=ts.find(u=>u.x>t.bx && u.x<t.bx+12*8 && u.y>t.by && u.y<t.by+3*8);
+   assert(target,'exit must lead to a tenant');
+   exits.add(target);
+   for(const [cx,cy] of [[t.ax/8,t.ay/8],[x,y]]){
+    for(let j=Math.floor(cy)-2;j<=Math.floor(cy)+2;j++)
+     for(let k=Math.floor(cx)-2;k<=Math.floor(cx)+2;k++)assert(!g[j*120+k],'clear mouth');
+   }
+  }
+  assert.strictEqual(exits.size,3,'one destination per tenant');
+ }
  assert(data[i].walk&&ts.length>=3&&ts.length<=12,'walking job and target count');
  const heights=new Uint8Array(7200).fill(255),q=[];
  for(let j=7080;j<7200;j++)if(g[j]){heights[j]=0;q.push(j)}
@@ -50,5 +70,5 @@ for(let i=0;i<data.length;i++){
   for(let dy=1;dy<=5;dy++)assert(!g[(y-dy)*120+x],'tenant vertical clearance');
  }
 }
-assert.strictEqual(cells,30198);assert.strictEqual(tenants,192);
-console.log('CONTRACT_COMPLEX_PASS 456 distinct layouts; 48 supported additions; 192 tenants; 30198 cells');
+assert.strictEqual(tenants,264);assert.strictEqual(cells,40670);
+console.log('CONTRACT_COMPLEX_PASS 480 distinct layouts, 72 supported additions, 264 tenants, '+cells+' cells');

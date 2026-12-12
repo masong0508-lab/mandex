@@ -23,3 +23,9 @@ The local KallistiOS disc builds from `432f7bd` were exercised with virtual cont
 | Gastronomical Horrors | D-pad priority and reversal worked. A + X from a fresh market reached Wreck Run at x = 138. Charge reached 36 and the first gate wrapped from x = 670 to x = 79. |
 
 The automated checks in `test/dc_control_test.c`, `test/dc_gamepad_probe.h` and `sequel/dreamcast/adapter_test.c` use host inputs. These tests and the emulator replay do not establish latency, feel or stick wear on physical controllers.
+
+## Analog menu navigation
+
+Return the stick to center after entering a menu or using a button. Tilt past 72 counts to move and hold to repeat. Bring both axes within 36 counts to choose a new direction. The title selector accepts the stronger axis. The pause and settings menus only accept vertical stick movement, keeping the return-to-title shortcut and setting changes on buttons.
+
+To find the new jobs quickly, press **B + D-pad Right** on the title, release the buttons, then tilt up once. The directory wraps from group 1 to **Last Collection**. Tilt left or right to change the job. The controller test enters Pause with a tilted stick, checks Settings and traverses the directory into a new three-tube job.

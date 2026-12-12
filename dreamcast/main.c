@@ -723,11 +723,14 @@ static int title_pan(int t, int range){                 /* 0..range for tick t: 
   int u = (k * 256) / 160;
   return (range * ((u * u * (3 * 256 - 2 * u)) >> 16)) >> 8;
 }
+static uint32 tube_color(int index){
+  return index==0?argb(255,154,60,255):index==1?argb(79,208,255,255):argb(140,255,90,255);
+}
 static void contract_rect(void *screen,int x,int y,int w,int h,int mat){
   (void)screen;uint32 col;
   if(mat==MX_CARD_TARGET)col=argb(255,104,140,255);
   else if(mat==MX_CARD_PAD)col=argb(113,242,142,255);
-  else if(mat==MX_CARD_TUBE)col=argb(255,200,100,255);
+  else if(mat>=MX_CARD_TUBE)col=tube_color(mat-MX_CARD_TUBE);
   else {const uint8_t *rgb=mx_material_rgb(mat);col=argb(rgb[0],rgb[1],rgb[2],255);}
   quad(32+x*3.1f,100+y*3.1f,w*3.1f,h*3.1f,Z_HUD+0.1f,col);
 }
@@ -1145,8 +1148,7 @@ static void draw_all(void){
   }
   /* chapter 2 pneumatic tubes: balloon, brass mouth, nozzle stub */
   for(int i = 0; i < world.ntubes; i++){
-    const uint32 TC[3] = { argb(255, 154, 60, 255), argb(79, 208, 255, 255), argb(140, 255, 90, 255) };
-    const MxTube *t = &world.tubes[i]; uint32 c = TC[i % 3];
+    const MxTube *t = &world.tubes[i]; uint32 c = tube_color(i);
     float ax = X(t->ax), ay = Y(t->ay), bx = X(t->bx), by = Y(t->by);
     float sw = sinf(world.time * 1.3f + i * 2) * 2, balx = ax + sw, baly = ay - 39 + sinf(world.time * 1.9f + i) * 2;
     seg(balx - 6, baly + 16, ax - 8, ay - 15, 1.4f, Z_TARGET + 0.1f, argb(58, 42, 26, 255)); seg(balx + 6, baly + 16, ax + 8, ay - 15, 1.4f, Z_TARGET + 0.1f, argb(58, 42, 26, 255));
@@ -1574,6 +1576,33 @@ static uint32 dc_menu_repeat(DcMenuRepeat *r,unsigned context,uint32 held){
   if(r->ticks>=86)r->ticks=84;
   return !(r->ticks&1u)?d:0;
 }
+/* Require a centred stick after entering a menu or using a button.
+   Lock to one axis until release. Horizontal pause/options actions
+   include leaving the level and changing settings, so keep them digital. */
+typedef struct { unsigned context; uint32 direction; int armed; } DcMenuStick;
+static uint32 dc_menu_input(DcMenuRepeat *repeat,DcMenuStick *stick,
+                            unsigned context,const cont_state_t *pad,int triggers){
+  int x=pad->joyx,y=pad->joyy;
+  uint32 tap=0;
+  if(!context || stick->context!=context || pad->buttons || triggers)
+    *stick=(DcMenuStick){.context=context};
+  if(context && !pad->buttons && !triggers){
+    if(abs(x)<=36 && abs(y)<=36){
+      stick->direction=0;
+      stick->armed=1;
+    }else if(stick->armed && (abs(x)>72 || abs(y)>72)){
+      if(abs(y)>abs(x))tap=y<0?CONT_DPAD_UP:CONT_DPAD_DOWN;
+      else if(context==1 && abs(x)>abs(y))tap=x<0?CONT_DPAD_LEFT:CONT_DPAD_RIGHT;
+      stick->direction=tap;
+      stick->armed=0;
+    }else if(stick->direction){
+      int held=stick->direction==CONT_DPAD_UP?-y:stick->direction==CONT_DPAD_DOWN?y:
+               stick->direction==CONT_DPAD_LEFT?-x:x;
+      if(held<=36)stick->direction=0;
+    }
+  }
+  return tap|dc_menu_repeat(repeat,context,pad->buttons|stick->direction);
+}
 static void options_input(uint32 pressed){
   if(pressed&CONT_B){opt_open=0;opt_menu.confirm=0;dc_save_sync();}
   else if(pressed&CONT_X)mx_opt_page(&opt_menu,opt_menu.page+1);
@@ -1687,6 +1716,7 @@ int main(int argc, char **argv){
   unsigned pending_walk=0;
   uint32 blocked_gameplay=0;
   DcMenuRepeat menu_repeat={0};
+  DcMenuStick menu_stick={0};
   while(1){
     unsigned requested_steps=1,sim_steps_done=0;
 #if defined(__sh__)
@@ -1710,7 +1740,7 @@ int main(int argc, char **argv){
       prev_trig=triggers;
       const unsigned menu_context=in_intro?0:opt_open?2:on_title?1:
                                   paused&&world.state==MX_PLAY?3:0;
-      pressed|=dc_menu_repeat(&menu_repeat,menu_context,st->buttons);
+      pressed|=dc_menu_input(&menu_repeat,&menu_stick,menu_context,st,triggers);
       if(in_intro){                                       /* a cutscene: A / B / START moves on (START skips), then the level that started it */
         int dn = ((pressed & CONT_A) ? 1 : 0) | ((pressed & CONT_B) ? 2 : 0) | ((pressed & CONT_START) ? 8 : 0);
         if(intro_tick(dn, 0, 0)){
@@ -1826,6 +1856,7 @@ int main(int argc, char **argv){
       }
       prev=0;prev_trig=0;blocked_gameplay=0;
       menu_repeat=(DcMenuRepeat){0};
+      menu_stick=(DcMenuStick){0};
     }
     if(!st || !dc_world_tick_allowed() || world.state!=MX_PLAY || world.man.mode!=MAN_AIM)
       dc_aim=(DcAim){0};

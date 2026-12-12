@@ -149,7 +149,7 @@ static inline int mx_contract_perfect_district(const MxStats *s,int level){
     }
     return best;
 }
-/* DS's fixed-width title card must represent all 110 groups; the two
+/* DS's fixed-width title card must represent all 116 groups; the two
    counts are bounded by the largest 16-job group. No sprintf needed. */
 static inline void mx_contract_card_progress(char out[20],int group,int groups,int clear,int count){
     memcpy(out,"GROUP 000/000 00/00",20);
