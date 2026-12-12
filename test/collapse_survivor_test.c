@@ -56,6 +56,28 @@ int main(void){
           "limited support count changed collapse decision");
   }
   puts("ROOM_SUPPORT_CAP_PASS 512 clipped and damaged rooms");
+  for(int k=0;k<256;++k){
+    memset(w.grid,0,sizeof w.grid);
+    memset(w.paper,17,sizeof w.paper);
+    w.nrooms=5;
+    static uint8_t expected[MX_ROWS*MX_COLS];
+    memset(expected,17,sizeof expected);
+    for(int i=0;i<w.nrooms;++i){
+      seed=seed*1664525u+1013904223u;
+      MxRoom r={.x=(uint8_t)(seed%140),.y=(uint8_t)((seed>>8)%76),
+                .w=(uint8_t)(1+(seed>>16)%45),.h=(uint8_t)(1+(seed>>24)%30)};
+      w.rooms[i]=r;w.room_frame_init[i]=20;
+      for(int y=r.y;y<r.y+r.h;++y)for(int x=r.x;x<r.x+r.w;++x)
+        if(INB(x,y))expected[IDX(x,y)]=0;
+    }
+    w.paper_dirty=1;
+    paper_room_update(&w);
+    CHECK(!memcmp(w.paper,expected,sizeof expected),"clipped wallpaper footprint changed");
+    CHECK(!w.paper_dirty,"room clear dirty flag");
+    for(int i=0;i<w.nrooms;++i)
+      CHECK(!w.room_frame_init[i],"room clear bookkeeping");
+  }
+  puts("ROOM_CLEAR_SPAN_PASS 256 clipped and overlapping room worlds");
   init(3);
   MxTarget *t=&w.targets[0];
   /* Full room frame: all the roof, floor, and two posts still stand. */
