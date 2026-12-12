@@ -432,6 +432,24 @@ static inline int gh_phys_cargo_pairs(GhPhysics *p,int moving,int dead,int refer
     }
     return gh_phys_pair_pass(p,0,p->prop_count,0);
 }
+#include "cargo_mask.h"
+/* The integration pass already knows which props still have horizontal
+   motion. Only select the mask traversal for large, mostly still piles.
+   Dense collisions keep the established direct/compact scalar solver. */
+static inline int gh_phys_cargo_pairs_selected(GhPhysics *p,unsigned moving,int dead,int reference){
+#ifndef GH_REFERENCE_CARGO_MASK
+    if(!reference && moving && p->prop_count-dead>=5){
+        unsigned rest=moving&(moving-1u);
+        if(!(rest&(rest-1u))){
+            unsigned live=(1u<<p->prop_count)-1u;
+            if(dead)for(unsigned i=0;i<p->prop_count;i++)
+                if(!p->props[i].hp)live&=~(1u<<i);
+            return gh_phys_masked_pairs(p,live,moving);
+        }
+    }
+#endif
+    return gh_phys_cargo_pairs(p,!!moving,dead,reference);
+}
 static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,int l,int r,int wall,int reference){
     if(!p->active)return;
     int active=0;
@@ -444,7 +462,8 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
         p->pose[i]=(int16_t)x;p->pose_v[i]=(int16_t)v;
         active|=!!(x||v);
     }
-    int moving=0,dead=0;
+    unsigned moving=0;
+    int dead=0;
     for(int i=0;i<p->prop_count;++i){
         GhBody *b=&p->props[i];
         if(!b->hp){++dead;continue;}
@@ -459,9 +478,9 @@ static inline void gh_phys_tick_impl(GhPhysics *p,int width,int floor,int roof,i
         if(gh_phys_abs(ovx)>=56)
             active|=gh_phys_cargo_support_contact(p,b,ox,ovx,floor);
         if(!b->hp)++dead;
-        moving|=b->hp && b->vx!=0;
+        if(b->hp&&b->vx)moving|=1u<<i;
     }
-    active|=gh_phys_cargo_pairs(p,moving,dead,reference);
+    active|=gh_phys_cargo_pairs_selected(p,moving,dead,reference);
     active|=gh_phys_frame_tick(p,&p->frame,floor);
     active|=gh_phys_frame_tick(p,&p->frame_b,floor);
     active|=gh_phys_loft_tick(p,floor);
