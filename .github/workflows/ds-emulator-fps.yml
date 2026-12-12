@@ -13,10 +13,11 @@ on:
     paths: ["ds/**", "core/**", ".github/workflows/ds-emulator-fps.yml"]
   workflow_dispatch:
 
-# Only the newest commit should occupy heavy build/emulator resources.
+# Do not cancel a running main diagnostic when another improvement lands.
+# Coalesce pending updates; retain at least one completed native capture.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   probe-roms:

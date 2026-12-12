@@ -28,6 +28,8 @@ on:
       - "test/impact_bounds_test.c"
       - "test/ds_render.c"
       - "test/rot_sprite_parity_test.c"
+      - "ds/source/mx_ds_rot_bounds.h"
+      - "test/ds_rot_bounds_test.c"
       - ".github/workflows/sim-render-fastpath.yml"
   # Exercise the complete benchmark when its gate itself is changed.
   pull_request:
@@ -348,7 +350,7 @@ jobs:
         run: |
           for variant in before after; do
             defs=""
-            test "$variant" = before && defs="-DMX_DS_DAMAGE_THRESH=0 -DMX_DS_VOXEL_EMPTY4=0 -DMX_DS_ELLIPSE_SYMMETRY=0 -DMX_DS_ROT_INCREMENTAL=0 -DMX_WOB_JOINT_EARLY_REJECT=0 -DMX_WOB_JOINT_MASK=0 -DMX_LORD_AI_DIST_CULL=0 -DMX_LORD_RUBBLE_AABB=0 -DMX_LORD_DANGER_SPATIAL_FIRST=0 -DMX_REFERENCE_BUCKET_BOUNDS"
+            test "$variant" = before && defs="-DMX_DS_DAMAGE_THRESH=0 -DMX_DS_VOXEL_EMPTY4=0 -DMX_DS_ELLIPSE_SYMMETRY=0 -DMX_DS_ROT_INCREMENTAL=0 -DMX_DS_ROT_TIGHT_BOUNDS=0 -DMX_WOB_JOINT_EARLY_REJECT=0 -DMX_WOB_JOINT_MASK=0 -DMX_LORD_AI_DIST_CULL=0 -DMX_LORD_RUBBLE_AABB=0 -DMX_LORD_DANGER_SPATIAL_FIRST=0 -DMX_REFERENCE_BUCKET_BOUNDS"
             gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED -DMX_DS_PROFILE_HOST $defs \
               -Itest/stubs -Icore -Iart -Ids/source \
               test/ds_render.c ds/source/gfx.c ds/source/sfx.c ds/source/intro.c \
@@ -363,18 +365,26 @@ jobs:
               test/gfx_clip_test.c ds/source/gfx.c core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/gfx_ellipse_${variant}
             /tmp/gfx_ellipse_${variant}
           done
-      - name: Prove 3100 rotated sprite frames are byte-identical for no-jiggle and deformed poses
+      - name: Compare inverse-rotation bounds with the complete deformation scan
         run: |
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -Wno-misleading-indentation -Ids/source test/ds_rot_bounds_test.c -lm -o /tmp/ds_rot_bounds
+          /tmp/ds_rot_bounds bench
+      - name: Prove 4200 real rotated sprite frames match all three rendering paths
+        run: |
+          set -eu
           for clip in 0 1; do
-            for variant in before after; do
+            for variant in before incremental after; do
               flag=1
-              test "$variant" = before && flag=0
-              gcc -std=gnu99 -O2 -DMX_FIXED -DMX_DS_CLIP_ROT=$clip -DMX_DS_ROT_INCREMENTAL=$flag \
+              bounds=1
+              if [ "$variant" = before ]; then flag=0; fi
+              if [ "$variant" != after ]; then bounds=0; fi
+              gcc -std=gnu99 -O2 -DMX_FIXED -DMX_DS_CLIP_ROT=$clip -DMX_DS_ROT_INCREMENTAL=$flag -DMX_DS_ROT_TIGHT_BOUNDS=$bounds \
                 -Itest/stubs -Icore -Iart -Ids/source \
                 test/rot_sprite_parity_test.c core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/mandex_rot_$variant
               /tmp/mandex_rot_$variant > /tmp/mandex_rot_$variant.txt
             done
-            diff -u /tmp/mandex_rot_before.txt /tmp/mandex_rot_after.txt
+            diff -u /tmp/mandex_rot_before.txt /tmp/mandex_rot_incremental.txt
+            diff -u /tmp/mandex_rot_incremental.txt /tmp/mandex_rot_after.txt
             echo "Clipping mode $clip: $(cat /tmp/mandex_rot_after.txt)"
           done
       - name: Compare framebuffer hashes and report host draw/physics cost

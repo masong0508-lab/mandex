@@ -8,6 +8,7 @@
 #include <string.h>
 #include "gfx.h"
 #include "mx_ds_tile_fast.h"
+#include "mx_ds_rot_bounds.h"
 #include "manspr.h"
 #include "mx_cel_atlas.h"
 #ifndef MX_DS_ELLIPSE_TABLE
@@ -977,6 +978,17 @@ static void blit_frame_rot(u8 *b, const MsFrame *fr, int x, int y, int ppc, int 
   if(col1 > 255-x) col1=255-x;
 #else
   int row0=-rad,row1=rad,col0=-rad,col1=rad;
+#endif
+#ifndef MX_DS_ROT_TIGHT_BOUNDS
+#define MX_DS_ROT_TIGHT_BOUNDS 1
+#endif
+#if MX_DS_ROT_TIGHT_BOUNDS
+  /* Bound the accepted inverse sample coordinates, allowing for the
+     entire local displacement field and signed squash rounding. */
+  int padx=jl?mx_rot_abs(jg->bx)+mx_rot_abs(jg->rx):0;
+  int pady=jl?mx_rot_abs(jg->by)+mx_rot_abs(jg->ry):0;
+  mx_ds_rot_bounds(w,h,ax,ay,inv,sn,cs,ss,st,padx,pady,
+                   &col0,&col1,&row0,&row1);
 #endif
 #ifndef MX_DS_ROT_INCREMENTAL
 #define MX_DS_ROT_INCREMENTAL 1
