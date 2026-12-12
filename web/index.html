@@ -5435,6 +5435,16 @@ function celRoomColor(p){
 // Camera bounds already contain a two-cell pad and the maximum shake.
 function drawWallpaper(xlo,xhi,ylo,yhi){
   if(xlo>=xhi||ylo>=yhi)return;
+  // Cached zero-copy word views; the wallpaper uses uint16 IDs, not
+  // bytes. A custom-level resize replaces the view, never the art.
+  function view(a,old){
+    if(!ArrayBuffer.isView(a)||(a.byteOffset&3)||(a.byteLength&3))return null;
+    return old&&old.buffer===a.buffer&&old.byteOffset===a.byteOffset&&old.byteLength===a.byteLength?
+      old:new Uint32Array(a.buffer,a.byteOffset,a.byteLength/4);
+  }
+  const pw=drawWallpaper.pw=view(paper,drawWallpaper.pw),
+        gw=drawWallpaper.gw=view(grid,drawWallpaper.gw);
+  const paperBytes=ArrayBuffer.isView(paper)?paper.BYTES_PER_ELEMENT:0;
   for(let y=ylo;y<yhi;y++){
     const row=y*COLS;
     let x=xlo;
@@ -5443,7 +5453,19 @@ function drawWallpaper(xlo,xhi,ylo,yhi){
       while(x>0&&paper[row+x-1]===n&&!grid[row+x-1])x--;
     }}
     while(x<xhi){
-      const i=row+x,n=paper[i];if(!n||grid[i]){x++;continue}
+      const i=row+x,n=paper[i];if(!n||grid[i]){
+        if(!(i&3)&&x+3<xhi){
+          if(!n&&pw){
+            if((paperBytes===2&&!(pw[i>>>1]|pw[(i>>>1)+1]))||
+               (paperBytes===1&&!pw[i>>>2])){x+=4;continue}
+          }
+          if(gw&&grid.BYTES_PER_ELEMENT===1&&grid[i]){
+            const q=gw[i>>>2];
+            if(!((q-0x01010101)&~q&0x80808080)){x+=4;continue}
+          }
+        }
+        x++;continue
+      }
       let x2=x+1;while(x2<COLS&&paper[row+x2]===n&&!grid[row+x2])x2++;
       if(x2<=xlo){x=x2;continue}
       const p=interiors[n-1].p;
