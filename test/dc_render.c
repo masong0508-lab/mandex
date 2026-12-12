@@ -433,8 +433,32 @@ static int dc_menu_flow_test(void){
   on_title=0;load_level(7);paused=1;
   memset(fb,0,sizeof fb);cur_hdr=0;nq=0;draw_all();
   unsigned unpaused_pixels=dc_hash(fb,sizeof fb);
+  pause_row=DC_PAUSE_RESUME;
   draw_pause_menu();
-  MENU_CHECK(dc_hash(fb,sizeof fb)!=unpaused_pixels,"pause panel paints over frozen gameplay");
+  unsigned resume_panel=dc_hash(fb,sizeof fb);
+  MENU_CHECK(resume_panel!=unpaused_pixels,"pause panel paints over frozen gameplay");
+  dc_pause_input(CONT_DPAD_DOWN);
+  MENU_CHECK(pause_row==DC_PAUSE_RETRY&&paused,"pause directional selection");
+  memset(fb,0,sizeof fb);cur_hdr=0;nq=0;draw_pause_menu();
+  unsigned retry_panel=dc_hash(fb,sizeof fb);
+  MENU_CHECK(retry_panel!=resume_panel,"highlighted pause row changes actual pixels");
+  dc_pause_input(CONT_DPAD_DOWN);
+  dc_pause_input(CONT_A);
+  MENU_CHECK(paused&&opt_open&&opt_menu.page==MX_OPT_GAME,"A opens settings from pause selection");
+  options_input(CONT_B);
+  MENU_CHECK(paused&&!opt_open,"settings back preserves pause");
+  pause_row=DC_PAUSE_RESUME;
+  dc_pause_input(CONT_DPAD_UP);
+  MENU_CHECK(pause_row==DC_PAUSE_TITLE,"pause selection wraps to title");
+  dc_pause_input(CONT_DPAD_DOWN);
+  dc_pause_input(CONT_A);
+  MENU_CHECK(!paused&&!on_title,"A resumes selected game");
+  paused=1;pause_row=DC_PAUSE_RETRY;
+  dc_pause_input(CONT_A);
+  MENU_CHECK(!paused&&world.level==7&&world.state==MX_PLAY,"selected restart keeps current level");
+  paused=1;pause_row=DC_PAUSE_TITLE;
+  dc_pause_input(CONT_A);
+  MENU_CHECK(on_title&&!paused&&title_lv==7,"selected title returns to current mission");
   paused=0;
   /* Exercise the exact predicate used by the production Dreamcast main
      loop. Unlike the cinematic timeline, gameplay must stop completely
