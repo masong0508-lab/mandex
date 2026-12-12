@@ -187,31 +187,32 @@ static void make_hdr(pvr_poly_hdr_t *h, int fmt, int w, int hh, pvr_ptr_t p){
 }
 
 /* ---- primitives ---- */
+#include "dc_quad_submit.h"
 static void vtx(float x, float y, float z, float u, float v, uint32 c, int eol){
-  pvr_vertex_t p;
-  p.flags = eol ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX; p.x = x; p.y = y; p.z = z; p.u = u; p.v = v; p.argb = c; p.oargb = 0;
+  pvr_vertex_t p __attribute__((aligned(32)))=dc_make_vertex(x,y,z,u,v,c,eol);
   pvr_prim(&p, sizeof p);
 }
 static void quad(float x, float y, float w, float h, float z, uint32 c){
   use(&hdr_col);
-  vtx(x, y, z, 0, 0, c, 0); vtx(x + w, y, z, 0, 0, c, 0); vtx(x, y + h, z, 0, 0, c, 0); vtx(x + w, y + h, z, 0, 0, c, 1);
+  dc_submit_rect(x,y,w,h,z,0,0,0,0,c,c);
 }
 static void gquad(float x, float y, float w, float h, float z, uint32 ct, uint32 cb){      /* vertical gradient */
   use(&hdr_col);
-  vtx(x, y, z, 0, 0, ct, 0); vtx(x + w, y, z, 0, 0, ct, 0); vtx(x, y + h, z, 0, 0, cb, 0); vtx(x + w, y + h, z, 0, 0, cb, 1);
+  dc_submit_rect(x,y,w,h,z,0,0,0,0,ct,cb);
 }
 /* a textured quad: texel rectangle (sx, sy, sw, sh) of a tw x th texture, drawn at x, y, w, h */
 static void tquad(const pvr_poly_hdr_t *hd, int tw, int th, float x, float y, float w, float h, float sx, float sy, float sw, float sh, float z, uint32 c){
   use(hd);
   float u0 = sx / tw, v0 = sy / th, u1 = (sx + sw) / tw, v1 = (sy + sh) / th;
-  vtx(x, y, z, u0, v0, c, 0); vtx(x + w, y, z, u1, v0, c, 0); vtx(x, y + h, z, u0, v1, c, 0); vtx(x + w, y + h, z, u1, v1, c, 1);
+  dc_submit_rect(x,y,w,h,z,u0,v0,u1,v1,c,c);
 }
 static void atl(float x, float y, float w, float h, const short *r, float z, uint32 c){ tquad(&hdr_atl, 512, 512, x, y, w, h, r[0], r[1], r[2], r[3], z, c); }
 /* a quad with four arbitrary corners (a b c d = a triangle strip), for the towel */
 static void quad4(const float *x, const float *y, float z, uint32 c){
   use(&hdr_col);
-  for(int k = 0; k < 3; k++) vtx(x[k], y[k], z, 0, 0, c, 0);
-  vtx(x[3], y[3], z, 0, 0, c, 1);
+  DC_QUAD_PACKET(q);
+  for(int k=0;k<4;k++)q[k]=dc_make_vertex(x[k],y[k],z,0,0,c,k==3);
+  dc_submit_quad(q);
 }
 static void seg(float x0, float y0, float x1, float y1, float w, float z, uint32 c){      /* a line w px wide */
   float dx = x1 - x0, dy = y1 - y0, l = sqrtf(dx * dx + dy * dy);
@@ -502,10 +503,12 @@ static void draw_frame(int fr, float cx, float cy, int face, float z, const Jig 
   for(int j = 0; j < gy; j++) for(int i = 0; i < gx; i++){
     float u0 = (f[0] + f[2] * (float)i / gx) / DCT_MAN_W, u1 = (f[0] + f[2] * (float)(i + 1) / gx) / DCT_MAN_W;
     float v0 = (f[1] + f[3] * (float)j / gy) / DCT_MAN_H, v1 = (f[1] + f[3] * (float)(j + 1) / gy) / DCT_MAN_H;
-    vtx(px[j][i], py[j][i], z, u0, v0, light[j][i], 0);
-    vtx(px[j][i + 1], py[j][i + 1], z, u1, v0, light[j][i+1], 0);
-    vtx(px[j + 1][i], py[j + 1][i], z, u0, v1, light[j+1][i], 0);
-    vtx(px[j + 1][i + 1], py[j + 1][i + 1], z, u1, v1, light[j+1][i+1], 1);
+    DC_QUAD_PACKET(q);
+    q[0]=dc_make_vertex(px[j][i],py[j][i],z,u0,v0,light[j][i],0);
+    q[1]=dc_make_vertex(px[j][i+1],py[j][i+1],z,u1,v0,light[j][i+1],0);
+    q[2]=dc_make_vertex(px[j+1][i],py[j+1][i],z,u0,v1,light[j+1][i],0);
+    q[3]=dc_make_vertex(px[j+1][i+1],py[j+1][i+1],z,u1,v1,light[j+1][i+1],1);
+    dc_submit_quad(q);
   }
 }
 
@@ -825,7 +828,9 @@ static void tile_rot(float cx, float cy, float ca, float sa, int m, int v, int d
   float ex[4] = { -h, h, -h, h }, ey[4] = { -h, -h, h, h }, uu[4] = { u0, u1, u0, u1 }, vv[4] = { v0, v0, v1, v1 };
   use(&hdr_atl);
   uint32 tint=cel_tile_tint(m);
-  for(int k = 0; k < 4; k++) vtx(cx + ex[k] * ca - ey[k] * sa, cy + ex[k] * sa + ey[k] * ca, z, uu[k], vv[k], tint, k == 3);
+  DC_QUAD_PACKET(q);
+  for(int k=0;k<4;k++)q[k]=dc_make_vertex(cx+ex[k]*ca-ey[k]*sa,cy+ex[k]*sa+ey[k]*ca,z,uu[k],vv[k],tint,k==3);
+  dc_submit_quad(q);
 }
 /* A rotated voxel has half-side (PXC/2 + .2) = 2.7 pixels.
    Even at 45 degrees its axis extent stays below 3.82 px. Reject cells

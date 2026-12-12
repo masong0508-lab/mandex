@@ -49,17 +49,23 @@ static void tri(const pvr_vertex_t*A,const pvr_vertex_t*B,const pvr_vertex_t*C){
     for(int k=0;k<3;k++){ uint32 c=V3[k]->argb; ca+=L[k]*(c>>24); cr+=L[k]*((c>>16)&255); cg+=L[k]*((c>>8)&255); cb+=L[k]*(c&255); }
     if(curh.tex){ float u=l1*A->u+l2*B->u+l3*C->u, v=l1*A->v+l2*B->v+l3*C->v, t[4]; sample(u,v,t); ca=ca*t[0]/255.f; cr=cr*t[1]/255.f; cg=cg*t[2]/255.f; cb=cb*t[3]/255.f; }
     blend(x,y,cr,cg,cb,ca); } }
+static unsigned dc_vertex_submissions;
 int pvr_prim(void*p,int n){
   if(n==sizeof(pvr_poly_hdr_t)){ curh=*(pvr_poly_hdr_t*)p; return 0; }
+  if(n<=0||n%(int)sizeof(pvr_vertex_t))abort();
+  ++dc_vertex_submissions;
+  for(int at=0;at<n;at+=(int)sizeof(pvr_vertex_t)){
+    const pvr_vertex_t *vertex=(const pvr_vertex_t*)((const unsigned char*)p+at);
 #ifdef MX_RESULT_TEST
-  if(getenv("DC_RESULT_PROBE"))dc_check_vertex(p);
+    if(getenv("DC_RESULT_PROBE"))dc_check_vertex(vertex);
 #endif
-  q[nq++]=*(pvr_vertex_t*)p;
+  q[nq++]=*vertex;
   if(nq==4){ nq=0;                                       /* a strip a,b,c,d = triangles abc and bcd (the PVR does the same) */
     if(!curh.tex && q[0].y==q[1].y && q[2].y==q[3].y && q[0].x==q[2].x && q[1].x==q[3].x && q[0].argb==q[2].argb){   /* flat axis-aligned rectangles: pixel-touch rule so thin rows do not vanish */
       uint32 c=q[0].argb; float a=c>>24; int x0=(int)floorf(q[0].x),x1=(int)ceilf(q[1].x),y0=(int)floorf(q[0].y),y1=(int)ceilf(q[2].y);
       for(int y=y0;y<y1;y++)for(int x=x0;x<x1;x++){ if(x<0||y<0||x>=640||y>=480)continue; blend(x,y,(c>>16)&255,(c>>8)&255,c&255,a); }
     } else { tri(&q[0],&q[1],&q[2]); tri(&q[1],&q[3],&q[2]); } }
+  }
   return 0; }
 #ifdef MX_RESULT_TEST
 /* The VMU is physically absent in this Maple scenario. Exercise the
@@ -76,6 +82,9 @@ static int fs_write(file_t f,const void *p,int n){(void)f;(void)p;(void)n;return
 static int fs_unlink(const char *path){(void)path;return -1;}
 #endif
 int stub_snd_plays;
+#ifndef MX_DC_BATCH_QUADS
+#define MX_DC_BATCH_QUADS 1
+#endif
 #define main dc_main_unused
 #include "../dreamcast/main.c"
 #undef main
@@ -223,6 +232,29 @@ static int dc_fastpath_probe(void){
     printf("DC_FAST_RUBBLE_CHUNKS=%08x\n",dc_hash(fb,sizeof fb));
   }
   return 0;
+}
+/* Exercise actual primitive painters in both submission modes.
+   The software PVR must consume every packet in its original order. */
+static int dc_quad_submit_probe(void){
+  static unsigned short tex[512*512];
+  memset(tex,0xff,sizeof tex);
+  make_hdr(&hdr_atl,PVR_TXRFMT_ARGB1555,512,512,tex);
+  pvr_poly_cxt_t ctx;
+  pvr_poly_cxt_col(&ctx,PVR_LIST_TR_POLY);
+  pvr_poly_compile(&hdr_col,&ctx);
+  memset(fb,0,sizeof fb);cur_hdr=0;nq=0;dc_vertex_submissions=0;
+  for(int i=0;i<100;i++){
+    float x=(float)((i*73)%660)-20,y=(float)((i*31)%500)-10;
+    uint32 c=argb((i*7)&255,(i*3)&255,(i*11)&255,180);
+    quad(x,y,20,11,Z_ROOM,c);
+    gquad(x+1,y-3,13,21,Z_ROOM+.01f,c,WHITE);
+    tquad(&hdr_atl,512,512,x-5,y+2,16,22,0,0,16,22,Z_ROOM+.02f,c);
+    float xx[4]={x,x+18,x-3,x+15},yy[4]={y,y+1,y+14,y+17};
+    quad4(xx,yy,Z_ROOM+.03f,c);
+  }
+  unsigned expect=MX_DC_BATCH_QUADS?400u:1600u;
+  if(nq||dc_vertex_submissions!=expect){fprintf(stderr,"DC_QUAD_FAIL calls=%u expected=%u remaining=%d\n",dc_vertex_submissions,expect,nq);return 1;}
+  printf("DC_QUAD_PIXEL_PASS hash=%08x quads=400\n",dc_hash(fb,sizeof fb));return 0;
 }
 static unsigned dc_scene_with_guide(int enabled){
   console_opt.no_guide=!enabled;
@@ -854,6 +886,7 @@ int main(void){
 #endif
   if(getenv("DC_DAMAGE_FASTPATH_PROBE"))return dc_damage_fastpath_probe();
   if(getenv("DC_FASTPATH_PROBE"))return dc_fastpath_probe();
+  if(getenv("DC_QUAD_SUBMIT_PROBE"))return dc_quad_submit_probe();
   gfx_init();
 #ifdef MX_DC_PARTICLE_BENCH
   if(getenv("DC_PARTICLE_BOUNDS_PROBE"))return dc_particle_bounds_probe();

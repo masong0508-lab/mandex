@@ -128,6 +128,12 @@ jobs:
           cat /tmp/n3d_optimized.txt
           diff -u /tmp/n3d_reference.txt /tmp/n3d_optimized.txt
 
+      - name: Validate exact Dreamcast vertex packets and submission counts
+        run: |
+          for mode in 0 1; do
+            gcc -std=c99 -O2 -Wall -Wextra -Werror -DMX_DC_BATCH_QUADS=$mode -Idreamcast test/dc_quad_submit_test.c -o /tmp/dc_quad_packet
+            /tmp/dc_quad_packet
+          done
       - name: Build Dreamcast reference and palette-upload host probes
         run: |
           for f in gfx intro; do
@@ -137,7 +143,7 @@ jobs:
           done
           for fast in 0 1; do
             gcc -std=gnu99 -O1 -Wno-unused-function -Wno-misleading-indentation \
-              -DMX_DC_FAST_PALETTE=$fast -DMX_DC_PARTICLE_HINT=$fast -DMX_DC_RUBBLE_CULL=$fast -DMX_DC_CHUNK_VIS_CULL=$fast -Idreamcast/shim -Itest/stubs -Icore -Iart -Ids/source \
+              -DMX_DC_BATCH_QUADS=$fast -DMX_DC_FAST_PALETTE=$fast -DMX_DC_PARTICLE_HINT=$fast -DMX_DC_RUBBLE_CULL=$fast -DMX_DC_CHUNK_VIS_CULL=$fast -Idreamcast/shim -Itest/stubs -Icore -Iart -Ids/source \
               /tmp/dc_gfx.o /tmp/dc_intro.o core/mx.c core/mx_meta.c \
               core/cloth.c core/mx_snd.c test/dc_render.c -lm -o /tmp/dc_fast_$fast
           done
@@ -147,3 +153,7 @@ jobs:
           DC_FASTPATH_PROBE=1 /tmp/dc_fast_1 > /tmp/dc_optimized.txt
           cat /tmp/dc_optimized.txt
           diff -u /tmp/dc_reference.txt /tmp/dc_optimized.txt
+          DC_QUAD_SUBMIT_PROBE=1 /tmp/dc_fast_0 > /tmp/dc_quad_ref.txt
+          DC_QUAD_SUBMIT_PROBE=1 /tmp/dc_fast_1 > /tmp/dc_quad_opt.txt
+          diff -u /tmp/dc_quad_ref.txt /tmp/dc_quad_opt.txt
+          cat /tmp/dc_quad_opt.txt
