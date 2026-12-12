@@ -21,6 +21,10 @@ static unsigned read_controls(void) {
         if (pad->joyx < -STICK_DEADZONE) buttons |= GH_LEFT;
         if (pad->joyx > STICK_DEADZONE) buttons |= GH_RIGHT;
     }
+    /* Directional menu navigation is private to the adapter. Never
+       forward these bits to the shared gameplay state. */
+    if(pad->buttons&CONT_DPAD_UP)buttons|=GH_DC_UP;
+    if(pad->buttons&CONT_DPAD_DOWN)buttons|=GH_DC_DOWN;
     if (pad->buttons & CONT_A) buttons |= GH_JUMP;
     if (pad->buttons & CONT_B) buttons |= GH_PUNCH;
     if (pad->buttons & CONT_X) buttons |= GH_USE;
@@ -107,7 +111,7 @@ int main(void) {
         }
         #else
         /* The adapter harness advances one virtual VBlank per iteration. */
-        gh_step(actions&~GH_DC_MENU);
+        gh_step(actions&(GH_DC_PLAY_KEYS|GH_RESTART));
         #endif
         gh_draw();
         present(textures[i], &headers[i], gh_pixels());
