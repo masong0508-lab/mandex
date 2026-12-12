@@ -1627,6 +1627,7 @@ int main(int argc, char **argv){
   MxFrameClock simulation_clock={0};
   #endif
   unsigned pending_walk=0;
+  uint32 blocked_gameplay=0;
   while(1){
     unsigned requested_steps=1,sim_steps_done=0;
 #if defined(__sh__)
@@ -1640,6 +1641,8 @@ int main(int argc, char **argv){
     const int result_input_frame=!on_title && !in_intro && world.state!=MX_PLAY;
     if(st){
       uint32 pressed = st->buttons & ~prev; prev = st->buttons;
+      blocked_gameplay&=st->buttons;
+      const uint32 game_buttons=st->buttons&~blocked_gameplay;
       int triggers=(st->ltrig>128?MX_RC_L:0)|(st->rtrig>128?MX_RC_R:0);
       int trig_down=triggers&~prev_trig;
       prev_trig=triggers;
@@ -1694,6 +1697,7 @@ int main(int argc, char **argv){
         /* One action per press; direct shortcuts and a conventional
            highlighted selection use the same handler. */
         dc_pause_input(pressed);
+        if(!paused)blocked_gameplay|=st->buttons&(CONT_A|CONT_B|CONT_X|CONT_DPAD_UP|CONT_DPAD_DOWN);
       } else {
         /* START and Y are exclusive navigation actions. Previously START
            could pause while a simultaneous A/B press still fired the sling,
@@ -1731,7 +1735,7 @@ int main(int argc, char **argv){
           int ax = 0;
           if((st->buttons & CONT_DPAD_LEFT) || st->joyx < -40) ax--;
           if((st->buttons & CONT_DPAD_RIGHT) || st->joyx > 40) ax++;
-          mx_walk_input(&world, ax, (st->buttons & (CONT_A | CONT_DPAD_UP)) != 0 || st->joyy < -90, (st->buttons & CONT_B) != 0, (st->buttons & (CONT_X | CONT_DPAD_DOWN)) != 0 || st->joyy > 90);
+          mx_walk_input(&world, ax, (game_buttons & (CONT_A | CONT_DPAD_UP)) != 0 || st->joyy < -90, (game_buttons & CONT_B) != 0, (game_buttons & (CONT_X | CONT_DPAD_DOWN)) != 0 || st->joyy > 90);
           { static int lwas; int l = st->ltrig > 128; if(l && !lwas) mx_walk_quit(&world); lwas = l; }
         } else if(pressed & (CONT_A | CONT_B)) mx_dive(&world);
         }
@@ -1744,7 +1748,7 @@ int main(int argc, char **argv){
         mx_result_body_release(&results.body,MX_RC_RIGHT);
         mx_result_body_release(&results.body,MX_RC_BELLY);
       }
-      prev=0;prev_trig=0;
+      prev=0;prev_trig=0;blocked_gameplay=0;
     }
     if(on_title){ title_t++; }
     else if(dc_world_tick_allowed()){
