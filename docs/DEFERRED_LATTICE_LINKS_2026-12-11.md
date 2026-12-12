@@ -1,0 +1,7 @@
+# Deferred spring-link scans and native debris clipping
+
+The fixed and floating-point native physics paths now classify occupied rows for motion before resolving their joint masks. Rows with no hot voxel in the row or its immediate neighbors do not need link discovery. The final simulated row remains eligible because the floor is not classified. Active entries and their order, four-link masks, force calculations, damping, thresholds, and budgets are unchanged. The normal path no longer needs the 7,200-byte occupied-neighbor scratch array; reference and experimental paths retain it. Set MX_WOB_DEFER_LINKS=0 for the eager comparison.
+
+An isolated C reproduction checked 2,048 synthetic fixtures (1,657,479 active entries) against a scalar oracle with address/undefined-behavior sanitizers. Candidate link computations fell from 7,855,856 to 4,077,881 (48.09% fewer) across those fixtures. This is work-count evidence, not a game-wide time reduction or measured console FPS. The integrated row test now adds 256 still/sparse-motion fixtures.
+
+DS, 3DS and Dreamcast debris renderers now reject cells outside the maximum possible fuse-cap bounds before classifying their fuse. The conditional inner three-pixel cap margin is retained exactly. No content, saves, particle counts, or physics fidelity are changed. Full game parity, native builds and emulator FPS measurements require CI verification.

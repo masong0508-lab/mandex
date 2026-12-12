@@ -1008,10 +1008,13 @@ static void draw_rubble_chunks(void){
       const MxCell *a=&ch->cells[k];
       if(a->dead)continue;
       const float x=X(a->wx),y=Y(a->wy);
-      const int fuse=mx_fuse_visual(a);
 #if MX_DC_RUBBLE_CULL
       /* An armed voxel's spark extends above the rotated tile. */
-      if(x<=-4.0f||x>=644.0f||y<=-4.0f||y>=484.0f+(fuse?3.0f:0.0f))continue;
+      if(x<=-4.0f||x>=644.0f||y<=-4.0f||y>=487.0f)continue;
+#endif
+      const int fuse=mx_fuse_visual(a);
+#if MX_DC_RUBBLE_CULL
+      if(y>=484.0f&&!fuse)continue;
 #endif
       tile_rot_visible(x,y,ca,sa,a->m,
                        variant((int)(a->lx*7),(int)(a->ly*3)),dmg(a->h,a->m),Z_CHUNK);

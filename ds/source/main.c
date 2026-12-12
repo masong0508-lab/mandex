@@ -988,14 +988,17 @@ static void draw_chunks(const View *v){
     for(int k=0;k<ch->count;k++){
       const MxCell *a=&ch->cells[k];
       if(a->dead)continue;
-      const int fuse=mx_fuse_visual(a);
 #if MX_DS_CHUNK_VIEW_CULL
       int sx=vx(v,a->wx)-h;
       if(sx+ppc<=0 || sx>=256)continue;
       int sy=vy(v,a->wy)-h;
-      if(sy+ppc<=0 || sy>=192+(fuse?3:0))continue;
+      /* Only the last three pixels may contain a visible fuse cap. */
+      if(sy+ppc<=0 || sy>=195)continue;
+      const int fuse=mx_fuse_visual(a);
+      if(sy>=192&&!fuse)continue;
 #else
       int sx=vx(v,a->wx)-h,sy=vy(v,a->wy)-h;
+      const int fuse=mx_fuse_visual(a);
 #endif
 #if MX_DS_RUBBLE_DAMAGE
       const int hp=a->h>>12,mat=a->m;

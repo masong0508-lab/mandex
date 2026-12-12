@@ -611,9 +611,14 @@ static real KK[MX_NMAT][MX_NMAT];                       /* joint stiffness of ev
 static uint8_t wob_hot[MX_ROWS * MX_COLS];
 #endif
 static uint16_t occ_i[MX_ROWS * MX_COLS];
-/* In the new path the existing scratch bytes are by-grid candidate flags,
-   not the old per-occupied neighbor list: NO additional memory allocation. */
+#ifndef MX_WOB_DEFER_LINKS
+#define MX_WOB_DEFER_LINKS 1
+#endif
+/* The stable row scan can construct links only in rows near motion.
+   The eager and hot-propagation A/B paths keep their original scratch. */
+#if MX_WOB_HOT_PROPAGATE || defined(MX_REFERENCE_WOB_ROW_SCAN) || !MX_WOB_DEFER_LINKS
 static uint8_t occ_nb[MX_ROWS * MX_COLS];
+#endif
 static void wob_list(MxWorld *w){
   int no = 0;
 #if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
@@ -661,17 +666,20 @@ static void wob_list(MxWorld *w){
         }
         occ_i[no++]=(uint16_t)i;
 #else
+#if defined(MX_REFERENCE_WOB_ROW_SCAN) || !MX_WOB_DEFER_LINKS
         uint8_t bk=w->brk[i],nb=0;
         if(x+1<MX_COLS&&!(bk&1)&&w->grid[i+1])nb|=1;
         if(x>0&&!(bk&2)&&w->grid[i-1])nb|=2;
         if(!(bk&4)&&w->grid[i+MX_COLS])nb|=4;
         if(y>0&&!(bk&8)&&w->grid[i-MX_COLS])nb|=8;
+        occ_nb[no]=nb;
+#endif
         wob_hot[i]=(rabs(w->ovx[i])+rabs(w->ovy[i])>cv)||
                    (rabs(w->ox[i])+rabs(w->oy[i])>co);
 #if !defined(MX_REFERENCE_WOB_ROW_SCAN)
         any_hot|=wob_hot[i];
 #endif
-        occ_i[no]=(uint16_t)i;occ_nb[no]=nb;no++;
+        occ_i[no++]=(uint16_t)i;
 #endif
       }
     }
@@ -687,11 +695,24 @@ static void wob_list(MxWorld *w){
     /* Every active candidate must be hot itself or touch a hot voxel
        through one of its four links. Skip a whole occupied row when
        neither it nor either adjacent row contains such a voxel. */
-    if(!(row_hot[y]||row_hot[y+1]||(y>0&&row_hot[y-1]))){
+    /* The floor is excluded from the hot classification. Keep the
+       last simulated row eligible even if a restored/test world has
+       hot floor neighbors. */
+    if(y<MX_ROWS-2 && !(row_hot[y]||row_hot[y+1]||(y>0&&row_hot[y-1]))){
       k=end;continue;
     }
     for(;k<end;k++){
-      int i=occ_i[k],nb=occ_nb[k];
+      int i=occ_i[k];
+#if MX_WOB_DEFER_LINKS
+      const int x=i-base;
+      uint8_t bk=w->brk[i],nb=0;
+      if(x+1<MX_COLS&&!(bk&1)&&w->grid[i+1])nb|=1;
+      if(x>0&&!(bk&2)&&w->grid[i-1])nb|=2;
+      if(!(bk&4)&&w->grid[i+MX_COLS])nb|=4;
+      if(y>0&&!(bk&8)&&w->grid[i-MX_COLS])nb|=8;
+#else
+      const int nb=occ_nb[k];
+#endif
       if(!(wob_hot[i]||((nb&1)&&wob_hot[i+1])||
          ((nb&2)&&wob_hot[i-1])||((nb&4)&&wob_hot[i+MX_COLS])||
          ((nb&8)&&wob_hot[i-MX_COLS])))continue;
