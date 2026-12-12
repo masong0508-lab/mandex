@@ -1,6 +1,7 @@
 /* Compare the exact production raster functions against the pre-pass
    algorithms, including clipped, reversed and overlapping primitives. */
 #include "../core/scene.c"
+#include "../dreamcast/menu.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -181,6 +182,25 @@ int main(void){
         }
     }
     puts("GH_THICK_STROKE_PASS 3200 reference brush sweeps");
+    /* Actual Dreamcast menu pixels use the shared RGB555 text renderer.
+       The panel may only modify its rectangle and the small shadow. */
+    memset(surface,0x39,sizeof surface);
+    GhDcMenu menu={0};menu.open=1;
+    gh_dc_draw_menu(surface,&menu);
+    memcpy(reference,surface,sizeof reference);
+    menu.confirm=1;gh_dc_draw_menu(surface,&menu);
+    if(!memcmp(surface,reference,sizeof reference))return EXIT_FAILURE;
+    for(int y=0;y<GH_HEIGHT;++y)for(int x=0;x<GH_WIDTH;++x){
+        int panel=x>=16&&x<240&&y>=19&&y<169;
+        int shadow=x>=18&&x<242&&y>=22&&y<172;
+        if(!panel&&!shadow&&(surface[y*GH_WIDTH+x]!=0x3939u||
+                            reference[y*GH_WIDTH+x]!=0x3939u)){
+            fprintf(stderr,"Dreamcast menu spills outside panel at %d,%d\n",x,y);
+            return EXIT_FAILURE;
+        }
+    }
+    puts("GH_DC_MENU_RASTER_PASS pause and confirmation, exact outside pixels");
+
     printf("GH_CEL_CLIP_PASS cels=%u\n",cels);
     printf("GH_RASTER_PARITY_PASS lines=%u disks=%u text_runs=%u signs=%u complete RGB555 framebuffer equality\n",lines,disks,texts,signs);
     return EXIT_SUCCESS;
