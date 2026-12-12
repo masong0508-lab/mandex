@@ -316,9 +316,15 @@ static void paper_room_update(MxWorld *w){
     const MxRoom *r=&w->rooms[n];
     int initial=w->room_frame_init[n];
     if(initial<6||paper_frame_support_limit(w,r,initial*2/5+1)*5>initial*2)continue;
-    /* 60% of frame destroyed/detached: no more floating room backdrop. */
-    for(int y=r->y;y<r->y+r->h;y++)for(int x=r->x;x<r->x+r->w;x++)
-      if(INB(x,y))w->paper[IDX(x,y)]=0;
+    /* 60% of frame destroyed/detached: clear contiguous visible spans.
+       MxRoom coordinates are unsigned; clip the exclusive right/bottom
+       once instead of testing bounds and calculating an index per cell. */
+    const int left=r->x,top=r->y;
+    int right=left+r->w,bottom=top+r->h;
+    if(right>MX_COLS)right=MX_COLS;
+    if(bottom>MX_ROWS)bottom=MX_ROWS;
+    if(left<right)for(int y=top;y<bottom;y++)
+      memset(w->paper+IDX(left,y),0,(size_t)(right-left));
     w->room_frame_init[n]=0;
   }
 }
