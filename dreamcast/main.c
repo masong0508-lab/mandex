@@ -902,14 +902,32 @@ static void draw_landlord(float x, float y, float z, const MxTarget *t){
   if(t->hpmax > 1){ float bw = t->hpmax * 7.0f, bx0 = x - bw * 0.5f; quad(bx0 - 1, top - 9, bw + 2, 6, zz, argb(0, 0, 0, 255)); for(int i = 0; i < t->hpmax; i++) quad(bx0 + i * 7, top - 8, 6, 4, zz + 0.01f, i < t->hp ? argb(232, 64, 64, 255) : argb(85, 85, 34, 255)); }   /* health bar */
 }
 
-static void draw_rooms(void){
+static void draw_rooms(int reference){
   static const unsigned char PAP[4][3] = { { 238, 214, 170 }, { 200, 225, 205 }, { 225, 190, 205 }, { 190, 205, 235 } };
-  for(int y = 0; y < MX_ROWS; y++){
-    int x = 0;
-    while(x < MX_COLS){
-      int i = y * MX_COLS + x, n = world.paper[i];
-      if(!n || world.grid[i]){ x++; continue; }
-      int x2 = x; while(x2 < MX_COLS && world.paper[y * MX_COLS + x2] == n && !world.grid[y * MX_COLS + x2]) x2++;     /* one quad per run of wallpaper */
+  for(int y=0;y<MX_ROWS;++y){
+    const int row=y*MX_COLS;
+    const uint8_t *paper=world.paper+row,*grid=world.grid+row;
+    int x=0;
+    while(x<MX_COLS){
+      const int i=row+x,n=paper[x];
+      if(!n||grid[x]){
+        if(!reference&&!(x&3)&&x+3<MX_COLS){
+          /* Neither an empty wallpaper word nor a fully occupied
+             masonry word can expose a room. Keep the exact old run
+             origin so architectural seams and torn edges never shift. */
+          uint32_t word;
+          if(!n){
+            memcpy(&word,paper+x,4);
+            if(!word){x+=4;continue;}
+          }
+          if(grid[x]){
+            memcpy(&word,grid+x,4);
+            if(!((word-0x01010101u)&~word&0x80808080u)){x+=4;continue;}
+          }
+        }
+        ++x;continue;
+      }
+      int x2=x;while(x2<MX_COLS&&paper[x2]==n&&!grid[x2])++x2;
       float qx = X(x), qy = Y(y), w = (x2 - x) * PXC, h = PXC;
       const unsigned char *p = PAP[(n - 1) & 3];
       gquad(qx, qy, w, h, Z_ROOM, argb(p[0], p[1], p[2], 255), argb(p[0] * 9 / 10, p[1] * 9 / 10, p[2] * 9 / 10, 255));
@@ -1076,7 +1094,7 @@ static void draw_all(void){
   tquad(&hdr_bga, DCT_BGA_W, DCT_BGA_H, 0, 0, 640, 480, 0, 0, 512, 256, Z_BG, world.level>=MX_MOUNTAIN_START&&world.level<MX_NUM_LEVELS?argb(160,200,255,255):cel_active?argb(255,200,188,255):WHITE);
   draw_clouds();
   tquad(&hdr_bgb, DCT_BGB_W, DCT_BGB_H, 0, 0, 1024, 512, 0, 0, 1024, 512, Z_BGB, world.level>=MX_MOUNTAIN_START&&world.level<MX_NUM_LEVELS?argb(180,210,245,255):cel_active?argb(255,224,206,255):WHITE);
-  draw_rooms();
+  draw_rooms(0);
   draw_facades();
   const MxMan *m = &world.man;
   /* sling band behind the man */
