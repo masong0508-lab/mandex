@@ -18,67 +18,69 @@ static cont_state_t pad;
 enum { SKIP=0, GAME=1, MENU=2, FROZEN=-1 };
 /* One virtual VBlank per poll. A frozen menu must never call gh_step;
    an unchanged menu must also skip drawing and uploading a texture. */
-static const struct { int connected,stick;unsigned keys;int expected,paint,scale; } input[]={
-    {0,0,0,0,GAME,GH_DC_PIXEL},
-    {1,0,CONT_DPAD_LEFT,GH_LEFT,GAME,GH_DC_PIXEL},
-    {1,0,CONT_DPAD_RIGHT|CONT_A,GH_RIGHT|GH_JUMP,GAME,GH_DC_PIXEL},
-    {1,-100,CONT_B,GH_LEFT|GH_PUNCH,GAME,GH_DC_PIXEL},
-    {1,100,CONT_X,GH_RIGHT|GH_USE,GAME,GH_DC_PIXEL},
-    {1,8,CONT_Y,0,GAME,GH_DC_PIXEL},
-    {1,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL}, /* open */
-    {1,0,CONT_START,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_DPAD_DOWN,FROZEN,MENU,GH_DC_PIXEL}, /* field guide row */
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL}, /* guide */
-    {1,0,CONT_A,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_B,FROZEN,MENU,GH_DC_PIXEL}, /* back to list */
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_DPAD_DOWN,FROZEN,MENU,GH_DC_PIXEL}, /* restart row */
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL}, /* confirm */
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_B,FROZEN,MENU,GH_DC_PIXEL}, /* cancel */
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL},
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL},
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_A,0,GAME,GH_DC_PIXEL}, /* resume without leaking jump */
-    {1,0,CONT_A,0,GAME,GH_DC_PIXEL},
-    {1,0,0,0,GAME,GH_DC_PIXEL},
-    {1,0,CONT_A,GH_JUMP,GAME,GH_DC_PIXEL},
-    {1,0,CONT_START|CONT_Y,GH_RESTART,GAME,GH_DC_PIXEL},
-    {1,0,CONT_START|CONT_Y,0,GAME,GH_DC_PIXEL},
-    {1,0,CONT_START,0,GAME,GH_DC_PIXEL},
-    {1,0,0,0,GAME,GH_DC_PIXEL},
-    {1,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL},
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_X,FROZEN,MENU,GH_DC_PIXEL}, /* original restart shortcut */
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_A,GH_RESTART,GAME,GH_DC_PIXEL},
-    {1,0,CONT_A,0,GAME,GH_DC_PIXEL},
-    {1,0,0,0,GAME,GH_DC_PIXEL},
-    {0,0,0,0,GAME,GH_DC_PIXEL},
-    {1,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL},
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL}, /* wrap to display row */
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_A,FROZEN,MENU,GH_DC_TV_SAFE},
-    {1,0,CONT_A,FROZEN,SKIP,GH_DC_TV_SAFE}, /* hold must not cycle */
-    {1,0,0,FROZEN,SKIP,GH_DC_TV_SAFE},
-    {1,0,CONT_A,FROZEN,MENU,GH_DC_FULL},
-    {1,0,0,FROZEN,SKIP,GH_DC_FULL},
-    {1,0,CONT_START,0,GAME,GH_DC_FULL},
-    {1,0,0,0,GAME,GH_DC_FULL},
-    {1,0,CONT_START,FROZEN,MENU,GH_DC_FULL},
-    {1,0,0,FROZEN,SKIP,GH_DC_FULL},
-    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_FULL},
-    {1,0,0,FROZEN,SKIP,GH_DC_FULL},
-    {1,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL},
-    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,CONT_B,0,GAME,GH_DC_PIXEL}
+static const struct { int connected,stick,stick_y;unsigned keys;int expected,paint,scale; } input[]={
+    {0,0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_DPAD_LEFT,GH_LEFT,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_DPAD_RIGHT|CONT_A,GH_RIGHT|GH_JUMP,GAME,GH_DC_PIXEL},
+    {1,-100,0,CONT_B,GH_LEFT|GH_PUNCH,GAME,GH_DC_PIXEL},
+    {1,100,0,CONT_X,GH_RIGHT|GH_USE,GAME,GH_DC_PIXEL},
+    {1,8,0,CONT_Y,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL}, /* open */
+    {1,0,0,CONT_START,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,80,0,FROZEN,MENU,GH_DC_PIXEL}, /* analog down to field guide */
+    {1,0,45,0,FROZEN,SKIP,GH_DC_PIXEL}, /* hysteresis, no second move */
+    {1,0,80,0,FROZEN,SKIP,GH_DC_PIXEL}, /* jitter above threshold */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL}, /* guide */
+    {1,0,0,CONT_A,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_B,FROZEN,MENU,GH_DC_PIXEL}, /* back to list */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_DPAD_DOWN,FROZEN,MENU,GH_DC_PIXEL}, /* restart row */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL}, /* confirm */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_B,FROZEN,MENU,GH_DC_PIXEL}, /* cancel */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_A,0,GAME,GH_DC_PIXEL}, /* resume without leaking jump */
+    {1,0,0,CONT_A,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_A,GH_JUMP,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START|CONT_Y,GH_RESTART,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START|CONT_Y,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_X,FROZEN,MENU,GH_DC_PIXEL}, /* original restart shortcut */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_A,GH_RESTART,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_A,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,0,GAME,GH_DC_PIXEL},
+    {0,0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,-80,0,FROZEN,MENU,GH_DC_PIXEL}, /* analog up wraps to display row */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_A,FROZEN,MENU,GH_DC_TV_SAFE},
+    {1,0,0,CONT_A,FROZEN,SKIP,GH_DC_TV_SAFE}, /* hold must not cycle */
+    {1,0,0,0,FROZEN,SKIP,GH_DC_TV_SAFE},
+    {1,0,0,CONT_A,FROZEN,MENU,GH_DC_FULL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_FULL},
+    {1,0,0,CONT_START,0,GAME,GH_DC_FULL},
+    {1,0,0,0,0,GAME,GH_DC_FULL},
+    {1,0,0,CONT_START,FROZEN,MENU,GH_DC_FULL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_FULL},
+    {1,0,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_FULL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_FULL},
+    {1,0,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL}
 };
 static unsigned total_steps,total_draws,total_skips,total_paused;
 static const uint16_t colors[]={0x801f,0x83e0,0xfc00,0xffff};
@@ -102,7 +104,7 @@ maple_device_t *maple_enum_type(int index,int function){
 }
 void *maple_dev_status(maple_device_t *device){
     assert(device==&controller);
-    pad.buttons=input[frame].keys;pad.joyx=input[frame].stick;
+    pad.buttons=input[frame].keys;pad.joyx=input[frame].stick;pad.joyy=input[frame].stick_y;
     return &pad;
 }
 static uint16_t dc_reference(unsigned v){
@@ -119,7 +121,15 @@ static void check_pixel_pairs(void){
     }
     puts("DC_PIXEL_PAIR_PASS all 65536 values with offset and odd tail");
 }
-void gh_init(void){check_pixel_pairs();initialized=1;}
+static void check_vertical_stick(void){
+    for(int y=-128;y<=127;++y){
+        unsigned a=gh_dc_menu_vertical(y,0),u=gh_dc_menu_vertical(y,GH_DC_UP),d=gh_dc_menu_vertical(y,GH_DC_DOWN);
+        assert(a==(y<=-64?GH_DC_UP:y>=64?GH_DC_DOWN:0));
+        assert(u==(y<-32?GH_DC_UP:y>=64?GH_DC_DOWN:0));
+        assert(d==(y>32?GH_DC_DOWN:y<=-64?GH_DC_UP:0));
+    }
+}
+void gh_init(void){check_pixel_pairs();check_vertical_stick();initialized=1;}
 const GhState *gh_state(void){return &state;}
 void gh_step(unsigned keys){
     assert(initialized&&steps==0&&input[frame].expected!=FROZEN);

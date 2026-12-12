@@ -6,6 +6,15 @@
 /* Private platform command, never passed to gh_step or a save file. */
 enum { GH_DC_MENU=64, GH_DC_UP=128, GH_DC_DOWN=256,
        GH_DC_PLAY_KEYS=GH_LEFT|GH_RIGHT|GH_JUMP|GH_PUNCH|GH_USE };
+/* A deliberate tilt selects one row. Hysteresis prevents a noisy stick
+   near the activation threshold from generating repeated menu presses. */
+static inline unsigned gh_dc_menu_vertical(int y,unsigned previous){
+    if(y<=-64)return GH_DC_UP;
+    if(y>=64)return GH_DC_DOWN;
+    if(previous==GH_DC_UP&&y<-32)return GH_DC_UP;
+    if(previous==GH_DC_DOWN&&y>32)return GH_DC_DOWN;
+    return 0;
+}
 enum { GH_DC_RESUME, GH_DC_GUIDE, GH_DC_RETRY, GH_DC_DISPLAY, GH_DC_ROWS };
 enum { GH_DC_PIXEL, GH_DC_TV_SAFE, GH_DC_FULL, GH_DC_SCALES };
 typedef struct {
@@ -106,7 +115,7 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
             gh_text(dst,33,y+5,rows[i],active?gold:paper,1);
             if(active)gh_text(dst,217,y+5,">",gold,1);
         }
-        gh_text(dst,25,151,"UP/DOWN SELECT    A CONFIRM",mint,1);
+        gh_text(dst,25,151,"PAD/STICK SELECT  A CONFIRM",mint,1);
         gh_text(dst,25,161,"B RESUME / X RESTART",paper,1);
     }
 }

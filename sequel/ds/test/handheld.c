@@ -69,6 +69,22 @@ static void check_3ds_clock(void)
     assert(ticks == 121); /* includes the opening tick at time zero */
     now += 20 * period;
     assert(simulation_ticks(now, &next, period) == 1); /* resumed from sleep */
+    /* Exactly four periods late previously admitted five steps in a
+       single frame. The fifth step must survive as bounded debt. */
+    next=1000;
+    assert(simulation_ticks(5000,&next,period)==4&&next==5000);
+    assert(simulation_ticks(5000,&next,period)==1&&next==6000);
+    assert(simulation_ticks(5999,&next,period)==0);
+    assert(simulation_ticks(10001,&next,period)==1&&next==11001);
+    assert(simulation_ticks(11001,&next,0)==0&&next==11001);
+    for(unsigned hz=20;hz<=144;++hz){
+        unsigned total=0;next=0;
+        for(unsigned f=0;f<=hz*10;++f){
+            unsigned n=simulation_ticks((uint64_t)f*60000/hz,&next,period);
+            assert(n<=4);total+=n;
+        }
+        assert(total==601);
+    }
 }
 static void check_ds_clock(void)
 {

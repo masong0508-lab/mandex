@@ -11,7 +11,8 @@ enum { SCREEN_WIDTH = 640, SCREEN_HEIGHT = 480, STICK_DEADZONE = 40 };
 static unsigned read_controls(void) {
     maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
     const cont_state_t *pad = device ? maple_dev_status(device) : NULL;
-    if (!pad) return 0;
+    static unsigned vertical;
+    if (!pad) {vertical=0;return 0;}
 
     unsigned buttons = 0;
     if (pad->buttons & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) {
@@ -23,8 +24,14 @@ static unsigned read_controls(void) {
     }
     /* Directional menu navigation is private to the adapter. Never
        forward these bits to the shared gameplay state. */
-    if(pad->buttons&CONT_DPAD_UP)buttons|=GH_DC_UP;
-    if(pad->buttons&CONT_DPAD_DOWN)buttons|=GH_DC_DOWN;
+    if(pad->buttons&(CONT_DPAD_UP|CONT_DPAD_DOWN)){
+        vertical=0;
+        if(pad->buttons&CONT_DPAD_UP)buttons|=GH_DC_UP;
+        if(pad->buttons&CONT_DPAD_DOWN)buttons|=GH_DC_DOWN;
+    }else{
+        vertical=gh_dc_menu_vertical(pad->joyy,vertical);
+        buttons|=vertical;
+    }
     if (pad->buttons & CONT_A) buttons |= GH_JUMP;
     if (pad->buttons & CONT_B) buttons |= GH_PUNCH;
     if (pad->buttons & CONT_X) buttons |= GH_USE;
