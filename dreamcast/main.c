@@ -691,6 +691,7 @@ static void fx_step(int calm, int strain){
 /* The title: the whole landscape with the man dropping butt-first on a landlord (a 852x480 picture, art/dcart.h, from the HTML title, logo included).
    The picture is wider than the screen, so the screen pans across it: hold on the logo, glide right to the man, hold, glide back. */
 static int on_title = 1, title_t, paused, title_lv;
+static int pause_row;
 static MxFpsMeter dc_fps;
 static unsigned long long dc_prev_ms;
 /* Last draw-list CPU time and the prior 60-frame high-water, in milliseconds. */
@@ -1572,18 +1573,43 @@ static void draw_options(void){
   dc_ui_key("A","CHANGE / CONFIRM",32,451,270,gold,Z_HUD);
   dc_ui_key("LEFT/RIGHT","CYCLE VALUE",310,451,294,mint,Z_HUD);
 }
+enum { DC_PAUSE_RESUME,DC_PAUSE_RETRY,DC_PAUSE_SETTINGS,DC_PAUSE_MUSIC,DC_PAUSE_TITLE,DC_PAUSE_COUNT };
+static void dc_pause_action(int row){
+  switch(row){
+  case DC_PAUSE_RESUME:paused=0;break;
+  case DC_PAUSE_RETRY:load_level(world.level);paused=0;break;
+  case DC_PAUSE_SETTINGS:opt_open=1;mx_opt_open(&opt_menu);break;
+  case DC_PAUSE_MUSIC:
+    mus_pref=!mus_pref;console_opt.music_off=!mus_pref;dc_save_sync();break;
+  case DC_PAUSE_TITLE:dc_return_to_title(world.level);break;
+  }
+}
+static void dc_pause_input(uint32 pressed){
+  if(pressed&CONT_START)dc_pause_action(DC_PAUSE_RESUME);
+  else if(pressed&CONT_Y)dc_pause_action(DC_PAUSE_RETRY);
+  else if(pressed&CONT_X)dc_pause_action(DC_PAUSE_SETTINGS);
+  else if(pressed&CONT_DPAD_LEFT)dc_pause_action(DC_PAUSE_TITLE);
+  else if(pressed&CONT_B)dc_pause_action(DC_PAUSE_MUSIC);
+  else if(pressed&CONT_DPAD_UP)pause_row=(pause_row+DC_PAUSE_COUNT-1)%DC_PAUSE_COUNT;
+  else if(pressed&CONT_DPAD_DOWN)pause_row=(pause_row+1)%DC_PAUSE_COUNT;
+  else if(pressed&CONT_A)dc_pause_action(pause_row);
+}
 static void draw_pause_menu(void){
   const uint32 gold=argb(255,210,100,255),mint=argb(131,227,178,255),muted=argb(174,192,212,255);
   const float z=Z_HUD+6;
   quad(0,0,640,480,z,argb(6,12,23,170));
-  dc_ui_panel(100,111,440,258,z+.1f,gold);
-  text("GAME PAUSED",320,151,32,WHITE,1,z+.4f);
-  dc_ui_text(mx_stage_name(&world),320,176,18,402,muted,1,z+.4f);
-  dc_ui_key("START","RESUME",122,215,395,gold,z+.4f);
-  dc_ui_key("Y","RESTART LEVEL",122,245,395,mint,z+.4f);
-  dc_ui_key("X","SETTINGS",122,275,395,mint,z+.4f);
-  dc_ui_key("B",mus_pref?"MUSIC ON  /  TOGGLE":"MUSIC OFF  /  TOGGLE",122,305,395,mint,z+.4f);
-  dc_ui_key("LEFT","RETURN TO LEVEL SELECT",122,335,395,mint,z+.4f);
+  dc_ui_panel(100,90,440,300,z+.1f,gold);
+  text("GAME PAUSED",320,130,32,WHITE,1,z+.4f);
+  dc_ui_text(mx_stage_name(&world),320,156,18,402,muted,1,z+.4f);
+  const char *const keys[]={"START","Y","X","B","LEFT"};
+  const char *const labels[]={"RESUME","RESTART LEVEL","SETTINGS",mus_pref?"MUSIC ON / TOGGLE":"MUSIC OFF / TOGGLE","RETURN TO LEVEL SELECT"};
+  for(int i=0;i<DC_PAUSE_COUNT;++i){
+    const int y=190+34*i,active=i==pause_row;
+    quad(116,y-18,408,28,z+.3f,active?argb(54,73,86,255):argb(29,43,59,255));
+    if(active)quad(116,y-18,3,28,z+.35f,gold);
+    dc_ui_key(keys[i],labels[i],126,y,386,active?gold:mint,z+.4f);
+  }
+  dc_ui_text("UP/DOWN SELECT    A CONFIRM",320,375,14,402,muted,1,z+.4f);
 }
 
 int main(int argc, char **argv){
@@ -1665,17 +1691,14 @@ int main(int argc, char **argv){
                         triggers|((st->buttons&CONT_A)?MX_RC_A:0),dx,dy);
         }
       } else if(paused){
-        /* Only one action can fire per press; LEFT is the reliable
-           back-to-title path missing from the original Dreamcast port. */
-        if(pressed & CONT_START)paused=0;
-        else if(pressed & CONT_Y){load_level(world.level);paused=0;}
-        else if(pressed & CONT_DPAD_LEFT)dc_return_to_title(world.level);
-        else if(pressed & CONT_B){mus_pref=!mus_pref;console_opt.music_off=!mus_pref;}
+        /* One action per press; direct shortcuts and a conventional
+           highlighted selection use the same handler. */
+        dc_pause_input(pressed);
       } else {
         /* START and Y are exclusive navigation actions. Previously START
            could pause while a simultaneous A/B press still fired the sling,
            and a Y restart could launch the fresh level immediately. */
-        if(pressed & CONT_START) paused = 1;
+        if(pressed & CONT_START){paused=1;pause_row=DC_PAUSE_RESUME;}
         else if(pressed & CONT_Y) load_level(world.level);
         if(!paused && !(pressed & CONT_Y)){
         {int aim=world.man.mode==MAN_AIM&&world.state==MX_PLAY;if(aim&&!was_aim){int pw=mx_tool_power(console_opt.tool);if(pw&&world.pw_sel!=pw)mx_select_power(&world,pw);}was_aim=aim;}
