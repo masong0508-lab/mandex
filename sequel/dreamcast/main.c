@@ -1,6 +1,7 @@
 #include <kos.h>
 #include "../core/market.h"
 #include "pixels.h"
+#include "menu.h"
 #include "../../core/mx_frame_clock.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
@@ -23,6 +24,7 @@ static unsigned read_controls(void) {
     if (pad->buttons & CONT_A) buttons |= GH_JUMP;
     if (pad->buttons & CONT_B) buttons |= GH_PUNCH;
     if (pad->buttons & CONT_X) buttons |= GH_USE;
+    if(pad->buttons&CONT_START)buttons|=GH_DC_MENU;
     if ((pad->buttons & (CONT_START | CONT_Y)) == (CONT_START | CONT_Y))
         buttons |= GH_RESTART;
     return buttons;
@@ -76,10 +78,26 @@ int main(void) {
     #ifdef __sh__
     MxFrameClock clock={0};unsigned queued=0;
     GhPresentCache presentation={0};
+    GhDcMenu menu={0};
     #endif
     for (unsigned i = 0; ;) {
         unsigned actions=read_controls();
         #ifdef __sh__
+        actions=gh_dc_menu_input(&menu,actions);
+        if(menu.open){
+            mx_clock_reset(&clock);queued=0;
+            if(!menu.dirty){vid_waitvbl();continue;}
+            menu.dirty=0;presentation.shown=0;
+            gh_draw();
+            gh_dc_draw_menu(gh_pixels(),&menu);
+            present(textures[i],&headers[i],gh_pixels());
+            i^=1;
+            continue;
+        }
+        if(menu.dirty){
+            menu.dirty=0;presentation.shown=0;
+            mx_clock_reset(&clock);queued=0;
+        }
         queued|=actions&(GH_JUMP|GH_PUNCH|GH_USE|GH_RESTART);
         unsigned steps=mx_clock_steps(&clock,timer_ms_gettime64());
         for(unsigned t=0;t<steps;++t){gh_step((actions&~GH_RESTART)|queued);queued=0;}
@@ -89,7 +107,7 @@ int main(void) {
         }
         #else
         /* The adapter harness advances one virtual VBlank per iteration. */
-        gh_step(actions);
+        gh_step(actions&~GH_DC_MENU);
         #endif
         gh_draw();
         present(textures[i], &headers[i], gh_pixels());
