@@ -1718,6 +1718,27 @@ static void brush(int x,int y,int diameter,Color shade) {
     rect(left,top+1,diameter,diameter-2,shade);
 }
 static void stroke(int x,int y,int tx,int ty,int size,Color color) {
+#ifndef GH_REFERENCE_RASTER_CLIP
+    if(size<=0)return;
+    const int left=x<tx?x:tx,right=x>tx?x:tx;
+    const int top=y<ty?y:ty,bottom=y>ty?y:ty;
+    const int half=size/2;
+    /* Each brush is the union of two rectangles; the entire swept
+       stroke lies within this inflated endpoint bounding box. */
+    if(right-half+size<=0 || left-half>=GH_WIDTH ||
+       bottom-half+size<=0 || top-half>=GH_HEIGHT)return;
+    if(x==tx || y==ty){
+        /* The union of equally colored one-pixel-spaced brush stamps
+           is exactly one swept rectangle per brush component. */
+        int lx=left-half,ly=top-half,dx=right-left,dy=bottom-top;
+        if(size<=2)rect(lx,ly,size+dx,size+dy,color);
+        else{
+            rect(lx+1,ly,size-2+dx,size+dy,color);
+            rect(lx,ly+1,size+dx,size-2+dy,color);
+        }
+        return;
+    }
+#endif
     int dx=tx>x?tx-x:x-tx,sx=x<tx?1:-1;
     int dy=ty>y?y-ty:ty-y,sy=y<ty?1:-1,err=dx+dy;
     for(;;) {
