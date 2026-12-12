@@ -1168,6 +1168,66 @@ static int chunk_visibility_probe(void){
   printf("DS_CHUNK_VIEW_HASH scenes=%u visible=%u offscreen=%u checksum=%08x\n",scenes,visible,offscreen,hash);
   return 0;
 }
+/* Compose both opaque HUD windows over identical debris and standing
+   masonry. Test the actual production painters at three zooms, shifted
+   cameras, fractional wobble, damaged tiles and active fuse sparks. */
+static int hud_clip_probe(void){
+  static const int windows[2][2]={{0,164},{12,149}};
+  static const int cameras[]={-11,0,29,61,103,151,197};
+  unsigned checks=0;
+  gfx_init();
+  memset(&world,0,sizeof world);
+  for(int m=1;m<MX_NMAT;m++){
+    MAXHP[m]=mx_material_hp(m);
+#if MX_DS_DAMAGE_THRESH
+    HP_33[m]=MAXHP[m]/3;HP_67[m]=MAXHP[m]*2/3;
+#endif
+  }
+  for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
+    int i=y*MX_COLS+x,m=1+(x*7+y*11)%(MX_NMAT-1);
+    if((x*13+y*7)%5==0)continue;
+    world.grid[i]=(uint8_t)m;world.hp[i]=RI(1+MAXHP[m]*(i%4)/4);
+    world.brk[i]=(uint8_t)(i%9==0);
+    world.ox[i]=R(((i*17)%24577-12288)/4096.0);
+    world.oy[i]=R(((i*31)%24577-12288)/4096.0);
+  }
+  for(int c=0;c<3;c++){
+    MxChunk *ch=&world.chunks[c];
+    ch->active=1;ch->count=240;ch->x=RI(40+c*7);ch->y=RI(25+c*5);
+    ch->rad=RI(50);
+    for(int k=0;k<ch->count;k++){
+      MxCell *a=&ch->cells[k];
+      a->wx=ch->x+RI((k*37+c*11)%61-30);
+      a->wy=ch->y+RI((k*19+c*7)%53-26);
+      a->m=(uint8_t)(1+(k+c)%(MX_NMAT-1));
+      a->h=RI(1+MAXHP[a->m]*(k%4)/4);
+      a->dead=(uint8_t)(k%19==0);
+      if(a->m==MX_TNT)a->fuse=(uint8_t)(k&1?8:24);
+    }
+  }
+  for(int wob=0;wob<=1;wob++){
+    world.wob_on=wob;
+    for(int p=2;p<=4;p++)for(unsigned x=0;x<sizeof cameras/sizeof *cameras;x++)
+    for(unsigned y=0;y<sizeof cameras/sizeof *cameras;y++)
+    for(int mode=0;mode<2;mode++){
+      int lo=windows[mode][0],hi=windows[mode][1];
+      View ref={buf_top,p,cameras[x],cameras[y]};
+      View optv={buf_bot,p,cameras[x],cameras[y]};
+      memset(buf_top,0x75,sizeof buf_top);memset(buf_bot,0x75,sizeof buf_bot);
+      draw_voxels(&ref);draw_chunks(&ref);
+      draw_voxels_window(&optv,lo,hi);draw_chunks_window(&optv,lo,hi);
+      gfx_rect(buf_top,0,0,256,lo,C_UIBG);gfx_rect(buf_bot,0,0,256,lo,C_UIBG);
+      gfx_rect(buf_top,0,hi,256,192-hi,C_UIBG);gfx_rect(buf_bot,0,hi,256,192-hi,C_UIBG);
+      if(memcmp(buf_top,buf_bot,sizeof buf_top)){
+        fprintf(stderr,"DS_HUD_CLIP_FAIL p=%d x=%d y=%d wob=%d mode=%d\n",p,cameras[x],cameras[y],wob,mode);
+        return 1;
+      }
+      checks++;
+    }
+  }
+  printf("DS_HUD_CLIP_PASS pixel_identical_scenes=%u\n",checks);
+  return checks!=588;
+}
 static int chunk_damage_probe(void){
   gfx_init();
   for(int m=1;m<MX_NMAT;m++){
@@ -1373,6 +1433,7 @@ int main(int argc, char **argv){
   if(getenv("DS_PARTICLE_EDGE_PROBE"))return particle_edge_probe();
   if(getenv("DS_RUBBLE_DAMAGE_PROBE"))return chunk_damage_probe();
   if(getenv("DS_CHUNK_VIS_PROBE"))return chunk_visibility_probe();
+  if(getenv("DS_HUD_CLIP_PROBE"))return hud_clip_probe();
   if(getenv("DS_TARGET_CULL_PROBE"))return target_visibility_probe();
   if(getenv("DS_WALK_PHASE_PROBE"))return walk_phase_probe();
   if(getenv("DS_PARTICLE_PROBE"))return particle_pool_probe();

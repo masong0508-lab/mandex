@@ -922,7 +922,12 @@ static void draw_street_dressing(const View *v){
 #ifndef MX_DS_VOXEL_EMPTY4
 #define MX_DS_VOXEL_EMPTY4 1
 #endif
-static void draw_voxels(const View *v){
+#ifndef MX_DS_HUD_CLIP
+#define MX_DS_HUD_CLIP 1
+#endif
+/* Clip only against opaque screen overlays. A row's possible ink
+   includes the full tile and its maximum standing-cell wobble. */
+static void draw_voxels_window(const View *v,int lo,int hi){
   int ppc = v->ppc, wob = world.wob_on;
   const int margin = wob ? MX_WOB_MAX_OFFSET_CELLS : 0;
   int x0 = v->cx / ppc - margin, x1 = (v->cx + 256) / ppc + 1 + margin;
@@ -932,6 +937,7 @@ static void draw_voxels(const View *v){
   for(int y = y0; y < y1; y++){
     const uint8_t *row = &world.grid[y * MX_COLS];
     int py = y * ppc - v->cy;
+    if(py+(margin+1)*ppc<=lo || py-margin*ppc>=hi)continue;
     for(int x = x0; x < x1; x++){
 #if MX_DS_VOXEL_EMPTY4
       /* Skip four absent masonry tiles with one safe word read, but only
@@ -960,6 +966,8 @@ static void draw_voxels(const View *v){
   }
 }
 
+static inline void draw_voxels(const View *v){draw_voxels_window(v,0,192);}
+
 /* The upper and lower DS cameras can see very different pieces of the
    collapse. Skip an entire offscreen chunk before walking up to 512 cells;
    then reject offscreen individual tiles before calling the tile renderer.
@@ -974,7 +982,7 @@ static void draw_voxels(const View *v){
 #ifndef MX_DS_RUBBLE_DAMAGE
 #define MX_DS_RUBBLE_DAMAGE 1
 #endif
-static void draw_chunks(const View *v){
+static void draw_chunks_window(const View *v,int lo,int hi){
   const int ppc=v->ppc, h=ppc/2;
   for(int c=0;c<MX_MAX_CHUNKS;c++){
     const MxChunk *ch=&world.chunks[c];
@@ -992,10 +1000,11 @@ static void draw_chunks(const View *v){
       int sx=vx(v,a->wx)-h;
       if(sx+ppc<=0 || sx>=256)continue;
       int sy=vy(v,a->wy)-h;
-      /* Only the last three pixels may contain a visible fuse cap. */
-      if(sy+ppc<=0 || sy>=195)continue;
+      /* Keep all fuse-cap pixels crossing the visible lower boundary.
+         Everything else behind an opaque HUD is unobservable. */
+      if(sy+ppc<=lo || sy>=hi+3)continue;
       const int fuse=mx_fuse_visual(a);
-      if(sy>=192&&!fuse)continue;
+      if(sy>=hi&&!fuse)continue;
 #else
       int sx=vx(v,a->wx)-h,sy=vy(v,a->wy)-h;
       const int fuse=mx_fuse_visual(a);
@@ -1020,6 +1029,8 @@ static void draw_chunks(const View *v){
     }
   }
 }
+
+static inline void draw_chunks(const View *v){draw_chunks_window(v,0,192);}
 
 #ifndef MX_DS_CULL_TARGETS
 #define MX_DS_CULL_TARGETS 1 /* reject invisible landlords; full-art and frame parity are CI gated */
@@ -1373,7 +1384,10 @@ extern void ds_perf_layer(int stage);
 #ifdef MX_NATIVE_POLISH_WORK
 static unsigned ds_bottom_world_draws;
 #endif
-static void draw_world(const View *v, int parallax){
+static void draw_world_window(const View *v, int parallax,int lo,int hi){
+#if !MX_DS_HUD_CLIP
+  lo=0;hi=192;
+#endif
 #ifdef MX_NATIVE_POLISH_WORK
   if(v->buf==buf_bot)ds_bottom_world_draws++;
 #endif
@@ -1389,12 +1403,12 @@ static void draw_world(const View *v, int parallax){
   draw_room_rips(v);
   draw_facades(v);
   DS_LAYER(v,3);
-  draw_voxels(v);
+  draw_voxels_window(v,lo,hi);
   DS_LAYER(v,4);
   draw_roof_trim(v);
   if(world.level==MX_MOUNTAIN_LEVEL&&world.district==MX_MOUNTAIN_STAGES-1){int x=vx(v,RI(105)),y=vy(v,RI(9));gfx_rect(v->buf,x,y-14,1,14,C_WHITE);gfx_rect(v->buf,x+1,y-14,11,6,world.summit_reached?C_GOO:C_GOLD);}
   DS_LAYER(v,5);
-  draw_chunks(v);
+  draw_chunks_window(v,lo,hi);
   DS_LAYER(v,6);
   draw_targets(v);
   if(world.ntubes) draw_tubes(v);
@@ -1412,6 +1426,8 @@ static void draw_world(const View *v, int parallax){
   draw_parts(v);
   DS_LAYER(v,9);
 }
+
+static inline void draw_world(const View *v,int parallax){draw_world_window(v,parallax,0,192);}
 
 /* ------------------------------------------------------------------- UI bits */
 static void panel(u8 *b, int x, int y, int w, int h){
@@ -1609,7 +1625,7 @@ static void end_panel(u8 *b){
 
 /* the 2 px/cell overview + HUD strip on the touch screen */
 static void bottom_overview(View *v){
-  draw_world(v, 0);
+  draw_world_window(v,0,0,164); /* rows 164..191 are opaque HUD */
   draw_popups(v, 1);
   gfx_rect(v->buf, 0, 164, 256, 28, C_UIBG); gfx_rect(v->buf, 0, 164, 256, 1, C_UILINE);
   if(world.man.mode == MAN_WALK){
@@ -1645,7 +1661,7 @@ static int aim_tool_at(const touchPosition *t){
 }
 /* the 4 px/cell sling zoom */
 static void bottom_aim(View *v){
-  draw_world(v,1);
+  draw_world_window(v,1,12,149); /* opaque header and tool tray */
   draw_popups(v,1);
   gfx_rect(v->buf,0,0,256,11,C_UIBG);gfx_rect(v->buf,0,11,256,1,C_UILINE);
   gfx_text(v->buf,4,3,"MEN",C_GOLD,1);

@@ -1,0 +1,5 @@
+# DS lower-screen opaque HUD clipping
+
+The original Mandex DS lower screen draws a live world, then overwrites rows 164–191 with its overview controls, or rows 0–11 and 149–191 with its aiming interface. Skip standing masonry rows whose maximum displacement cannot intersect the remaining world window. Clip debris before fuse classification, retaining the three-pixel spark margin. The top and title screens retain the full 192-row visible range. Physics, controls, visible tile detail and save formats are unchanged. Set MX_DS_HUD_CLIP=0 to disable lower-screen window clipping for A/B runs.
+
+The isolated local C geometry harness passed 129,780 standing row/offset checks and 19,467 debris bounds checks under UBSan, including 747 newly culled debris cases. These are geometry checks, not timing measurements. The integrated DS host painter probe compares 588 complete composited masonry/debris scenes with wobble on/off, three zooms, shifted cameras, damage variants and fuse caps. The probe is part of DS fast stability CI; its execution and the resulting native/emulator FPS remain unverified at commit time.

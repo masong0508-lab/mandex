@@ -74,6 +74,7 @@ jobs:
             ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o /tmp/mx_ds_quick_render
           DS_WALK_PHASE_PROBE=1 /tmp/mx_ds_quick_render
           DS_PARTICLE_PROBE=1 /tmp/mx_ds_quick_render
+          DS_HUD_CLIP_PROBE=1 /tmp/mx_ds_quick_render
       - name: DS touchscreen pause menu - Resume, Restart and Menu work without hardware face buttons
         run: |
           set -eu
