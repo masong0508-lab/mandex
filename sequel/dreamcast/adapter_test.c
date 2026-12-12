@@ -1,4 +1,5 @@
-/* Run the console entry point with a controller and simulated PowerVR texture memory. */
+/* Run the shipping console entry point with real adapter input mapping
+   and simulated PowerVR memory. Only the core and wall clock are mocked. */
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -8,31 +9,82 @@
 #include "menu.h"
 
 enum { DM_640x480 = 1, PM_RGB565 = 2, PVR_LIST_OP_POLY = 0, PVR_FILTER_NONE = 0 };
-static uint16_t source[GH_WIDTH * GH_HEIGHT];
-static uint16_t *uploaded, *last_texture;
-static int vertices;
-static unsigned frame, steps, draws, vblanks;
-static int initialized;
+static uint16_t source[GH_WIDTH*GH_HEIGHT];
+static uint16_t *uploaded,*last_texture;
+static int vertices,frame=-1,steps,draws,vblanks,presented,initialized;
+static GhState state;
 static maple_device_t controller;
 static cont_state_t pad;
-static const struct { int connected, stick; unsigned keys, expected; } input[] = {
-    { 0, 0, 0, 0 }, { 1, 0, CONT_DPAD_LEFT, GH_LEFT },
-    { 1, 0, CONT_DPAD_RIGHT | CONT_A, GH_RIGHT | GH_JUMP },
-    { 1, -100, CONT_B, GH_LEFT | GH_PUNCH }, { 1, 100, CONT_X, GH_RIGHT | GH_USE },
-    { 1, 8, CONT_Y, 0 }, { 1, -8, CONT_START, 0 },
-    { 1, 0, CONT_Y | CONT_START, GH_RESTART }, { 0, 0, 0, 0 }
+enum { SKIP=0, GAME=1, MENU=2, FROZEN=-1 };
+/* One virtual VBlank per poll. A frozen menu must never call gh_step;
+   an unchanged menu must also skip drawing and uploading a texture. */
+static const struct { int connected,stick;unsigned keys;int expected,paint; } input[]={
+    {0,0,0,0,GAME},
+    {1,0,CONT_DPAD_LEFT,GH_LEFT,GAME},
+    {1,0,CONT_DPAD_RIGHT|CONT_A,GH_RIGHT|GH_JUMP,GAME},
+    {1,-100,CONT_B,GH_LEFT|GH_PUNCH,GAME},
+    {1,100,CONT_X,GH_RIGHT|GH_USE,GAME},
+    {1,8,CONT_Y,0,GAME},
+    {1,0,CONT_START,FROZEN,MENU}, /* open */
+    {1,0,CONT_START,FROZEN,SKIP},
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_DPAD_DOWN,FROZEN,MENU}, /* field guide row */
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_A,FROZEN,MENU}, /* guide */
+    {1,0,CONT_A,FROZEN,SKIP},
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_B,FROZEN,MENU}, /* back to list */
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_DPAD_DOWN,FROZEN,MENU}, /* restart row */
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_A,FROZEN,MENU}, /* confirm */
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_B,FROZEN,MENU}, /* cancel */
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_DPAD_UP,FROZEN,MENU},
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_DPAD_UP,FROZEN,MENU},
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_A,0,GAME}, /* resume without leaking jump */
+    {1,0,CONT_A,0,GAME},
+    {1,0,0,0,GAME},
+    {1,0,CONT_A,GH_JUMP,GAME},
+    {1,0,CONT_START|CONT_Y,GH_RESTART,GAME},
+    {1,0,CONT_START|CONT_Y,0,GAME},
+    {1,0,CONT_START,0,GAME},
+    {1,0,0,0,GAME},
+    {1,0,CONT_START,FROZEN,MENU},
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_X,FROZEN,MENU}, /* original restart shortcut */
+    {1,0,0,FROZEN,SKIP},
+    {1,0,CONT_A,GH_RESTART,GAME},
+    {1,0,CONT_A,0,GAME},
+    {1,0,0,0,GAME},
+    {0,0,0,0,GAME}
 };
-static const uint16_t ds_colors[] = { 0x801f, 0x83e0, 0xfc00, 0xffff };
-static const uint16_t dc_colors[] = { 0xfc00, 0x83e0, 0x801f, 0xffff };
+static unsigned total_steps,total_draws,total_skips,total_paused;
+static const uint16_t colors[]={0x801f,0x83e0,0xfc00,0xffff};
 
-maple_device_t *maple_enum_type(int index, int function) {
-    assert(index == 0 && function == MAPLE_FUNC_CONTROLLER);
-    return input[frame].connected ? &controller : NULL;
+maple_device_t *maple_enum_type(int index,int function){
+    assert(index==0&&function==MAPLE_FUNC_CONTROLLER);
+    if(frame>=0){
+        assert(steps==(input[frame].expected!=FROZEN));
+        assert(draws==(input[frame].paint!=SKIP));
+        assert(presented==draws&&vblanks==1);
+        total_steps+=steps;total_draws+=draws;
+        total_skips+=!draws;total_paused+=!steps;
+    }
+    if(++frame==(int)(sizeof input/sizeof input[0])){
+        printf("GH_DC_ADAPTER_PASS polls=%d ticks=%u draws=%u skipped=%u frozen=%u\n",
+               frame,total_steps,total_draws,total_skips,total_paused);
+        exit(0);
+    }
+    steps=draws=vblanks=presented=0;
+    return input[frame].connected?&controller:NULL;
 }
-void *maple_dev_status(maple_device_t *device) {
-    assert(device == &controller);
-    pad.buttons = input[frame].keys;
-    pad.joyx = input[frame].stick;
+void *maple_dev_status(maple_device_t *device){
+    assert(device==&controller);
+    pad.buttons=input[frame].keys;pad.joyx=input[frame].stick;
     return &pad;
 }
 static uint16_t dc_reference(unsigned v){
@@ -42,111 +94,80 @@ static void check_pixel_pairs(void){
     uint16_t in[7],out[7];
     for(unsigned v=0;v<65536u;++v){
         for(unsigned j=0;j<7;++j)in[j]=(uint16_t)(v*17u+j*7919u);
-        /* Unaligned 16-bit starting address and odd tail. */
         out[0]=out[6]=0x1234u;
         gh_dc_pixels(out+1,in+1,5);
-        assert(out[0]==0x1234u && out[6]==0x1234u);
+        assert(out[0]==0x1234u&&out[6]==0x1234u);
         for(unsigned j=1;j<=5;++j)assert(out[j]==dc_reference(in[j]));
     }
     puts("DC_PIXEL_PAIR_PASS all 65536 values with offset and odd tail");
 }
-static void check_menu(void){
-    GhDcMenu m={0};
-    assert(gh_dc_menu_input(&m,GH_USE)==GH_USE&&!m.open);
-    assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU&&m.open&&m.dirty);
-    m.dirty=0;
-    for(int i=0;i<120;++i){
-        assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU);
-        assert(!m.dirty);
-    }
-    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
-    assert(gh_dc_menu_input(&m,GH_USE)==GH_DC_MENU&&m.confirm&&m.dirty);
-    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
-    assert(gh_dc_menu_input(&m,GH_PUNCH)==GH_DC_MENU&&m.open&&!m.confirm);
-    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
-    assert(gh_dc_menu_input(&m,GH_JUMP)==0&&!m.open);
-    assert(gh_dc_menu_input(&m,GH_JUMP)==0); /* no leaked jump on resume */
-    assert(gh_dc_menu_input(&m,0)==0);
-    assert(gh_dc_menu_input(&m,GH_JUMP)==GH_JUMP);
-    assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU);
-    assert(gh_dc_menu_input(&m,GH_USE)==GH_DC_MENU&&m.confirm);
-    assert(gh_dc_menu_input(&m,GH_JUMP)==GH_RESTART&&!m.open);
-    assert(gh_dc_menu_input(&m,GH_JUMP)==0);
-    assert(gh_dc_menu_input(&m,0)==0);
-    assert(gh_dc_menu_input(&m,GH_DC_MENU|GH_RESTART)==GH_RESTART);
-    assert(gh_dc_menu_input(&m,GH_DC_MENU|GH_RESTART)==0);
-    assert(gh_dc_menu_input(&m,GH_DC_MENU)==0&&!m.open);
-    assert(gh_dc_menu_input(&m,0)==0);
-    assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU&&m.open);
-    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
-    assert(gh_dc_menu_input(&m,GH_DC_MENU)==0&&!m.open);
-    puts("GH_DC_MENU_PASS pause, input ownership, cancellation and explicit restart");
-}
-void gh_init(void) { check_pixel_pairs();check_menu();initialized = 1; }
-void gh_step(unsigned keys) {
-    assert(initialized && steps == frame && keys == input[frame].expected);
+void gh_init(void){check_pixel_pairs();initialized=1;}
+const GhState *gh_state(void){return &state;}
+void gh_step(unsigned keys){
+    assert(initialized&&steps==0&&input[frame].expected!=FROZEN);
+    assert(keys==(unsigned)input[frame].expected);
     ++steps;
 }
-void gh_draw(void) {
-    assert(draws == frame && steps == frame + 1);
+void gh_draw(void){
+    assert(draws==0&&input[frame].paint!=SKIP);
     ++draws;
-    for (int y = 0; y < GH_HEIGHT; ++y)
-        for (int x = 0; x < GH_WIDTH; ++x)
-            source[y * GH_WIDTH + x] = ds_colors[(x + 2 * y + frame) % 4];
+    for(int y=0;y<GH_HEIGHT;++y)for(int x=0;x<GH_WIDTH;++x)
+        source[y*GH_WIDTH+x]=colors[(x+2*y+frame)%4];
 }
-uint16_t *gh_pixels(void) { return source; }
-static void vid_set_mode(int mode, int format) {
-    assert(mode == DM_640x480 && format == PM_RGB565);
+/* The separate raster_fastpath_test exercises the real shared font.
+   Here mark each character anchor to check the menu integration and
+   prove that the converted/uploaded texture includes the overlay. */
+void gh_text(uint16_t *dst,int x,int y,const char *label,uint16_t color,int scale){
+    assert(dst==source&&input[frame].paint==MENU);
+    for(;*label;++label,x+=6*scale){
+        assert(x>=0&&x<GH_WIDTH&&y>=0&&y<GH_HEIGHT);
+        if(*label!=' ')dst[y*GH_WIDTH+x]=color;
+    }
 }
-static void vid_waitvbl(void) { ++vblanks; }
-void pvr_init_defaults(void) {}
-pvr_ptr_t pvr_mem_malloc(size_t bytes) { return calloc(1, bytes); }
-void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx, int list, int format, int w, int h,
-                      pvr_ptr_t texture, int filter) {
-    assert(list == PVR_LIST_OP_POLY && filter == PVR_FILTER_NONE);
-    assert(format == (PVR_TXRFMT_ARGB1555 | PVR_TXRFMT_NONTWIDDLED));
-    assert(w == 256 && h == 256);
-    ctx->txr.ptr = texture;
+uint16_t *gh_pixels(void){return source;}
+static void vid_set_mode(int mode,int format){assert(mode==DM_640x480&&format==PM_RGB565);}
+static void vid_waitvbl(void){++vblanks;}
+void pvr_init_defaults(void){}
+pvr_ptr_t pvr_mem_malloc(size_t bytes){return calloc(1,bytes);}
+void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx,int list,int format,int w,int h,
+                     pvr_ptr_t texture,int filter){
+    assert(list==PVR_LIST_OP_POLY&&filter==PVR_FILTER_NONE);
+    assert(format==(PVR_TXRFMT_ARGB1555|PVR_TXRFMT_NONTWIDDLED));
+    assert(w==256&&h==256);ctx->txr.ptr=texture;
 }
-void pvr_poly_compile(pvr_poly_hdr_t *hdr, pvr_poly_cxt_t *ctx) {
-    hdr->ptr = ctx->txr.ptr;
+void pvr_poly_compile(pvr_poly_hdr_t *hdr,pvr_poly_cxt_t *ctx){hdr->ptr=ctx->txr.ptr;}
+void pvr_wait_ready(void){}
+void pvr_txr_load(const void *src,pvr_ptr_t dst,uint32 bytes){
+    assert(input[frame].paint!=SKIP&&dst!=last_texture&&bytes==sizeof source);
+    memcpy(dst,src,bytes);uploaded=dst;
 }
-void pvr_wait_ready(void) {}
-void pvr_txr_load(const void *src, pvr_ptr_t dst, uint32 bytes) {
-    assert(dst != last_texture && bytes == sizeof(source));
-    memcpy(dst, src, bytes);
-    uploaded = dst;
-}
-void pvr_scene_begin(void) { vertices = 0; }
-void pvr_list_begin(int list) { assert(list == PVR_LIST_OP_POLY); }
-int pvr_prim(void *data, int size) {
-    if (size == (int)sizeof(pvr_poly_hdr_t)) {
-        assert(((pvr_poly_hdr_t *)data)->ptr == uploaded);
-    } else {
-        pvr_vertex_t *v = data;
-        assert(size == (int)sizeof(*v) && vertices < 4);
-        assert(v->x == (vertices % 2 ? 576 : 64));
-        assert(v->y == (vertices / 2 ? 432 : 48));
-        assert(v->u == (vertices % 2 ? 1.0f : 0.0f));
-        assert(v->v == (vertices / 2 ? 0.75f : 0.0f));
-        assert(v->argb == 0xffffffffu && v->z > 0);
-        assert(v->flags == (unsigned)(vertices == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX));
+void pvr_scene_begin(void){vertices=0;}
+void pvr_list_begin(int list){assert(list==PVR_LIST_OP_POLY);}
+int pvr_prim(void *data,int size){
+    if(size==(int)sizeof(pvr_poly_hdr_t)){
+        assert(((pvr_poly_hdr_t*)data)->ptr==uploaded);
+    }else{
+        pvr_vertex_t *v=data;
+        assert(size==(int)sizeof(*v)&&vertices<4);
+        assert(v->x==(vertices%2?576:64));
+        assert(v->y==(vertices/2?432:48));
+        assert(v->u==(vertices%2?1.0f:0.0f));
+        assert(v->v==(vertices/2?0.75f:0.0f));
+        assert(v->argb==0xffffffffu&&v->z>0);
+        assert(v->flags==(unsigned)(vertices==3?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX));
         ++vertices;
     }
     return 0;
 }
-void pvr_list_finish(void) { assert(vertices == 4); }
-void pvr_scene_finish(void) {
-    assert(draws == frame + 1 && vblanks == frame + 1);
-    for (int y = 0; y < GH_HEIGHT; ++y)
-        for (int x = 0; x < GH_WIDTH; ++x)
-            assert(uploaded[y * GH_WIDTH + x] == dc_colors[(x + 2 * y + frame) % 4]);
-    last_texture = uploaded;
-    ++frame;
-    if (frame == sizeof(input) / sizeof(input[0])) {
-        puts("Dreamcast controls, RGB555 conversion, centered 2x textured quad and vblank passed");
-        exit(0);
-    }
+void pvr_list_finish(void){assert(vertices==4);}
+void pvr_scene_finish(void){
+    assert(draws==1&&vblanks==1&&presented==0);
+    for(int i=0;i<GH_WIDTH*GH_HEIGHT;++i)assert(uploaded[i]==dc_reference(source[i]));
+    if(input[frame].paint==MENU){
+        assert(source[19*GH_WIDTH+16]==(uint16_t)(0x8000u|31u|(24u<<5)|(13u<<10)));
+        assert(source[0]==colors[frame%4]);
+    }else for(int y=0;y<GH_HEIGHT;++y)for(int x=0;x<GH_WIDTH;++x)
+        assert(source[y*GH_WIDTH+x]==colors[(x+2*y+frame)%4]);
+    last_texture=uploaded;++presented;
 }
-
 #include "main.c"
