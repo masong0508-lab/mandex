@@ -154,6 +154,33 @@ int main(void){
         }
         ++cels;
     }
+    /* Thick strokes use a rounded-corner square brush rather than a
+       thin line. Compare every swept pixel to the original repeated
+       brush stamps, including reversed endpoints and offscreen limbs. */
+    for(int k=0;k<3200;++k){
+        int x=range(-35,GH_WIDTH+35),y=range(-35,GH_HEIGHT+35);
+        int tx=range(-35,GH_WIDTH+35),ty=range(-35,GH_HEIGHT+35);
+        int size=range(1,20);
+        if(k%3==0)tx=x;else if(k%3==1)ty=y;
+        Color c=(Color)rng();
+        stroke(x,y,tx,ty,size,c);
+        int dx=tx>x?tx-x:x-tx,sx=x<tx?1:-1;
+        int dy=ty>y?y-ty:ty-y,sy=y<ty?1:-1,err=dx+dy;
+        for(;;){
+            int left=x-size/2,top=y-size/2;
+            for(int j=0;j<size;++j)for(int i=0;i<size;++i)
+                if(size<=2||((i>0&&i<size-1)||(j>0&&j<size-1)))
+                    ref_plot(left+i,top+j,c);
+            if(x==tx&&y==ty)break;
+            int twice=2*err;
+            if(twice>=dy){err+=dy;x+=sx;}
+            if(twice<=dx){err+=dx;y+=sy;}
+        }
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Thick stroke mismatch %d\n",k);return EXIT_FAILURE;
+        }
+    }
+    puts("GH_THICK_STROKE_PASS 3200 reference brush sweeps");
     printf("GH_CEL_CLIP_PASS cels=%u\n",cels);
     printf("GH_RASTER_PARITY_PASS lines=%u disks=%u text_runs=%u signs=%u complete RGB555 framebuffer equality\n",lines,disks,texts,signs);
     return EXIT_SUCCESS;
