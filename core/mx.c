@@ -2220,12 +2220,26 @@ static int lord_danger(MxWorld *w, const MxTarget *t){
   return 0;
 }
 /* the nearest spot (within 14 cells) with a roof over it, bare floor and ground: 1 and the x, else 0 */
-static int lord_cover(MxWorld *w, const MxTarget *t, real *ox){
-  for(int d = 1; d <= 14; d++) for(int sg = -1; sg <= 1; sg += 2){
-    real x = t->x + RI(sg * d);
-    if(solid_at(w, x, t->y - R(4.25)) && !solid_at(w, x, t->y - R(0.75)) && solid_at(w, x, t->y + R(1.25))){ *ox = x; return 1; }
+static int lord_cover_impl(MxWorld *w,const MxTarget *t,real *ox,int reference){
+  /* All 28 candidates share the same three vertical samples. Hoist
+     the flooring and keep the original candidate order and real x
+     destination. The below-map solid floor still belongs to solid_cell. */
+  const int roof=rfloor(t->y-R(4.25)),head=rfloor(t->y-R(0.75)),feet=rfloor(t->y+R(1.25));
+  for(int d=1;d<=14;++d)for(int sg=-1;sg<=1;sg+=2){
+    const real x=t->x+RI(sg*d);
+    int found;
+    if(reference)
+      found=solid_at(w,x,t->y-R(4.25))&&!solid_at(w,x,t->y-R(0.75))&&solid_at(w,x,t->y+R(1.25));
+    else{
+      const int gx=rfloor(x);
+      found=solid_cell(w,gx,roof)&&!solid_cell(w,gx,head)&&solid_cell(w,gx,feet);
+    }
+    if(found){*ox=x;return 1;}
   }
   return 0;
+}
+static int lord_cover(MxWorld *w,const MxTarget *t,real *ox){
+  return lord_cover_impl(w,t,ox,0);
 }
 
 static void lord_ai(MxWorld *w, MxTarget *t, real dt){
