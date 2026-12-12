@@ -62,6 +62,8 @@ jobs:
           /tmp/gh-brick
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion
           /tmp/gh-motion
+          gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/stroke_span_test.c -o /tmp/gh-stroke-spans
+          /tmp/gh-stroke-spans bench
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/raster_fastpath_test.c -o /tmp/gh-raster
           /tmp/gh-raster
           gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_RASTER_CLIP sequel/test/raster_fastpath_test.c -o /tmp/gh-raster-reference

@@ -198,6 +198,34 @@ int main(void){
         }
     }
     puts("GH_THICK_STROKE_PASS 3200 reference brush sweeps");
+    /* Exercise every wide-stroke dispatch size, including negative and
+       reversed axes, short diagonals and all clipping boundaries. */
+    unsigned wide=0;
+    for(int size=3;size<=24;size++)for(int k=0;k<512;k++){
+        int x=range(-60,GH_WIDTH+60),y=range(-60,GH_HEIGHT+60);
+        int tx=x+range(-100,100),ty=y+range(-100,100);
+        if(k%7==0)x=tx;
+        if(k%11==0)y=ty;
+        Color c=(Color)rng();
+        memset(surface,0x75,sizeof surface);memset(reference,0x75,sizeof reference);
+        stroke(x,y,tx,ty,size,c);
+        int dx=tx>x?tx-x:x-tx,sx=x<tx?1:-1;
+        int dy=ty>y?y-ty:ty-y,sy=y<ty?1:-1,err=dx+dy;
+        for(;;){
+            int left=x-size/2,top=y-size/2;
+            for(int j=0;j<size;j++)for(int i=0;i<size;i++)
+                if((i>0&&i<size-1)||(j>0&&j<size-1))ref_plot(left+i,top+j,c);
+            if(x==tx&&y==ty)break;
+            int twice=2*err;
+            if(twice>=dy){err+=dy;x+=sx;}
+            if(twice<=dx){err+=dx;y+=sy;}
+        }
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Wide stroke mismatch size=%d fixture=%d\n",size,k);return EXIT_FAILURE;
+        }
+        wide++;
+    }
+    printf("GH_WIDE_STROKE_PASS cases=%u\n",wide);
     /* Actual Dreamcast menu pixels use the shared RGB555 text renderer.
        The panel may only modify its rectangle and the small shadow. */
     memset(surface,0x39,sizeof surface);

@@ -1,5 +1,8 @@
 #include "market.h"
 #include "scene_text.h"
+#if !defined(GH_REFERENCE_RASTER_CLIP) && !defined(GH_REFERENCE_STROKE_SPANS)
+#include "stroke_spans.h"
+#endif
 #if !defined(GH_REFERENCE_RASTER_CLIP) && !defined(GH_REFERENCE_DISK_TABLE)
 #include "disk_spans.h"
 #endif
@@ -1777,6 +1780,22 @@ static void stroke(int x,int y,int tx,int ty,int size,Color color) {
         }
         return;
     }
+#ifndef GH_REFERENCE_STROKE_SPANS
+    /* Wide diagonal strokes overlap heavily. Union the exact rounded
+       brush stamps into clipped rows, writing each covered pixel once.
+       Retain the cheaper existing path for short and thin strokes. */
+    if(size>=8 && (right-left>=4 || bottom-top>=4)){
+        int first=top-half,end=bottom-half+size;
+        if(first<0)first=0;
+        if(end>GH_HEIGHT)end=GH_HEIGHT;
+        if(first>=end)return;
+        int16_t lo[GH_HEIGHT],hi[GH_HEIGHT];
+        gh_stroke_spans(x,y,tx,ty,size,GH_WIDTH,first,end,lo,hi);
+        for(int row=first;row<end;row++)
+            if(lo[row]<hi[row])fill_span(surface+row*GH_WIDTH+lo[row],hi[row]-lo[row],color);
+        return;
+    }
+#endif
 #endif
     int dx=tx>x?tx-x:x-tx,sx=x<tx?1:-1;
     int dy=ty>y?y-ty:ty-y,sy=y<ty?1:-1,err=dx+dy;
