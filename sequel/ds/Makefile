@@ -31,8 +31,8 @@ $(BUILD)/arm9.elf: $(GAME) $(BARE)/arm9.ld
 	$(CC) $(ARM9) -nostartfiles -specs=nosys.specs -T $(BARE)/arm9.ld \
 		-Wl,--gc-sections $(GAME) -o $@ -lc -lgcc
 
-$(BUILD)/arm7.o: $(BARE)/arm7.c | $(BUILD)
-	$(CC) $(ARM7) -Os -ffreestanding -c $< -o $@
+$(BUILD)/arm7.o: $(BARE)/arm7.c $(BARE)/key_snapshot.h | $(BUILD)
+	$(CC) $(ARM7) -Os -ffreestanding -DMX_COHERENT_KEYS -c $< -o $@
 
 $(BUILD)/crt0_7.o: $(BARE)/crt0_7.S | $(BUILD)
 	$(CC) $(ARM7) -c $< -o $@

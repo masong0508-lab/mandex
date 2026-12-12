@@ -183,10 +183,18 @@ def play(rom, state):
         assert value("area") == 0
         tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
         assert (value("area"), value("x"), value("grounded")) == (0, 32, 1), "Arcade entry must begin at a fresh market"
-        tap(a | x) # explicit preserved arcade mode, including ARM7/ARM9 input skew
+        # Same eight held and eight released VBlanks as tap(). Capture
+        # the real controller mailbox and observed state for each frame.
+        # Keep the original gameplay assertion and never inject state.
+        chord_trace = []
+        for key in (a | x, 0):
+            for _ in range(8):
+                advance(key, 1)
+                chord_trace.append((key, emu.memory.read(0x027FF000, 0x027FF000, 2, False),
+                                    value("frame"), value("area"), value("x"), value("y")))
         assert value("area") == 4 and value("x") == 138, (
             "Arcade shortcut failed", {f: value(f) for f in
-             ("area", "x", "y", "grounded", "mode", "frame", "charge")})
+             ("area", "x", "y", "grounded", "mode", "frame", "charge")}, chord_trace)
         advance(x, 65)
         assert value("charge") == 36 and value("mode") == 2
         advance(0, 58)

@@ -3,6 +3,9 @@ typedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; 
 #define R8(a)  (*(volatile u8 *)(a))
 #define R16(a) (*(volatile u16 *)(a))
 #define R32(a) (*(volatile u32 *)(a))
+#ifdef MX_COHERENT_KEYS
+#include "key_snapshot.h"
+#endif
 
 typedef struct {
   volatile u16 buttons, touch_x, touch_y, alive;
@@ -79,6 +82,10 @@ void arm7_main(void){
   u32 lastv = 0;
   for(;;){
     while(R16(0x04000006) != 200) ;                 /* VCOUNT: once per frame */
+#ifdef MX_COHERENT_KEYS
+    /* Read both sets of physical buttons at the same scanline. */
+    const u16 regular=R16(0x04000130);
+#endif
     u32 ex = R16(0x04000136);                       /* EXTKEYIN: active low, bit0 X, bit1 Y, bit6 pen */
     u32 b = 0;
     if(!(ex & 1)) b |= 1;
@@ -92,7 +99,11 @@ void arm7_main(void){
         b |= 4;
       }
     }
+#ifdef MX_COHERENT_KEYS
+    IPC->buttons = mx_key_snapshot_pack(regular,(u16)b);
+#else
     IPC->buttons = (u16)b;
+#endif
     while(IPC->tail != IPC->head){ snd_cmd(IPC->ring[IPC->tail & 63]); IPC->tail = (IPC->tail + 1) & 63; }
     IPC->alive = (u16)(++lastv);
     while(R16(0x04000006) == 200) ;

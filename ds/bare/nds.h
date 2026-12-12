@@ -36,7 +36,7 @@ typedef struct { u16 rawx, rawy, px, py, z1, z2; } touchPosition;
 /* shared with the ARM7 (main RAM, mirrored at 0x027FF000 on both CPUs) */
 #define MX_IPC_ADDR 0x027FF000u
 typedef struct {
-  volatile u16 buttons;        /* ARM7: bit0 X, bit1 Y, bit2 pen down (1 = pressed) */
+  volatile u16 buttons;        /* ARM7: bit0 X, bit1 Y, bit2 pen down; opt-in coherent KEYINPUT in bits 3..12 */
   volatile u16 touch_x, touch_y;   /* ARM7: screen pixels */
   volatile u16 alive;          /* ARM7 increments every frame */
   volatile u32 head, tail;     /* sound command ring: ARM9 writes head, ARM7 writes tail */

@@ -1,6 +1,7 @@
 #include <nds.h>
 #include "panel.h"
 #include "clock.h"
+#include "key_snapshot.h"
 
 #define DISPLAY_POWER (*(volatile u16 *)0x04000304)
 #define VRAM_B_CONTROL (*(volatile u8 *)0x04000241)
@@ -36,11 +37,13 @@ int main(void)
     TIMER0_COUNT = 0;
     TIMER0_CONTROL = 0x81;
     u16 previous_time = TIMER0_COUNT;
-    unsigned phase = GH_DS_TIMER_HZ, queued_actions = 0;
+    unsigned phase = GH_DS_TIMER_HZ, queued_actions = 0, previous_held = 0;
     while (1) {
-        scanKeys();
-        unsigned held = keysHeld();
-        unsigned actions = physical_actions(held, keysDown());
+        /* A and X must come from a single ARM7 poll, even when several
+           simulation ticks are due before the next display refresh. */
+        unsigned held = mx_key_snapshot_held(MX_IPC->buttons);
+        unsigned actions = physical_actions(held, held & ~previous_held);
+        previous_held = held;
         if (held & KEY_TOUCH) {
             touchPosition pen;
             touchRead(&pen);

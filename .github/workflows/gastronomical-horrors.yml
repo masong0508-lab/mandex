@@ -76,6 +76,8 @@ jobs:
           cat /tmp/gh-scenery.actual
       - name: Verify console controls and framebuffer conversion
         run: |
+          gcc -std=c99 -Wall -Wextra -Werror -Ids/bare sequel/ds/test/key_snapshot_test.c -o /tmp/gh-key-snapshot
+          /tmp/gh-key-snapshot
           gcc -std=c99 -Wall -Wextra -Werror -Ids/bare sequel/ds/test/handheld.c -o /tmp/gh-handheld-ds
           /tmp/gh-handheld-ds
           gcc -std=c99 -Wall -Wextra -Werror -DGH_TEST_CTR -Itest/stubs sequel/ds/test/handheld.c -o /tmp/gh-handheld-ctr
