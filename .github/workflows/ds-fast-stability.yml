@@ -21,6 +21,7 @@ on:
       - "test/gfx_clip_test.c"
       - "test/ds_packed_tile_test.c"
       - "test/ds_rip_group_test.c"
+      - "test/ds_wall_fuse_test.c"
       - ".github/workflows/ds-fast-stability.yml"
   workflow_dispatch:
 
@@ -72,6 +73,8 @@ jobs:
           /tmp/mx_ds_gfx_clip
           gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I../ds/source ds_rip_group_test.c -o /tmp/mx_ds_rip_group
           /tmp/mx_ds_rip_group
+          gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I../ds/source ds_wall_fuse_test.c -o /tmp/mx_ds_wall_fuse
+          /tmp/mx_ds_wall_fuse
           for mode in 0 1; do
             gcc -std=gnu99 -O2 -Wall -Wextra -Werror -DMX_DS_PACKED_TILES=$mode -I../ds/source ds_packed_tile_test.c -o /tmp/mx_ds_packed_tile
             /tmp/mx_ds_packed_tile

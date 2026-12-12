@@ -1226,7 +1226,7 @@ static int hud_clip_probe(void){
       View optv={buf_bot,p,cameras[x],cameras[y]};
       memset(buf_top,0x75,sizeof buf_top);memset(buf_bot,0x75,sizeof buf_bot);
       draw_rooms(&ref);draw_room_rips(&ref);draw_voxels(&ref);draw_chunks(&ref);
-      draw_rooms_window(&optv,lo,hi);draw_room_rips_window(&optv,lo,hi);
+      draw_room_layers(&optv,lo,hi);
       draw_voxels_window(&optv,lo,hi);draw_chunks_window(&optv,lo,hi);
       gfx_rect(buf_top,0,0,256,lo,C_UIBG);gfx_rect(buf_bot,0,0,256,lo,C_UIBG);
       gfx_rect(buf_top,0,hi,256,192-hi,C_UIBG);gfx_rect(buf_bot,0,hi,256,192-hi,C_UIBG);

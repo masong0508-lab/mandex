@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - "ds/source/main.c"
+      - "ds/source/mx_ds_wall_rip.h"
       - "test/ds_render.c"
       - ".github/workflows/ds-rip-view.yml"
   workflow_dispatch:
@@ -16,24 +17,30 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
-      - name: Build the actual DS renderer with/without damaged-room clipping
+      - name: Compare original, clipped, and fused damaged-wall painters
         run: |
-          for MODE in 0 1; do
+          for MODE in 0 1 2; do
+            CLIP=1; FUSED=0
+            if [ "$MODE" = 0 ]; then CLIP=0; fi
+            if [ "$MODE" = 2 ]; then FUSED=1; fi
             gcc -std=gnu99 -O1 -Wno-unused-function -DMX_FIXED -DMX_DS_PROFILE_HOST \
-              -DMX_DS_RIP_VIEW_CLIP=$MODE -DMX_DS_RIP_GROUP_SKIP=$MODE -Itest/stubs -Icore -Iart -Ids/source \
+              -DMX_DS_RIP_VIEW_CLIP=$CLIP -DMX_DS_RIP_GROUP_SKIP=$CLIP -DMX_DS_FUSE_WALL_RIPS=$FUSED -Itest/stubs -Icore -Iart -Ids/source \
               test/ds_render.c ds/source/gfx.c ds/source/sfx.c ds/source/intro.c \
               core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/mandex-rip-$MODE
           done
-      - name: Compare damaged-wall pixels across four levels and six camera positions
+      - name: Compare damaged-wall pixels across four levels, three damage patterns and six cameras
         run: |
           DS_RIP_CLIP_PROBE=1 /tmp/mandex-rip-0 > /tmp/rip-old.txt
           DS_RIP_CLIP_PROBE=1 /tmp/mandex-rip-1 > /tmp/rip-new.txt
           diff -u /tmp/rip-old.txt /tmp/rip-new.txt
+          DS_RIP_CLIP_PROBE=1 /tmp/mandex-rip-2 > /tmp/rip-fused.txt
+          diff -u /tmp/rip-new.txt /tmp/rip-fused.txt
+          DS_HUD_CLIP_PROBE=1 /tmp/mandex-rip-2
           tail -n 1 /tmp/rip-new.txt
       - name: Compare complete gameplay frames and report paired host CPU costs
         run: |
           for LEVEL in 0 39 59; do
-            for MODE in 0 1; do
+            for MODE in 0 1 2; do
               DS_PERF_BENCH=1 /tmp/mandex-rip-$MODE /tmp/mandex-rip-$MODE-$LEVEL 520 "$LEVEL" > "/tmp/rip-$MODE-$LEVEL.txt"
             done
           done
@@ -42,11 +49,12 @@ jobs:
           for level in (0,39,59):
               old=pathlib.Path(f'/tmp/rip-0-{level}.txt').read_text()
               new=pathlib.Path(f'/tmp/rip-1-{level}.txt').read_text()
+              fused=pathlib.Path(f'/tmp/rip-2-{level}.txt').read_text()
               pat=r'DS_FRAME_HASH checksum=([0-9a-f]+) screen_samples=(\d+)'
-              a=re.search(pat,old); b=re.search(pat,new)
-              assert a and b and a.groups()==b.groups(),f'Frame hash mismatch at level {level+1}'
+              a=re.search(pat,old); b=re.search(pat,new); c=re.search(pat,fused)
+              assert a and b and c and a.groups()==b.groups()==c.groups(),f'Frame hash mismatch at level {level+1}'
               def cost(s):
                   return float(re.search(r'cpu_frame_mean_us=([0-9.]+)',s).group(1))
-              x,y=cost(old),cost(new)
-              print(f'level={level+1} equal=YES old_cpu_us={x:.1f} clipped_cpu_us={y:.1f} host_gain={(x-y)*100/x:.1f}%')
+              x,y,z=cost(old),cost(new),cost(fused)
+              print(f'level={level+1} equal=YES old_cpu_us={x:.1f} clipped_cpu_us={y:.1f} host_gain={(x-y)*100/x:.1f}% fused_cpu_us={z:.1f} fused_vs_clipped={(y-z)*100/y:.1f}%')
           PY

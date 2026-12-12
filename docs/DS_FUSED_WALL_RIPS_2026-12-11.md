@@ -1,0 +1,5 @@
+# Fused DS damaged wallpaper traversal
+
+The 4-pixel DS wallpaper painter now applies torn-wall accents immediately after each fully visible base tile when wallpaper damage is active. All accent writes stay within the same tile, including overlapping room rectangles. This removes the second room traversal on that path. Clipped tiles, other zooms, and experimental wallpaper painters retain their prior behavior. No new framebuffer, persistent data, lower-screen refresh changes, or removed visible art. MX_DS_FUSE_WALL_RIPS=0 restores the separate passes.
+
+The exact standalone helper and test passed 18,432 cases locally under AddressSanitizer and UndefinedBehaviorSanitizer, covering all nine-cell paper masks, all tile locations in a 3x3 grid and four palettes, plus repaint idempotence. The integrated HUD test compares the fused painter against separate passes in 588 composited scenes. The damaged-wall workflow additionally compares original, clipped and fused frame hashes and paired host CPU costs on three levels. Native builds, integrated tests and FPS gains remain pending.

@@ -28,6 +28,7 @@
 #include "mx_result_controls.h"
 #include "gfx.h"
 #include "mx_ds_tile_fast.h"
+#include "mx_ds_wall_rip.h"
 #include "sfx.h"
 #include "intro.h"
 #include "mx_fps_meter.h"
@@ -528,7 +529,11 @@ static void draw_aim_dots(const View *v){
    to their intersection with the camera, reading live paper/grid cells so
    explosions and HQ district transitions cannot leave stale scenery. */
 #endif
-static void draw_rooms_window(const View *v,int lo,int hi){
+#ifndef MX_DS_FUSE_WALL_RIPS
+#define MX_DS_FUSE_WALL_RIPS 1
+#endif
+static void draw_rooms_window_impl(const View *v,int lo,int hi,int rips){
+  (void)rips; /* alternate wallpaper painters keep their separate damage pass */
   int ppc = v->ppc;
   int x0 = v->cx > 0 ? v->cx / ppc : 0, x1 = (v->cx + 256) / ppc + 1; if(x1 > MX_COLS) x1 = MX_COLS;
   int y0 = v->cy > 0 ? v->cy / ppc : 0, y1 = (v->cy + 192) / ppc + 1; if(y1 > MX_ROWS) y1 = MX_ROWS;
@@ -564,6 +569,7 @@ static void draw_rooms_window(const View *v,int lo,int hi){
             d+=256;d[0]=base;d[1]=base;d[2]=base;d[3]=base;
             d+=256;d[0]=base;d[1]=base;d[2]=base;d[3]=base;
             d+=256;d[0]=base;d[1]=base;d[2]=base;d[3]=accent;
+            if(rips)mx_ds_wall_rip(d-768,world.paper+i,x,y,MX_COLS,MX_ROWS,accent);
           }else gfx_wall(v,p-1,sx,sy);
         }
       }
@@ -705,6 +711,7 @@ static void draw_rooms_window(const View *v,int lo,int hi){
 #endif
 }
 
+static inline void draw_rooms_window(const View *v,int lo,int hi){draw_rooms_window_impl(v,lo,hi,0);}
 static inline void draw_rooms(const View *v){draw_rooms_window(v,0,192);}
 
 #ifndef MX_DS_RIP_VIEW_CLIP
@@ -759,16 +766,25 @@ static void draw_room_rips_window(const View *v,int lo,int hi){
         if(!p||world.grid[i])continue;
         u8 *d=v->buf+(size_t)sy*256+sx;
         u8 accent=(u8)(C_WALLD0+((p-1)&3));
-        if(x>0&&!world.paper[i-1]){d[256]=accent;d[768]=accent;}
-        if(x+1<MX_COLS&&!world.paper[i+1]){d[512+3]=accent;d[768+3]=accent;}
-        if(y>0&&!world.paper[i-MX_COLS]){d[1]=accent;d[2]=accent;}
-        if(y+1<MX_ROWS&&!world.paper[i+MX_COLS])d[768+1]=accent;
+        mx_ds_wall_rip(d,world.paper+i,x,y,MX_COLS,MX_ROWS,accent);
       }
     }
   }
 }
 
 static inline void draw_room_rips(const View *v){draw_room_rips_window(v,0,192);}
+/* Each accent writes only within its own tile, so even overlapping room
+   rectangles produce exactly the old base-then-damage final pixels. */
+static inline void draw_room_layers(const View *v,int lo,int hi){
+#if MX_DS_FUSE_WALL_RIPS && MX_DS_ROOM_VISIBLE_SCAN && MX_DS_WALL_INLINED && !MX_DS_WALL_DIRECT_RUNS && !MX_DS_WALL_RUNS
+  if(v->ppc==4 && world.paper_torn){
+    draw_rooms_window_impl(v,lo,hi,1);
+    return;
+  }
+#endif
+  draw_rooms_window(v,lo,hi);
+  draw_room_rips_window(v,lo,hi);
+}
 
 /* Façade depth pass, derived from the SAME destructible rooms as the core.
    It is painted behind real blocks, so broken masonry occludes it, and torn-away
@@ -1424,8 +1440,7 @@ static void draw_world_window(const View *v, int parallax,int lo,int hi){
   draw_prong_post(v);
   draw_band(v, 0);
   DS_LAYER(v,2);
-  draw_rooms_window(v,lo,hi);
-  draw_room_rips_window(v,lo,hi);
+  draw_room_layers(v,lo,hi);
   draw_facades(v);
   DS_LAYER(v,3);
   draw_voxels_window(v,lo,hi);
