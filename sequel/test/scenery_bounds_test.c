@@ -22,6 +22,14 @@ int main(void){
         memset(surface,0,sizeof surface);
         bath_wall(cam);hash_frame();++shots;
     }
+    /* Compare the phase of every visible kitchen brick mark after
+       skipping offscreen repeats, including narrow and extended walls. */
+    for(int x=-1150;x<GH_WIDTH+16;x+=13)
+        for(int width=1;width<=1200;width+=73){
+            memset(surface,0,sizeof surface);
+            kitchen_wall(x,width,(x+1150)*3+width);
+            hash_frame();++shots;
+        }
     /* All district palettes, scroll phases and fixed-building culling.
        Hash full 256x192 pixels, not a partial backdrop sample. */
     for(int theme=0;theme<10;++theme)for(int cam=0;cam<=1200;cam+=31){
