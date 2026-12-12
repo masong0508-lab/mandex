@@ -148,7 +148,28 @@ static void chip_damage_parity(void){
     assert(cases>0);
     printf("GH_CHIP_DAMAGE_PASS cases=%u\n",cases);
 }
+static void quiet_contact_parity(void){
+    unsigned cases=0;
+    for(int style=0;style<8;++style)for(unsigned seed=0;seed<32;++seed){
+        GhCollapse original,a,b;
+        GhPhysics p={0},q={0};
+        gh_collapse_init(&original,CENTER,STREET,style,seed*40503u,9);
+        gh_collapse_release(&original,0,0,-16);
+        for(int vy=-128;vy<=0;vy+=4){
+            memcpy(&a,&original,sizeof a);memcpy(&b,&original,sizeof b);
+            memset(&p,0,sizeof p);memset(&q,0,sizeof q);
+            a.block[0].vy=b.block[0].vy=(int8_t)vy;
+            int x=a.block[0].x,y=a.block[0].y+1;
+            gh_collapse_contact_impl(&a,&p,&a.block[0],x,y,0);
+            gh_collapse_contact_impl(&b,&q,&b.block[0],x,y,1);
+            assert(!memcmp(&a,&b,sizeof a)&&!memcmp(&p,&q,sizeof p));
+            ++cases;
+        }
+    }
+    printf("GH_QUIET_CONTACT_PASS cases=%u\n",cases);
+}
 int main(void){
+    quiet_contact_parity();
     chip_damage_parity();
     step_parity();
     int cases=0,cascades=0,most=0;

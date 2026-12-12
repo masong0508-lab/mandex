@@ -217,7 +217,10 @@ static inline void gh_collapse_rest(GhBlock *b,int bottom,uint32_t support,int i
 /* Swept contacts only. A heavy falling slab can punch through a floor.
    A kicked pier can shear off a neighbouring column before it lands.
    A glancing blow rebounds rather than damaging a block every tick. */
-static inline void gh_collapse_contact(GhCollapse *c,GhPhysics *p,GhBlock *a,int ox,int oy){
+static inline void gh_collapse_contact_impl(GhCollapse *c,GhPhysics *p,GhBlock *a,int ox,int oy,int reference){
+    /* A purely upward/stationary fragment cannot satisfy either
+       swept-contact direction. No candidate can mutate it in that case. */
+    if(!reference && !a->vx && a->vy<=0)return;
     for(uint32_t bits=c->fixed;bits;bits&=bits-1){
         int i=__builtin_ctz(bits);
         GhBlock *b=&c->block[i];
@@ -254,6 +257,9 @@ static inline void gh_collapse_contact(GhCollapse *c,GhPhysics *p,GhBlock *a,int
         }
     }
 }
+static inline void gh_collapse_contact(GhCollapse *c,GhPhysics *p,GhBlock *a,int ox,int oy){
+    gh_collapse_contact_impl(c,p,a,ox,oy,0);
+}
 static inline void gh_collapse_step_impl(GhCollapse *c,GhPhysics *p,int floor,int reference){
     if(!c->active)return;
     c->active=0;
@@ -279,7 +285,7 @@ static inline void gh_collapse_step_impl(GhCollapse *c,GhPhysics *p,int floor,in
         b->tilt=(int8_t)gh_phys_clamp(b->tilt+(b->vx<0?-1:1),-8,8);
         if(c->fixed && (ox!=b->x || oy!=b->y)){
             uint32_t prior=c->fixed;
-            gh_collapse_contact(c,p,b,ox,oy);
+            gh_collapse_contact_impl(c,p,b,ox,oy,reference);
             if(!reference && c->fixed!=prior){
                 /* The scalar loop would see newly released HIGHER slots
                    this tick, but lower/equal slots only next tick. */

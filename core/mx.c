@@ -1242,6 +1242,17 @@ static inline real contact_div(real n,real d){
 #endif
   return rdiv(n,d);
 }
+#ifndef MX_PAIR_CACHE_MULTI
+#define MX_PAIR_CACHE_MULTI 1
+#endif
+#if defined(MX_FIXED) && MX_PAIR_CACHE_MULTI && !defined(MX_REFERENCE_CONTACT_COST) && !defined(MX_REFERENCE_PAIR_RATIO)
+#define MX_PAIR_RATIO_DIV contact_div
+#include "mx_pair_ratio.h"
+#undef MX_PAIR_RATIO_DIV
+#define MX_USE_TAGGED_RATIO_CACHE 1
+#else
+#define MX_USE_TAGGED_RATIO_CACHE 0
+#endif
 /* Mass is constant during step_chunks: damage marks dead voxels, and
    clean_chunks recomputes mass only after the solver. Cache the EXACT
    rounded reciprocal used in denominators, never replace division of
@@ -1424,8 +1435,12 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
     /* A body's mass is constant until clean_chunks, outside this substep.
        Adjacent cells frequently contact the same partner: reuse the exact
        rounded fractions, never replace the original multiply/divide order. */
+#if MX_USE_TAGGED_RATIO_CACHE
+    MxPairRatioCache ratio_cache={0};
+#else
     int ratio_partner=-1;
     real ratio_a=0,ratio_b=0;
+#endif
 #endif
     for(int i = 0; i < ch->count; i++){
       MxCell *a = &ch->cells[i];
@@ -1564,12 +1579,17 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
             real tm=ch->m+och->m;
             real fa=rmul(R(0.5),rmul(pen,contact_div(och->m,tm))),fb=rmul(R(0.5),rmul(pen,contact_div(ch->m,tm)));
 #else
+#if MX_USE_TAGGED_RATIO_CACHE
+            const MxPairRatio *ratio=mx_pair_ratio_cached(&ratio_cache,(unsigned)oc,ch->m,och->m);
+            real fa=rmul(R(0.5),rmul(pen,ratio->a)),fb=rmul(R(0.5),rmul(pen,ratio->b));
+#else
             if(ratio_partner!=oc){
               real tm=ch->m+och->m;
               ratio_a=contact_div(och->m,tm);ratio_b=contact_div(ch->m,tm);
               ratio_partner=oc;
             }
             real fa=rmul(R(0.5),rmul(pen,ratio_a)),fb=rmul(R(0.5),rmul(pen,ratio_b));
+#endif
 #endif
 #endif
             ch->cx += rmul(nx, fa); ch->cy += rmul(ny, fa); ch->cn++;

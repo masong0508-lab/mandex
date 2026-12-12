@@ -1,0 +1,7 @@
+# Fixed-point contact cache and sequel swept-contact rejection
+
+The original Mandex fixed-point native rubble solver now uses four tagged ratio slots per source body within one substep. Masses remain constant until the existing cleanup step. Every cached value uses the exact prior division; contact order, impulse math, correction rounding, substep counts and saved state are unchanged. Floating point retains the prior one-partner cache. The temporary cache uses 48 bytes instead of the previous three scalar locals. Set MX_PAIR_CACHE_MULTI=0 for the original path.
+
+The exact standalone production cache helper passed 524,288 synthetic comparisons under AddressSanitizer and UndefinedBehaviorSanitizer. Division operations fell from 819,200 to 528,384 (35.5% fewer) in these deliberately mixed partner sequences. This is not a representative whole-game benchmark. Integrated dense rubble state-hash comparisons and the 1,566-level full-state A/B now include the old cache reference and report the actual division counts.
+
+Gastronomical Horrors skips swept-collision searches when a released block has zero horizontal velocity and nonpositive vertical velocity, because neither existing contact-direction condition can succeed. The scalar reference path stays available and 8,448 additional direct contact cases are included in the sequel regression suite. No native speed claim until CI completes. Direct repository checkout was unavailable; local verification was limited to the standalone fixed-point ratio helper and test.
