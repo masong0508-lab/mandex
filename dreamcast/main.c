@@ -915,15 +915,7 @@ static void draw_rooms(int reference){
           /* Neither an empty wallpaper word nor a fully occupied
              masonry word can expose a room. Keep the exact old run
              origin so architectural seams and torn edges never shift. */
-          uint32_t word;
-          if(!n){
-            memcpy(&word,paper+x,4);
-            if(!word){x+=4;continue;}
-          }
-          if(grid[x]){
-            memcpy(&word,grid+x,4);
-            if(!((word-0x01010101u)&~word&0x80808080u)){x+=4;continue;}
-          }
+          if(mx_room_hidden4(paper+x,grid+x)){x+=4;continue;}
         }
         ++x;continue;
       }
