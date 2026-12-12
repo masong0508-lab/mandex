@@ -19,6 +19,7 @@ on:
       - "test/sfx_catchup_test.c"
       - "test/music_clock_test.c"
       - "test/gfx_clip_test.c"
+      - "test/ds_packed_tile_test.c"
       - ".github/workflows/ds-fast-stability.yml"
   workflow_dispatch:
 
@@ -68,6 +69,10 @@ jobs:
           gcc -std=gnu99 -O2 -DMX_FIXED -Istubs -I../core -I../ds/source -I../art \
             gfx_clip_test.c ../ds/source/gfx.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o /tmp/mx_ds_gfx_clip
           /tmp/mx_ds_gfx_clip
+          for mode in 0 1; do
+            gcc -std=gnu99 -O2 -Wall -Wextra -Werror -DMX_DS_PACKED_TILES=$mode -I../ds/source ds_packed_tile_test.c -o /tmp/mx_ds_packed_tile
+            /tmp/mx_ds_packed_tile
+          done
           gcc -std=gnu99 -O1 -Wno-unused-function -DMX_FIXED \
             -Istubs -I../core -I../art -I../ds/source \
             ds_render.c ../ds/source/gfx.c ../ds/source/sfx.c ../ds/source/intro.c \

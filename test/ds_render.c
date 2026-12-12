@@ -1191,6 +1191,15 @@ static int hud_clip_probe(void){
     world.ox[i]=R(((i*17)%24577-12288)/4096.0);
     world.oy[i]=R(((i*31)%24577-12288)/4096.0);
   }
+  world.nrooms=3;world.paper_torn=1;
+  world.rooms[0]=(MxRoom){1,2,35,23,0};
+  world.rooms[1]=(MxRoom){31,18,46,31,1};
+  world.rooms[2]=(MxRoom){76,28,42,29,2};
+  for(int r=0;r<world.nrooms;r++){
+    const MxRoom *rm=&world.rooms[r];
+    for(int y=rm->y;y<rm->y+rm->h;y++)for(int x=rm->x;x<rm->x+rm->w;x++)
+      if((x*7+y*11)%9)world.paper[y*MX_COLS+x]=(uint8_t)(r+1);
+  }
   for(int c=0;c<3;c++){
     MxChunk *ch=&world.chunks[c];
     ch->active=1;ch->count=240;ch->x=RI(40+c*7);ch->y=RI(25+c*5);
@@ -1214,7 +1223,8 @@ static int hud_clip_probe(void){
       View ref={buf_top,p,cameras[x],cameras[y]};
       View optv={buf_bot,p,cameras[x],cameras[y]};
       memset(buf_top,0x75,sizeof buf_top);memset(buf_bot,0x75,sizeof buf_bot);
-      draw_voxels(&ref);draw_chunks(&ref);
+      draw_rooms(&ref);draw_room_rips(&ref);draw_voxels(&ref);draw_chunks(&ref);
+      draw_rooms_window(&optv,lo,hi);draw_room_rips_window(&optv,lo,hi);
       draw_voxels_window(&optv,lo,hi);draw_chunks_window(&optv,lo,hi);
       gfx_rect(buf_top,0,0,256,lo,C_UIBG);gfx_rect(buf_bot,0,0,256,lo,C_UIBG);
       gfx_rect(buf_top,0,hi,256,192-hi,C_UIBG);gfx_rect(buf_bot,0,hi,256,192-hi,C_UIBG);

@@ -27,6 +27,7 @@
 #include "mx_objective.h"
 #include "mx_result_controls.h"
 #include "gfx.h"
+#include "mx_ds_tile_fast.h"
 #include "sfx.h"
 #include "intro.h"
 #include "mx_fps_meter.h"
@@ -527,10 +528,11 @@ static void draw_aim_dots(const View *v){
    to their intersection with the camera, reading live paper/grid cells so
    explosions and HQ district transitions cannot leave stale scenery. */
 #endif
-static void draw_rooms(const View *v){
+static void draw_rooms_window(const View *v,int lo,int hi){
   int ppc = v->ppc;
   int x0 = v->cx > 0 ? v->cx / ppc : 0, x1 = (v->cx + 256) / ppc + 1; if(x1 > MX_COLS) x1 = MX_COLS;
   int y0 = v->cy > 0 ? v->cy / ppc : 0, y1 = (v->cy + 192) / ppc + 1; if(y1 > MX_ROWS) y1 = MX_ROWS;
+  mx_ds_clip_rows(v->cy,ppc,lo,hi,&y0,&y1);
 #if MX_DS_ROOM_VISIBLE_SCAN && MX_DS_WALL_INLINED && !MX_DS_WALL_DIRECT_RUNS && !MX_DS_WALL_RUNS
   /* Skip every off-room tile rather than probing paper/grid for the entire
      camera rectangle. Tile colors always come from the CURRENT world arrays;
@@ -703,6 +705,8 @@ static void draw_rooms(const View *v){
 #endif
 }
 
+static inline void draw_rooms(const View *v){draw_rooms_window(v,0,192);}
+
 #ifndef MX_DS_RIP_VIEW_CLIP
 #define MX_DS_RIP_VIEW_CLIP 1
 /* Only visit camera-visible tiles after a room wall is torn. Keep the old
@@ -713,7 +717,7 @@ static void draw_rooms(const View *v){
    Iterates known room rectangles rather than scanning the entire 120x60
    world; the reference and inlined renderers retain identical pixels.
    Four isolated palette pixels per torn tile edge, no extra buffers. */
-static void draw_room_rips(const View *v){
+static void draw_room_rips_window(const View *v,int lo,int hi){
   if(!world.paper_torn || v->ppc!=4)return;
   for(int r=0;r<world.nrooms;r++){
     const MxRoom *rm=&world.rooms[r];
@@ -731,6 +735,7 @@ static void draw_room_rips(const View *v){
     if(y1>by1)y1=by1;
     if(x0>=x1||y0>=y1)continue;
 #endif
+    mx_ds_clip_rows(v->cy,4,lo,hi,&y0,&y1);
     for(int y=y0;y<y1;y++){
       int sy=y*4-v->cy;
       if((unsigned)sy>188u)continue;
@@ -749,6 +754,8 @@ static void draw_room_rips(const View *v){
     }
   }
 }
+
+static inline void draw_room_rips(const View *v){draw_room_rips_window(v,0,192);}
 
 /* Façade depth pass, derived from the SAME destructible rooms as the core.
    It is painted behind real blocks, so broken masonry occludes it, and torn-away
@@ -1399,8 +1406,8 @@ static void draw_world_window(const View *v, int parallax,int lo,int hi){
   draw_prong_post(v);
   draw_band(v, 0);
   DS_LAYER(v,2);
-  draw_rooms(v);
-  draw_room_rips(v);
+  draw_rooms_window(v,lo,hi);
+  draw_room_rips_window(v,lo,hi);
   draw_facades(v);
   DS_LAYER(v,3);
   draw_voxels_window(v,lo,hi);

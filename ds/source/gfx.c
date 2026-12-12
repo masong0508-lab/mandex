@@ -7,6 +7,7 @@
  */
 #include <string.h>
 #include "gfx.h"
+#include "mx_ds_tile_fast.h"
 #include "manspr.h"
 #include "mx_cel_atlas.h"
 #ifndef MX_DS_ELLIPSE_TABLE
@@ -450,8 +451,8 @@ const char *gfx_int(int v){
 }
 
 /* -------------------------------------------------------------- palette/tiles */
-static u8 tiles[3][MX_NMAT][3][2][16];      /* [ppc-2][material][damage][variant] */
-static u8 walltiles[3][4][16];
+static u8 tiles[3][MX_NMAT][3][2][16] __attribute__((aligned(4)));      /* [ppc-2][material][damage][variant] */
+static u8 walltiles[3][4][16] __attribute__((aligned(4)));
 #define BGW 512
 #define BGH 208
 static u8 bgs[4][BGW * BGH];                /* four byte-shifted copies -> aligned memcpy for any scroll offset */
@@ -728,18 +729,8 @@ void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py){
   if(px>=0 && py>=0 && px+n<=256 && py+n<=192){
     u8 *d=&v->buf[py*256+px];
 #if MX_DS_TILE_DIRECT && MX_DS_FAST_TILES
-    if(n==4){
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];d+=256;t+=4;
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];d+=256;t+=4;
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];d+=256;t+=4;
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];
-      return;
-    }
-    if(n==2){
-      d[0]=t[0];d[1]=t[1];d+=256;t+=2;
-      d[0]=t[0];d[1]=t[1];
-      return;
-    }
+    if(n==4){mx_ds_copy4(d,t);return;}
+    if(n==2){mx_ds_copy2(d,t);return;}
 #endif
     for(int j=0;j<n;j++,d+=256,t+=n)opaque_row(d,t,n);
   }else{
@@ -757,19 +748,8 @@ void gfx_wall(const View *v, int pal, int px, int py){
 #define MX_DS_FAST_WALL 1
 #endif
 #if MX_DS_FAST_WALL
-    if(n==4){
-      /* Four tiny opaque rows: no function calls or row-size branches. */
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];d+=256;t+=4;
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];d+=256;t+=4;
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];d+=256;t+=4;
-      d[0]=t[0];d[1]=t[1];d[2]=t[2];d[3]=t[3];
-      return;
-    }
-    if(n==2){
-      d[0]=t[0];d[1]=t[1];d+=256;t+=2;
-      d[0]=t[0];d[1]=t[1];
-      return;
-    }
+    if(n==4){mx_ds_copy4(d,t);return;}
+    if(n==2){mx_ds_copy2(d,t);return;}
 #endif
     for(int j=0;j<n;j++,d+=256,t+=n)opaque_row(d,t,n);
     return;

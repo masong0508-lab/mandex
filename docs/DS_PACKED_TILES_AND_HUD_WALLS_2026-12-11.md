@@ -1,0 +1,5 @@
+# DS aligned tile copies and wallpaper HUD clipping
+
+The DS/DSi software renderer can copy each fully visible 4-pixel tile row with one aligned word move, and each 2-pixel row with one aligned halfword move. Unaligned destinations and sources keep the original byte stores; 3-pixel and clipped tiles keep their existing paths. No extra framebuffers, new assets or changed palette. MX_DS_PACKED_TILES=0 retains the reference byte path. The lower-screen opaque HUD window also excludes completely covered wallpaper and torn-wall accents; the full-screen and partially visible paths are retained.
+
+The exact standalone header and test passed locally in both packed and byte modes with address/undefined-behavior sanitizers: 32,768 guarded tile copies and 324,540 row-visibility checks in each mode. The existing 588-scene HUD regression now includes actual wallpaper and torn-wall passes. The 60-level DS tile A/B CI compares all three rendering variants' frame hashes and reports host timing separately. Native timing and integrated regressions remain unverified until the workflows finish; alignment alone does not establish an FPS increase.
