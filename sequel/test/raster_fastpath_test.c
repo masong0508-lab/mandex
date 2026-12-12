@@ -78,6 +78,22 @@ int main(void){
         ++rectangles;
     }
     printf("GH_RECT_FILL_PASS rectangles=%u complete framebuffer equality\n",rectangles);
+    /* Cover every table radius and the large-radius fallback with exact
+       legacy pixels, edge contact, and overlapping opaque primitives. */
+    unsigned disk_cases=0;
+    for(int rad=0;rad<=70;rad++)for(int k=0;k<256;k++){
+        int x=range(-72,GH_WIDTH+71),y=range(-72,GH_HEIGHT+71);
+        if(k%7==0)x=k%2?0:GH_WIDTH-1;
+        if(k%11==0)y=k%2?0:GH_HEIGHT-1;
+        Color c=(Color)rng();
+        memset(surface,0x75,sizeof surface);memset(reference,0x75,sizeof reference);
+        disk(x,y,rad,c);ref_disk(x,y,rad,c);
+        if(memcmp(surface,reference,sizeof reference)){
+            fprintf(stderr,"Disk span mismatch radius=%d fixture=%d\n",rad,k);return EXIT_FAILURE;
+        }
+        ++disk_cases;
+    }
+    printf("GH_DISK_TABLE_PASS cases=%u\n",disk_cases);
     for(int k=0;k<6000;++k){
         int x=range(-100,GH_WIDTH+100),y=range(-100,GH_HEIGHT+100);
         Color c=(Color)(0x8000u|(rng()&32767u));

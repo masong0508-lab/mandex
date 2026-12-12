@@ -1,5 +1,8 @@
 #include "market.h"
 #include "scene_text.h"
+#if !defined(GH_REFERENCE_RASTER_CLIP) && !defined(GH_REFERENCE_DISK_TABLE)
+#include "disk_spans.h"
+#endif
 #include "profile_leg.h"
 #include "support_pose.h"
 #include "invitation_profile.h"
@@ -122,6 +125,27 @@ static void line(int x, int y, int tx, int ty, Color c) {
 
 static void disk(int x, int y, int rad, Color c) {
     if (x+rad<0 || x-rad>=GH_WIDTH || y+rad<0 || y-rad>=GH_HEIGHT) return;
+#if !defined(GH_REFERENCE_RASTER_CLIP) && !defined(GH_REFERENCE_DISK_TABLE)
+    /* These opaque spans are the union of the original midpoint disk's
+       repeated rows, not an approximate Euclidean circle. Clip vertically
+       once and bypass per-row rectangle setup when horizontally visible. */
+    if((unsigned)rad<=GH_DISK_TABLE_MAX){
+        const uint8_t *widths=gh_disk_spans(rad);
+        int lo=-rad,hi=rad;
+        if(lo< -y)lo=-y;
+        if(hi>=GH_HEIGHT-y)hi=GH_HEIGHT-y-1;
+        if(x-rad>=0&&x+rad<GH_WIDTH){
+            for(int j=lo;j<=hi;j++){
+                int hw=widths[j<0?-j:j];
+                fill_span(surface+(y+j)*GH_WIDTH+x-hw,2*hw+1,c);
+            }
+        }else for(int j=lo;j<=hi;j++){
+            int hw=widths[j<0?-j:j];
+            rect(x-hw,y+j,2*hw+1,1,c);
+        }
+        return;
+    }
+#endif
     int i = rad, j = 0, err = 1 - rad;
     while (i >= j) {
         rect(x-i,y+j,2*i+1,1,c);
