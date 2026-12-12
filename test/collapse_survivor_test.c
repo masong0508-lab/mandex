@@ -78,6 +78,48 @@ int main(void){
       CHECK(!w.room_frame_init[i],"room clear bookkeeping");
   }
   puts("ROOM_CLEAR_SPAN_PASS 256 clipped and overlapping room worlds");
+  /* Four-cell rendering predicate must never skip exposed wallpaper,
+     including unaligned pointers, nonzero high bytes and mixed words. */
+  unsigned skipped=0;
+  for(int k=0;k<32768;++k){
+    uint8_t paper[9],grid[9];
+    for(int j=0;j<9;++j){
+      seed=seed*1664525u+1013904223u;
+      paper[j]=(seed>>24)<(unsigned)(k%4*72)?(uint8_t)(seed>>8):0;
+      seed=seed*1664525u+1013904223u;
+      grid[j]=(seed>>24)<(unsigned)(k%5*60)?(uint8_t)(seed>>16):0;
+    }
+    int offset=k&3,hidden=mx_room_hidden4(paper+offset,grid+offset);
+    if(hidden){
+      ++skipped;
+      for(int j=offset;j<offset+4;++j)
+        CHECK(!paper[j]||grid[j],"hidden word skipped visible wallpaper");
+    }
+  }
+  CHECK(skipped>0,"word skip path not exercised");
+  printf("ROOM_HIDDEN_WORD_PASS cases=32768 skips=%u\n",skipped);
+  /* Test the real AI search against its original per-probe reference
+     with fractional positions, map boundaries, and exact left/right ties. */
+  unsigned found=0;
+  for(int k=0;k<128;++k){
+    for(int j=0;j<MX_COLS*MX_ROWS;++j){
+      seed=seed*1664525u+1013904223u;
+      w.grid[j]=(seed>>24)<(unsigned)(20+(k%4)*60)?MX_STONE:0;
+    }
+    for(int j=0;j<64;++j){
+      seed=seed*1664525u+1013904223u;
+      MxTarget t={0};
+      t.x=RI((int)(seed%150)-15)+R(0.125)*(int)((seed>>16)&7u);
+      seed=seed*1664525u+1013904223u;
+      t.y=RI((int)(seed%76)-8)+R(0.125)*(int)((seed>>16)&7u);
+      real a=RI(-100),b=a;
+      int ra=lord_cover_impl(&w,&t,&a,1),rb=lord_cover_impl(&w,&t,&b,0);
+      CHECK(ra==rb&&a==b,"nearest roofed refuge selection changed");
+      found+=(unsigned)rb;
+    }
+  }
+  CHECK(found>0,"no cover fixture found");
+  printf("LORD_COVER_ROW_PASS cases=8192 found=%u\n",found);
   init(3);
   MxTarget *t=&w.targets[0];
   /* Full room frame: all the roof, floor, and two posts still stand. */
