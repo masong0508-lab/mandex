@@ -48,7 +48,21 @@ for(let k=0;k<512;k++){
   if(roomFrameSupport(r)!==full||roomFrameSupportLimit(r,limit)!==Math.min(full,limit))
     throw Error('room support cap mismatch '+k);
 }
-'web room backdrop: impacts, partial damage and collapse passed; 512 capped count cases passed';
+// A detached room may extend past either edge of a custom map. Verify
+// the exact row footprint and untouched cells, including overlaps.
+for(let k=0;k<256;k++){
+  grid.fill(0);paper.fill(17);interiors.length=0;
+  for(let j=0;j<5;j++)interiors.push({
+    x:random()%46-8,y:random()%34-8,w:1+random()%35,h:1+random()%24
+  });
+  const expected=paper.slice();
+  for(const r of interiors)for(let y=r.y;y<r.y+r.h;y++)for(let x=r.x;x<r.x+r.w;x++)
+    if(inb(x,y))expected[idx(x,y)]=0;
+  paperFrameInit=interiors.map(()=>20);paperDirty=true;paperRoomUpdate();
+  if(paperDirty||paperFrameInit.some(n=>n!==0))throw Error('row clear bookkeeping mismatch '+k);
+  for(let i=0;i<paper.length;i++)if(paper[i]!==expected[i])throw Error('row clear footprint mismatch '+k);
+}
+'web room backdrop: impacts, partial damage and collapse passed; 512 capped count cases and 256 clipped clear worlds passed';
 `;
 const result=vm.runInNewContext(program,{});
 assert(/passed/.test(result));
