@@ -7,6 +7,7 @@
  */
 #include <string.h>
 #include "gfx.h"
+#include "ds_copy_pixels.h"
 #include "mx_ds_tile_fast.h"
 #include "mx_ds_rot_bounds.h"
 #include "manspr.h"
@@ -633,7 +634,7 @@ static void gfx_bg_rows(const View *v, int parallax, int rows){
     roff = gfx_clamp(v->cy >> 2, 0, BGH - 192);
   }
   const u8 *src = bgs[xoff & 3] + (xoff & ~3);
-  for(int y = 0; y < rows; y++) memcpy(&v->buf[y * 256], src + (y + roff) * BGW, 256);
+  for(int y = 0; y < rows; y++) ds_copy_pixels(&v->buf[y * 256], src + (y + roff) * BGW, 256);
 }
 
 void gfx_bg(const View *v, int parallax){
@@ -665,7 +666,7 @@ void gfx_ground(const View *v){
     for(int b = 0; b < 2; b++) for(int o = 0; o < 16; o++){ memset(rowtpl[b][o], b ? C_DIRT2 : C_DIRT, 256); for(int x = o; x < 256; x += 23) rowtpl[b][o][x] = C_DIRT2; }   /* pebbles */
     rowtpl_ok = 1;
   }
-  for(int y = gy < -4 ? 0 : gy + 4; y < 192; y++) memcpy(&v->buf[y * 256], rowtpl[((y - gy) & 4) ? 1 : 0][(y * 37) & 15], 256);
+  for(int y = gy < -4 ? 0 : gy + 4; y < 192; y++) ds_copy_pixels(&v->buf[y * 256], rowtpl[((y - gy) & 4) ? 1 : 0][(y * 37) & 15], 256);
   /* Grass and flowers are strictly above the horizon. If it is at
      or above the first visible row, all 256 hash probes are invisible. */
 #if MX_DS_GROUND_CLIP

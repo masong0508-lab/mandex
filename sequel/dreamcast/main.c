@@ -3,25 +3,24 @@
 #include "pixels.h"
 #include "menu.h"
 #include "../../core/mx_frame_clock.h"
+#include "../../dreamcast/dc_axis.h"
 
 KOS_INIT_FLAGS(INIT_DEFAULT);
 
-enum { SCREEN_WIDTH = 640, SCREEN_HEIGHT = 480, STICK_DEADZONE = 40 };
+enum { SCREEN_WIDTH = 640, SCREEN_HEIGHT = 480 };
 
 static unsigned read_controls(void) {
     maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
     const cont_state_t *pad = device ? maple_dev_status(device) : NULL;
     static unsigned vertical;
-    if (!pad) {vertical=0;return 0;}
+    static int horizontal;
+    if (!pad) {horizontal=0;vertical=0;return 0;}
 
     unsigned buttons = 0;
-    if (pad->buttons & (CONT_DPAD_LEFT | CONT_DPAD_RIGHT)) {
-        if (pad->buttons & CONT_DPAD_LEFT) buttons |= GH_LEFT;
-        if (pad->buttons & CONT_DPAD_RIGHT) buttons |= GH_RIGHT;
-    } else {
-        if (pad->joyx < -STICK_DEADZONE) buttons |= GH_LEFT;
-        if (pad->joyx > STICK_DEADZONE) buttons |= GH_RIGHT;
-    }
+    int move=dc_horizontal(pad->joyx,pad->buttons&CONT_DPAD_LEFT,
+                           pad->buttons&CONT_DPAD_RIGHT,&horizontal);
+    if(move<0)buttons|=GH_LEFT;
+    if(move>0)buttons|=GH_RIGHT;
     /* Directional menu navigation is private to the adapter. Never
        forward these bits to the shared gameplay state. */
     if(pad->buttons&(CONT_DPAD_UP|CONT_DPAD_DOWN)){

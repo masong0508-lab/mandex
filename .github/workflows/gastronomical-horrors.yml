@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'sequel/**'
+      - 'dreamcast/dc_axis.h'
       - 'core/mx_frame_clock.h'
       - 'art/manspr.h'
       - 'ds/bare/**'
@@ -15,6 +16,7 @@ on:
   pull_request:
     paths:
       - 'sequel/**'
+      - 'dreamcast/dc_axis.h'
       - 'core/mx_frame_clock.h'
       - 'art/manspr.h'
       - 'ds/bare/**'

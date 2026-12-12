@@ -235,6 +235,13 @@ jobs:
             Dreamcast: hold B and press D-pad RIGHT on the title selector.
             Browser: open the Contracts tab in level selection.
 
+          DREAMCAST SLING CONTROLS
+            Pull the stick back. Hold R to lock the pull and use the D-pad
+            to fine-tune it. Press A or B to launch. Release R to unlock.
+            Pause with START, select AIM RESPONSE and press A to cycle
+            Linear, Fine and Quick for this session. START resumes play.
+            Release R before using Down and Up for the air valve.
+
           ORIGINAL SOUNDTRACK:
             Extract the complete ZIP. Keep the audio folder beside mandex.html.
             Audio options include CONTRACT MUSIC: Original / Synth.

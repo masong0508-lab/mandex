@@ -16,12 +16,19 @@ static cont_state_t probe_pad;
 static int result_maple_step(void);
 static void dc_check_vertex(const pvr_vertex_t *p);
 #endif
+static cont_state_t game_pad;
+static int game_pad_step(void);
 maple_device_t *maple_enum_type(int a,int b){(void)a;(void)b;
+  if(b==MAPLE_FUNC_CONTROLLER && getenv("DC_GAMEPAD_PROBE")){
+    static maple_device_t pad_device;
+    return game_pad_step()?&pad_device:NULL;
+  }
 #ifdef MX_RESULT_TEST
   static maple_device_t device;
   if(b==MAPLE_FUNC_CONTROLLER && getenv("DC_RESULT_PROBE") && result_maple_step())return &device;
 #endif
   return 0;} void *maple_dev_status(maple_device_t*d){(void)d;
+  if(getenv("DC_GAMEPAD_PROBE"))return &game_pad;
 #ifdef MX_RESULT_TEST
   if(getenv("DC_RESULT_PROBE"))return &probe_pad;
 #endif
@@ -877,7 +884,9 @@ static int result_maple_step(void){
   return 1;
 }
 #endif
+#include "dc_gamepad_probe.h"
 int main(void){
+  if(getenv("DC_GAMEPAD_PROBE"))return dc_main_unused(0,0);
 #ifdef MX_RESULT_TEST
   if(getenv("DC_RESULT_PROBE"))return dc_main_unused(0,0);
 #endif

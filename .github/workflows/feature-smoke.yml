@@ -32,6 +32,8 @@ on:
       - "test/n3ds_render.c"
       - "test/n3ds_walk.c"
       - "test/dc_render.c"
+      - "test/dc_control_test.c"
+      - "test/dc_gamepad_probe.h"
       - ".github/workflows/feature-smoke.yml"
   workflow_dispatch:
 
@@ -213,6 +215,11 @@ jobs:
           DC_FASTPATH_PROBE=1 /tmp/dc_smoke_1 > /tmp/dc_smoke_new.txt
           diff -u /tmp/dc_smoke_old.txt /tmp/dc_smoke_new.txt
           cat /tmp/dc_smoke_new.txt
+      - name: Dreamcast analog response and gameplay controller replay
+        run: |
+          gcc -std=c99 -Wall -Wextra -Werror -O1 -g -no-pie -fsanitize=address,undefined -fno-sanitize-recover=all test/dc_control_test.c -lm -o /tmp/dc_control_test
+          /tmp/dc_control_test
+          DC_GAMEPAD_PROBE=1 /tmp/dc_smoke_1
       - name: Dreamcast title/PVR memory and final-level navigation regression
         run: |
           set -eu

@@ -9,6 +9,7 @@
  *   analog stick : pull the man back in the sling (push the direction you
  *                  want to pull him: left/down fires up and to the right)
  *   A or B       : release the sling / belly flop in mid-air
+ *   hold R       : steady the sling, fine tune with the D-pad
  *   X            : cycle the power-up
  *   START        : start from the title; pause / resume; next level after a win, retry after a loss
  *   Y            : restart the level (the DS and 3DS use SELECT)
@@ -38,6 +39,7 @@
 #include "mx_result_controls.h"
 #include "mx_fps_meter.h"
 #include "mx_frame_clock.h"
+#include "dc_controls.h"
 #include "mx_meta.h"
 #include "mx_trial_nav.h"
 #include "mx_contract_card.h"
@@ -56,6 +58,8 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 
 static MxResultControls results;
 static MxWorld world;
+static DcAim dc_aim;
+static int aim_feel=DC_LINEAR; /* Session preference, independent of VMU saves. */
 static int dc_valve_equipped; /* selected explicitly; hidden during ordinary shots */
 
 /* layers: bigger z is nearer */
@@ -1344,8 +1348,9 @@ static void draw_all(void){
          collapse_toast_t<24?collapse_toast_t*10:240),1,Z_HUD+0.2f);
   if(survivor_toast_t > 0 && world.state == MX_PLAY)
     text("SOMEHOW ALIVE!", 18, world.combo > 1 || bank_toast_t > 0 ? 124 : 69, 20, argb(255, 210, 63, 255), 0, Z_HUD + 0.1f);
-  if(hint_t > 0 && world.state == MX_PLAY && m->mode == MAN_AIM)
-    text("PULL BACK WITH THE STICK, RELEASE WITH A!", 340, 330, 18, argb(255, 255, 255, 160 + (int)(95 * sinf(world.time * 5))), 1, Z_HUD);
+  if(hint_t > 0 && world.state == MX_PLAY && m->mode == MAN_AIM && !m->seated && m->stun<=0)
+    text(dc_aim.steady?"D-PAD TO ADJUST   A / B TO LAUNCH":"PULL WITH THE STICK   A / B TO LAUNCH",
+         320,330,18,argb(255,255,255,160+(int)(95*sinf(world.time*5))),1,Z_HUD);
   if(m->mode == MAN_WALK && world.state == MX_PLAY){                       /* walk levels: the clock and the controls */
     int k = (int)(m->wt * 100.0f / MX_WALK_T); if(k < 0) k = 0; if(k > 100) k = 100;
     /* Keep the timer in a separate right column: the objective card
@@ -1377,20 +1382,27 @@ static void draw_all(void){
     if(cue.selected)snprintf(buf,sizeof buf,"%s x%d",mx_power_name(cue.selected),cue.remaining);
     else snprintf(buf,sizeof buf,"NO POWER SELECTED");
     dc_ui_key("X",buf,26,431,312,gold,Z_HUD+.02f);
-    dc_ui_text(mx_tool_status_label(cue.phase),27,449,14,308,
+    const char *status=cue.phase==MX_SHOT_PULL?"PRESS A OR B TO LAUNCH":
+                       cue.phase==MX_SHOT_IDLE?(dc_aim.steady?"PULL FARTHER WITH THE PAD":"PULL BACK WITH THE STICK"):
+                       cue.phase==MX_SHOT_VALVE?"FILLING   MOVE STICK TO LEAVE":mx_tool_status_label(cue.phase);
+    dc_ui_text(status,27,449,14,308,
          cue.phase==MX_SHOT_DAZED?argb(255,92,92,255):mint,0,Z_HUD+.1f);
     if(cue.selected&&cue.remaining>0)
       dc_ui_text(mx_tool_effect(cue.selected),27,466,13,308,gold,0,Z_HUD+.1f);
-    else dc_ui_text("STICK AIM   A / B LAUNCH",27,466,13,308,WHITE,0,Z_HUD+.1f);
+    else dc_ui_text("X CYCLES AVAILABLE POWERS",27,466,13,308,WHITE,0,Z_HUD+.1f);
     int power=mx_sling_power_pct(&world);
     snprintf(buf,sizeof buf,"SLING POWER %d%%",power);
-    text(buf,372,429,14,WHITE,0,Z_HUD+.1f);
+    dc_ui_text(buf,372,429,14,132,WHITE,0,Z_HUD+.1f);
+    if(cue.phase==MX_SHOT_IDLE || cue.phase==MX_SHOT_PULL)
+      dc_ui_text(dc_aim.steady?"AIM LOCKED":"HOLD R TO LOCK",612,429,13,103,
+                 dc_aim.steady?mint:gold,2,Z_HUD+.1f);
     quad(372,435,240,9,Z_HUD+.05f,argb(48,66,83,255));
     if(power>0)
       quad(372,435,240.0f*power/100.0f,9,Z_HUD+.1f,
            power>84?argb(255,92,92,255):power>49?gold:mint);
     snprintf(buf,sizeof buf,"DOWN: AIR %s   UP: SEAT",world.valve_ok?"ON":"OFF");
-    if(m->inf<=0)dc_ui_text(buf,372,465,13,239,world.valve_ok?gold:WHITE,0,Z_HUD+.1f);
+    if(dc_aim.steady)dc_ui_text("PAD ADJUST   RELEASE R TO UNLOCK",372,465,13,239,mint,0,Z_HUD+.1f);
+    else if(m->inf<=0)dc_ui_text(buf,372,465,13,239,world.valve_ok?gold:WHITE,0,Z_HUD+.1f);
   }
   toast_tick();
   if(toast_id >= 0){                                                          /* achievement popup: drops in, gold frame, star badge, time bar */
@@ -1461,6 +1473,7 @@ static void draw_all(void){
 }
 
 static void load_level(int n){
+  dc_aim=(DcAim){0};
   mx_result_controls_reset(&results);
   parry_toast_t=parry_toast_bonus=0; bank_toast_t = survivor_toast_t = collapse_toast_t = tnt_toast_t = 0; mx_load(&world, n); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); dc_valve_equipped=0; world.valve_ok=0; reset_particles(); hint_t = 420; }
 
@@ -1612,7 +1625,7 @@ static void draw_options(void){
   dc_ui_key("A","CHANGE / CONFIRM",32,451,270,gold,Z_HUD);
   dc_ui_key("LEFT/RIGHT","CYCLE VALUE",310,451,294,mint,Z_HUD);
 }
-enum { DC_PAUSE_RESUME,DC_PAUSE_RETRY,DC_PAUSE_SETTINGS,DC_PAUSE_MUSIC,DC_PAUSE_TITLE,DC_PAUSE_COUNT };
+enum { DC_PAUSE_RESUME,DC_PAUSE_RETRY,DC_PAUSE_SETTINGS,DC_PAUSE_MUSIC,DC_PAUSE_AIM,DC_PAUSE_TITLE,DC_PAUSE_COUNT };
 static void dc_pause_action(int row){
   switch(row){
   case DC_PAUSE_RESUME:paused=0;break;
@@ -1620,6 +1633,7 @@ static void dc_pause_action(int row){
   case DC_PAUSE_SETTINGS:opt_open=1;mx_opt_open(&opt_menu);break;
   case DC_PAUSE_MUSIC:
     mus_pref=!mus_pref;console_opt.music_off=!mus_pref;dc_save_sync();break;
+  case DC_PAUSE_AIM:aim_feel=(aim_feel+1)%DC_FEEL_COUNT;break;
   case DC_PAUSE_TITLE:dc_return_to_title(world.level);break;
   }
 }
@@ -1640,15 +1654,19 @@ static void draw_pause_menu(void){
   dc_ui_panel(100,90,440,300,z+.1f,gold);
   text("GAME PAUSED",320,130,32,WHITE,1,z+.4f);
   dc_ui_text(mx_stage_name(&world),320,156,18,402,muted,1,z+.4f);
-  const char *const keys[]={"START","Y","X","B","LEFT"};
-  const char *const labels[]={"RESUME","RESTART LEVEL","SETTINGS",mus_pref?"MUSIC ON / TOGGLE":"MUSIC OFF / TOGGLE","RETURN TO LEVEL SELECT"};
+  const char *const keys[]={"START","Y","X","B","A","LEFT"};
+  static const char *const feel_labels[DC_FEEL_COUNT]={
+    "AIM RESPONSE   LINEAR","AIM RESPONSE   FINE","AIM RESPONSE   QUICK"};
+  const char *const labels[]={"RESUME","RESTART LEVEL","SETTINGS",mus_pref?"MUSIC ON / TOGGLE":"MUSIC OFF / TOGGLE",
+                             feel_labels[aim_feel],"RETURN TO LEVEL SELECT"};
   for(int i=0;i<DC_PAUSE_COUNT;++i){
-    const int y=190+34*i,active=i==pause_row;
+    const int y=184+31*i,active=i==pause_row;
     quad(116,y-18,408,28,z+.3f,active?argb(54,73,86,255):argb(29,43,59,255));
     if(active)quad(116,y-18,3,28,z+.35f,gold);
     dc_ui_key(keys[i],labels[i],126,y,386,active?gold:mint,z+.4f);
   }
-  dc_ui_text("UP/DOWN SELECT    A CONFIRM",320,375,14,402,muted,1,z+.4f);
+  dc_ui_text(pause_row==DC_PAUSE_AIM?"A CYCLES RESPONSE FOR THIS SESSION":"UP/DOWN SELECT    A CONFIRM",
+             320,375,14,402,muted,1,z+.4f);
 }
 
 int main(int argc, char **argv){
@@ -1662,6 +1680,7 @@ int main(int argc, char **argv){
   for(int k = 0; k < MX_NMAT; k++) MAXHP[k] = k ? (float)mx_material_hp(k) : 1.0f;
   load_level(0);
   uint32 prev = 0; int prev_trig = 0;
+  int walk_x=0,walk_y=0,reconnect=0;
   #if defined(__sh__)
   MxFrameClock simulation_clock={0};
   #endif
@@ -1680,11 +1699,14 @@ int main(int argc, char **argv){
     cont_state_t *st = dev ? (cont_state_t *)maple_dev_status(dev) : NULL;
     const int result_input_frame=!on_title && !in_intro && world.state!=MX_PLAY;
     if(st){
+      if(reconnect)prev=blocked_gameplay=st->buttons;
       uint32 pressed = st->buttons & ~prev; prev = st->buttons;
       blocked_gameplay&=st->buttons;
       const uint32 game_buttons=st->buttons&~blocked_gameplay;
-      int triggers=(st->ltrig>128?MX_RC_L:0)|(st->rtrig>128?MX_RC_R:0);
-      int trig_down=triggers&~prev_trig;
+      int triggers=(dc_trigger(st->ltrig,prev_trig&MX_RC_L)?MX_RC_L:0)|
+                   (dc_trigger(st->rtrig,prev_trig&MX_RC_R)?MX_RC_R:0);
+      int trig_down=reconnect?0:triggers&~prev_trig;
+      reconnect=0;
       prev_trig=triggers;
       const unsigned menu_context=in_intro?0:opt_open?2:on_title?1:
                                   paused&&world.state==MX_PLAY?3:0;
@@ -1713,7 +1735,7 @@ int main(int argc, char **argv){
         }else if(pressed & (CONT_DPAD_UP | CONT_DPAD_DOWN))title_lv=mx_visible_district_step(&stats,title_lv,(pressed&CONT_DPAD_DOWN)?1:-1);
         else if(pressed & (CONT_DPAD_RIGHT | CONT_DPAD_LEFT)) title_lv = mx_visible_level_step(&stats,title_lv,(pressed&CONT_DPAD_RIGHT)?1:-1);
         { int tr=trig_down&MX_RC_R;
-        if(trig_down){
+        if(trig_down && triggers!=(MX_RC_L|MX_RC_R)){
           for(int k = 1; k <= MX_NUM_OUTFITS; k++){ int n = (outfit_sel + (tr ? k : MX_NUM_OUTFITS - k)) % MX_NUM_OUTFITS; if(mx_outfit_unlocked(&stats, n)){ outfit_sel = n; break; } }
           recolor_man(outfit_sel);
           dc_save_sync();
@@ -1751,9 +1773,14 @@ int main(int argc, char **argv){
         {int aim=world.man.mode==MAN_AIM&&world.state==MX_PLAY;if(aim&&!was_aim){int pw=mx_tool_power(console_opt.tool);if(pw&&world.pw_sel!=pw)mx_select_power(&world,pw);}was_aim=aim;}
         if(world.man.mode == MAN_AIM){
           world.valve_ok = dc_valve_equipped && mx_valve_unlocked(&stats);
-          float jx = st->joyx / 127.0f, jy = st->joyy / 127.0f;
-          if(fabsf(jx) < 0.12f) jx = 0;
-          if(fabsf(jy) < 0.12f) jy = 0;
+          const int fire=pressed&(CONT_A|CONT_B);
+          const int steady=triggers==MX_RC_R && !world.man.seated && world.man.stun<=0;
+          /* A simultaneous R release and A/B press uses the displayed aim. */
+          if(!(fire && dc_aim.steady && !steady))
+            dc_aim_poll(&dc_aim,st->joyx,st->joyy,aim_feel,trig_down&MX_RC_R,steady,
+                        !!(game_buttons&CONT_DPAD_RIGHT)-!!(game_buttons&CONT_DPAD_LEFT),
+                        !!(game_buttons&CONT_DPAD_DOWN)-!!(game_buttons&CONT_DPAD_UP),
+                        requested_steps);
           if(pressed & CONT_X){
             int nx=world.pw_sel;
             for(int k=0;k<PW_COUNT;k++){nx=(nx+1)%PW_COUNT;if(nx==PW_NONE||world.pw_left[nx]>0)break;}
@@ -1764,22 +1791,24 @@ int main(int argc, char **argv){
               mx_select_power(&world,nx);
             }
           }
-          if(!(world.man.seated && jx == 0 && jy == 0)) mx_set_pull(&world, jx * MX_PULL_MAX, jy * MX_PULL_MAX);   /* seated on the valve: a centred stick leaves him there */
+          if(!world.man.seated || dc_aim.x || dc_aim.y)
+            mx_set_pull(&world,dc_aim.x*MX_PULL_MAX,dc_aim.y*MX_PULL_MAX);
           /* DOWN equips/unequips AIR; UP seats only after equipping. */
-          if((pressed&CONT_DPAD_DOWN)&&mx_valve_unlocked(&stats)){
+          if(!dc_aim.steady && (pressed&CONT_DPAD_DOWN)&&mx_valve_unlocked(&stats)){
             dc_valve_equipped=!dc_valve_equipped;
             world.valve_ok=dc_valve_equipped;
             if(dc_valve_equipped&&world.pw_sel)mx_select_power(&world,world.pw_sel);
             if(!dc_valve_equipped&&world.man.seated)mx_set_pull(&world,0,0);
           }
-          if((pressed&CONT_DPAD_UP)&&world.valve_ok)mx_valve_seat(&world);
-          if(pressed & (CONT_A | CONT_B)){ mx_release(&world); hint_t = 0; }
+          if(!dc_aim.steady && (pressed&CONT_DPAD_UP)&&world.valve_ok)mx_valve_seat(&world);
+          if(fire){ mx_release(&world); hint_t = 0; }
         } else if(world.man.mode == MAN_WALK){                                  /* walk levels: steer him on foot */
-          int ax = 0;
-          if((st->buttons & CONT_DPAD_LEFT) || st->joyx < -40) ax--;
-          if((st->buttons & CONT_DPAD_RIGHT) || st->joyx > 40) ax++;
-          mx_walk_input(&world, ax, (game_buttons & (CONT_A | CONT_DPAD_UP)) != 0 || st->joyy < -90, (game_buttons & CONT_B) != 0, (game_buttons & (CONT_X | CONT_DPAD_DOWN)) != 0 || st->joyy > 90);
-          { static int lwas; int l = st->ltrig > 128; if(l && !lwas) mx_walk_quit(&world); lwas = l; }
+          int ax=dc_horizontal(st->joyx,game_buttons&CONT_DPAD_LEFT,
+                              game_buttons&CONT_DPAD_RIGHT,&walk_x);
+          walk_y=(game_buttons&(CONT_DPAD_UP|CONT_DPAD_DOWN))?0:dc_axis(st->joyy,walk_y,90,70);
+          mx_walk_input(&world,ax,(game_buttons&(CONT_A|CONT_DPAD_UP)) || walk_y<0,
+                        game_buttons&CONT_B,(game_buttons&(CONT_X|CONT_DPAD_DOWN)) || walk_y>0);
+          if((trig_down&MX_RC_L) && !(triggers&MX_RC_R))mx_walk_quit(&world);
         } else if(pressed & (CONT_A | CONT_B)) mx_dive(&world);
         }
       }
@@ -1791,8 +1820,19 @@ int main(int argc, char **argv){
         mx_result_body_release(&results.body,MX_RC_RIGHT);
         mx_result_body_release(&results.body,MX_RC_BELLY);
       }
+      if(!on_title && !in_intro && world.state==MX_PLAY){
+        reconnect=1;
+        if(!paused && world.man.mode==MAN_AIM && !world.man.seated)mx_set_pull(&world,0,0);
+      }
       prev=0;prev_trig=0;blocked_gameplay=0;
       menu_repeat=(DcMenuRepeat){0};
+    }
+    if(!st || !dc_world_tick_allowed() || world.state!=MX_PLAY || world.man.mode!=MAN_AIM)
+      dc_aim=(DcAim){0};
+    if(!st || !dc_world_tick_allowed() || world.state!=MX_PLAY || world.man.mode!=MAN_WALK){
+      pending_walk=0;
+      walk_x=walk_y=0;
+      if(world.man.mode==MAN_WALK)mx_walk_input(&world,0,0,0,0);
     }
     if(on_title){ title_t++; }
     else if(dc_world_tick_allowed()){
@@ -1820,8 +1860,9 @@ int main(int argc, char **argv){
       if(parry_toast_t > 0) parry_toast_t--;
       if(survivor_toast_t > 0) survivor_toast_t--;
       {
-        int calm = st && world.state == MX_PLAY && world.man.mode == MAN_AIM && world.banner <= 0 && !st->buttons && abs(st->joyx) < 30 && abs(st->joyy) < 30;
-        int strain = st && !result_input_frame && world.state==MX_PLAY && world.man.mode == MAN_AIM && (abs(st->joyx) > 90 || abs(st->joyy) > 90);
+        float pull_sq=dc_aim.x*dc_aim.x+dc_aim.y*dc_aim.y;
+        int calm = st && world.state == MX_PLAY && world.man.mode == MAN_AIM && world.banner <= 0 && !st->buttons && !dc_aim.steady && pull_sq==0;
+        int strain = st && !result_input_frame && world.state==MX_PLAY && world.man.mode == MAN_AIM && pull_sq>0.5f;
         fx_step(calm, strain);
       }
     }

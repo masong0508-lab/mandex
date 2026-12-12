@@ -28,6 +28,7 @@
 #include "mx_objective.h"
 #include "mx_result_controls.h"
 #include "gfx.h"
+#include "ds_copy_pixels.h"
 #include "mx_ds_tile_fast.h"
 #include "mx_ds_wall_rip.h"
 #include "sfx.h"
@@ -1487,7 +1488,7 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
     }else if(backdrop_state==BG_CACHED){
       if(!memcmp(s->grid,world.grid,sizeof s->grid) &&
          !memcmp(s->rooms,rooms,sizeof s->rooms)){
-        memcpy(v->buf,s->pixels,sizeof s->pixels);
+        ds_copy_pixels(v->buf,s->pixels,sizeof s->pixels);
         DS_LAYER(v,1);
         DS_LAYER(v,2);
         return 1;
@@ -1495,7 +1496,7 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
       backdrop_state=BG_CANDIDATE;
     }else{
       paint_scenery(v,parallax,lo,hi);
-      memcpy(s->pixels,v->buf,sizeof s->pixels);
+      ds_copy_pixels(s->pixels,v->buf,sizeof s->pixels);
       memcpy(s->rooms,rooms,sizeof s->rooms);
       memcpy(s->grid,world.grid,sizeof s->grid);
       backdrop_state=BG_CACHED;

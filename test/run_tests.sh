@@ -46,6 +46,8 @@ echo "--- DS inflation native-resolution detail, silhouette and clipping ---"
 gcc -std=gnu99 -O2 -Wall -DMX_FIXED -Istubs -I../core -I../art ds_inflation_detail_test.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o ds_inflation_detail_test && ./ds_inflation_detail_test
 echo "--- DS emulator smoke validator: reject frozen, blank and incomplete boot captures ---"
 python3 ds_smoke_test.py
+gcc -std=c99 -O2 -Wall -Wextra -Werror ds_copy_pixels_test.c -o ds_copy_pixels_test
+./ds_copy_pixels_test
 gcc -std=c99 -O2 -Wall -I../core ../core/mx.c host_test.c -lm -o test_float
 gcc -std=c99 -O2 -Wall -DMX_FIXED -I../core ../core/mx.c host_test.c -lm -o test_fixed
 ./test_float > float.txt && tail -n 1 float.txt
@@ -560,6 +562,10 @@ cat ds_chunk_view_1.txt
 echo "--- Dreamcast front-end drawing on the host (software rasteriser instead of the PVR): jiggle, gags, win/lose ---"
 for f in gfx intro; do gcc -std=gnu99 -O1 -Wall -Wno-unused-function -DMX_FIXED -DMX_SHARED_CUTSCENE -Dgfx_init=ds_gfx_init -I../dreamcast/shim -Istubs -I../core -I../art -I../ds/source -c ../ds/source/$f.c -o dc_$f.o; done   # the shared cutscene code, built exactly as dreamcast/Makefile does
 gcc -std=gnu99 -O1 -Wno-unused-function -Wno-misleading-indentation -I../dreamcast/shim -Istubs -I../core -I../art -I../ds/source dc_gfx.o dc_intro.o ../core/mx.c ../core/mx_meta.c ../core/cloth.c ../core/mx_snd.c dc_render.c -lm -o dc_render && DC_OUTFIT_RECOLOR_PROBE=1 ./dc_render && DC_PRESSURE_PROBE=1 ./dc_render && DC_MENU_FLOW_TEST=1 ./dc_render && ./dc_render
+echo "--- Dreamcast stick curves, trigger thresholds and real controller loop ---"
+gcc -std=c99 -O2 -Wall -Wextra -Werror dc_control_test.c -lm -o dc_control_test
+./dc_control_test
+DC_GAMEPAD_PROBE=1 ./dc_render
 echo "--- Dreamcast untouched-wall damage fastpath vs exact division reference ---"
 gcc -std=gnu99 -O1 -Wno-unused-function -Wno-misleading-indentation -DMX_DC_FAST_PRISTINE_DAMAGE=0 \
   -I../dreamcast/shim -Istubs -I../core -I../art -I../ds/source \

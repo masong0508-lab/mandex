@@ -31,3 +31,16 @@ MX_DS_SYMBOLS="$out/hq.sym" sh tools/build_ds_bare.sh "$out/raw.nds" -DMX_FPS_DE
 python3 tools/ntr_patch.py "$out/raw.nds" "$out/hq.nds"
 python3 test/ds_hq_clock.py "$out/hq.nds" "$out/hq.sym"
 ```
+
+## Follow-up on pixel transfers
+
+The DS now copies aligned sky rows, ground rows and full cached scenery in constant 64-byte blocks. Other lengths and alignments still use the library copy. The block path needs no extra frame storage. Define `MX_DS_BLOCK_COPY=0` to use the library throughout.
+
+The same 420-render DeSmuME interval produced the following results. Both builds used the corrected clock.
+
+| Sound | Previous refreshes | New refreshes | Previous ms | New ms | New rendered FPS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off | 966 | 938 | 38.44 | 37.33 | 26.79 |
+| On | 977 | 939 | 38.88 | 37.37 | 26.76 |
+
+The sound-off run still needs to save 20.66 ms to meet the 16.67 ms budget. The host comparison checked every byte of 26,640 two-screen gameplay frames across the first 60 levels. All matched the prior renderer. The copy test checks 272 combinations of buffer lengths and pointer alignments, including the bytes outside the copied region.

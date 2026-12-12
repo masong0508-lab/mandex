@@ -496,8 +496,17 @@ pip install numpy pillow playwright && python -m playwright install chromium
 python tools/gen_manspr.py      # re-render art/manspr.h from web/index.html's own drawing code
 ```
 
-Controls: DS stylus drag-and-release to fling, tap in flight to belly-flop; 3DS the same on the bottom screen; Dreamcast analog stick to pull, A to launch
-or flop.  Chapter 2 walk levels (Walk-Up Wreckage, Collection Day, Batter Up): once he lands on his feet, DS/3DS d-pad
+### Dreamcast controls
+
+Pull back with the stick and press **A** or **B** to launch. Press again in flight to use the active power or belly flop.
+
+- **Hold R** to lock your current pull. Relax the stick and tap the D-pad to adjust by 1/64 of full pull per axis. Hold a direction to repeat. Press **A** or **B** while holding R to launch, or let go of R to return to the stick.
+- **Start → Aim Response → A** cycles **Linear**, **Fine** and **Quick** for this session. At halfway through the usable stick range, they give 50%, 37.5% and 62.5% pull. All three reach full power. Start resumes play.
+- **X** cycles powers. With R released, **Down** equips the air valve once unlocked and **Up** seats the character.
+
+### Other controls
+
+On DS and 3DS, drag and release the stylus to fling and tap in flight to belly-flop. Chapter 2 walk levels (Walk-Up Wreckage, Collection Day, Batter Up): once he lands on his feet, DS/3DS d-pad
 walks, A / up jumps, B / Y punches, X / down belly-slams, L gives up (3DS also has touch buttons); Dreamcast d-pad or stick walks, A jumps, B punches, X slams,
 L trigger gives up.  Landlords fighting back can be switched off: DS options screen, 3DS Y on the title, Dreamcast Y on the title (X on the pause screen).
 Full list in [PORTING.md](PORTING.md).
