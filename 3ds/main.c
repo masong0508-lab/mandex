@@ -784,15 +784,7 @@ static void draw_sky_base(Scr *s,int gy,int night,int altitude){
   for(int y=0;y<limit;y+=2)rect(s,0,y,s->w,2,sky_band_color(y,gy,night,altitude));
   if(gy<s->h)rect(s,0,gy,s->w,s->h-gy,soil);
 }
-static void draw_sky(const View *v){
-  Scr *s=v->s;int gy=VY(v,MX_ROWS);float k=v->ppc/8.0f;
-  int night=world.level>=MX_CH3_START;
-  snowcap_prepare();
-  draw_sky_base(s,gy,night,mx_mountain_altitude(&world));
-  { int sx=330+LD(10)-(int)(g_pan*.02f);
-    if(night){disc(s,sx,44,46,RGB(64,77,117));disc(s,sx,44,36,RGB(132,151,183));disc(s,sx,44,28,RGB(214,220,228));disc(s,sx,44,22,RGB(240,240,233));}
-    else{disc(s,sx,44,46,RGB(190,226,250));disc(s,sx,44,36,RGB(222,238,244));disc(s,sx,44,28,RGB(252,246,214));disc(s,sx,44,22,RGB(255,245,190));}
-  } /* same staging, moonlit rather than sunny for chapter three */
+static void sky_clouds(Scr *s,int night){
   for(int c = 0; c < 5; c++){ int cx = LD(-2 * (c & 1)) + ((c * 97 + (int)(frame * (.12f + .05f * (c & 1))) - (int)(g_pan * .06f)) % 480) - 40;   /* drifting clouds */
     int cy=30+(c*23)%60;
     u32 shade=night?RGB(56,65,93):RGB(214,226,244);
@@ -801,6 +793,21 @@ static void draw_sky(const View *v){
     disc(s,cx,cy+3,13,shade);disc(s,cx+12,cy+6,9,shade);
     disc(s,cx,cy,14,mist);disc(s,cx+14,cy+3,11,rim);disc(s,cx-13,cy+4,10,rim);
   }
+}
+static void sky_pebbles(Scr *s,int gy){
+  for(int x = -((int)g_pan % 23); x < s->w; x += 23) for(int c = 0; c < 4; c++){ int yy = gy + 6 + c * 13 + ((x * 5 + c * 3) & 7), xx = x + c * 9 + ((c * 11) & 7); rect(s, xx, yy, 3, 2, RGB(78, 52, 30)); px(s, xx + 1, yy - 1, RGB(138, 132, 120)); }   /* pebbles */
+}
+static void sky_sun(Scr *s,int night,int sx){
+    if(night){disc(s,sx,44,46,RGB(64,77,117));disc(s,sx,44,36,RGB(132,151,183));disc(s,sx,44,28,RGB(214,220,228));disc(s,sx,44,22,RGB(240,240,233));}
+    else{disc(s,sx,44,46,RGB(190,226,250));disc(s,sx,44,36,RGB(222,238,244));disc(s,sx,44,28,RGB(252,246,214));disc(s,sx,44,22,RGB(255,245,190));}
+}
+static void paint_sky(const View *v,int live){
+  Scr *s=v->s;int gy=VY(v,MX_ROWS);float k=v->ppc/8.0f;
+  int night=world.level>=MX_CH3_START;
+  snowcap_prepare();
+  draw_sky_base(s,gy,night,mx_mountain_altitude(&world));
+  sky_sun(s,night,330+LD(10)-(int)(g_pan*.02f));
+  if(live)sky_clouds(s,night);
   ridge(v,gy,LD(-8),0,night?RGB(64,74,103):RGB(156,180,220),night?RGB(72,83,115):RGB(176,201,232));        /* far mountains, hazed */
   for(int i=0;i<41;i++){int wx=i*24;float height=snowcap_h[i];
     if(height>150){int x=WXS(v,wx)+LD(-8),y=gy-(int)(height*k);
@@ -818,12 +825,69 @@ static void draw_sky(const View *v){
     disc(s, x, y - (int)(20 * sc * k), (int)(16 * sc * k), lc); disc(s, x - (int)(10 * sc * k), y - (int)(12 * sc * k), (int)(11 * sc * k), lc); disc(s, x + (int)(10 * sc * k), y - (int)(12 * sc * k), (int)(11 * sc * k), lc);
     disc(s,x-(int)(4*sc*k),y-(int)(24*sc*k),(int)(7*sc*k),night?RGB(53,113,85):RGB(96,196,98)); }
   for(int y = gy, c = 0; y < s->h; y += 10, c++){ int d = c > 12 ? 12 : c; rect(s, 0, y, s->w, 10, RGB(123 - d * 4, 84 - d * 3, 52 - d * 2)); }   /* soil #7b5434 -> #4d311d */
-  for(int x = -((int)g_pan % 23); x < s->w; x += 23) for(int c = 0; c < 4; c++){ int yy = gy + 6 + c * 13 + ((x * 5 + c * 3) & 7), xx = x + c * 9 + ((c * 11) & 7); rect(s, xx, yy, 3, 2, RGB(78, 52, 30)); px(s, xx + 1, yy - 1, RGB(138, 132, 120)); }   /* pebbles */
+  if(live)sky_pebbles(s,gy);
   rect(s, 0, gy - 2, s->w, 4, RGB(79, 156, 59)); rect(s, 0, gy - 3, s->w, 1, RGB(105, 187, 79)); rect(s, 0, gy + 2, s->w, 2, RGB(44, 110, 48));
   for(int wx = 0; wx < 960; wx += 5){ if(wx % 3 == 0) continue; int x = WXS(v, wx), h = 3 + (int)(hsh_(wx, 6) % 5); if(x >= 0 && x < s->w) rect(s, x, gy - h + 2, 2, h, (hsh_(wx, 5) & 1) ? RGB(63, 138, 49) : RGB(95, 177, 74)); }   /* grass blades */
   for(int c = 0; c < 30; c++){ int wx = (int)(hsh_(c, 31) % 960); if(wx > 40 && wx < 200) continue; static const u32 fl[3] = {RGB(255, 107, 138), RGB(255, 210, 63), RGB(255, 255, 255)}; rect(s, WXS(v, wx), gy - 2, 2, 2, fl[c % 3]); }   /* flowers */
   for(int wx = 300; wx < 560; wx += 18){ int x = WXS(v, wx), w = (int)(8 * k), top = gy - (int)(20 * k); rect(s, x, top, w + 1, (int)(22 * k), RGB(138, 122, 90)); rect(s, x + 1, top + 1, w - 1, (int)(22 * k) - 2, RGB(232, 220, 196)); }   /* the picket fence */
   rect(s, WXS(v, 300), gy - (int)(14 * k), (int)(260 * k), (int)(4 * k) + 1, RGB(232, 220, 196)); rect(s, WXS(v, 300), gy - (int)(6 * k), (int)(260 * k), (int)(4 * k) + 1, RGB(232, 220, 196));
+}
+
+/* Each eye and the touch screen have independent depth and projection.
+   Cache the landscape only where the cloud and pebble bands are disjoint
+   from everything drawn after them. The tallest ridge is 193 world pixels,
+   clouds end by row 92, and pebbles start five rows below the horizon. */
+typedef struct {
+  int width,ppc,ox,gy,night,altitude,cel,far_dx,near_dx;
+  float cx;
+} N3SkyKey;
+typedef struct {
+  N3SkyKey key;
+  int valid,sun;
+  u8 pixels[400*240*3];
+} N3Sky;
+static void draw_sky(const View *v){
+  Scr *s=v->s;
+  int gy=VY(v,MX_ROWS);
+  if((s!=&top&&s!=&bot)||s->h!=240||(s->w!=400&&s->w!=320)||
+     (v->ppc!=3&&v->ppc!=4)||gy<194){
+    paint_sky(v,1);
+    return;
+  }
+  static N3Sky views[3];
+  N3Sky *sky=&views[s==&bot?2:(g_sgn>0)];
+  N3SkyKey key={s->w,v->ppc,v->ox,gy,world.level>=MX_CH3_START,
+                mx_mountain_altitude(&world),cel_active,
+                LD(-8),LD(-4),v->cx};
+  int sun=330+LD(10)-(int)(g_pan*.02f);
+  Scr cached={sky->pixels,s->w,240};
+  if(!sky->valid||memcmp(&sky->key,&key,sizeof key)){
+    /* A walking camera can change every frame. Keep the last stable
+       view instead of paying a copy for a single use. */
+    if(s==&bot && v->cx!=-24.0f){
+      paint_sky(v,1);
+      return;
+    }
+    View tmp=*v;
+    tmp.s=&cached;
+    paint_sky(&tmp,0);
+    sky->key=key;
+    sky->valid=1;
+  }else if(sky->sun!=sun){
+    /* Only the sun or moon moves within the cached landscape.
+       Restore its previous 93 x 91 bounding box from one gradient column.
+       BGR8 is stored upside down, with three consecutive bytes per pixel. */
+    u8 column[240*3];
+    Scr strip={column,1,240};
+    draw_sky_base(&strip,gy,key.night,key.altitude);
+    for(int x=sky->sun-46;x<=sky->sun+46;x++)if((unsigned)x<(unsigned)s->w)
+      memcpy(cached.fb+(x*240+149)*3,column+149*3,91*3);
+    sky_sun(&cached,key.night,sun);
+  }
+  sky->sun=sun;
+  memcpy(s->fb,sky->pixels,(size_t)s->w*240*3);
+  sky_clouds(s,key.night);
+  sky_pebbles(s,gy);
 }
 static void draw_fore(const View *v){               /* grass blades and a fence post in front of everything: the nearest layer */
   Scr *s = v->s; int gy = VY(v, MX_ROWS);

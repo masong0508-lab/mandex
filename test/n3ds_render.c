@@ -876,6 +876,43 @@ static int n3_cel_probe(void){
 #endif
   puts("N3_GOLDEN_CELS_PASS locked, character, tiles, restoration");return 0;
 }
+static int n3_sky_probe(void){
+  static u8 expected[400*240*3];
+  static const int levels[]={0,39,59,1109};
+  static const int horizons[]={193,194,208,240};
+  static const float pan[]={0,0,26,55,990,-240,12,12,0};
+  int checked=0;
+  for(int scene=0;scene<48;scene++){
+    world.level=levels[scene%4];
+    world.district=scene%MX_MOUNTAIN_STAGES;
+    cel_active=(scene/4)&1;
+    g_sl=(scene%3)*0.5f;
+    for(int tick=0;tick<9;tick++){
+      frame=scene*47+tick*17;
+      g_pan=pan[tick];
+      for(int eye=0;eye<3;eye++){
+        g_sgn=eye==0?-1:1;
+        Scr *s=eye==2?&bot:&top;
+        *s=(Scr){eye==2?fb_bot:fb_top[eye],eye==2?320:400,240};
+        int p=eye==2?4:3;
+        int gy=horizons[(scene/3)%4];
+        View v={s,p,scene%17-8,gy-60*p,eye!=2?0.0f:scene%5?-24.0f:2.5f,0};
+        Scr ref={expected,s->w,240};
+        View copy=v;copy.s=&ref;
+        paint_sky(&copy,1);
+        draw_sky(&v);
+        if(memcmp(expected,s->fb,(size_t)s->w*240*3)){
+          fprintf(stderr,"SKY_MISMATCH scene=%d tick=%d eye=%d\n",scene,tick,eye);
+          return 1;
+        }
+        checked++;
+      }
+    }
+  }
+  printf("N3_SKY_PASS images=%d\n",checked);
+  return 0;
+}
+
 /* Isolate the rectangle optimization in otherwise identical builds.
    Capture real stereo and lower-screen scenes, intact and damaged. */
 static int n3_rect_scene_probe(void){
@@ -913,7 +950,10 @@ static int n3_rect_scene_probe(void){
   return 0;
 }
 int main(int argc, char **argv){
-  if(getenv("N3DS_RECT_SCENE_PROBE"))return n3_rect_scene_probe();
+  if(getenv("N3DS_RECT_SCENE_PROBE")){
+    if(n3_sky_probe())return 1;
+    return n3_rect_scene_probe();
+  }
 #ifdef MX_NATIVE_POLISH_WORK
   if(getenv("N3DS_NATIVE_TILE_WORK_PROBE"))return n3_tile_work_probe();
   if(getenv("N3DS_NATIVE_TILE_SCENE_PROBE"))return n3_tile_scene_probe();
