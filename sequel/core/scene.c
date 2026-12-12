@@ -917,8 +917,18 @@ static void kitchen_wall(int x,int w,int frame) {
     if(!sees(x,w)) return;
     rect(x,104,w,55,DEEP); rect(x+1,106,w-1,51,SHADOW_TEAL);
     for(int j=0;j<6;++j) {
-        for(int i=0;i<w;i+=16) {
-            int a=x+i+(j&1)*7;
+        const int stagger=(j&1)*7;
+        int first=0;
+#ifndef GH_REFERENCE_SCENERY_BOUNDS
+        /* The last pixel of each brick mark is at a+7. Jump directly
+           to the first potentially visible mark, preserving its phase. */
+        if(x+stagger < -7)first=((-7-x-stagger+15)/16)*16;
+#endif
+        for(int i=first;i<w;i+=16) {
+            int a=x+i+stagger;
+#ifndef GH_REFERENCE_SCENERY_BOUNDS
+            if(a>=GH_WIDTH)break;
+#endif
             if(a<x+w-7) { rect(a,110+j*8,7,1,TEAL); plot(a+7,111+j*8,TEAL); }
         }
     }
