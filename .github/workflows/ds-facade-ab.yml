@@ -1,7 +1,7 @@
 name: DS facade cache A-B
 
-# Cached window geometry vs original per-frame room calculations, identical all other
-# switches. x86 host microseconds do NOT predict DS or DeSmuME FPS.
+# Compare the stable rectangle painter, geometry cache experiment and
+# new indexed atlas. x86 host microseconds do NOT predict native FPS.
 on:
   push:
     branches: [main]
@@ -22,11 +22,15 @@ jobs:
     timeout-minutes: 12
     steps:
       - uses: actions/checkout@v7
-      - name: Compile identical old/new wallpaper paths for DS host profiling
+      - name: Compile rectangle, geometry-cache and atlas variants
         run: |
-          for fast in 0 1; do
+          set -eu
+          for fast in 0 1 2; do
+            geom=0; atlas=0
+            if [ "$fast" = 1 ]; then geom=1; fi
+            if [ "$fast" = 2 ]; then atlas=1; fi
             gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED \
-              -DMX_DS_PROFILE_HOST -DMX_DS_WALL_DIRECT_RUNS=0 -DMX_DS_FACADE_CACHE=$fast \
+              -DMX_DS_PROFILE_HOST -DMX_DS_WALL_DIRECT_RUNS=0 -DMX_DS_FACADE_CACHE=$geom -DMX_DS_FACADE_ATLAS=$atlas \
               -Itest/stubs -Icore -Iart -Ids/source \
               test/ds_render.c ds/source/gfx.c ds/source/sfx.c ds/source/intro.c \
               core/mx.c core/mx_meta.c core/cloth.c -lm -o /tmp/ds_fac_$fast
@@ -35,21 +39,23 @@ jobs:
         run: |
           DS_FACADE_DISTRICT_PROBE=1 /tmp/ds_fac_0 > /tmp/ds_fac_ref.txt
           DS_FACADE_DISTRICT_PROBE=1 /tmp/ds_fac_1 > /tmp/ds_fac_opt.txt
+          DS_FACADE_DISTRICT_PROBE=1 /tmp/ds_fac_2 > /tmp/ds_fac_atlas.txt
           diff -u /tmp/ds_fac_ref.txt /tmp/ds_fac_opt.txt
-          cat /tmp/ds_fac_opt.txt
+          diff -u /tmp/ds_fac_ref.txt /tmp/ds_fac_atlas.txt
+          cat /tmp/ds_fac_atlas.txt
       - name: Check identical pixels and four paired measurements in eight heavy levels
         run: |
           mkdir -p out/ds-fac-ab
           python3 - <<'PY'
           import os,re,subprocess,statistics,pathlib
           levels=(0,9,21,29,39,40,50,59)
-          lines=['level reference_median_us cache_median_us relative_gain_pct pixel_identical']
+          lines=['level reference_median_us geometry_cache_us atlas_us atlas_gain_pct pixel_identical']
           for l in levels:
-              results={0:[],1:[]}
+              results={0:[],1:[],2:[]}
               # Reversing evaluation order reduces warm-up and cache bias.
               for rep in range(4):
                   hashes={}
-                  for mode in ((0,1) if rep%2==0 else (1,0)):
+                  for mode in ((0,1,2) if rep%2==0 else (2,1,0)):
                       env=dict(os.environ,DS_PERF_BENCH='1')
                       p=subprocess.run([f'/tmp/ds_fac_{mode}',f'/tmp/ds_fac_{mode}_out','520',str(l)],
                            capture_output=True,text=True,check=True,env=env)
@@ -58,12 +64,13 @@ jobs:
                       if not hashline or not timing:raise SystemExit('No DS profile for level '+str(l+1))
                       hashes[mode]=hashline.group()
                       results[mode].append(float(timing.group(1)))
-                  if hashes[0]!=hashes[1]:
+                  if not hashes[0]==hashes[1]==hashes[2]:
                       raise SystemExit('PIXEL REGRESSION in level '+str(l+1))
               ref=statistics.median(results[0]);new=statistics.median(results[1])
-              gain=100*(ref-new)/ref
-              lines.append(f'{l+1} {ref:.2f} {new:.2f} {gain:+.2f}% YES')
-              print(f'Level {l+1:02}: old {ref:.2f}us, cached {new:.2f}us, delta {gain:+.2f}% — pixel identical')
+              atlas=statistics.median(results[2])
+              gain=100*(ref-atlas)/ref
+              lines.append(f'{l+1} {ref:.2f} {new:.2f} {atlas:.2f} {gain:+.2f}% YES')
+              print(f'Level {l+1:02}: rectangles {ref:.2f}us, geometry {new:.2f}us, atlas {atlas:.2f}us, atlas gain {gain:+.2f}% — pixel identical')
           pathlib.Path('out/ds-fac-ab/paired-host-report.txt').write_text('\n'.join(lines)+'\n')
           PY
       - uses: actions/upload-artifact@v7

@@ -21,6 +21,7 @@ on:
       - "test/gfx_clip_test.c"
       - "test/ds_packed_tile_test.c"
       - "test/ds_rip_group_test.c"
+      - "test/ds_facade_tile_test.c"
       - "test/ds_wall_fuse_test.c"
       - ".github/workflows/ds-fast-stability.yml"
   workflow_dispatch:
@@ -71,6 +72,8 @@ jobs:
           gcc -std=gnu99 -O2 -DMX_FIXED -Istubs -I../core -I../ds/source -I../art \
             gfx_clip_test.c ../ds/source/gfx.c ../core/mx.c ../core/mx_meta.c ../core/cloth.c -lm -o /tmp/mx_ds_gfx_clip
           /tmp/mx_ds_gfx_clip
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -I../ds/source ds_facade_tile_test.c -o /tmp/mx_ds_facade_tile
+          /tmp/mx_ds_facade_tile
           gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I../ds/source ds_rip_group_test.c -o /tmp/mx_ds_rip_group
           /tmp/mx_ds_rip_group
           gcc -std=gnu99 -O2 -Wall -Wextra -Werror -I../ds/source ds_wall_fuse_test.c -o /tmp/mx_ds_wall_fuse

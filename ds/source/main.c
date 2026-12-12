@@ -813,6 +813,12 @@ static void facade_prepare(void){
   fac_dirty=0;
 }
 #endif
+#ifndef MX_DS_FACADE_ATLAS
+#define MX_DS_FACADE_ATLAS 1
+#endif
+#if MX_DS_FACADE_ATLAS
+#include "mx_ds_facade_tile.h"
+#endif
 #ifndef MX_DS_FACADE_FAST_RECT
 #define MX_DS_FACADE_FAST_RECT 1 /* 8-level exact-pixel A/B: 1.23-7.55% lower host frame CPU; hardware FPS still unverified */
 #endif
@@ -859,6 +865,11 @@ static void draw_facades(const View *v){
       u8 glass = cached->glass;
 #else
       u8 glass = (r + k + world.level) % 5 == 0 ? C_GOLD2 : (r & 1) ? C_CITY2 : C_SKY0 + 9;
+#endif
+#if MX_DS_FACADE_ATLAS
+      /* Use cached indexed pixels only after the live grid/paper test.
+         Unknown future zooms/palettes retain the original painter. */
+      if(mx_ds_facade_blit(v->buf,x,y,p,ww,hh,glass))continue;
 #endif
 #if MX_DS_FACADE_FAST_RECT
       /* The lowest sill stretches to x+ww+p-p/2-1; its two-pixel
