@@ -409,6 +409,23 @@ typedef struct {
   uint8_t sand_indexed, sand_left[MX_ROWS], sand_end[MX_ROWS]; /* possible sand columns [left,end) in each row */
 } MxWorld;
 
+/* The caller has at least four cells remaining in the current clipped
+   row. A completely empty paper word or completely solid grid word
+   cannot display wallpaper. The conservative zero-byte test can only
+   reject a skip, never hide a visible tile. No aliasing or cache state. */
+static inline int mx_room_hidden4(const uint8_t *paper,const uint8_t *grid){
+  uint32_t q;
+  if(!paper[0]){
+    __builtin_memcpy(&q,paper,4);
+    if(!q)return 1;
+  }
+  if(grid[0]){
+    __builtin_memcpy(&q,grid,4);
+    if(!((q-0x01010101u)&~q&0x80808080u))return 1;
+  }
+  return 0;
+}
+
 /* Presentation-only helpers: no cached pad geometry or extra render buffers.
    A fractured pad may have several pieces; mark the widest contiguous
    rubber run rather than the empty midpoint. Leftmost wins ties. */
