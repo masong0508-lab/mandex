@@ -174,6 +174,7 @@ static inline int gh_collapse_strike_impl(GhCollapse *c,GhPhysics *p,int x,int y
                                           int radius,int power,int face,int reference){
     if(power<1 || radius<0 || gh_phys_abs(x-c->center)>75+radius)return 0;
     int hits=0,rad2=radius*radius;
+    uint32_t before=c->fixed;
     for(uint32_t bits=c->fixed;bits;bits&=bits-1){
         int i=__builtin_ctz(bits);
         GhBlock *b=&c->block[i];
@@ -196,7 +197,10 @@ static inline int gh_collapse_strike_impl(GhCollapse *c,GhPhysics *p,int x,int y
         }else b->hp=(uint8_t)(b->hp-power);
         if(hits<=3)gh_phys_burst(p,b->x,b->y,turn,b->material,broken);
     }
-    if(hits)gh_collapse_loads_impl(c,reference);
+    /* HP-only damage does not change any support or roof occupancy.
+       Propagate only on a topology change; keep the old reference path
+       for exact replay comparisons. */
+    if(hits&&(reference||c->fixed!=before))gh_collapse_loads_impl(c,reference);
     return hits;
 }
 static inline int gh_collapse_strike(GhCollapse *c,GhPhysics *p,int x,int y,

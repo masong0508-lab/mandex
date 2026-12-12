@@ -36,6 +36,13 @@ static void check_inputs(void)
 static uint16_t image[GH_WIDTH * GH_HEIGHT], display[400 * 240];
 static void check_screen(void)
 {
+    /* All 16-bit input values, including bit 15, in both packed lanes. */
+    for(unsigned i=0;i<65536u;++i){
+        uint32_t pair=(i<<16)|(65535u-i);
+        uint32_t expected=((uint32_t)rgb565((uint16_t)i)<<16)|
+                           rgb565((uint16_t)(65535u-i));
+        assert(rgb565_pair(pair)==expected);
+    }
     for (int i = 0; i < GH_WIDTH * GH_HEIGHT; ++i)
         image[i] = (uint16_t)(0x8000 | ((i * 71u + (i / GH_WIDTH) * 139u) % 32768));
     fill_3ds_image(display + 40 * 240, image);

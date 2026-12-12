@@ -119,7 +119,37 @@ static void step_parity(void){
     }
     printf("GH_COLLAPSE_SPARSE_PASS structures=%u ticks=%u\n",cases,ticks);
 }
+/* Chip damage still creates hit effects and leaves the structure intact.
+   Compare the skipped load pass against the original reference. */
+static void chip_damage_parity(void){
+    unsigned cases=0;
+    for(int style=0;style<8;++style)for(unsigned seed=0;seed<128;++seed){
+        GhCollapse a,b; GhPhysics p={0},q={0};
+        gh_collapse_init(&a,CENTER,STREET,style,seed*40503u,9);
+        for(int i=0;i<a.count;++i)if(a.block[i].hp>1){
+            GhCollapse trial=a;
+            b=a;
+            memset(&p,0,sizeof p);memset(&q,0,sizeof q);
+            int x=a.block[i].x,y=a.block[i].y;
+            int hits=gh_collapse_strike_impl(&trial,&p,x,y,0,1,1,0);
+            if(!hits||trial.fixed!=a.fixed)continue;
+            assert(hits==gh_collapse_strike_impl(&b,&q,x,y,0,1,1,1));
+            assert(trial.fixed==b.fixed&&trial.broken==b.broken&&trial.active==b.active);
+            for(int j=0;j<trial.count;++j){
+                assert(trial.block[j].hp==b.block[j].hp);
+                assert(trial.block[j].phase==b.block[j].phase);
+                assert(trial.block[j].supports==b.block[j].supports);
+            }
+            assert(p.shard_mask==q.shard_mask&&p.cursor==q.cursor&&p.active==q.active);
+            check_supports(&trial);
+            ++cases;
+        }
+    }
+    assert(cases>0);
+    printf("GH_CHIP_DAMAGE_PASS cases=%u\n",cases);
+}
 int main(void){
+    chip_damage_parity();
     step_parity();
     int cases=0,cascades=0,most=0;
     roof_heap();
