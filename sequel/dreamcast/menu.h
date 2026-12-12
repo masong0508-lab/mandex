@@ -6,10 +6,11 @@
 /* Private platform command, never passed to gh_step or a save file. */
 enum { GH_DC_MENU=64, GH_DC_UP=128, GH_DC_DOWN=256,
        GH_DC_PLAY_KEYS=GH_LEFT|GH_RIGHT|GH_JUMP|GH_PUNCH|GH_USE };
-enum { GH_DC_RESUME, GH_DC_GUIDE, GH_DC_RETRY, GH_DC_ROWS };
+enum { GH_DC_RESUME, GH_DC_GUIDE, GH_DC_RETRY, GH_DC_DISPLAY, GH_DC_ROWS };
+enum { GH_DC_PIXEL, GH_DC_TV_SAFE, GH_DC_FULL, GH_DC_SCALES };
 typedef struct {
     unsigned previous,blocked;
-    unsigned open,confirm,dirty,row,guide;
+    unsigned open,confirm,dirty,row,guide,scale;
 } GhDcMenu;
 static inline unsigned gh_dc_menu_close(GhDcMenu *m,unsigned raw,unsigned action){
     m->open=m->confirm=m->guide=0;m->dirty=1;
@@ -45,12 +46,21 @@ static inline unsigned gh_dc_menu_input(GhDcMenu *m,unsigned raw){
         }else if(pressed&GH_JUMP){
             if(m->row==GH_DC_RESUME)return gh_dc_menu_close(m,raw,0);
             if(m->row==GH_DC_GUIDE)m->guide=1;
+            else if(m->row==GH_DC_DISPLAY)m->scale=(m->scale+1u)%GH_DC_SCALES;
             else m->confirm=1;
             m->dirty=1;
         }
         return GH_DC_MENU;
     }
     return raw&GH_DC_PLAY_KEYS&~m->blocked;
+}
+/* Preserve exact 4:3 geometry. Only the default mode uses a uniform
+   integer scale; optional larger viewports trade that for screen area. */
+typedef struct { int x,y,w,h; } GhDcViewport;
+static inline GhDcViewport gh_dc_viewport(unsigned scale){
+    if(scale==GH_DC_FULL)return (GhDcViewport){0,0,640,480};
+    if(scale==GH_DC_TV_SAFE)return (GhDcViewport){32,24,576,432};
+    return (GhDcViewport){64,48,512,384};
 }
 static inline void gh_dc_menu_rect(uint16_t *dst,int x,int y,int w,int h,uint16_t c){
     /* Every caller uses fixed, in-bounds menu coordinates. */
@@ -86,13 +96,15 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
         gh_text(dst,25,133,"RELEASE X TO LAUNCH",paper,1);
         gh_text(dst,25,151,"A / B  BACK    START  RESUME",mint,1);
     }else{
-        const char *const rows[]={"RESUME GAME","FIELD GUIDE","RESTART GAME"};
+        const char *const sizes[]={"DISPLAY  2X PIXEL","DISPLAY  TV SAFE","DISPLAY  FULL SCREEN"};
+        const char *const rows[]={"RESUME GAME","FIELD GUIDE","RESTART GAME",
+                                  sizes[m->scale<GH_DC_SCALES?m->scale:0]};
         for(unsigned i=0;i<GH_DC_ROWS;++i){
-            int y=69+(int)i*25,active=i==m->row;
-            gh_dc_menu_rect(dst,25,y,206,22,active?GH_DC_RGB(11,15,16):slate);
-            if(active)gh_dc_menu_rect(dst,25,y,3,22,gold);
-            gh_text(dst,33,y+7,rows[i],active?gold:paper,1);
-            if(active)gh_text(dst,217,y+7,">",gold,1);
+            int y=68+(int)i*20,active=i==m->row;
+            gh_dc_menu_rect(dst,25,y,206,18,active?GH_DC_RGB(11,15,16):slate);
+            if(active)gh_dc_menu_rect(dst,25,y,3,18,gold);
+            gh_text(dst,33,y+5,rows[i],active?gold:paper,1);
+            if(active)gh_text(dst,217,y+5,">",gold,1);
         }
         gh_text(dst,25,151,"UP/DOWN SELECT    A CONFIRM",mint,1);
         gh_text(dst,25,161,"B RESUME / X RESTART",paper,1);
