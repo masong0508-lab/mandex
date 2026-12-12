@@ -18,49 +18,67 @@ static cont_state_t pad;
 enum { SKIP=0, GAME=1, MENU=2, FROZEN=-1 };
 /* One virtual VBlank per poll. A frozen menu must never call gh_step;
    an unchanged menu must also skip drawing and uploading a texture. */
-static const struct { int connected,stick;unsigned keys;int expected,paint; } input[]={
-    {0,0,0,0,GAME},
-    {1,0,CONT_DPAD_LEFT,GH_LEFT,GAME},
-    {1,0,CONT_DPAD_RIGHT|CONT_A,GH_RIGHT|GH_JUMP,GAME},
-    {1,-100,CONT_B,GH_LEFT|GH_PUNCH,GAME},
-    {1,100,CONT_X,GH_RIGHT|GH_USE,GAME},
-    {1,8,CONT_Y,0,GAME},
-    {1,0,CONT_START,FROZEN,MENU}, /* open */
-    {1,0,CONT_START,FROZEN,SKIP},
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_DPAD_DOWN,FROZEN,MENU}, /* field guide row */
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_A,FROZEN,MENU}, /* guide */
-    {1,0,CONT_A,FROZEN,SKIP},
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_B,FROZEN,MENU}, /* back to list */
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_DPAD_DOWN,FROZEN,MENU}, /* restart row */
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_A,FROZEN,MENU}, /* confirm */
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_B,FROZEN,MENU}, /* cancel */
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_DPAD_UP,FROZEN,MENU},
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_DPAD_UP,FROZEN,MENU},
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_A,0,GAME}, /* resume without leaking jump */
-    {1,0,CONT_A,0,GAME},
-    {1,0,0,0,GAME},
-    {1,0,CONT_A,GH_JUMP,GAME},
-    {1,0,CONT_START|CONT_Y,GH_RESTART,GAME},
-    {1,0,CONT_START|CONT_Y,0,GAME},
-    {1,0,CONT_START,0,GAME},
-    {1,0,0,0,GAME},
-    {1,0,CONT_START,FROZEN,MENU},
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_X,FROZEN,MENU}, /* original restart shortcut */
-    {1,0,0,FROZEN,SKIP},
-    {1,0,CONT_A,GH_RESTART,GAME},
-    {1,0,CONT_A,0,GAME},
-    {1,0,0,0,GAME},
-    {0,0,0,0,GAME}
+static const struct { int connected,stick;unsigned keys;int expected,paint,scale; } input[]={
+    {0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,CONT_DPAD_LEFT,GH_LEFT,GAME,GH_DC_PIXEL},
+    {1,0,CONT_DPAD_RIGHT|CONT_A,GH_RIGHT|GH_JUMP,GAME,GH_DC_PIXEL},
+    {1,-100,CONT_B,GH_LEFT|GH_PUNCH,GAME,GH_DC_PIXEL},
+    {1,100,CONT_X,GH_RIGHT|GH_USE,GAME,GH_DC_PIXEL},
+    {1,8,CONT_Y,0,GAME,GH_DC_PIXEL},
+    {1,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL}, /* open */
+    {1,0,CONT_START,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_DPAD_DOWN,FROZEN,MENU,GH_DC_PIXEL}, /* field guide row */
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL}, /* guide */
+    {1,0,CONT_A,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_B,FROZEN,MENU,GH_DC_PIXEL}, /* back to list */
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_DPAD_DOWN,FROZEN,MENU,GH_DC_PIXEL}, /* restart row */
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL}, /* confirm */
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_B,FROZEN,MENU,GH_DC_PIXEL}, /* cancel */
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_A,0,GAME,GH_DC_PIXEL}, /* resume without leaking jump */
+    {1,0,CONT_A,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,CONT_A,GH_JUMP,GAME,GH_DC_PIXEL},
+    {1,0,CONT_START|CONT_Y,GH_RESTART,GAME,GH_DC_PIXEL},
+    {1,0,CONT_START|CONT_Y,0,GAME,GH_DC_PIXEL},
+    {1,0,CONT_START,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_X,FROZEN,MENU,GH_DC_PIXEL}, /* original restart shortcut */
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_A,GH_RESTART,GAME,GH_DC_PIXEL},
+    {1,0,CONT_A,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,GAME,GH_DC_PIXEL},
+    {0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,CONT_START,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_PIXEL}, /* wrap to display row */
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_A,FROZEN,MENU,GH_DC_TV_SAFE},
+    {1,0,CONT_A,FROZEN,SKIP,GH_DC_TV_SAFE}, /* hold must not cycle */
+    {1,0,0,FROZEN,SKIP,GH_DC_TV_SAFE},
+    {1,0,CONT_A,FROZEN,MENU,GH_DC_FULL},
+    {1,0,0,FROZEN,SKIP,GH_DC_FULL},
+    {1,0,CONT_START,0,GAME,GH_DC_FULL},
+    {1,0,0,0,GAME,GH_DC_FULL},
+    {1,0,CONT_START,FROZEN,MENU,GH_DC_FULL},
+    {1,0,0,FROZEN,SKIP,GH_DC_FULL},
+    {1,0,CONT_DPAD_UP,FROZEN,MENU,GH_DC_FULL},
+    {1,0,0,FROZEN,SKIP,GH_DC_FULL},
+    {1,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL},
+    {1,0,0,FROZEN,SKIP,GH_DC_PIXEL},
+    {1,0,CONT_B,0,GAME,GH_DC_PIXEL}
 };
 static unsigned total_steps,total_draws,total_skips,total_paused;
 static const uint16_t colors[]={0x801f,0x83e0,0xfc00,0xffff};
@@ -149,8 +167,12 @@ int pvr_prim(void *data,int size){
     }else{
         pvr_vertex_t *v=data;
         assert(size==(int)sizeof(*v)&&vertices<4);
-        assert(v->x==(vertices%2?576:64));
-        assert(v->y==(vertices/2?432:48));
+        /* Independent expected viewport coordinates, not a second call
+           to the production helper. Check actual PowerVR submissions. */
+        static const int bounds[3][4]={{64,48,576,432},{32,24,608,456},{0,0,640,480}};
+        const int *b=bounds[input[frame].scale];
+        assert(v->x==b[vertices%2?2:0]);
+        assert(v->y==b[vertices/2?3:1]);
         assert(v->u==(vertices%2?1.0f:0.0f));
         assert(v->v==(vertices/2?0.75f:0.0f));
         assert(v->argb==0xffffffffu&&v->z>0);
