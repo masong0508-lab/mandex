@@ -45,7 +45,9 @@ static void fill_3ds_image(uint16_t *dst, const uint16_t *src)
             row565(p,s+GH_WIDTH,2,0);
             row565(p,s+2*GH_WIDTH,3,0);
             row565(p,s+3*GH_WIDTH,4,0);
-            s+=4*GH_WIDTH;
+            /* At the last tile row, advancing src+x beyond its one-past
+               pointer would be undefined even without a dereference. */
+            if(y+4<GH_HEIGHT)s+=4*GH_WIDTH;
         }
     }
 }

@@ -1,5 +1,9 @@
 #include "mx.h"
 #include "mx_wob_candidate.h"
+#include "mx_contact_geometry.h"
+#ifndef MX_REFERENCE_WOB_FALLOFF
+#include "mx_wob_falloff.h"
+#endif
 #include <string.h>
 #include <math.h>
 #ifdef MX_HOST_PHYS_PROFILE
@@ -522,6 +526,9 @@ static inline void wob_impact_bounds(int cx,int cy,int r,int *left,int *right,in
 }
 static void wob_kick(MxWorld *w, int cx, int cy, int r, real vx, real vy){
   if(!w->wob_enabled) return;
+#ifndef MX_REFERENCE_WOB_FALLOFF
+  const real *falloff=mx_wob_falloff(r);
+#endif
   int left,right,top,bottom;
   wob_impact_bounds(cx,cy,r,&left,&right,&top,&bottom);
   const int rr=r*r;
@@ -536,7 +543,11 @@ static void wob_kick(MxWorld *w, int cx, int cy, int r, real vx, real vy){
       if(d2>rr)continue;
       int k=row+i;
     if(!w->grid[k]) continue;
+#ifndef MX_REFERENCE_WOB_FALLOFF
+    real f = falloff?falloff[d2]:RI(1)-rdiv(rsqrt(RI(d2)),RI(r+1));
+#else
     real f = RI(1) - rdiv(rsqrt(RI(d2)), RI(r + 1));
+#endif
     wob_add(w, k, rmul(vx, f), rmul(vy, f));
     }
   }
@@ -1466,11 +1477,20 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
       const int left=gx-(fx<RC),right=gx+(RI(1)-fx<RC);
       const int top=gy-(fy<RC),bottom=gy+(RI(1)-fy<RC);
 #endif
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_CONTACT_GEOMETRY)
+      /* Static impulses update velocity/health, not the cell's position.
+         Derive exact nearest-point offsets from its 20.12 fractions. */
+      const real cf_x=a->wx-RI(gx),cf_y=a->wy-RI(gy);
+#endif
       for(int j=top;j<=bottom&&!a->dead;j++){
         int k0=left,k1=right;
 #ifndef MX_REFERENCE_STATIC_ROW_SCAN
         if(!rubble_static_span(j,&k0,&k1))continue;
         const uint8_t *row=j<MX_ROWS?&w->grid[j*MX_COLS]:0;
+#endif
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_CONTACT_GEOMETRY)
+        const real row_dy=mx_contact_axis_delta(cf_y,j-gy);
+        const real row_dy2=rmul(row_dy,row_dy);
 #endif
         for(int k=k0;k<=k1&&!a->dead;k++){
 #ifdef MX_REFERENCE_STATIC_ROW_SCAN
@@ -1478,8 +1498,13 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
 #else
         if(row&&!row[k])continue;
 #endif
+#if defined(MX_FIXED) && !defined(MX_REFERENCE_CONTACT_GEOMETRY)
+        real dx=mx_contact_axis_delta(cf_x,k-gx),dy=row_dy;
+        real d2=rmul(dx,dx)+row_dy2;
+#else
         real qx = rclamp(a->wx, RI(k), RI(k + 1)), qy = rclamp(a->wy, RI(j), RI(j + 1));
         real dx = a->wx - qx, dy = a->wy - qy, d2 = rmul(dx, dx) + rmul(dy, dy);
+#endif
         if(d2 >= rmul(RC, RC)) continue;
         real nx, ny, pen;
         if(d2 > R(0.0005)){
