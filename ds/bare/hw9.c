@@ -300,6 +300,10 @@ int card_save_write(const u8 *src, int len){
   if(!card_wait_idle()){ card_end(); return 0; }
   for(int a = 0; a < len; ){
     int n = 32 - (a & 31); if(n > len - a) n = len - a;      /* never cross a 32-byte page */
+    /* Start the single-byte WRITE ENABLE from disabled SPI. Unlike
+       multi-byte commands it has no HOLD falling edge. DeSmuME otherwise
+       treats the next status poll as part of this command. */
+    card_end();
     card_xfer(0x06, 0);                                       /* write enable */
     if(!(card_status() & 2)){ card_end(); return 0; }         /* WEL did not latch: no writable EEPROM (FLASH, 512 B chip, or none) */
     card_xfer(0x02, 1); card_xfer((u8)(a >> 8), 1); card_xfer((u8)a, 1);

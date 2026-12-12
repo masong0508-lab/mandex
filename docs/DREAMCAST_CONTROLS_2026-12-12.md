@@ -29,3 +29,9 @@ The automated checks in `test/dc_control_test.c`, `test/dc_gamepad_probe.h` and 
 Return the stick to center after entering a menu or using a button. Tilt past 72 counts to move and hold to repeat. Bring both axes within 36 counts to choose a new direction. The title selector accepts the stronger axis. The pause and settings menus only accept vertical stick movement, keeping the return-to-title shortcut and setting changes on buttons.
 
 To find the new jobs quickly, press **B + D-pad Right** on the title, release the buttons, then tilt up once. The directory wraps from group 1 to **Last Collection**. Tilt left or right to change the job. The controller test enters Pause with a tilted stick, checks Settings and traverses the directory into a new three-tube job.
+
+## Dispatch replay and VMU checks
+
+The packaged Dreamcast disc from `d9febaa` passed all 72 inlet checks in Flycast. The virtual controller also exercised title wrap, D-pad priority, entering pause with a held stick, lock, fine adjustment, all three response curves and walking. The replay used the same stick dead zone and BIOS replacement described above.
+
+With a virtual VMU in A1, controller inputs earned all 72 stars in the 24 dispatch jobs. A fresh Flycast process loaded the 24 completed jobs and 72 stars. Both save files occupied 16 blocks and passed their inner and outer CRC checks. On a separate copy of the card with one byte changed in the newest record, the game loaded the previous 23 wins from the other slot. This checks recovery when one record is invalid. It does not measure physical VMU write time or test removal during a write.

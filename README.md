@@ -14,7 +14,7 @@ One game, four builds: a browser version with its own JS physics, and three cons
 | Browser | `web/index.html` (single file, open it in any browser) | playable, has its own JS physics |
 | Nintendo DS | `ds/` (bare-metal ARM9/ARM7, fixed point) | CI builds NDS ROMs and runs DeSmuME smoke/FPS probes; physical-device performance and cartridge save support remain unverified |
 | Nintendo 3DS | `3ds/` (devkitARM + libctru, float, software rendering) | CI builds 3DSX with sprite art and NDSP synthesis; new SD journaling needs console/emulator validation |
-| Sega Dreamcast | `dreamcast/` (KallistiOS, float) | CI builds experimental CDI and ELF with audio; new VMU journaling needs emulator/hardware verification |
+| Sega Dreamcast | `dreamcast/` (KallistiOS, float) | CI builds experimental CDI and ELF with audio; VMU saves and fallback tested in Flycast, physical hardware unverified |
 
 The four builds share **1,110 numbered levels** and **480 separate contracts**. The first 60 campaign levels cover the three original story chapters. The Trials include Secret City and the 18-sector finale. The browser creator includes 106 playable starter blueprints. [Original Mandex build inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
 
@@ -44,6 +44,8 @@ Six new contract achievements reward unique cleared jobs, three-star results, an
 **Finish District** in the browser, or **B + D-pad Down** on the console contract screen, picks the district you can finish in the fewest jobs. It considers groups where you have already cleared at least one job, skips completed groups, and picks the first unlocked unfinished job. Ties follow directory order starting with the selected group.
 
 Existing native saves keep their campaign records and settings. The next progress write upgrades the v4 payload to 8,028 bytes (including 24 empty records when upgrading from the 456-contract build). The 3DS and Dreamcast journals are 8,040 bytes. Dreamcast still uses 16 VMU blocks per slot (8,192 bytes). The Nintendo DS still uses an 8,192-byte EEPROM. Use the upgraded saves with this release or later.
+
+For new DS saves in DeSmuME, leave the backup type on **Auto**. Check **Options → Data** for confirmation after saving. The packaging test changes Building Collapse, restarts the emulator and changes it back, checking both saves. The DS cartridge write has also been tested with three stars on Last Collection / Escort. These checks use an emulator. Back up any existing save before switching versions.
 
 If you know your **native DS, 3DS or Dreamcast save came from PR 58 or PR 59**, back it up and convert it **before the first save in the new build**. The all-port ZIP includes a Python 3 converter that creates a separate save with the original story, settings and contract progress. [Native archive save instructions](docs/NATIVE-ARCHIVE-SAVES.md)
 

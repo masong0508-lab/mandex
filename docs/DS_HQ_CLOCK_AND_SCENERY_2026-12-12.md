@@ -60,3 +60,9 @@ Set both `MX_DS_WIDE_COPY=0` and `MX_DS_BACKDROP_CLIP=0` to reproduce the middle
 The portable renderer produced identical two-screen buffers with clipping enabled and disabled across 26,640 frames from campaign levels 1–60 and 12,072 frames from the new dispatch jobs. The native clock measurement uses the ARM9 copy path. No physical DS measurements were taken.
 
 With sound enabled and the additional Golden Cels artwork, the same automatic launch took 949 refreshes with both changes disabled and 938 with both enabled. That reduced the mean from 37.77 to 37.33 ms per render.
+
+## EEPROM follow-up
+
+Rebuilding with an explicit SPI reset before each single-byte write-enable command changed the sound-off diagnostic to 926 refreshes for 420 renders, or 27.13 FPS and 36.85 ms per render. The gap to 16.67 ms is 20.18 ms. The cartridge routine runs outside active play. Code placement and adaptive simulation can change the measured interval, so the difference from 37.21 ms should not be attributed to faster drawing.
+
+The same production game that loads the contracts now has a separate save check. Run `python3 test/ds_eeprom.py mandex.nds` with py-desmume 0.0.9. It uses an isolated temporary save, toggles Building Collapse twice across two processes and checks both v4 records and the unused tail of the cartridge.

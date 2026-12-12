@@ -9,10 +9,10 @@ name: ROMs
 on:
   push:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_frame_work_test.js", "test/browser_viewport_performance_test.js", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_frame_work_test.js", "test/browser_viewport_performance_test.js", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", "test/ds_eeprom.py", ".github/workflows/roms.yml"]
   pull_request:
     branches: [main]
-    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_frame_work_test.js", "test/browser_viewport_performance_test.js", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", ".github/workflows/roms.yml"]
+    paths: ["ds/**", "dreamcast/**", "3ds/**", "web/**", "core/**", "art/**", "tools/pack_cel_atlas.py", "tools/gen_manspr.py", "tools/gen_dc_art.py", "tools/convert_archive_save.py", "docs/NATIVE-ARCHIVE-SAVES.md", "test/archive_save_test.py", "test/archive_save_probe.c", "test/fixtures/native_archive/**", "tools/render_contract_music.js", "test/contract_music_test.js", "test/native_atlas_selection_test.c", "test/ch2_test.c", "test/save_test.c", "test/vmu_save_test.c", "test/native_trial_pack_test.c", "test/browser_walk_jump_forgiveness_test.js", "test/browser_creator_codec_test.js", "test/browser_cloud_cull_test.py", "test/browser_frame_work_test.js", "test/browser_viewport_performance_test.js", "test/browser_metro_lift_live.py", "test/*result_body*", "test/run_native_polish_tests.sh", "test/ds_render.c", "test/n3ds_render.c", "test/dc_render.c", "tools/validate_ds_smoke.py", "tools/run_ds_smoke.py", "test/ds_smoke_test.py", "test/ds_eeprom.py", ".github/workflows/roms.yml"]
   workflow_dispatch:
 
 # A running main package must finish so rapid direct-to-main development
@@ -183,6 +183,13 @@ jobs:
         run: python3 test/ds_smoke_test.py
       - uses: actions/download-artifact@v8
         with: { name: rom-nds }
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Verify production DS cartridge saves across two DeSmuME boots
+        run: |
+          python -m pip install --only-binary=:all: py-desmume==0.0.9
+          python test/ds_eeprom.py mandex.nds
       - name: Check bounded DS startup and title animation in DeSmuME
         run: |
           set -euo pipefail
@@ -275,6 +282,8 @@ jobs:
             Airborne tubes and mountain routes keep their automatic boarding.
 
           SAVE UPGRADE:
+            In DeSmuME, leave backup type on Auto for new DS saves.
+            Check Options > Data after saving. Back up existing saves first.
             Existing campaign saves migrate forward without moving earned records.
             New native saves include the extra contract records; older binaries
             may not read the expanded save. Keep a copy before returning to an old build.

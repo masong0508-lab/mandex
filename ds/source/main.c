@@ -1822,7 +1822,7 @@ static void bottom_aim(View *v){
 
 /* ------------------------------------------------------------------ title */
 /* outfit: recolour the man's boxers and towel palette entries (MS_PAL 5,6,7 boxers; 13,14,15 towel) */
-/* ---- cartridge save (port 11): the blob is ~175 bytes.  save_sync() packs the stats and writes only when the bytes differ from what the chip holds, so it is
+/* ---- cartridge save (port 11): save_sync() packs the stats and writes only when the bytes differ from what the chip holds, so it is
    safe to call at every calm moment: after a level ends, on the way back to the title and when leaving it for a level.  Never during play (a page write takes
    milliseconds and the bare runtime has no interrupts to hide it).  A failed write disables saving for the session and is shown on results and in Options. */
 static u8 saved_blob[MX_SAVE_MAX]; static int saved_n;
