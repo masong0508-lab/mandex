@@ -56,6 +56,8 @@ jobs:
           /tmp/mx-clock
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/cargo_pair_test.c -o /tmp/gh-cargo-pairs
           /tmp/gh-cargo-pairs
+          gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/ragdoll_math_test.c -o /tmp/gh-ragdoll-math
+          /tmp/gh-ragdoll-math
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/brickwork_test.c sequel/core/scene.c -o /tmp/gh-brick
           /tmp/gh-brick
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion

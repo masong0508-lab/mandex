@@ -46,13 +46,20 @@ static inline void gh_r_hit(GhRagdoll *r,int impulse_x,int impulse_y){
 static const uint8_t gh_r_rest_pixels[GH_R_COUNT]={
     0,11,8,6,7,6,6,7,6,8,4,8,4
 };
-static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_offset,int reference){
-    if(r->cooldown)--r->cooldown;
-    if(!r->ticks)return;
-    /* Late recovery attracts the rig to its standing pose. Before that,
-       inertia, spring links, floor contact and gravity dominate. */
-    int spring=r->ticks>14?12:4;
-    int bottom=gh_phys_clamp(floor_offset,0,80)*GH_PHYS_Q;
+/* A coincident link or a link already at rest has zero correction.
+   Axis-aligned links have len=abs(nonzero component), so cancellation
+   gives exactly the original signed truncated quotient. */
+static inline void gh_r_correction(int dx,int dy,int len,int rest,int *cx,int *cy){
+    const int stretch=len-rest;
+    if(!len||!stretch){*cx=*cy=0;return;}
+    if(!dx){*cx=0;*cy=dy<0?-stretch:stretch;return;}
+    if(!dy){*cy=0;*cx=dx<0?-stretch:stretch;return;}
+    *cx=dx*stretch/len;*cy=dy*stretch/len;
+}
+/* Keep the recovery divisor constant at each optimized call site.
+   The always-inline attribute lets ARM9 use a shift or constant
+   multiply instead of two software divisions for every joint. */
+static inline __attribute__((always_inline)) void gh_r_integrate(GhRagdoll *r,int move_x,int move_y,int bottom,int spring){
     for(int i=1;i<GH_R_COUNT;++i){
         GhJoint *j=&r->j[i];
         int tx=gh_r_target[i][0]*GH_PHYS_Q,ty=gh_r_target[i][1]*GH_PHYS_Q;
@@ -63,6 +70,19 @@ static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_o
         j->vx=(int16_t)vx;j->vy=(int16_t)vy;
         if(j->y==bottom-2*GH_PHYS_Q && j->vy>0)j->vy=(int16_t)(-j->vy/4);
     }
+}
+/* Reference 1 is the original length calculation; reference 2 retains
+   the prior optimized lengths but uses the old division path for A/B. */
+static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_offset,int reference){
+    if(r->cooldown)--r->cooldown;
+    if(!r->ticks)return;
+    /* Late recovery attracts the rig to its standing pose. Before that,
+       inertia, spring links, floor contact and gravity dominate. */
+    int spring=r->ticks>14?12:4;
+    int bottom=gh_phys_clamp(floor_offset,0,80)*GH_PHYS_Q;
+    if(reference)gh_r_integrate(r,move_x,move_y,bottom,spring);
+    else if(spring==4)gh_r_integrate(r,move_x,move_y,bottom,4);
+    else gh_r_integrate(r,move_x,move_y,bottom,12);
     /* Fixed three-pass length constraints. The hip remains anchored.
        No square root, trig, heap or unconstrained world-space drift. */
     for(int pass=0;pass<3;++pass){
@@ -70,14 +90,20 @@ static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_o
             int parent=gh_r_parent[i];
             GhJoint *a=&r->j[parent],*b=&r->j[i];
             int dx=b->x-a->x,dy=b->y-a->y,len=gh_r_norm(dx,dy);
-            int rest=reference?
+            int rest=reference==1?
                 gh_r_norm(gh_r_target[i][0]-gh_r_target[parent][0],
                           gh_r_target[i][1]-gh_r_target[parent][1])*GH_PHYS_Q:
                 gh_r_rest_pixels[i]*GH_PHYS_Q;
-            if(!reference && len==rest)continue; /* both corrections are exactly zero */
-            if(!len){dx=(gh_r_target[i][0]-gh_r_target[parent][0])*GH_PHYS_Q;
-                dy=(gh_r_target[i][1]-gh_r_target[parent][1])*GH_PHYS_Q;len=rest;}
-            int cx=dx*(len-rest)/len,cy=dy*(len-rest)/len;
+            if(reference!=1 && len==rest)continue;
+            int cx,cy;
+            if(!reference){
+                if(!len)continue; /* original fallback has len=rest */
+                gh_r_correction(dx,dy,len,rest,&cx,&cy);
+            }else{
+                if(!len){dx=(gh_r_target[i][0]-gh_r_target[parent][0])*GH_PHYS_Q;
+                    dy=(gh_r_target[i][1]-gh_r_target[parent][1])*GH_PHYS_Q;len=rest;}
+                cx=dx*(len-rest)/len;cy=dy*(len-rest)/len;
+            }
             if(parent){int ax=cx/3,ay=cy/3;a->x=(int16_t)(a->x+ax);a->y=(int16_t)(a->y+ay);cx-=ax;cy-=ay;}
             b->x=(int16_t)(b->x-cx);b->y=(int16_t)(b->y-cy);
         }
