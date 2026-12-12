@@ -1045,6 +1045,27 @@ static void draw_particles(void){
     }
   }
 }
+static void dc_draw_voxels(int reference){
+  /* The shared grid is 4-byte aligned. A complete empty word has no
+     geometry, so avoid four scalar visits without changing tile order.
+     memcpy avoids aliasing a byte array as uint32_t. */
+  const int wob=world.wob_on;
+  for(int y=0;y<MX_ROWS;++y)for(int x=0;x<MX_COLS;++x){
+    const int i=y*MX_COLS+x,mt=world.grid[i];
+    if(!mt){
+      if(!reference&&!(i&3)&&x+3<MX_COLS){
+        uint32_t word;memcpy(&word,world.grid+i,sizeof word);
+        if(!word)x+=3;
+      }
+      continue;
+    }
+    float px=X(x),py=Y(y);
+    if(wob){px+=world.ox[i]*PXC;py+=world.oy[i]*PXC;}
+    int d=dmg(world.hp[i],mt);
+    if(!d&&world.brk[i])d=1;
+    tile(px,py,mt,variant(x,y),d,Z_VOX);
+  }
+}
 static void draw_all(void){
   shx = shy = 0;
   if(world.shake > 0.05f){float scale=console_opt.shake==2?0:console_opt.shake==1?.3f:.6f;shx=(frand()-.5f)*world.shake*scale;shy=(frand()-.5f)*world.shake*scale;}
@@ -1059,16 +1080,8 @@ static void draw_all(void){
   if(m->mode == MAN_AIM){
     seg(XB(MX_ANCHOR_X) + 8.0f, YB(MX_ANCHOR_Y) + 15.0f, X(m->x) + 2.5f, Y(m->y) + 3.8f, 2.8f, Z_SLING, argb(42, 22, 10, 255));
   }
-  /* voxels: each tile drawn where the wobble lattice has pushed it; a snapped joint shows as a dark crack */
-  for(int y = 0; y < MX_ROWS; y++) for(int x = 0; x < MX_COLS; x++){
-    int i = y * MX_COLS + x, mt = world.grid[i];
-    if(!mt) continue;
-    float px = X(x), py = Y(y);
-    if(world.wob_on){ px += world.ox[i] * PXC; py += world.oy[i] * PXC; }
-    int d = dmg(world.hp[i], mt);
-    if(d == 0 && world.brk[i]) d = 1;
-    tile(px, py, mt, variant(x, y), d, Z_VOX);
-  }
+  /* Keep exact visible masonry and crack order while skipping empty spans. */
+  dc_draw_voxels(0);
   /* Cull whole offscreen rubble chunks before their per-cell draw. */
   draw_rubble_chunks();
   if(world.level==MX_MOUNTAIN_LEVEL&&world.district==MX_MOUNTAIN_STAGES-1){float x=X(105),y=Y(9);quad(x,y-23,2,23,Z_TARGET,WHITE);quad(x+2,y-23,22,10,Z_TARGET,world.summit_reached?argb(125,255,90,255):argb(255,210,63,255));}
