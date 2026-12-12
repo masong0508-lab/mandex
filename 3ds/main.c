@@ -258,14 +258,11 @@ static inline void px(Scr *s, int x, int y, u32 rgb){
   p[0] = rgb & 255; p[1] = (rgb >> 8) & 255; p[2] = (rgb >> 16) & 255;   /* the 3DS framebuffer is BGR8: byte 0 = blue, so a colour is 0xRRGGBB and callers use RGB() */
 }
 #define RGB(r, g, b) ((u32)(r) << 16 | (u32)(g) << 8 | (u32)(b))   /* low byte = blue = framebuffer byte 0 (was r in the low byte, which showed red and blue swapped) */
+#include "bgr_rect.h"
 static void rect(Scr *s, int x, int y, int w, int h, u32 c){
   int x0 = x < 0 ? 0 : x, y0 = y < 0 ? 0 : y, x1 = x + w > s->w ? s->w : x + w, y1 = y + h > s->h ? s->h : y + h;
   if(x1 <= x0 || y1 <= y0) return;
-  const u8 b0 = c & 255, b1 = (c >> 8) & 255, b2 = (c >> 16) & 255;
-  for(int i = x0; i < x1; i++){
-    u8 *p = s->fb + (i * s->h + (s->h - 1 - y0)) * 3;
-    for(int j = y0; j < y1; j++, p -= 3){ p[0] = b0; p[1] = b1; p[2] = b2; }
-  }
+  mx_n3ds_rect_fill(s->fb,s->h,x0,y0,x1,y1,c);
 }
 #ifndef MX_N3DS_INT_CIRCLE
 #define MX_N3DS_INT_CIRCLE 1

@@ -1,8 +1,11 @@
-name: Build Nintendo 3DS (pull request)
+name: Build Nintendo 3DS
 
-# ROMs.yml packages 3DS on main; this fast native compile catches regressions
-# on proposed core/3DS changes *before* merging them.
+# Targeted native compile and rectangle parity on direct 3DS updates.
+# Shared core changes remain covered by ROMs.yml and pull-request builds.
 on:
+  push:
+    branches: [main]
+    paths: ["3ds/**", "test/n3ds_rect_test.c", ".github/workflows/build-3ds.yml"]
   pull_request:
     paths: ["3ds/**", "core/**", "art/**", ".github/workflows/build-3ds.yml"]
   workflow_dispatch:
@@ -12,6 +15,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  rect-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v7
+      - name: Compare guarded BGR8 rectangle fills and report isolated timings
+        run: |
+          set -eu
+          for mode in 0 1; do
+            gcc -std=c99 -O2 -Wall -Wextra -Werror -DMX_N3DS_RECT_COPY=$mode -I3ds test/n3ds_rect_test.c -o /tmp/n3_rect_$mode
+            /tmp/n3_rect_$mode
+          done
+          /tmp/n3_rect_1 bench
+      - name: Verify complete gameplay images in both modes
+        run: |
+          set -eu
+          for f in gfx intro; do
+            gcc -std=gnu99 -O2 -Wno-unused-function -DMX_FIXED -D__3DS__ -I3ds/shim -Itest/stubs -Icore -Iart -Ids/source -c ds/source/$f.c -o /tmp/n3_rect_$f.o
+          done
+          for mode in 0 1; do
+            gcc -std=gnu99 -O2 -Wno-unused -Wno-misleading-indentation -D__3DS__ -DMX_N3DS_RECT_COPY=$mode -I3ds/shim -Itest/stubs -Icore -Iart -Ids/source test/n3ds_render.c /tmp/n3_rect_gfx.o /tmp/n3_rect_intro.o core/mx.c core/mx_meta.c core/cloth.c core/mx_snd.c -lm -o /tmp/n3_rect_scene_$mode
+            N3DS_RECT_SCENE_PROBE=1 /tmp/n3_rect_scene_$mode > /tmp/n3_rect_hash_$mode.txt
+          done
+          diff -u /tmp/n3_rect_hash_0.txt /tmp/n3_rect_hash_1.txt
+          cat /tmp/n3_rect_hash_1.txt
   n3ds:
     runs-on: ubuntu-latest
     timeout-minutes: 20

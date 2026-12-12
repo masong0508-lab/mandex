@@ -876,7 +876,44 @@ static int n3_cel_probe(void){
 #endif
   puts("N3_GOLDEN_CELS_PASS locked, character, tiles, restoration");return 0;
 }
+/* Isolate the rectangle optimization in otherwise identical builds.
+   Capture real stereo and lower-screen scenes, intact and damaged. */
+static int n3_rect_scene_probe(void){
+  static const int levels[]={0,9,39,59};
+  static const float cameras[][2]={{0,0},{20.25f,4.5f},{63.75f,16.5f}};
+  unsigned scenes=0;
+  gfx_init();mx_meta_init(&stats);mx_options_default(&console_opt);apply_outfit(0);
+  for(unsigned l=0;l<sizeof levels/sizeof *levels;l++)for(int damage=0;damage<2;damage++){
+    load_level(levels[l]);g_dim=1.0f;g_pan=0;frame=240;
+    if(damage){
+      world.paper_torn=1;
+      for(int y=0;y<MX_ROWS;y++)for(int x=0;x<MX_COLS;x++){
+        int i=y*MX_COLS+x;
+        if(world.paper[i]&&(x*3+y*7)%11==0)world.paper[i]=0;
+        if(world.grid[i]&&(x*7+y*13)%9==0)world.grid[i]=0;
+      }
+    }
+    for(unsigned cam=0;cam<sizeof cameras/sizeof *cameras;cam++){
+      memset(fb_top,0x75,sizeof fb_top);memset(fb_bot,0x75,sizeof fb_bot);
+      for(int eye=0;eye<2;eye++){
+        top=(Scr){fb_top[eye],400,240};
+        View v={&top,3,20,28,cameras[cam][0],cameras[cam][1]};
+        draw_world_3d(&v,eye?1:-1,1.0f);draw_hud(&v);
+      }
+      bot=(Scr){fb_bot,320,240};
+      View b={&bot,4,0,0,cameras[cam][0],cameras[cam][1]};
+      draw_world(&b);
+      printf("N3_RECT_SCENE level=%d damage=%d camera=%u left=%08x right=%08x bottom=%08x\n",
+             levels[l]+1,damage,cam,n3_hash(fb_top[0],sizeof fb_top[0]),
+             n3_hash(fb_top[1],sizeof fb_top[1]),n3_hash(fb_bot,sizeof fb_bot));
+      scenes++;
+    }
+  }
+  printf("N3_RECT_SCENES_PASS scenes=%u images=%u\n",scenes,scenes*3);
+  return 0;
+}
 int main(int argc, char **argv){
+  if(getenv("N3DS_RECT_SCENE_PROBE"))return n3_rect_scene_probe();
 #ifdef MX_NATIVE_POLISH_WORK
   if(getenv("N3DS_NATIVE_TILE_WORK_PROBE"))return n3_tile_work_probe();
   if(getenv("N3DS_NATIVE_TILE_SCENE_PROBE"))return n3_tile_scene_probe();
