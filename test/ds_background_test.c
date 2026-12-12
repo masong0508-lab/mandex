@@ -5,16 +5,19 @@
 #include <time.h>
 
 #ifdef MX_BACKGROUND_COUNT_WORK
+#include "../ds/source/ds_copy_pixels.h"
 static unsigned background_rows;
 static int count_background;
-static void *count_row_copy(void *dest,const void *src,size_t size){
+/* Count whole sky rows at the renderer boundary. The real transfer may
+   use four aligned blocks or a single library copy for the same row. */
+static void count_row_copy(uint8_t *dest,const uint8_t *src,size_t size){
   if(count_background&&size==256)background_rows++;
-  return memcpy(dest,src,size);
+  ds_copy_pixels(dest,src,size);
 }
-#define memcpy count_row_copy
+#define ds_copy_pixels count_row_copy
 #endif
 #include "../ds/source/gfx.c"
-#undef memcpy
+#undef ds_copy_pixels
 #define main ds_game_main
 #include "../ds/source/main.c"
 #undef main
