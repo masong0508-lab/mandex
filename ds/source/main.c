@@ -2202,6 +2202,11 @@ int main(void){
 #endif
   STAGE(4, RGB15(31,31,0));                            /* yellow */
   int slow_frames = 0, fast_frames = 0, phys_ticks = 0, draw_ticks = 0, lite = 0;   /* draw_ticks: last frame's drawing time; lite: the touch screen redraws every other frame while the DS is overloaded */
+#ifdef MX_BARE_NDS_H
+  u16 last_sim_vblank=0;
+  int sim_clock_ready=0;
+  unsigned prior_sim_steps=0;
+#endif
 
   for(;;){
     { static int last_app = ST_TITLE; if(app == ST_TITLE && last_app != ST_TITLE) save_sync(); last_app = app; }   /* back on the title: flush anything earned in a lost run */
@@ -2448,6 +2453,10 @@ int main(void){
 
     /* ---------------- simulation ---------------- */
     int sim_steps_done=0;
+#ifdef MX_BARE_NDS_H
+    /* Menu and pause time is not outstanding gameplay simulation debt. */
+    if(app!=ST_PLAY){sim_clock_ready=0;prior_sim_steps=0;}
+#endif
 #ifdef MX_FPS_DEMO_LEVEL
     if(frame==180&&app==ST_PLAY&&world.man.mode==MAN_AIM){
       world.banner=0;mx_set_pull(&world,R(-9),R(5));mx_release(&world);
@@ -2472,12 +2481,10 @@ int main(void){
       unsigned requested_steps=1;
 #ifdef MX_BARE_NDS_H
       {
-        static u16 last_sim_vblank;
-        static int sim_clock_ready;
         u16 now=MX_IPC->alive;
         if(sim_clock_ready){
           unsigned elapsed=(u16)(now-last_sim_vblank);
-          requested_steps=mx_fps_catchup_steps(elapsed,(unsigned)phys_ticks);
+          requested_steps=mx_fps_batch_catchup_steps(elapsed,(unsigned)phys_ticks,prior_sim_steps);
         }else sim_clock_ready=1;
         last_sim_vblank=now;
       }
@@ -2494,6 +2501,9 @@ int main(void){
         mx_meta_events(&stats,&world);
       }
       phys_ticks=(int)cpuEndTiming();
+#ifdef MX_BARE_NDS_H
+      prior_sim_steps=(unsigned)sim_steps_done;
+#endif
       DS_PERF_MARK(2);
       /* adaptive quality: fewer substeps when the solver eats too much of the frame, more when there is headroom */
       /* Never auto-disable opted-in building collapse. Cut wobble workload first,

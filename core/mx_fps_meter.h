@@ -46,4 +46,14 @@ static inline unsigned mx_fps_catchup_steps(unsigned vblank_gap,
   if(vblank_gap>=3u && prior_phys_ticks<95000u)return 3u;
   return 2u;
 }
+/* Estimate a single fixed tick from the last measured batch, rounding up.
+ * Bound predicted physics work by the existing slow-frame threshold.
+ * A long pause or expensive tick still takes the one-step fallback. */
+static inline unsigned mx_fps_batch_catchup_steps(unsigned gap,unsigned ticks,unsigned steps){
+    if(!steps)return 1u;
+    unsigned per=ticks/steps+(ticks%steps!=0u);
+    unsigned count=mx_fps_catchup_steps(gap,per);
+    while(count>1u && per>330000u/count)--count;
+    return count;
+}
 #endif

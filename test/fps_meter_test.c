@@ -46,6 +46,30 @@ int main(void){
  mx_fps_meter_add(&extreme_clock,UINT_MAX,UINT_MAX,1,1);
  CK(extreme_clock.render_x10==10&&extreme_clock.sim_x10==10);
  CK(extreme_clock.clock_ticks==0);
+ /* Catch-up feedback must use the previous batch's per-step cost.
+    Exercise short stalls, sustained missed VBlanks and overflow edges. */
+ unsigned batch_cases=0;
+ for(unsigned gap=0;gap<=8;gap++)for(unsigned step=0;step<=3;step++)for(unsigned t=0;t<=600000;t+=100){
+   unsigned n=mx_fps_batch_catchup_steps(gap,t,step);
+   CK(n>=1&&n<=3);
+   if(!step||gap<2||gap>4)CK(n==1);
+   else if(n>1){unsigned per=t/step+(t%step!=0);CK(n<=gap&&per<=330000/n);}
+   ++batch_cases;
+ }
+ CK(mx_fps_batch_catchup_steps(4,UINT_MAX,1)==1);
+ CK(mx_fps_batch_catchup_steps(4,UINT_MAX,3)==1);
+ for(unsigned gap=2;gap<=3;gap++){
+   unsigned cost=gap==2?110000:90000,old_batch=cost,new_batch=cost,last=1,old_total=0,new_total=0;
+   for(unsigned frame=0;frame<120;frame++){
+     unsigned old=mx_fps_catchup_steps(gap,old_batch);
+     unsigned now=mx_fps_batch_catchup_steps(gap,new_batch,last);
+     old_total+=old;new_total+=now;
+     old_batch=old*cost;new_batch=now*cost;last=now;
+   }
+   CK(new_total==gap*120);
+   printf("BATCH_CATCHUP gap=%u old_ticks=%u new_ticks=%u elapsed_vblanks=%u\n",gap,old_total,new_total,gap*120);
+ }
+ printf("BATCH_CATCHUP_PASS cases=%u\n",batch_cases);
  unsigned short prev=65535,now=1;CK((unsigned short)(now-prev)==2);
  puts("ok: wall-clock FPS and simulation SPS distinguished at 60/30/30+catchup; 16-bit VBlank wrap");
  return 0;

@@ -1,4 +1,5 @@
 #include "mx.h"
+#include "mx_wob_candidate.h"
 #include <string.h>
 #include <math.h>
 #ifdef MX_HOST_PHYS_PROFILE
@@ -614,6 +615,9 @@ static uint16_t occ_i[MX_ROWS * MX_COLS];
 #ifndef MX_WOB_DEFER_LINKS
 #define MX_WOB_DEFER_LINKS 1
 #endif
+#ifndef MX_WOB_NEAR_HOT_PREFILTER
+#define MX_WOB_NEAR_HOT_PREFILTER 1
+#endif
 /* The stable row scan can construct links only in rows near motion.
    The eager and hot-propagation A/B paths keep their original scratch. */
 #if MX_WOB_HOT_PROPAGATE || defined(MX_REFERENCE_WOB_ROW_SCAN) || !MX_WOB_DEFER_LINKS
@@ -705,6 +709,12 @@ static void wob_list(MxWorld *w){
       int i=occ_i[k];
 #if MX_WOB_DEFER_LINKS
       const int x=i-base;
+#if MX_WOB_NEAR_HOT_PREFILTER
+      /* A row near motion can still contain long cold stretches. A
+         conservative five-byte test avoids constructing four joint
+         links for those cells; the exact active test below is retained. */
+      if(!mx_wob_candidate(wob_hot,i,x,y,MX_COLS))continue;
+#endif
       uint8_t bk=w->brk[i],nb=0;
       if(x+1<MX_COLS&&!(bk&1)&&w->grid[i+1])nb|=1;
       if(x>0&&!(bk&2)&&w->grid[i-1])nb|=2;

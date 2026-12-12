@@ -6,6 +6,8 @@ on:
     branches: [main]
     paths:
       - "core/mx.c"
+      - "core/mx_wob_candidate.h"
+      - "test/wob_candidate_test.c"
       - "core/mx_pair_ratio.h"
       - "test/mx_pair_ratio_test.c"
       - "ds/source/main.c"
@@ -46,6 +48,10 @@ jobs:
             gcc -std=gnu99 -O2 -Wall -Wno-unused-function $flags -Icore test/wob_joint_threshold_test.c -lm -o /tmp/wob_joint_threshold
             /tmp/wob_joint_threshold
           done
+      - name: Verify conservative hot-cell prefilter
+        run: |
+          gcc -std=c99 -O2 -Wall -Wextra -Werror -Icore test/wob_candidate_test.c -o /tmp/wob_candidate
+          /tmp/wob_candidate
       - name: Verify active spring rows against independent coordinate scan
         run: |
           set -eu

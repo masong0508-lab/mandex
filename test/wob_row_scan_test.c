@@ -12,7 +12,7 @@ static unsigned rnd(void){seed=seed*1664525u+1013904223u;return seed>>16;}
 int main(void){
   static const int dx[4]={1,-1,0,0},dy[4]={0,0,1,-1};
   unsigned long long checked=0;
-  for(int f=0;f<512;f++){
+  for(int f=0;f<768;f++){
     memset(&w,0,sizeof w);
     w.wob_shift=f%7;w.wob_budget=(f%4==0)?0:(f%4==1)?1:(f%4==2)?250:10000;
     w.sand_t=f;
@@ -28,6 +28,9 @@ int main(void){
       /* Additional fixtures exercise rows far from activity, including
          an otherwise still world with a hot floor sentinel. */
       if(f>=256 && (f%2==0 || y!=(f% (MX_ROWS-1))))
+        w.ovx[i]=w.ovy[i]=w.ox[i]=0;
+      /* A narrow hot band leaves long cold stretches within eligible rows. */
+      if(f>=512 && (x<(f%MX_COLS)-2 || x>(f%MX_COLS)+2))
         w.ovx[i]=w.ovy[i]=w.ox[i]=0;
       /* The legacy bottom row is never recomputed by wob_list. */
       hot[i]=wob_hot[i]=(uint8_t)(rnd()&1);
@@ -68,6 +71,6 @@ int main(void){
       fprintf(stderr,"WOB_ROW_BUDGET_FAIL fixture=%d\n",f);return 1;
     }
   }
-  printf("WOB_ROW_PASS fixtures=512 active_entries=%llu\n",checked);
+  printf("WOB_ROW_PASS fixtures=768 active_entries=%llu\n",checked);
   return 0;
 }
