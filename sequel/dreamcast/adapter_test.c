@@ -5,6 +5,7 @@
 #include <kos.h>
 #include "../core/market.h"
 #include "pixels.h"
+#include "menu.h"
 
 enum { DM_640x480 = 1, PM_RGB565 = 2, PVR_LIST_OP_POLY = 0, PVR_FILTER_NONE = 0 };
 static uint16_t source[GH_WIDTH * GH_HEIGHT];
@@ -49,7 +50,39 @@ static void check_pixel_pairs(void){
     }
     puts("DC_PIXEL_PAIR_PASS all 65536 values with offset and odd tail");
 }
-void gh_init(void) { check_pixel_pairs();initialized = 1; }
+static void check_menu(void){
+    GhDcMenu m={0};
+    assert(gh_dc_menu_input(&m,GH_USE)==GH_USE&&!m.open);
+    assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU&&m.open&&m.dirty);
+    m.dirty=0;
+    for(int i=0;i<120;++i){
+        assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU);
+        assert(!m.dirty);
+    }
+    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
+    assert(gh_dc_menu_input(&m,GH_USE)==GH_DC_MENU&&m.confirm&&m.dirty);
+    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
+    assert(gh_dc_menu_input(&m,GH_PUNCH)==GH_DC_MENU&&m.open&&!m.confirm);
+    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
+    assert(gh_dc_menu_input(&m,GH_JUMP)==0&&!m.open);
+    assert(gh_dc_menu_input(&m,GH_JUMP)==0); /* no leaked jump on resume */
+    assert(gh_dc_menu_input(&m,0)==0);
+    assert(gh_dc_menu_input(&m,GH_JUMP)==GH_JUMP);
+    assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU);
+    assert(gh_dc_menu_input(&m,GH_USE)==GH_DC_MENU&&m.confirm);
+    assert(gh_dc_menu_input(&m,GH_JUMP)==GH_RESTART&&!m.open);
+    assert(gh_dc_menu_input(&m,GH_JUMP)==0);
+    assert(gh_dc_menu_input(&m,0)==0);
+    assert(gh_dc_menu_input(&m,GH_DC_MENU|GH_RESTART)==GH_RESTART);
+    assert(gh_dc_menu_input(&m,GH_DC_MENU|GH_RESTART)==0);
+    assert(gh_dc_menu_input(&m,GH_DC_MENU)==0&&!m.open);
+    assert(gh_dc_menu_input(&m,0)==0);
+    assert(gh_dc_menu_input(&m,GH_DC_MENU)==GH_DC_MENU&&m.open);
+    assert(gh_dc_menu_input(&m,0)==GH_DC_MENU);
+    assert(gh_dc_menu_input(&m,GH_DC_MENU)==0&&!m.open);
+    puts("GH_DC_MENU_PASS pause, input ownership, cancellation and explicit restart");
+}
+void gh_init(void) { check_pixel_pairs();check_menu();initialized = 1; }
 void gh_step(unsigned keys) {
     assert(initialized && steps == frame && keys == input[frame].expected);
     ++steps;
