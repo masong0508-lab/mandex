@@ -246,6 +246,29 @@ static void text(const char *s, float x, float y, float size, uint32 col, int al
   }
 }
 
+/* Dreamcast UI primitives share the existing font and colored PVR
+   quads. Fitting reserves a glyph-overhang margin and no new texture. */
+static float dc_ui_size(const char *label,float size,float width){
+  const float actual=text_w(label,size);
+  return actual>width&&actual>0?size*width/actual:size;
+}
+static void dc_ui_text(const char *label,float x,float y,float size,float width,uint32 color,int align,float z){
+  text(label,x,y,dc_ui_size(label,size,width),color,align,z);
+}
+static void dc_ui_panel(float x,float y,float w,float h,float z,uint32 accent){
+  quad(x+3,y+4,w,h,z,argb(5,8,17,196));
+  quad(x,y,w,h,z+.02f,argb(18,27,43,250));
+  quad(x,y,w,2,z+.03f,accent);
+  quad(x,y+h-1,w,1,z+.03f,argb(64,86,107,255));
+}
+static void dc_ui_key(const char *key,const char *label,float x,float y,float w,uint32 accent,float z){
+  const float kw=fmaxf(26.0f,text_w(key,13)+14);
+  quad(x,y-16,kw,22,z,argb(44,62,83,255));
+  quad(x,y-16,kw,2,z+.01f,accent);
+  dc_ui_text(key,x+kw*.5f,y,13,kw-8,accent,1,z+.1f);
+  dc_ui_text(label,x+kw+8,y,15,w-kw-14,WHITE,0,z+.1f);
+}
+
 /* ---- tiny particle pool driven by core events and the idle gags ---- */
 enum { PK_BIT, PK_STINK, PK_FLY, PK_ZZZ, PK_SWEAT, PK_HEART, PK_GLINT };
 typedef struct { float x, y, vx, vy, life, max; uint32 c; int kind; } Part;
@@ -696,45 +719,88 @@ static void contract_rect(void *screen,int x,int y,int w,int h,int mat){
   else if(mat==MX_CARD_PAD)col=argb(113,242,142,255);
   else if(mat==MX_CARD_TUBE)col=argb(255,200,100,255);
   else {const uint8_t *rgb=mx_material_rgb(mat);col=argb(rgb[0],rgb[1],rgb[2],255);}
-  quad(80+x*4,50+y*4,w*4,h*4,Z_HUD+0.1f,col);
+  quad(32+x*3.1f,100+y*3.1f,w*3.1f,h*3.1f,Z_HUD+0.1f,col);
 }
 static void draw_contract_card(void){
   int level=title_lv;char line[84];
-  quad(0,0,640,480,Z_BG,argb(16,24,40,255));
-  text(mx_level_name(level),320,34,27,WHITE,1,Z_HUD);
+  const uint32 gold=argb(255,210,100,255),mint=argb(131,227,178,255),muted=argb(167,188,208,255);
+  gquad(0,0,640,480,Z_BG,argb(18,31,46,255),argb(9,14,26,255));
+  snprintf(line,sizeof line,"CONTRACT DIRECTORY   /   GROUP %d OF %d",mx_contract_group(level)+1,MX_CONTRACT_GROUPS);
+  text(line,28,27,15,mint,0,Z_HUD);
+  dc_ui_text(mx_level_name(level),28,62,31,440,WHITE,0,Z_HUD);
+  const int unlocked=mx_level_unlocked(&stats,level);
+  text(unlocked?"OPEN":"LOCKED",610,56,19,unlocked?mint:argb(255,144,142,255),2,Z_HUD);
+  dc_ui_panel(22,78,392,222,Z_HUD-.2f,gold);
+  text("SITE BLUEPRINT",32,94,12,muted,0,Z_HUD);
   mx_contract_plan(&world,contract_rect,NULL);
-  const char *brief=mx_contract_brief(level);if(!*brief)brief=mx_level_tactic(level);
-  for(int y=314;*brief;y+=18){brief=mx_brief_line(brief,line,63);text(line,320,y,17,WHITE,1,Z_HUD);}
-  int power=mx_contract_power(level);
-  snprintf(line,sizeof line,"%s   %d STARS   BEST %u   %s%s",mx_level_unlocked(&stats,level)?"OPEN":"LOCKED",stats.stars[level],(unsigned)stats.best[level],power?"2x ":"",power?mx_power_name(power):"");
-  text(line,320,391,16,argb(255,210,63,255),1,Z_HUD);
+  dc_ui_panel(426,78,192,222,Z_HUD-.2f,mint);
+  text("CONTRACT RECORD",438,100,14,mint,0,Z_HUD);
+  snprintf(line,sizeof line,"BEST %u",(unsigned)stats.best[level]);
+  dc_ui_text(line,438,131,23,166,WHITE,0,Z_HUD);
+  for(int k=0;k<3;k++)atl(441+k*48,140,35,35,&DCA_STARS[k<stats.stars[level]?0:4],Z_HUD+.1f,WHITE);
   int count=0,stars=0,clear=mx_contract_summary_full(&stats,level,&count,&stars);
-  snprintf(line,sizeof line,"GROUP %d/%d    CLEARED %d/%d    STARS %d/%d",mx_contract_group(level)+1,MX_CONTRACT_GROUPS,clear,count,stars,count*3);
-  text(line,320,410,15,argb(126,255,168,255),1,Z_HUD);
-  text("LEFT/RIGHT: JOB   UP/DOWN: GROUP   A: START   B+RIGHT: CAMPAIGN",320,428,15,WHITE,1,Z_HUD);
-  text("B+UP: PERFECT DISTRICT",320,442,14,argb(255,210,63,255),1,Z_HUD);
-  text("B: OPEN JOB   B+LEFT: STAR REPLAY   B+DOWN: FINISH DISTRICT",320,456,15,WHITE,1,Z_HUD);
+  snprintf(line,sizeof line,"CLEARED %d / %d",clear,count);
+  text(line,438,196,16,muted,0,Z_HUD);
+  quad(438,205,168,7,Z_HUD,argb(48,66,83,255));
+  if(count)quad(438,205,168.0f*clear/count,7,Z_HUD+.05f,mint);
+  snprintf(line,sizeof line,"STARS %d / %d",stars,count*3);
+  text(line,438,236,16,muted,0,Z_HUD);
+  int power=mx_contract_power(level);
+  text("STARTING POWER",438,261,12,muted,0,Z_HUD);
+  snprintf(line,sizeof line,"%s%s",power?"2x ":"",power?mx_power_name(power):"NONE");
+  dc_ui_text(line,438,283,17,168,gold,0,Z_HUD);
+  dc_ui_panel(22,310,596,77,Z_HUD-.2f,gold);
+  text("FIELD BRIEF",33,327,12,gold,0,Z_HUD);
+  const char *brief=mx_contract_brief(level);if(!*brief)brief=mx_level_tactic(level);
+  for(int y=345;*brief&&y<=377;y+=16){
+    brief=mx_brief_line(brief,line,70);
+    dc_ui_text(line,33,y,15,569,WHITE,0,Z_HUD);
+  }
+  dc_ui_key("A",unlocked?"START JOB":"LOCKED",26,409,190,gold,Z_HUD);
+  dc_ui_key("LEFT/RIGHT","JOB",224,409,190,mint,Z_HUD);
+  dc_ui_key("UP/DOWN","GROUP",422,409,190,mint,Z_HUD);
+  dc_ui_key("B","OPEN JOB",26,435,190,gold,Z_HUD);
+  dc_ui_key("B+LEFT","STAR REPLAY",224,435,190,mint,Z_HUD);
+  dc_ui_key("B+RIGHT","CAMPAIGN",422,435,190,mint,Z_HUD);
+  dc_ui_key("B+UP","PERFECT DISTRICT",26,461,280,mint,Z_HUD);
+  dc_ui_key("B+DOWN","FINISH DISTRICT",318,461,290,mint,Z_HUD);
 }
 static void draw_title(void){
   if(mx_is_contract(title_lv)){draw_contract_card();return;}
-  int pan = title_pan(title_t, 852 - 640);
-  if(tx_ttl){
-    tquad(&hdr_ttl, DCT_TTL_W, DCT_TTL_H, (float)-pan, 0, 852, 480, 0, 0, 852, 480, Z_BG, WHITE);
-  }else{
-    /* PVR video RAM may be fragmented after a long session. Keep a fully
-       usable fallback title instead of submitting a freed texture header. */
+  int pan=title_pan(title_t,852-640);
+  const uint32 gold=argb(255,210,100,255),mint=argb(131,227,178,255),muted=argb(174,192,212,255);
+  if(tx_ttl)tquad(&hdr_ttl,DCT_TTL_W,DCT_TTL_H,(float)-pan,0,852,480,0,0,852,480,Z_BG,WHITE);
+  else{
     quad(0,0,640,480,Z_BG,argb(19,24,42,255));
-    text("MANDEX",320,150,72,argb(255,210,63,255),1,Z_HUD);
+    text("MANDEX",320,150,72,gold,1,Z_HUD);
     text("THE LANDLORD SMASHER",320,225,29,WHITE,1,Z_HUD);
   }
-  if(!((title_t >> 5) & 1)) text("PRESS START", 320, 438, 40, WHITE, 1, Z_HUD);
-  text("B: NEXT UNCLEARED TRIAL   B+RIGHT: CONTRACTS",320,370,17,argb(255,210,63,255),1,Z_HUD);
-  if(mx_is_contract(title_lv))text("CONTRACTS   UP/DOWN: GROUP   B+RIGHT: CAMPAIGN",320,394,17,argb(255,210,63,255),1,Z_HUD);
-  else if(title_lv==MX_CH4_GATE&&!mx_ch4_unlocked(&stats))text("QUALIFYING MISSION",320,394,17,argb(255,210,63,255),1,Z_HUD);
-  else if(title_lv>=MX_TRIAL_START){int stars=0,count=0,clear=mx_menu_trial_summary(&stats,title_lv,&stars,&count);char b[80];snprintf(b,sizeof b,"%s %d/%d  %d/%d CLEARED  %d/%d STARS",title_lv>=MX_CH4_FIRST&&mx_ch4_unlocked(&stats)?"CHAPTER 4":"DISTRICT",mx_menu_part_number(&stats,title_lv),mx_menu_part_count(&stats,title_lv),clear,count,stars,3*count);text(b,320,394,17,argb(255,210,63,255),1,Z_HUD);}
-  else text("UP/DOWN: TRIAL DISTRICTS",320,394,17,argb(255,210,63,255),1,Z_HUD);
-  { char tb[80]; snprintf(tb, sizeof tb, "< LEVEL %d  %s >   L/R TRIGGER: OUTFIT - %s", title_lv + 1, mx_level_name(title_lv), mx_outfit(outfit_sel)->name); text(tb, 320, 466, 16, argb(255, 126, 176, 255), 1, Z_HUD);
-    snprintf(tb, sizeof tb, "X OPTIONS / Y FIGHT: %s", nofight ? "OFF" : "ON"); text(tb, 320, 418, 16, argb(255, 255, 255, 220), 1, Z_HUD); }
+  /* Leave the painted title art unobstructed above the mission dock. */
+  dc_ui_panel(18,318,604,147,Z_HUD-.2f,gold);
+  char tb[96];
+  snprintf(tb,sizeof tb,"LEVEL %d / %d",title_lv+1,MX_NUM_LEVELS);
+  text(tb,30,337,14,mint,0,Z_HUD);
+  const int unlocked=mx_level_unlocked(&stats,title_lv);
+  text(unlocked?"READY TO PLAY":"LOCKED",610,337,14,unlocked?mint:argb(255,143,143,255),2,Z_HUD);
+  dc_ui_text(mx_level_name(title_lv),30,365,29,404,WHITE,0,Z_HUD);
+  snprintf(tb,sizeof tb,"OUTFIT: %s",mx_outfit(outfit_sel)->name);
+  dc_ui_text(tb,610,364,14,176,muted,2,Z_HUD);
+  if(title_lv==MX_CH4_GATE&&!mx_ch4_unlocked(&stats))snprintf(tb,sizeof tb,"QUALIFYING MISSION");
+  else if(title_lv>=MX_TRIAL_START){
+    int stars=0,count=0,clear=mx_menu_trial_summary(&stats,title_lv,&stars,&count);
+    snprintf(tb,sizeof tb,"%s %d/%d   CLEARED %d/%d   STARS %d/%d",
+      title_lv>=MX_CH4_FIRST&&mx_ch4_unlocked(&stats)?"CHAPTER 4":"DISTRICT",
+      mx_menu_part_number(&stats,title_lv),mx_menu_part_count(&stats,title_lv),clear,count,stars,count*3);
+  }else snprintf(tb,sizeof tb,"CAMPAIGN   /   FIGHT %s",nofight?"OFF":"ON");
+  dc_ui_text(tb,30,386,15,580,muted,0,Z_HUD);
+  dc_ui_key("START / A",unlocked?"PLAY":"LOCKED",30,412,197,gold,Z_HUD);
+  dc_ui_key("LEFT/RIGHT","LEVEL",236,412,188,mint,Z_HUD);
+  dc_ui_key("UP/DOWN","DISTRICT",430,412,182,mint,Z_HUD);
+  dc_ui_key("X","OPTIONS",30,438,120,mint,Z_HUD);
+  dc_ui_key("B","NEXT TRIAL",157,438,142,mint,Z_HUD);
+  dc_ui_key("B+RIGHT","CONTRACTS",305,438,170,mint,Z_HUD);
+  dc_ui_key("Y",nofight?"FIGHT OFF":"FIGHT ON",481,438,128,mint,Z_HUD);
+  dc_ui_text("L/R TRIGGERS  CHANGE OUTFIT",320,459,12,580,muted,1,Z_HUD);
 }
 
 /* ---- the world ---- */
@@ -1173,11 +1239,11 @@ static void draw_all(void){
   if(world.level==MX_MOUNTAIN_LEVEL)snprintf(buf,sizeof buf,"LV 1110 %d/%d  %s %d FT",world.district+1,MX_MOUNTAIN_STAGES,mx_metro_tower_height(&world)?"ROOF":"ALT",mx_metro_tower_height(&world)?mx_metro_tower_height(&world):mx_mountain_altitude(&world));
   else if(mx_level_stage_count(world.level)>1)snprintf(buf,sizeof buf,"LV %d %s %d/%d",world.level+1,nm,world.district+1,mx_level_stage_count(world.level));
   else snprintf(buf, sizeof buf, "LV %d  %s", world.level + 1, nm);
-  text(buf, 12, 26, 16, argb(255, 210, 63, 255), 0, Z_HUD + 0.1f);
+  dc_ui_text(buf,12,26,16,274,argb(255,210,100,255),0,Z_HUD+.1f);
   MxObjective objective=mx_objective_snapshot(&world);
   int alive=objective.remaining;
   snprintf(buf, sizeof buf, "LANDLORDS %d/%d", alive, objective.total);
-  text(buf, 440, 26, 15, alive ? argb(255, 138, 138, 255) : argb(125, 255, 90, 255), 0, Z_HUD + 0.1f);
+  dc_ui_text(buf,450,26,15,109,alive?argb(255,138,138,255):argb(125,255,90,255),0,Z_HUD+.1f);
   /* The wreck percentage affects score, but only eviction wins the level.
      One small HUD strip shows objective progress without obscuring the
      camera, allocating new textures or scanning the voxel grid again. */
@@ -1194,7 +1260,7 @@ static void draw_all(void){
         argb(125,255,90,255):argb(255,210,63,255),0,Z_HUD+0.1f);
   }
   { static float shown; shown += (world.score - shown) * 0.12f; if(fabsf(world.score - shown) < 0.6f) shown = (float)world.score;
-    snprintf(buf, sizeof buf, "%06d", (int)(shown + 0.5f)); text(buf, 634, 27, 14, WHITE, 2, Z_HUD + 0.1f); }
+    snprintf(buf, sizeof buf, "%06d", (int)(shown + 0.5f)); dc_ui_text(buf,631,27,15,59,WHITE,2,Z_HUD+.1f); }
   /* Final-target/summit edge hint: project the actual world location,
      then clip to the unobscured action view. */
   real goal_x,goal_y;
@@ -1214,10 +1280,13 @@ static void draw_all(void){
       text(hint,(float)cx,(float)edge.y+5,15,color,1,Z_HUD+0.11f);
     }
   }
-  text("MEN", 292, 25, 11, argb(190, 190, 190, 255), 0, Z_HUD + 0.1f);
-  const int men_icons=world.men>10?10:world.men;
-  for(int i=0;i<men_icons;i++)atl(324+i*15,11,15,16,DCA_ICON,Z_HUD+0.1f,WHITE);
-  if(world.men>men_icons){snprintf(buf,sizeof buf,"x%d",world.men);text(buf,324+men_icons*15+4,25,14,argb(255,210,63,255),0,Z_HUD+0.1f);}
+  quad(288,7,1,26,Z_HUD+.05f,argb(77,95,112,255));
+  quad(441,7,1,26,Z_HUD+.05f,argb(77,95,112,255));
+  quad(565,7,1,26,Z_HUD+.05f,argb(77,95,112,255));
+  text("MEN",298,25,12,argb(174,192,212,255),0,Z_HUD+.1f);
+  const int men_icons=world.men>6?1:world.men;
+  for(int i=0;i<men_icons;i++)atl(332+i*16,11,15,16,DCA_ICON,Z_HUD+.1f,WHITE);
+  if(world.men>men_icons){snprintf(buf,sizeof buf,"x%d",world.men);dc_ui_text(buf,352,26,15,80,argb(255,210,100,255),0,Z_HUD+.1f);}
   if(world.combo > 1 && world.combo_left > 0){
     text(mx_combo_taunt(world.combo), 18, 69, 18, argb(255, 126, 176, 255), 0, Z_HUD + 0.1f);
     quad(18, 74, 174.0f * world.combo_left / 2.5f, 3, Z_HUD + 0.1f, argb(255, 210, 63, 255)); }
@@ -1440,15 +1509,59 @@ static void options_input(uint32 pressed){
 }
 static void draw_options(void){
   opt_menu.art_available=mx_art_unlocked(&stats);
-  quad(0,0,640,480,Z_BG,argb(255,15,18,30));text("MANDEX OPTIONS",320,12,35,argb(255,255,210,63),1,Z_HUD);
-  for(int i=0;i<4;i++){quad(i*160+5,57,150,34,Z_HUD,argb(255,i==opt_menu.page?65:29,37,80));text(mx_opt_tabs[i],i*160+80,62,21,WHITE,1,Z_HUD+1);}
-  for(int i=0;i<mx_opt_rows(&opt_menu);i++){int id=mx_opt_id(&opt_menu,i),y=100+i*70;uint32 col=i==opt_menu.row?argb(255,255,210,63):argb(255,176,192,213);quad(20,y,600,64,Z_HUD,argb(255,30,38,61));quad(20,y,600,2,Z_HUD+1,col);text(mx_opt_names[id],32,y+7,21,col,0,Z_HUD+2);text(mx_opt_value(&console_opt,&opt_menu,id,on_title),608,y+7,21,WHITE,2,Z_HUD+2);text(id==MX_O_ART&&opt_menu.art_available?"CEL PAINT / ORIGINAL LOOK":mx_opt_desc[id],32,y+35,17,argb(255,182,197,218),0,Z_HUD+2);}
-  if(opt_menu.page==MX_OPT_PERF)text(console_opt.profile==3?"MINIMAL FX / FULL SIMULATION":"PROFILE FX / FULL SIMULATION",320,387,18,argb(255,125,255,90),1,Z_HUD+2);
+  const uint32 gold=argb(255,210,100,255),mint=argb(131,227,178,255),muted=argb(174,192,212,255);
+  static const char *const tabs[]={"GAMEPLAY","PERFORMANCE","AUDIO / ART","SAVE DATA"};
+  static const char *const descriptions[]={"Rules, equipment and guidance","Frame delivery and visual effects","Music, sound and visual style","Save and manage your progress"};
+  gquad(0,0,640,480,Z_BG,argb(20,34,52,255),argb(8,14,26,255));
+  text("MANDEX",24,25,14,mint,0,Z_HUD);
+  text("SETTINGS",24,56,31,WHITE,0,Z_HUD);
+  dc_ui_text(descriptions[opt_menu.page],614,56,16,370,muted,2,Z_HUD);
+  for(int i=0;i<4;i++){
+    const int active=i==opt_menu.page,x=24+i*149;
+    quad(x,72,144,34,Z_HUD,active?argb(52,75,90,255):argb(27,42,58,255));
+    quad(x,active?102:72,144,active?4:1,Z_HUD+.02f,active?mint:argb(58,79,97,255));
+    dc_ui_text(tabs[i],x+72,94,16,132,active?WHITE:muted,1,Z_HUD+.1f);
+  }
+  for(int i=0;i<mx_opt_rows(&opt_menu);i++){
+    const int id=mx_opt_id(&opt_menu,i),y=119+i*62,active=i==opt_menu.row;
+    const uint32 accent=active?gold:argb(70,91,110,255);
+    quad(24,y,592,56,Z_HUD,active?argb(39,55,74,255):argb(22,35,51,255));
+    quad(24,y,active?4:2,56,Z_HUD+.02f,accent);
+    dc_ui_text(mx_opt_names[id],38,y+22,20,366,active?WHITE:muted,0,Z_HUD+.1f);
+    const char *value=mx_opt_value(&console_opt,&opt_menu,id,on_title);
+    quad(431,y+7,173,28,Z_HUD+.02f,active?argb(18,30,43,255):argb(16,25,38,255));
+    dc_ui_text(value,517,y+27,18,157,active?gold:mint,1,Z_HUD+.1f);
+    dc_ui_text(id==MX_O_ART&&opt_menu.art_available?"CEL PAINT / ORIGINAL LOOK":mx_opt_desc[id],38,y+44,14,558,muted,0,Z_HUD+.1f);
+  }
+  if(opt_menu.page==MX_OPT_PERF)text("FULL SIMULATION  /  PROFILES CHANGE PRESENTATION ONLY",320,386,15,mint,1,Z_HUD+.1f);
+  if(opt_menu.page==MX_OPT_DATA){
+    const char *status=opt_menu.confirm?"PRESS A AGAIN TO CONFIRM":"SETTINGS RESET KEEPS YOUR PROGRESS";
 #if defined(__sh__) && !defined(MX_DC_NO_VMU)
-  if(opt_menu.page==MX_OPT_DATA)text(dc_save_status<0?"VMU WRITE FAILED":dc_save_status?"VMU SAVE OK":"NO SAVE CONFIRMED",320,320,18,argb(255,125,255,90),1,Z_HUD+2);
+    if(!opt_menu.confirm)status=dc_save_status<0?"VMU WRITE FAILED":dc_save_status?"VMU SAVE OK":"NO SAVE CONFIRMED";
 #endif
-  text("B BACK   X/Y PAGE   UP/DOWN ROW",320,420,21,WHITE,1,Z_HUD);text("A CHANGE / CONFIRM   LEFT/RIGHT CYCLE",320,450,19,argb(255,255,210,63),1,Z_HUD);
+    dc_ui_text(status,320,352,16,570,opt_menu.confirm?gold:mint,1,Z_HUD+.1f);
+  }
+  dc_ui_panel(22,404,596,60,Z_HUD-.2f,mint);
+  dc_ui_key("B","BACK",32,425,125,gold,Z_HUD);
+  dc_ui_key("X/Y","CATEGORY",164,425,204,mint,Z_HUD);
+  dc_ui_key("UP/DOWN","SELECT",375,425,230,mint,Z_HUD);
+  dc_ui_key("A","CHANGE / CONFIRM",32,451,270,gold,Z_HUD);
+  dc_ui_key("LEFT/RIGHT","CYCLE VALUE",310,451,294,mint,Z_HUD);
 }
+static void draw_pause_menu(void){
+  const uint32 gold=argb(255,210,100,255),mint=argb(131,227,178,255),muted=argb(174,192,212,255);
+  const float z=Z_HUD+6;
+  quad(0,0,640,480,z,argb(6,12,23,170));
+  dc_ui_panel(100,111,440,258,z+.1f,gold);
+  text("GAME PAUSED",320,151,32,WHITE,1,z+.4f);
+  dc_ui_text(mx_stage_name(&world),320,176,18,402,muted,1,z+.4f);
+  dc_ui_key("START","RESUME",122,215,395,gold,z+.4f);
+  dc_ui_key("Y","RESTART LEVEL",122,245,395,mint,z+.4f);
+  dc_ui_key("X","SETTINGS",122,275,395,mint,z+.4f);
+  dc_ui_key("B",mus_pref?"MUSIC ON  /  TOGGLE":"MUSIC OFF  /  TOGGLE",122,305,395,mint,z+.4f);
+  dc_ui_key("LEFT","RETURN TO LEVEL SELECT",122,335,395,mint,z+.4f);
+}
+
 int main(int argc, char **argv){
   (void)argc; (void)argv;
   gfx_init();
@@ -1627,7 +1740,7 @@ int main(int argc, char **argv){
     pvr_list_begin(PVR_LIST_TR_POLY);
     cur_hdr = 0;
     if(in_intro){ draw_intro();
-    } else if(opt_open)draw_options(); else if(on_title) draw_title(); else { draw_all(); if(paused){ text("PAUSED", 320, 200, 64, WHITE, 1, Z_HUD); text("START RESUME   Y RESTART   B MUSIC", 320, 270, 24, WHITE, 1, Z_HUD); text("DPAD LEFT: TITLE MENU", 320, 344, 22, WHITE, 1, Z_HUD); { char pb[48]; snprintf(pb, sizeof pb, "X: OPTIONS / FIGHT %s", nofight ? "OFF" : "ON"); text(pb, 320, 310, 20, WHITE, 1, Z_HUD); } } }
+    } else if(opt_open)draw_options(); else if(on_title) draw_title(); else { draw_all(); if(paused)draw_pause_menu(); }
     if(console_opt.monitor || (!opt_open && !result_input_frame && (on_title || world.state==MX_PLAY) &&
                                st && st->ltrig>128 && st->rtrig>128)){
       char stats_line[76];
