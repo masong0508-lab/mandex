@@ -803,7 +803,7 @@ static void draw_title(void){
   dc_ui_key("B","NEXT TRIAL",157,438,142,mint,Z_HUD);
   dc_ui_key("B+RIGHT","CONTRACTS",305,438,170,mint,Z_HUD);
   dc_ui_key("Y",nofight?"FIGHT OFF":"FIGHT ON",481,438,128,mint,Z_HUD);
-  dc_ui_text("L/R TRIGGERS  CHANGE OUTFIT",320,459,12,580,muted,1,Z_HUD);
+  dc_ui_text("HOLD D-PAD TO BROWSE  /  L/R TRIGGERS CHANGE OUTFIT",320,459,12,580,muted,1,Z_HUD);
 }
 
 /* ---- the world ---- */
@@ -1522,6 +1522,27 @@ static void opt_change(int dir){
   if(action==MX_O_SAVE_NOW||action==MX_O_ERASE)dc_save_sync();
   sfx_play(SFX_CLICK,64);
 }
+/* Hold-to-browse is deliberately limited to the menu's safe directions.
+   Never synthesize a shortcut, confirmation or gameplay action. Context
+   changes and chords cancel the repeat timer until a fresh hold begins. */
+typedef struct { uint32 direction; unsigned ticks,context; } DcMenuRepeat;
+static uint32 dc_menu_repeat(DcMenuRepeat *r,unsigned context,uint32 held){
+  const uint32 vertical=CONT_DPAD_UP|CONT_DPAD_DOWN;
+  const uint32 allowed=context==1?vertical|CONT_DPAD_LEFT|CONT_DPAD_RIGHT:
+                         context==2||context==3?vertical:0;
+  uint32 d=held&allowed;
+  if(!d||held!=d||(d&(d-1u))){
+    *r=(DcMenuRepeat){0};return 0;
+  }
+  if(r->context!=context||r->direction!=d){
+    r->context=context;r->direction=d;r->ticks=0;return 0;
+  }
+  if(++r->ticks<24)return 0;
+  if(r->ticks<84)return (r->ticks-24)%6==0?d:0;
+  /* Saturate into a two-poll cycle rather than overflowing on long holds. */
+  if(r->ticks>=86)r->ticks=84;
+  return !(r->ticks&1u)?d:0;
+}
 static void options_input(uint32 pressed){
   if(pressed&CONT_B){opt_open=0;opt_menu.confirm=0;dc_save_sync();}
   else if(pressed&CONT_X)mx_opt_page(&opt_menu,opt_menu.page+1);
@@ -1628,6 +1649,7 @@ int main(int argc, char **argv){
   #endif
   unsigned pending_walk=0;
   uint32 blocked_gameplay=0;
+  DcMenuRepeat menu_repeat={0};
   while(1){
     unsigned requested_steps=1,sim_steps_done=0;
 #if defined(__sh__)
@@ -1646,6 +1668,9 @@ int main(int argc, char **argv){
       int triggers=(st->ltrig>128?MX_RC_L:0)|(st->rtrig>128?MX_RC_R:0);
       int trig_down=triggers&~prev_trig;
       prev_trig=triggers;
+      const unsigned menu_context=in_intro?0:opt_open?2:on_title?1:
+                                  paused&&world.state==MX_PLAY?3:0;
+      pressed|=dc_menu_repeat(&menu_repeat,menu_context,st->buttons);
       if(in_intro){                                       /* a cutscene: A / B / START moves on (START skips), then the level that started it */
         int dn = ((pressed & CONT_A) ? 1 : 0) | ((pressed & CONT_B) ? 2 : 0) | ((pressed & CONT_START) ? 8 : 0);
         if(intro_tick(dn, 0, 0)){
@@ -1749,6 +1774,7 @@ int main(int argc, char **argv){
         mx_result_body_release(&results.body,MX_RC_BELLY);
       }
       prev=0;prev_trig=0;blocked_gameplay=0;
+      menu_repeat=(DcMenuRepeat){0};
     }
     if(on_title){ title_t++; }
     else if(dc_world_tick_allowed()){
