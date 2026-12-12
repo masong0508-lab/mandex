@@ -36,7 +36,7 @@ static unsigned read_controls(void) {
 
 enum { TEXTURE_HEIGHT = 256 };
 
-static void present(pvr_ptr_t texture, pvr_poly_hdr_t *header, const uint16_t *source) {
+static void present(pvr_ptr_t texture,pvr_poly_hdr_t *header,const uint16_t *source,unsigned scale) {
     static _Alignas(32) uint16_t texels[GH_WIDTH * GH_HEIGHT];
     gh_dc_pixels(texels,source,GH_WIDTH*GH_HEIGHT);
     pvr_wait_ready();
@@ -46,12 +46,11 @@ static void present(pvr_ptr_t texture, pvr_poly_hdr_t *header, const uint16_t *s
     pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(header, sizeof(*header));
 
-    const int left = (SCREEN_WIDTH - 2 * GH_WIDTH) / 2;
-    const int top = (SCREEN_HEIGHT - 2 * GH_HEIGHT) / 2;
+    const GhDcViewport view=gh_dc_viewport(scale);
     pvr_vertex_t vertex = { .z = 1.0f, .argb = 0xffffffff };
     for (int i = 0; i < 4; ++i) {
-        vertex.x = (i & 1) ? left + 2 * GH_WIDTH : left;
-        vertex.y = (i & 2) ? top + 2 * GH_HEIGHT : top;
+        vertex.x = (i & 1) ? view.x+view.w : view.x;
+        vertex.y = (i & 2) ? view.y+view.h : view.y;
         vertex.u = (i & 1) ? 1.0f : 0.0f;
         vertex.v = (i & 2) ? (float)GH_HEIGHT / TEXTURE_HEIGHT : 0.0f;
         vertex.flags = i == 3 ? PVR_CMD_VERTEX_EOL : PVR_CMD_VERTEX;
@@ -91,7 +90,7 @@ int main(void) {
             menu.dirty=0;presentation.shown=0;
             gh_draw();
             gh_dc_draw_menu(gh_pixels(),&menu);
-            present(textures[i],&headers[i],gh_pixels());
+            present(textures[i],&headers[i],gh_pixels(),menu.scale);
             i^=1;
             continue;
         }
@@ -113,7 +112,7 @@ int main(void) {
             continue; /* Keep the last scene and do not advance texture ownership. */
         }
         gh_draw();
-        present(textures[i], &headers[i], gh_pixels());
+        present(textures[i],&headers[i],gh_pixels(),menu.scale);
         i ^= 1;
     }
 }
