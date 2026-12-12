@@ -79,14 +79,11 @@ int main(void) {
         pvr_poly_compile(&headers[i], &context);
     }
     gh_init();
-    #ifdef __sh__
     MxFrameClock clock={0};unsigned queued=0;
     GhPresentCache presentation={0};
     GhDcMenu menu={0};
-    #endif
     for (unsigned i = 0; ;) {
         unsigned actions=read_controls();
-        #ifdef __sh__
         actions=gh_dc_menu_input(&menu,actions);
         if(menu.open){
             mx_clock_reset(&clock);queued=0;
@@ -103,16 +100,18 @@ int main(void) {
             mx_clock_reset(&clock);queued=0;
         }
         queued|=actions&(GH_JUMP|GH_PUNCH|GH_USE|GH_RESTART);
+        #ifdef __sh__
         unsigned steps=mx_clock_steps(&clock,timer_ms_gettime64());
+        #else
+        /* Host harness supplies one virtual VBlank per poll but runs
+           the same pause, input and presentation path as the console. */
+        unsigned steps=1;
+        #endif
         for(unsigned t=0;t<steps;++t){gh_step((actions&~GH_RESTART)|queued);queued=0;}
         if(!gh_present_needed(&presentation,gh_state(),steps)){
             vid_waitvbl();
             continue; /* Keep the last scene and do not advance texture ownership. */
         }
-        #else
-        /* The adapter harness advances one virtual VBlank per iteration. */
-        gh_step(actions&(GH_DC_PLAY_KEYS|GH_RESTART));
-        #endif
         gh_draw();
         present(textures[i], &headers[i], gh_pixels());
         i ^= 1;
