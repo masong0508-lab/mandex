@@ -1,0 +1,5 @@
+# Browser contact rows and radial cache
+
+The web renderer's physics engine now clips static contact candidate rows once, preserving live tile reads, ordered contacts, infinite ground and floating-point operation order. Its most common blast and spring-impact radii lazily reuse exact double-precision distance/falloff/direction values, with a bounded 22,664-byte typed-array payload. The radius-fourteen cache preserves signed zero from world-edge clipping. Other radii keep their previous calculations. No simulation step, damage, material or rendering quality changes.
+
+Verification in an isolated JavaScript runtime executed the actual edited browser routines and the existing browser collapse, walking/blast and effects tests against their references. The new radial regression compares ordered effects with exact numeric equality (including negative zero). A separate extracted-contact test exercises 540 fixtures, three substeps each, across 119/120/360-column worlds, multiple bodies, sleeping bodies, sparse/full grids and live tile removal. Full-browser and native CI remain pending; no new whole-game FPS or elapsed-time claim is made.

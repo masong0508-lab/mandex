@@ -1199,11 +1199,23 @@ function damageCell(x,y,d){if(!inb(x,y))return 0;const i=idx(x,y);
   if(!grid[i]){if(paper[i]&&d>=4)paperHit(x,y);return 0}
   if(hp[i]<=d)return kill(x,y,0,0);hp[i]-=d;return d}
 function blast(cx,cy,r,power){let spent=0;const R=Math.ceil(r);
+  // The common radius-seven demolition pulse reuses the original
+  // Math.hypot result for every signed offset. Other radii are unchanged.
+  let distances=null;
+  if(r===7){
+    distances=blast.distance7;
+    if(!distances){
+      distances=new Float64Array(225);
+      for(let j=-7;j<=7;j++)for(let i=-7;i<=7;i++)
+        distances[(j+7)*15+i+7]=Math.hypot(i,j);
+      blast.distance7=distances;
+    }
+  }
   // Damage outside the world is a no-op. Clip the scan, retaining the
   // original row-major order and exact distance/power for each real cell.
   const left=Math.max(-R,Math.ceil(-cx)),right=Math.min(R,Math.floor(COLS-1-cx)),
         top=Math.max(-R,Math.ceil(-cy)),bottom=Math.min(R,Math.floor(ROWS-1-cy));
-  for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){const d=Math.hypot(i,j);if(d>r)continue;spent+=damageCell(cx+i,cy+j,power*(1-d/r)+(d<1?power*.25:0))}return spent}
+  for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){const d=distances?distances[(j+7)*15+i+7]:Math.hypot(i,j);if(d>r)continue;spent+=damageCell(cx+i,cy+j,power*(1-d/r)+(d<1?power*.25:0))}return spent}
 function applyImpulse(ch,px,py,jx,jy){ch.vx+=jx/ch.m;ch.vy+=jy/ch.m;ch.w+=((px-ch.x)*jy-(py-ch.y)*jx)/ch.I;ch.sleep=0}
 function shockwave(px,py,rpx,power){
   const chunkReach=rpx*1.9,targetReach=rpx*1.05,partReach=rpx*1.6;
@@ -1321,6 +1333,18 @@ function clearLinks(i){
 function wobZero(i){ox[i]=oy[i]=ovx[i]=ovy[i]=0}
 function wobAdd(i,vx,vy){const s=1/MAT[grid[i]].d;ovx[i]=clamp(ovx[i]+vx*s,-WOB_VMAX,WOB_VMAX);ovy[i]=clamp(ovy[i]+vy*s,-WOB_VMAX,WOB_VMAX)}
 function wobKick(cx,cy,r,vx,vy){
+  // Exact double-precision falloff for the four recurring impact sizes.
+  // Allocate only on first use; never retain a table for arbitrary radii.
+  let falloff=null;
+  if((r===2||r===4||r===5||r===6)&&Number.isInteger(cx)&&Number.isInteger(cy)){
+    const tables=wobKick.tables||(wobKick.tables=[]);
+    falloff=tables[r];
+    if(!falloff){
+      falloff=new Float64Array(r*r+1);
+      for(let d2=0;d2<=r*r;d2++)falloff[d2]=1-Math.sqrt(d2)/(r+1);
+      tables[r]=falloff;
+    }
+  }
   // Impact coordinates/radii are integer cell units. Clip the rectangle
   // before visiting cells, retaining the exact original circle and order.
   const left=Math.max(-r,-cx),right=Math.min(r,COLS-1-cx),
@@ -1330,12 +1354,27 @@ function wobKick(cx,cy,r,vx,vy){
     for(let i=left;i<=right;i++){
       const d2=i*i+j2;if(d2>rr)continue;
       const k=row+i;if(!grid[k])continue;
-      const f=1-Math.sqrt(d2)/(r+1);wobAdd(k,vx*f,vy*f);
+      const f=falloff?falloff[d2]:1-Math.sqrt(d2)/(r+1);wobAdd(k,vx*f,vy*f);
     }
   }
   wobOn=true;wobQuiet=0;
 }
 function wobBlast(cx,cy,r,speed){
+  // Cache only the common radius-fourteen pulse. Store signed directions
+  // from the original formulas rather than reassociating the impulse.
+  let radial=null;
+  if(r===14&&Number.isInteger(cx)&&Number.isInteger(cy)){
+    radial=wobBlast.radial14;
+    if(!radial){
+      radial=new Float64Array(29*29*3);
+      for(let j=-14;j<=14;j++)for(let i=-14;i<=14;i++){
+        const d2=i*i+j*j;if(d2>196)continue;
+        const k=((j+14)*29+i+14)*3,d=Math.sqrt(d2);
+        radial[k]=1-d/15;radial[k+1]=d2?i/d:0;radial[k+2]=d2?j/d:-1;
+      }
+      wobBlast.radial14=radial;
+    }
+  }
   const left=Math.max(-r,-cx),right=Math.min(r,COLS-1-cx),
         top=Math.max(-r,-cy),bottom=Math.min(r,ROWS-2-cy),rr=r*r;
   for(let j=top;j<=bottom;j++){
@@ -1343,7 +1382,14 @@ function wobBlast(cx,cy,r,speed){
     for(let i=left;i<=right;i++){
       const d2=i*i+j2;if(d2>rr)continue;
       const k=row+i;if(!grid[k])continue;
-      const d=Math.sqrt(d2),f=1-d/(r+1),dx=d2?i/d:0,dy=d2?j/d:-1,v=speed*f;
+      let f,dx,dy;
+      if(radial){
+        const at=((j+14)*29+i+14)*3;f=radial[at];
+        // Clipping at a world edge can start an axis at -0. Preserve
+        // that sign exactly, except for the original center fallback.
+        dx=d2&&i===0?i:radial[at+1];dy=d2&&j===0?j:radial[at+2];
+      }else{const d=Math.sqrt(d2);f=1-d/(r+1);dx=d2?i/d:0;dy=d2?j/d:-1}
+      const v=speed*f;
       wobAdd(k,dx*v,dy*v);
     }
   }
@@ -1630,14 +1676,23 @@ function stepChunks(dt){
       const fx=a.wx-gx*V,fy=a.wy-gy*V;
       const left=gx-(fx<RC?1:0),right=gx+(V-fx<RC?1:0);
       const top=gy-(fy<RC?1:0),bottom=gy+(V-fy<RC?1:0);
-      for(let j=top;j<=bottom&&!ch.rest&&!a.dead;j++)for(let i=left;i<=right&&!a.dead;i++){
-        if(!(j>=ROWS||(inb(i,j)&&grid[idx(i,j)])))continue;
-        const bx=i*V,by=j*V,qx=clamp(a.wx,bx,bx+V),qy=clamp(a.wy,by,by+V),dx=a.wx-qx,dy=a.wy-qy,d2=dx*dx+dy*dy;
+      for(let j=top;j<=bottom&&!ch.rest&&!a.dead;j++){
+        // Preserve infinite ground beneath the map; clip only real rows.
+        // Read live occupancy at every contact, because earlier hits can
+        // remove tiles. Static impulses never translate this source cell.
+        if(j<0)continue;
+        const ground=j>=ROWS,lo=ground?left:Math.max(left,0),hi=ground?right:Math.min(right,COLS-1);
+        if(lo>hi)continue;
+        const row=j*COLS,by=j*V,qy=clamp(a.wy,by,by+V),dy=a.wy-qy,dy2=dy*dy;
+        for(let i=lo;i<=hi&&!a.dead;i++){
+        if(!ground&&!grid[row+i])continue;
+        const bx=i*V,qx=clamp(a.wx,bx,bx+V),dx=a.wx-qx,d2=dx*dx+dy2;
         if(d2>=RC*RC)continue;let nx,ny,pen;
         if(d2>1e-6){const d=Math.sqrt(d2);nx=dx/d;ny=dy/d;pen=RC-d}
         else{const l=a.wx-bx,r=bx+V-a.wx,t=a.wy-by,b=by+V-a.wy,mn=Math.min(l,r,t,b);
           if(mn===t){nx=0;ny=-1;pen=t+RC}else if(mn===l){nx=-1;ny=0;pen=l+RC}else if(mn===r){nx=1;ny=0;pen=r+RC}else{nx=0;ny=1;pen=b+RC}}
         resolveStatic(ch,a,nx,ny,Math.min(pen,4),i,j)}
+      }
       // A fatal contact keeps its impulse, then the shattered cell stops
       // colliding immediately. Cleanup/mass updates still happen once later.
       // The existing ID rule accepts only higher-ID partners. The highest
