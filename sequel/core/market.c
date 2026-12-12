@@ -673,8 +673,8 @@ static void use(void)
             say("The market noise fades behind you.");
         } else {
             state.x = GH_BATHER - 10;
-            state.kiss_ticks = 72;
-            say("You kiss him. Steam and salt on lips.");
+            state.kiss_ticks = GH_KISS_TICKS;
+            say("A thumb under your chin. Salt and steam.");
         }
         break;
     case LADDER:
@@ -806,21 +806,21 @@ static void bench_scene(void)
         state.walk_distance = 0;
     }
     switch (remaining) {
-    case GH_BENCH_GREETING: say("A long night, isn't it?"); break;
-    case GH_BENCH_REPLY: say("Mandex grins. Never a dull moment."); break;
-    case GH_BENCH_WELCOME: say("The lanterns are still burning outside."); break;
-    case GH_BENCH_SETTLE: say("Stay a little. The market can wait."); break;
-    case GH_BENCH_CORE: say("He gestures toward the bench."); break;
-    case GH_BENCH_DANCE: say("You rise, then settle into his lap."); break;
-    case GH_BENCH_ROCK:  say("He holds your waist as your hips rock."); break;
-    case GH_BENCH_STEAM: say("A towel slips. Steam curls around you."); break;
-    case GH_BENCH_STEAM-132: say("Two knocks in the pipes. You sway back."); break;
-    case GH_BENCH_STEAM-264: say("He dips a shoulder. You follow."); break;
-    case GH_BENCH_KISS:  say("He plants a kiss on your backside."); break;
-    case GH_BENCH_PAT:   say("A playful swat. You both laugh."); break;
-    case GH_BENCH_STAND: say("His hand steadies you as you rise."); break;
-    case GH_BENCH_OUTRO: say("Well, that was an unusual evening."); break;
-    case GH_BENCH_RETURN: say("The market is still open. Time to go."); break;
+    case GH_BENCH_GREETING: say("Still wearing those shades?"); break;
+    case GH_BENCH_REPLY: say("I like watching you stare."); break;
+    case GH_BENCH_WELCOME: say("Come sit on my lap. Can I kiss you?"); break;
+    case GH_BENCH_SETTLE: say("Yes. Slowly, handsome."); break;
+    case GH_BENCH_CORE: say("He leads you by the hand."); break;
+    case GH_BENCH_DANCE: say("You settle between his thighs."); break;
+    case GH_BENCH_ROCK:  say("His palms guide the roll of your hips."); break;
+    case GH_BENCH_STEAM: say("He lifts the towel. Your breath catches."); break;
+    case GH_BENCH_STEAM-132: say("Two knocks. You grind to the beat."); break;
+    case GH_BENCH_STEAM-264: say("Again, you whisper. His grip tightens."); break;
+    case GH_BENCH_KISS:  say(state.bath_bare?"A kiss on bare skin.":"A kiss at the hem."); break;
+    case GH_BENCH_PAT:   say("Smack!"); break;
+    case GH_BENCH_STAND: say("You grin."); break;
+    case GH_BENCH_OUTRO: say("Same time tomorrow?"); break;
+    case GH_BENCH_RETURN: say("Make it earlier."); break;
     case 0:              say("Warm tile underfoot. The pipes hum."); break;
     default: break;
     }

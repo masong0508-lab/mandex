@@ -40,7 +40,7 @@ static inline int gh_area_width(int area) {
 }
 enum { GH_WALK, GH_AIR, GH_CHARGE, GH_STEAM, GH_CLIMB };
 /* Remaining ticks at each cut, counting down at 60 Hz. */
-enum { GH_BENCH_RETURN=60, GH_BENCH_OUTRO=GH_BENCH_RETURN+60,
+enum { GH_KISS_TICKS=72, GH_BENCH_RETURN=60, GH_BENCH_OUTRO=GH_BENCH_RETURN+60,
        GH_BENCH_STAND=GH_BENCH_OUTRO+20, GH_BENCH_PAT=GH_BENCH_STAND+28,
        GH_BENCH_KISS=GH_BENCH_PAT+32, GH_BENCH_STEAM=GH_BENCH_KISS+360,
        GH_BENCH_ROCK=GH_BENCH_STEAM+152, GH_BENCH_DANCE=GH_BENCH_ROCK+108,
@@ -303,6 +303,11 @@ void gh_init(void);
 void gh_step(unsigned buttons);
 const GhState *gh_state(void);
 const char *gh_prompt(void);
+#ifdef GH_DS_VRAM
+/* A word-aligned, hidden 256 x 192 RGB555 display page. */
+void gh_draw_page(uint16_t *page);
+#else
 void gh_draw(void);
 uint16_t *gh_pixels(void);
+#endif
 #endif

@@ -203,12 +203,36 @@ static void seat_figure(int model,int left,int flip,int reaching,int fingers,con
         contact_shadow(left+SEAT_W/2,SEAT_TOP+69,22,C(0x754451));
     }
     int y0=fingers?51:0,y1=fingers?67:SEAT_H;
-    int next=SEAT_TOP+y0+seat_shift(model,y0,b).y;
+    SeatPoint next_shift=seat_shift(model,y0,b);
     for(int y=y0;y<y1;++y) {
-        SeatPoint shift=seat_shift(model,y,b);
-        int top=next;
-        next=SEAT_TOP+y+1+seat_shift(model,y+1,b).y;
-        for(int x=0;x<SEAT_W;++x) {
+        SeatPoint shift=next_shift;
+        next_shift=seat_shift(model,y+1,b);
+        int top=SEAT_TOP+y+shift.y,next=SEAT_TOP+y+1+next_shift.y;
+        if(next<=top)continue;
+        int start=0,end=SEAT_W;
+#ifndef GH_REFERENCE_RASTER_CLIP
+        /* Only the moving hands need a second pass over the towel. The
+           two hands share one scanline at y=60, so retain both there. */
+        if(fingers){
+            if(model==PORTRAIT_GUEST){
+                if(y>58)continue;
+                start=47;end=59;
+            }else if(y<60){start=56;end=69;}
+            else if(y>60)end=13;
+        }
+        /* One unobstructed destination row is by far the common case.
+           Preserve the old clipped path for stretch rows and elbow cuts. */
+        int dx=left+shift.x;
+        if(!fingers && !reaching && !flip && next==top+1 &&
+           (unsigned)top<GH_HEIGHT && dx>=0 && dx<=GH_WIDTH-SEAT_W){
+            Color *out=surface+top*GH_WIDTH+dx;
+            const char *src=seated_cast[model][y];
+            for(int x=0;x<SEAT_W;++x)
+                if(src[x]>'@')out[x]=palette[src[x]-'@'];
+            continue;
+        }
+#endif
+        for(int x=start;x<end;++x) {
             unsigned char ink=(unsigned char)seated_cast[model][y][x];
             if(ink<='@')continue;
             /* The left upper arm ends at the elbow in the reaching pose.

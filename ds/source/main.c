@@ -61,6 +61,7 @@ static int wob_budget = DS_WOB_MAX;
 #define MX_DS_OVERLOAD_BOTTOM15 0 /* off by default: DeSmuME A/B mixed */
 #endif
 
+static int cel_pal_active;
 extern int gfx_man_fur; /* currently worn variant in the indexed sprite renderer */
 static int save_off;
 static MxResultControls results;
@@ -1462,7 +1463,7 @@ static void paint_scenery(const View *v,int parallax,int lo,int hi){
 enum { DS_ROOM_BYTES = offsetof(MxWorld,paper) + sizeof world.paper - offsetof(MxWorld,rooms) };
 typedef struct {
   u8 pixels[sizeof buf_top],grid[sizeof world.grid],rooms[DS_ROOM_BYTES];
-  int key[7];
+  int key[8];
 } DsScenery;
 _Static_assert(sizeof(DsScenery)<=TITLE_DS_W*TITLE_DS_H,"scenery exceeds title storage");
 static union {
@@ -1501,13 +1502,15 @@ static void moving_strip(int *left,int *end){
 static int draw_scenery(const View *v,int parallax,int lo,int hi){
 #if MX_DS_SCENERY_CACHE
   const int top=v->buf==buf_top && v->ppc==4 && parallax && lo==0 && hi==192;
-  const int bottom=v->buf==buf_bot && v->ppc==2 && !parallax && lo==0 && hi==164;
+  const int bottom=v->buf==buf_bot &&
+    ((v->ppc==2 && !parallax && lo==0 && hi==164) ||
+     (v->ppc==4 && parallax && lo==12 && hi==149));
   if((top||bottom) && world.nrooms){
     DsScenery *s=top?&backdrop.scene:&overview;
     DsMasonry *tiles=top?&upper_tiles:&lower_tiles;
     int *state=top?&backdrop_state:&overview_state;
     const int band=world.man.mode==MAN_AIM;
-    const int key[]={v->cx,v->cy,world.level,world.district,band,
+    const int key[]={v->cx,v->cy,world.level,world.district,v->ppc,band,
                      band?vx(v,world.man.x):0,band?vy(v,world.man.y):0};
     _Static_assert(sizeof key==sizeof s->key,"scene key size mismatch");
     const u8 *rooms=(const u8 *)&world+offsetof(MxWorld,rooms);
@@ -1517,13 +1520,21 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
     }else{
       int l,r;
       moving_strip(&l,&r);
-      const size_t bytes=(size_t)hi*256;
+      const size_t start=(size_t)lo*256,bytes=(size_t)(hi-lo)*256;
       if(*state==BG_CACHED){
         if((l==r || (l>=tiles->left && r<=tiles->end)) &&
            !memcmp(s->grid,world.grid,sizeof s->grid) &&
            !memcmp(s->rooms,rooms,sizeof s->rooms) &&
            tiles->damage_revision==world.damage_revision){
-          ds_copy_pixels(v->buf,s->pixels,bytes);
+          /* Once the last moving spring comes to rest, bake its strip
+             too. Any new motion now misses until the layer is rebuilt. */
+          if(l==r && tiles->left<tiles->end){
+            View saved=*v;
+            saved.buf=s->pixels;
+            draw_voxel_strip(&saved,lo,hi,tiles->left,tiles->end);
+            tiles->left=tiles->end=0;
+          }
+          ds_copy_pixels(v->buf+start,s->pixels+start,bytes);
           DS_LAYER(v,1);DS_LAYER(v,2);DS_LAYER(v,3);
           draw_voxel_strip(v,lo,hi,tiles->left,tiles->end);
           return 1;
@@ -1537,7 +1548,7 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
         DS_LAYER(v,3);
         draw_voxel_strip(v,lo,hi,0,l);
         draw_voxel_strip(v,lo,hi,r,MX_COLS);
-        ds_copy_pixels(s->pixels,v->buf,bytes);
+        ds_copy_pixels(s->pixels+start,v->buf+start,bytes);
         memcpy(s->rooms,rooms,sizeof s->rooms);
         memcpy(s->grid,world.grid,sizeof s->grid);
         tiles->damage_revision=world.damage_revision;
@@ -1635,7 +1646,18 @@ static void draw_men_icons(u8 *b, int x, int y, int bust){
 static void draw_hats(u8 *b, int x, int y){
   for(int i = 0; i < world.ntargets; i++) spr_hat(b, x + i * 9, y, 2, world.targets[i].alive ? 1 : 2);
 }
-static int demolished_pct(void){ return gfx_clamp(100 - mx_cells_left(&world) * 100 / (cells0 ? cells0 : 1), 0, 100); }
+/* Damage, collapse and district transitions all reach this meter.
+   Compare the entire material grid so non-destructive hits stay cheap
+   and no mutation site needs a separate invalidation callback. */
+static int demolished_pct(void){
+  static u8 grid[sizeof world.grid] __attribute__((aligned(4)));
+  static int left;
+  if(memcmp(grid,world.grid,sizeof grid)){
+    left=mx_cells_left(&world);
+    memcpy(grid,world.grid,sizeof grid);
+  }
+  return gfx_clamp(100-left*100/(cells0?cells0:1),0,100);
+}
 
 /* One projected locator for the last landlord or required summit,
    only outside the usable view. Retain the existing HUD-safe insets. */
@@ -1653,7 +1675,7 @@ static void draw_objective_edge(const View *v){
   gfx_rect(v->buf,edge.x-21,edge.y-8,42,1,color);
   gfx_text_c(v->buf,edge.x,edge.y-5,label,color,C_BLACK,1);
 }
-static void top_hud(u8 *b){
+static void paint_header(u8 *b){
   const char *nm = mx_stage_name(&world);
   gfx_rect(b, 0, 0, 256, 11, C_UIBG); gfx_rect(b, 0, 11, 256, 1, C_UILINE);
   gfx_text(b,4,3,"LV",C_GOLD,1);
@@ -1675,6 +1697,19 @@ static void top_hud(u8 *b){
   gfx_text_fit(b,namex,3,nm,C_WHITE,1,name_end-namex);
   gfx_text(b,scorex,3,sc,C_GOLD,1);
   gfx_text(b,dollarx,3,"$",C_GOLD2,1);
+}
+/* Only the opaque header depends on this tuple. The meter, alerts and
+   objective labels are always composited over the current playfield. */
+static void top_hud(u8 *b){
+  static u8 header[12*256] __attribute__((aligned(4)));
+  static int level=-1,district,score;
+  if(level==world.level && district==world.district && score==disp_score){
+    ds_copy_pixels(b,header,sizeof header);
+  }else{
+    paint_header(b);
+    ds_copy_pixels(header,b,sizeof header);
+    level=world.level;district=world.district;score=disp_score;
+  }
   /* demolition meter */
   int pct = demolished_pct();
   gfx_rect(b, 4, 15, 62, 6, C_UIBG); gfx_rect(b, 5, 16, 60, 4, C_DARK);
@@ -1783,19 +1818,43 @@ static void end_panel(u8 *b){
 }
 
 /* the 2 px/cell overview + HUD strip on the touch screen */
-static void bottom_overview(View *v){
-  draw_world_window(v,0,0,164); /* rows 164..191 are opaque HUD */
-  draw_popups(v, 1);
+static void paint_overview_panel(View *v){
   gfx_rect(v->buf, 0, 164, 256, 28, C_UIBG); gfx_rect(v->buf, 0, 164, 256, 1, C_UILINE);
   if(world.man.mode == MAN_WALK){
     const int lift=mx_walk_lift_ready(&world);
     for(int i = 0; i < 6; i++) button(v->buf, WB[i].x, 168, WB[i].w, 20, lift&&i==4 ? "LIFT" : WB[i].s);
   } else {
-  draw_men_icons(v->buf, 12, 177, 0);
-  draw_hats(v->buf, 100, 178);
-  button(v->buf, 170, 170, 46, 16, "RESTART");
-  button(v->buf, 220, 170, 32, 16, "MENU");
+    draw_men_icons(v->buf, 12, 177, 0);
+    draw_hats(v->buf, 100, 178);
+    button(v->buf, 170, 170, 46, 16, "RESTART");
+    button(v->buf, 220, 170, 32, 16, "MENU");
   }
+}
+
+static void draw_overview_panel(View *v){
+  static u8 pixels[28*256] __attribute__((aligned(4)));
+  static int valid,men,walking,lift;
+  /* A leading one preserves target count, including eliminated targets.
+     Key the reserve icons by their actual sprites as well as the count. */
+  _Static_assert(MX_MAX_TARGETS<=29,"reserve and hat mask exceeds 32 bits");
+  static unsigned hats;
+  unsigned mask=4u | (!!gfx_man_fur<<1) | !!cel_pal_active;
+  for(int i=0;i<world.ntargets;i++)mask=mask*2+!!world.targets[i].alive;
+  int walk=world.man.mode==MAN_WALK,ready=walk && mx_walk_lift_ready(&world);
+  u8 *panel=v->buf+164*256;
+  if(valid && men==world.men && mask==hats && walking==walk && lift==ready){
+    ds_copy_pixels(panel,pixels,sizeof pixels);
+  }else{
+    paint_overview_panel(v);
+    ds_copy_pixels(pixels,panel,sizeof pixels);
+    valid=1;men=world.men;hats=mask;walking=walk;lift=ready;
+  }
+}
+
+static void bottom_overview(View *v){
+  draw_world_window(v,0,0,164); /* rows 164..191 are opaque HUD */
+  draw_popups(v, 1);
+  draw_overview_panel(v);
   const char *action=mx_flight_action(&world);
   if(*action && (frame & 32)){
     char prompt[24]="TAP = ";
@@ -1818,31 +1877,11 @@ static int aim_tool_at(const touchPosition *t){
   for(int i=0;i<PW_COUNT;i++)if(hit(t,AIM_TOOLS[i].x,AIM_TOOLS[i].y,AIM_TOOLS[i].w,AIM_TOOLS[i].h))return i;
   return -1;
 }
-/* the 4 px/cell sling zoom */
-static void bottom_aim(View *v){
-  draw_world_window(v,1,12,149); /* opaque header and tool tray */
-  draw_popups(v,1);
-  gfx_rect(v->buf,0,0,256,11,C_UIBG);gfx_rect(v->buf,0,11,256,1,C_UILINE);
-  gfx_text(v->buf,4,3,"MEN",C_GOLD,1);
-  draw_men_icons(v->buf,36,1,1);
-  gfx_text(v->buf,256-4-gfx_text_w("SELECT RESTART",1),3,"SELECT RESTART",C_UILINE,1);
-  /* Same exact pull gauge as the other ports, now automatically disabled
-     when the valve holds him or a stun prevents a real launch. */
-  int pct=mx_sling_power_pct(&world);
+static void paint_tool_tray(View *v){
   gfx_rect(v->buf,0,149,256,43,C_UIBG);
   gfx_rect(v->buf,0,149,256,1,C_UILINE);
   gfx_text(v->buf,6,172,"POWER",C_WHITE,1);
   gfx_rect(v->buf,6,180,82,8,C_UIBG);gfx_rect(v->buf,7,181,80,6,C_DARK);
-  gfx_rect(v->buf,7,181,gfx_clamp(pct,0,100)*80/100,6,pct<50?C_GOO:pct<85?C_GOLD:C_RED);
-  /* Stable and truthful shot readiness instead of a flashing generic
-     drag prompt. Selection never spends a one-shot power before launch. */
-  MxToolFeedback cue=mx_tool_feedback(&world);
-  if(world.state==MX_PLAY && cue.selected && cue.remaining>0)
-    gfx_text_c(v->buf,128,127,mx_tool_effect(cue.selected),C_GOLD,C_BLACK,1);
-  if(world.state==MX_PLAY)
-    gfx_text_c(v->buf,128,139,mx_tool_status_label(cue.phase),
-               cue.phase==MX_SHOT_DAZED?C_RED:
-               cue.phase==MX_SHOT_PULL?C_GOO:C_WHITE,C_BLACK,1);
   for(int k=0;k<PW_COUNT;k++){
     int pw=AIM_TOOLS[k].pw;
     int left=k==0?mx_valve_unlocked(&stats):world.pw_left[pw]>0;
@@ -1864,6 +1903,48 @@ static void bottom_aim(View *v){
   }
 }
 
+/* The power bar changes continuously but the seven buttons only change
+   on selection, unlock or stock changes. Snapshot the empty gauge. */
+static void draw_tool_tray(View *v,int pct){
+  static u8 pixels[43*256] __attribute__((aligned(4)));
+  static int valid,selected,valve,unlocked,stock[PW_COUNT];
+  int available=mx_valve_unlocked(&stats);
+  u8 *tray=v->buf+149*256;
+  if(valid && selected==world.pw_sel && valve==world.valve_ok &&
+     unlocked==available && !memcmp(stock,world.pw_left,sizeof stock)){
+    ds_copy_pixels(tray,pixels,sizeof pixels);
+  }else{
+    paint_tool_tray(v);
+    ds_copy_pixels(pixels,tray,sizeof pixels);
+    valid=1;selected=world.pw_sel;valve=world.valve_ok;unlocked=available;
+    memcpy(stock,world.pw_left,sizeof stock);
+  }
+  gfx_rect(v->buf,7,181,gfx_clamp(pct,0,100)*80/100,6,pct<50?C_GOO:pct<85?C_GOLD:C_RED);
+}
+
+/* the 4 px/cell sling zoom */
+static void bottom_aim(View *v){
+  draw_world_window(v,1,12,149); /* opaque header and tool tray */
+  draw_popups(v,1);
+  gfx_rect(v->buf,0,0,256,11,C_UIBG);gfx_rect(v->buf,0,11,256,1,C_UILINE);
+  gfx_text(v->buf,4,3,"MEN",C_GOLD,1);
+  draw_men_icons(v->buf,36,1,1);
+  gfx_text(v->buf,256-4-gfx_text_w("SELECT RESTART",1),3,"SELECT RESTART",C_UILINE,1);
+  /* Same exact pull gauge as the other ports, now automatically disabled
+     when the valve holds him or a stun prevents a real launch. */
+  int pct=mx_sling_power_pct(&world);
+  /* Stable and truthful shot readiness instead of a flashing generic
+     drag prompt. Selection never spends a one-shot power before launch. */
+  MxToolFeedback cue=mx_tool_feedback(&world);
+  if(world.state==MX_PLAY && cue.selected && cue.remaining>0)
+    gfx_text_c(v->buf,128,127,mx_tool_effect(cue.selected),C_GOLD,C_BLACK,1);
+  if(world.state==MX_PLAY)
+    gfx_text_c(v->buf,128,139,mx_tool_status_label(cue.phase),
+               cue.phase==MX_SHOT_DAZED?C_RED:
+               cue.phase==MX_SHOT_PULL?C_GOO:C_WHITE,C_BLACK,1);
+  draw_tool_tray(v,pct);
+}
+
 /* ------------------------------------------------------------------ title */
 /* outfit: recolour the man's boxers and towel palette entries (MS_PAL 5,6,7 boxers; 13,14,15 towel) */
 /* ---- cartridge save (port 11): save_sync() packs the stats and writes only when the bytes differ from what the chip holds, so it is
@@ -1882,7 +1963,7 @@ static void save_sync(void){
   if(n <= 0 || (n == saved_n && memcmp(b, saved_blob, n) == 0)) return;
   if(card_save_write(b, n)){ memcpy(saved_blob, b, n); saved_n = n; } else save_off = 1;
 }
-static u16 cel_classic_pal[199];static int cel_pal_ready,cel_pal_active;
+static u16 cel_classic_pal[199];static int cel_pal_ready;
 static void apply_art_palette(int active){
   if(!cel_pal_ready){memcpy(cel_classic_pal,gfx_pal,sizeof cel_classic_pal);cel_pal_ready=1;}
   if(active==cel_pal_active)return;

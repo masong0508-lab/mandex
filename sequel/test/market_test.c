@@ -1620,6 +1620,7 @@ static void rare_bench(void)
         CHECK(strcmp(actor->message, caption) == 0);
         hold(GH_USE, 1);
         CHECK(actor->message_ticks > 0 && strcmp(actor->message, caption) != 0);
+        CHECK(strlen(actor->message)<=40); /* Single line at DS resolution. */
         if(stages[stage]>=GH_BENCH_CORE) CHECK(actor->x==invitation_x && actor->vx==0);
         else CHECK(actor->x < GH_BATHER && abs(actor->x - GH_BATHER) <= 12);
         caption = actor->message;

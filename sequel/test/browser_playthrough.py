@@ -357,6 +357,17 @@ def desktop_route(page):
     state=tap(page,"e")
     assert state["area"]==0 and state["won"] and state["visits"]==7
 
+    # Escape restores canvas focus synchronously, but the queued close
+    # event must not steal the next deliberate keyboard selection.
+    page.keyboard.press("Escape")
+    assert page.evaluate("""() => new Promise(resolve => {
+      const pause = document.querySelector("#pause-dialog");
+      const restart = document.querySelector("#restart");
+      pause.addEventListener("close", () => resolve(document.activeElement === restart), {once:true});
+      pause.close();
+      restart.focus();
+    })""")
+
     # A keyboard-accessible confirmation freezes the game until a choice is made.
     restart = page.get_by_role("button", name="Restart", exact=True).first
     restart.focus()

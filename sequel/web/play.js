@@ -326,7 +326,13 @@
     dialog.addEventListener("close", () => {
       clear();
       if (dialog === restartDialog && dialog.returnValue === "restart") restartPending = true;
-      screen.focus({ preventScroll: true });
+      // Native focus restoration precedes the queued close event. A player
+      // may already have tabbed to the other control in that interval.
+      const opener = document.querySelector(dialog === restartDialog ? "#restart" : "#pause");
+      const active = document.activeElement;
+      if (active === opener || active === document.body || dialog.contains(active)) {
+        screen.focus({ preventScroll: true });
+      }
     });
   }
 

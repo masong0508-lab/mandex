@@ -31,9 +31,13 @@ enum {
     UI_AMBER=C(0xf1b968)
 };
 
+#ifdef GH_DS_VRAM
+static Color *surface;
+#else
 static Color surface[GH_WIDTH * GH_HEIGHT] __attribute__((aligned(4)));
 
 uint16_t *gh_pixels(void) { return surface; }
+#endif
 
 static void plot(int x, int y, Color c) {
     if ((unsigned)x < GH_WIDTH && (unsigned)y < GH_HEIGHT)
@@ -2271,7 +2275,7 @@ static void actors(const GhState *s) {
     int kiss=0;
     if(s->area==GH_BATH) {
         int time=s->kiss_ticks;
-        if(time>0) kiss=(time>60?(72-time)/4:time<12?time/4:3);
+        if(time>0) kiss=(time>GH_KISS_TICKS-12?(GH_KISS_TICKS-time)/4:time<12?time/4:3);
         int bx=GH_BATHER+6-s->camera;
         standing(s,bx,GH_GROUND,-1,1,kiss);
     }
@@ -2426,6 +2430,8 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     conversation_actor_impl(guest?PORTRAIT_GUEST:PORTRAIT_MAN,left,9,tick,duration,farewell,1);
 }
 
+#include "after_hours.h"
+
 static void invitation_interlude(const GhState *s) {
     int t=s->bench_ticks;
     if(t>GH_BENCH_GREETING) {
@@ -2442,6 +2448,8 @@ static void invitation_interlude(const GhState *s) {
         invitation_portrait(1,GH_BENCH_GREETING-t,90,0);
     } else if(t>GH_BENCH_WELCOME) {
         invitation_portrait(0,GH_BENCH_REPLY-t,90,0);
+    } else if(t>GH_BENCH_CORE && t<=GH_BENCH_CORE+88) {
+        lantern_kiss(GH_BENCH_CORE+88-t,88,1);
     } else if(t>GH_BENCH_CORE) {
         /* Two covered conversational beats: the listener stays planted
            while the speaker takes one ordinary lateral balance step. */
@@ -3107,7 +3115,12 @@ static void crisis_scene(const GhState *s){
 
 #include "wreck_scene.h"
 
+#ifdef GH_DS_VRAM
+void gh_draw_page(uint16_t *page) {
+    surface=page;
+#else
 void gh_draw(void) {
+#endif
     const GhState *s=gh_state();
     if(s->area==GH_WRECK){wreck_scene(s);return;}
     if(s->area==GH_TOWN){town_scene(s);return;}
@@ -3115,7 +3128,10 @@ void gh_draw(void) {
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}
     if(s->area==GH_WORKSITE && s->work_story && s->briefing_ticks){story_briefing(s);return;}
-    if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
+    /* Retain the street-scale lean on the way in and on release. */
+    if(s->area==GH_BATH && s->kiss_ticks>4 && s->kiss_ticks<=GH_KISS_TICKS-4){
+        lantern_kiss(GH_KISS_TICKS-4-s->kiss_ticks,GH_KISS_TICKS-8,0);
+    } else if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
                             (s->bench_ticks>0 && s->bench_ticks<=GH_BENCH_OUTRO))) {
         invitation_interlude(s);
     } else if(s->area==GH_BATH && s->bench_ticks<=GH_BENCH_ROCK && s->bench_ticks>GH_BENCH_STEAM-TOWEL_PICKUP_TICKS) {
@@ -3135,7 +3151,8 @@ void gh_draw(void) {
         if(s->area==GH_MARKET && s->mode==GH_CHARGE) sling_guide(s);
         actors(s);
     }
-    hud(s);
+    if(s->area==GH_BATH && (s->bench_ticks || s->kiss_ticks))bath_letterbox(s);
+    else hud(s);
     if(s->area==GH_WORKSITE)heat_panel(s);
     if(s->duel.active)duel_panel(s);
 }

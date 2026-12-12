@@ -36,6 +36,57 @@ static void settle(int cx,int cy){
   for(int i=0;i<4;i++)compare(cx,cy,-1);
   compare(cx,cy,1);
 }
+/* Switch the shared lower backing store from the overview to the close
+   aiming view, including a moving sling and a return to the overview. */
+static void compare_aim(void){
+  View actual={buf_bot,4,0,56},reference={buf_top,4,0,56};
+  for(int tick=0;tick<5;tick++){
+    memset(buf_top,0xa6,sizeof buf_top);
+    memset(buf_bot,0x53,sizeof buf_bot);
+    int hit=draw_scenery(&actual,1,12,149);
+    paint_scenery(&reference,1,12,149);
+    draw_voxels_window(&reference,12,149);
+    assert(!memcmp(buf_top+12*256,buf_bot+12*256,137*256));
+    if(tick==4)assert(hit);
+    ++checks;hits+=hit;
+  }
+}
+
+static void compare_panels(void){
+  View actual={buf_bot,4,0,56},reference={buf_top,4,0,56};
+  static MxWorld saved;
+  saved=world;
+  int old_score=disp_score,old_fur=gfx_man_fur,old_cel=cel_pal_active;
+  for(int k=0;k<64;++k){
+    world.pw_sel=k%PW_COUNT;world.valve_ok=k&1;
+    world.pw_left[PW_TOWEL]=k%4;
+    world.men=1+k%14;world.man.mode=k%7==0?MAN_WALK:MAN_FLY;
+    world.targets[k%world.ntargets].alive^=1;
+    disp_score=k*97;gfx_man_fur=(k/2)&1;
+    cel_pal_active=(k/4)&1;gfx_set_man_art(cel_pal_active);
+    if(k%4==0)world.grid[k*40]=0;
+    int expected=gfx_clamp(100-mx_cells_left(&world)*100/(cells0?cells0:1),0,100);
+    for(int j=0;j<3;++j){
+      /* Change just the gauge on a hit, then just the character art. */
+      if(j==2){gfx_man_fur^=1;cel_pal_active^=1;gfx_set_man_art(cel_pal_active);}
+      int pct=(k+41*j)%101;
+      assert(demolished_pct()==expected);
+      memset(buf_bot,0x53,sizeof buf_bot);memset(buf_top,0x53,sizeof buf_top);
+      paint_header(buf_top);top_hud(buf_bot);
+      assert(!memcmp(buf_top,buf_bot,12*256));
+      memset(buf_bot,0x53,sizeof buf_bot);
+      paint_overview_panel(&reference);draw_overview_panel(&actual);
+      assert(!memcmp(buf_top+164*256,buf_bot+164*256,28*256));
+      paint_tool_tray(&reference);
+      gfx_rect(buf_top,7,181,pct*80/100,6,pct<50?C_GOO:pct<85?C_GOLD:C_RED);
+      draw_tool_tray(&actual,pct);
+      assert(!memcmp(buf_top+149*256,buf_bot+149*256,43*256));
+    }
+  }
+  world=saved;disp_score=old_score;gfx_man_fur=old_fur;
+  cel_pal_active=old_cel;gfx_set_man_art(old_cel);
+}
+
 int main(void){
   gfx_init();mx_meta_init(&stats);mx_options_default(&opt);
   load_level(39);
@@ -58,6 +109,11 @@ int main(void){
       compare_overview();
       world.ox[i]=-RI(3);world.oy[i]=RI(1);compare(200,18,1);compare_overview();
       mx_set_wobble(&world,0);mx_set_wobble(&world,1);settle(200,18);
+      assert(upper_tiles.left==upper_tiles.end);
+      /* A new hit at the very same column must undo the settled image. */
+      world.wob_on=1;world.wob_left[y]=x;world.wob_end[y]=x+1;
+      world.oy[i]=-RI(2);compare(200,18,0);settle(200,18);
+      mx_set_wobble(&world,0);mx_set_wobble(&world,1);settle(200,18);
       break;
     }
     int damaged=0;
@@ -76,9 +132,10 @@ int main(void){
       break;
     }
     assert(damaged);
-    settle(0,56);
+    settle(0,56);compare_aim();
     mx_set_pull(&world,R(-7),R(4));
     compare(0,56,0);settle(0,56);
+    compare_aim();compare_overview();compare_panels();
     if(district<2){
       for(int k=0;k<world.ntargets;k++)world.targets[k].alive=0;
       world.winT=RI(2);

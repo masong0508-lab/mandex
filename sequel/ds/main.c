@@ -11,7 +11,6 @@
 #define MAIN_BG3_CONTROL (*(volatile u16 *)0x0400000e)
 enum {
     BG_DIRECT_COLOR = 0x84, BG_256 = 0x4000, BG_PAGE = 0x0800,
-    SCREEN_BYTES = GH_WIDTH * GH_HEIGHT * sizeof(u16),
     /* Each 256x256 direct-color bitmap occupies one 128 KiB VRAM bank. */
     PAGE_PIXELS = 256 * 256
 };
@@ -28,12 +27,11 @@ int main(void)
     bgInitSub(3, (BgType)BG_DIRECT_COLOR, (BgSize)BG_256, 0, 0);
 
     gh_init();
-    draw_touch_panel(gh_pixels(), NULL);
-    dmaCopy(gh_pixels(), BG_GFX_SUB, SCREEN_BYTES);
+    draw_touch_panel(BG_GFX_SUB, NULL);
     unsigned page = 1;
     GhPresentCache presentation={0};
     /* The /64 prescaler gives 523656 timer counts/second. Unlike the
-       ARM7 input heartbeat, this clock keeps running during VRAM DMA. */
+       ARM7 input heartbeat, this measures elapsed time during rendering. */
     TIMER0_CONTROL = 0;
     TIMER0_COUNT = 0;
     TIMER0_CONTROL = 0x81;
@@ -64,10 +62,10 @@ int main(void)
             swiWaitForVBlank();
             continue; /* Keep the visible VRAM bank; no redundant DMA. */
         }
-        gh_draw();
-        dmaCopy(gh_pixels(), BG_GFX + page * PAGE_PIXELS, SCREEN_BYTES);
-        /* The new bitmap is already in the hidden bank. If DMA ended
-           inside a new blank, only the page register needs to change.
+        /* Render RGB555 halfwords directly into the hidden VRAM bank.
+           The visible bank stays untouched until the VBlank swap. */
+        gh_draw_page(BG_GFX + page * PAGE_PIXELS);
+        /* A frame ready inside a new blank needs just a page flip.
            Half a refresh is longer than the entire 71-line blank, so a
            second submission in the same interval must wait. */
         unsigned elapsed=(u16)(TIMER0_COUNT-last_swap);

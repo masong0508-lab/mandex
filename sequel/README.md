@@ -4,7 +4,7 @@ The midnight market is still serving, but somebody has shuttered the kitchen. Vi
 
 The **After Hours bathhouse** has its own entrance on the market street. Look up when you arrive. The balcony you can see from below is reachable. The old dumbwaiter still has its frame, even though someone has filled it with bricks.
 
-At the towel hook, Use lets Mandex undress or cover up. Farther along, an adult bather invites him to kiss. You can accept the invitation or keep exploring.
+At the towel hook, Use lets Mandex undress or cover up. The optional After Hours scenes feature two adult men, Mandex and the silver-haired bather. Press Use when the bather invites you to kiss, or walk past him. Moving away ends the kiss immediately.
 
 ## Connected district jobs
 
@@ -73,7 +73,9 @@ The chapter resolutions now retain all 32 original dialogue beats and add 30 new
 
 All 62 chapter-resolution beats now have animated, fully dressed speaking-character close-ups over the actual district scenery. Twelve speaking roles have distinct hairstyles, work clothes, expressions and gestures; Mandex retains his familiar head sprite, and the stew has its own animated pot shot. The first and last shots of each of the 32 route briefings show its local contact, while the middle shot retains the real objective map. No story content, input timing or live camera state changes.
 
-The After Hours greeting and farewell retain their painted front portraits with warmer speaker lighting, acknowledgment nods and conservative tile culling to prevent clipping moving portrait edges. Covered conversational arm highlights follow the shoulder and elbow. Existing choreography and timing remain unchanged. Renderer regression checks cover the speaking cast, animated pixels in each chapter beat, unchanged state and portrait tile coverage. All editions share the RGB555 renderer, with no additional framebuffer.
+In After Hours, the bather draws Mandex closer by the chin. Watch the lanterns catch in his glasses as the two lean in. Their dialogue appears below the shot, with the exit controls above. The browser also sends those lines to its accessible caption.
+
+All editions use the same RGB555 artwork. The DS paints directly into the hidden display page and shows it during vertical blanking. The rendering tests compare both pages against a fresh software render, including the two towel choices and all 1,356 ticks of the bench encounter.
 
 ## Finding your way
 
@@ -94,7 +96,7 @@ The After Hours greeting and farewell retain their painted front portraits with 
 
 Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join.
 
-The 22.6-second encounter opens with a room pan and a conversation under the lanterns. The bather turns his palm toward Mandex, who replies with a hand at his glasses. The camera follows Mandex to the bench and cuts between their faces. From behind, Mandex braces one palm on the seat and rests his other arm over a raised knee. His planted hand and foot stay put as his weight shifts. You can follow the bather’s near arm from shoulder to wrist. His far hand comes back into view at the corner of the shared towel as he lifts it.
+The 22.6-second encounter opens with a room pan and a conversation under the lanterns. The bather turns his palm toward Mandex, who replies with a hand at his glasses. After Mandex says yes, the two kiss, draw breath and lean in again. The camera follows Mandex to the bench. From behind, Mandex braces one palm on the seat and rests his other arm over a raised knee. His planted hand and foot stay put as his weight shifts. You can follow the bather’s near arm from shoulder to wrist. His far hand comes back into view at the corner of the shared towel as he lifts it.
 
 The conversation and bench close-ups use the same painted character designs on browser, DS, 3DS and Dreamcast. Warm lantern light falls across Mandex’s swept hair and teal glasses and catches the bather’s silver hair. The over-the-shoulder view carries those details through the turn.
 

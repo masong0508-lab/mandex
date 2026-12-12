@@ -9,7 +9,7 @@ BARE := ../../ds/bare
 CORE := ../core
 BUILD := build
 
-ARM9 := -mcpu=arm946e-s -marm -DARM9
+ARM9 := -mcpu=arm946e-s -marm -DARM9 -DGH_DS_VRAM
 ARM7 := -mcpu=arm7tdmi -marm
 CFLAGS := -std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -I$(BARE) -MMD -MP
 GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o)
