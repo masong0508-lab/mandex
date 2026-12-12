@@ -876,6 +876,49 @@ static int n3_cel_probe(void){
 #endif
   puts("N3_GOLDEN_CELS_PASS locked, character, tiles, restoration");return 0;
 }
+/* Compare the opaque run cache and the original full layer over a
+   changing backdrop. Glass must still show the pixels behind it. */
+static int n3_wall_probe(void){
+  static u8 expected[400*240*3];
+  const int levels[]={0,39,59,119,639,1109,1586};
+  unsigned checked=0,hits=0;
+  mx_meta_init(&stats);mx_options_default(&console_opt);
+  for(unsigned level=0;level<sizeof levels/sizeof *levels;level++){
+    load_level(levels[level]);
+    for(int t=0;t<220;t++){
+      if(t==6){world.banner=0;mx_set_pull(&world,R(-9),R(5));mx_release(&world);}
+      if(t==128){cel_active=!cel_active;tile_ready=0;}
+      if(t==165)mx_set_wobble(&world,0);
+      if(t==175)mx_set_wobble(&world,1);
+      mx_update(&world,R(1.0/60.0));
+      for(int screen=0;screen<2;screen++){
+        Scr *s=screen?&bot:&top;
+        *s=(Scr){screen?fb_bot:fb_top[0],screen?320:400,240};
+        View v={s,screen?4:3,screen?0:20,screen?0:28,screen?-24.0f:0,0};
+        Scr ref={expected,s->w,240};
+        View copy=v;copy.s=&ref;
+        size_t bytes=(size_t)s->w*240*3;
+        memset(s->fb,3+t,bytes);memset(expected,3+t,bytes);
+        draw_rooms(&copy);draw_facades(&copy);draw_cells(&copy);
+        if(draw_walls(&v)){
+          if(!memcmp(s->fb,expected,bytes)){hits++;}
+          else {
+            for(unsigned i=0;i<bytes;i++)if(s->fb[i]!=expected[i]){
+              fprintf(stderr,"WALL_MISMATCH level=%d t=%d screen=%d x=%d y=%d actual=%d expected=%d\n",
+                      levels[level],t,screen,i/720,239-(i/3)%240,s->fb[i],expected[i]);
+              break;
+            }
+            return 1;
+          }
+        }
+        checked++;
+      }
+    }
+  }
+  printf("N3_WALL_PASS cached=%u total=%u\n",hits,checked);
+  return hits<400;
+}
+
 static int n3_sky_probe(void){
   static u8 expected[400*240*3];
   static const int levels[]={0,39,59,1109};
@@ -950,9 +993,10 @@ static int n3_rect_scene_probe(void){
   return 0;
 }
 int main(int argc, char **argv){
+  if(getenv("N3DS_WALL_PROBE"))return n3_wall_probe();
   if(getenv("N3DS_RECT_SCENE_PROBE")){
-    if(n3_sky_probe())return 1;
-    return n3_rect_scene_probe();
+    if(n3_sky_probe()||n3_rect_scene_probe())return 1;
+    return n3_wall_probe();
   }
 #ifdef MX_NATIVE_POLISH_WORK
   if(getenv("N3DS_NATIVE_TILE_WORK_PROBE"))return n3_tile_work_probe();

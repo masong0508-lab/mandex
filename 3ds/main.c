@@ -12,6 +12,7 @@
  */
 #include <3ds.h>
 #include <string.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <stdbool.h>
@@ -912,6 +913,9 @@ typedef struct { TileBgr bgr[N3_TILE_TONES * 16]; u8 alpha[16]; } Tile4;
 static Tile3 tiles3[MX_NMAT][4][3];
 static Tile4 tiles4[MX_NMAT][4][3];
 static unsigned tile_ready;
+/* Transparent texels and solid black (the empty value in the wall layer)
+   must go through the live painter. Check both normal and cracked tones. */
+static u8 tile_live[2][MX_NMAT];
 #ifdef MX_NATIVE_POLISH_WORK
 static unsigned n3_tile_scaled_texels, n3_tile_cached_texels[N3_TILE_TONES];
 static void (*n3_tile_draw_override)(Scr *, int, int, int, int, int, int, int);
@@ -919,6 +923,7 @@ static void (*n3_tile_draw_override)(Scr *, int, int, int, int, int, int, int);
 static void tile_build(int p){
   int slot = p == 4 ? 1 : 0;
   if(tile_ready & (1u << slot)) return;
+  memset(tile_live[slot],0,sizeof tile_live[slot]);
   static const int VO[4] = {0, -9, 7, -4};
   for(int m = 1; m < MX_NMAT; m++) for(int v = 0; v < 4; v++) for(int d = 0; d < 3; d++){
     TileBgr *bgr = slot ? tiles4[m][v][d].bgr : tiles3[m][v][d].bgr;
@@ -956,6 +961,7 @@ static void tile_build(int p){
       if(cel_active)mx_art_color(ink);
       const int pos = j * p + i;
       alpha[pos] = (u8)(al * 255 + .5f);
+      if(alpha[pos]<250 || (ink[0]|ink[1]|ink[2])<2)tile_live[slot][m]=1;
       for(int tone = 0; tone < N3_TILE_TONES; tone++){
         const int dm = tile_brightness[tone];
         bgr[tone * p * p + pos] = (TileBgr){ink[2] * dm >> 8, ink[1] * dm >> 8, ink[0] * dm >> 8};
@@ -1049,7 +1055,8 @@ static void draw_tile(Scr *s, int sx, int sy, int p, int m, int v, int d, int dm
 #ifndef MX_N3DS_RUBBLE_DAMAGE
 #define MX_N3DS_RUBBLE_DAMAGE 1
 #endif
-static void draw_cells(const View *v){
+enum { CELLS_ALL, CELLS_STATIC, CELLS_LIVE };
+static void draw_cell_layer(const View *v,int layer,int left,int end){
 #if MX_N3DS_TILE_DIM_CACHE
   const int dim_normal=(int)(256 * g_dim);
   const int dim_cracked=(int)(256 * g_dim * .8f);
@@ -1077,6 +1084,10 @@ static void draw_cells(const View *v){
     if(x<x0)continue;
     if(x>=x1)break;
     int i=y*MX_COLS+x,m=world.grid[i];
+    if(layer!=CELLS_ALL){
+      int live=tile_live[p==4][m] || (x>=left&&x<end);
+      if(live!=(layer==CELLS_LIVE))continue;
+    }
     float fx = x, fy = y;
     if(wob){ fx += RTOF(world.ox[i]); fy += RTOF(world.oy[i]); }
     int sx = VX(v, fx), sy = VY(v, fy);
@@ -1090,6 +1101,7 @@ static void draw_cells(const View *v){
 #endif
     draw_tile(v->s, sx, sy, p, m, ((x * 374761393u + y * 668265263u) >> 13) & 3, dd, dm);
   }
+  if(layer==CELLS_STATIC)return;
   for(int c = 0; c < MX_MAX_CHUNKS; c++){
     const MxChunk *ch = &world.chunks[c];
     if(!ch->active) continue;
@@ -1130,6 +1142,7 @@ static void draw_cells(const View *v){
     }
   }
 }
+static void draw_cells(const View *v){ draw_cell_layer(v,CELLS_ALL,0,0); }
 static void draw_rooms(const View *v){                  /* the wallpaper behind the voxels; only where nothing has knocked it out */
   static const unsigned char PAP[4][3] = { { 238, 214, 170 }, { 200, 225, 205 }, { 225, 190, 205 }, { 190, 205, 235 } };
   int p = v->ppc;
@@ -1208,6 +1221,101 @@ static void draw_facades(const View *v){
       }
     }
   }
+}
+/* A BGR8 screen is stored in vertical columns. Cache contiguous opaque runs
+   in framebuffer order. Transparent glass, moving tiles and fallen chunks
+   must still blend against the current sky and wallpaper every frame. */
+enum { N3_WALL_RUNS=2048, N3_ROOM_BYTES=offsetof(MxWorld,paper)+sizeof world.paper-offsetof(MxWorld,rooms) };
+typedef struct {
+  int level,district,style,ox,oy,ppc,width;
+  float cx,cy;
+  uint32_t revision;
+} WallKey;
+typedef struct {
+  WallKey key;
+  int age,left,end,count;
+  u8 grid[sizeof world.grid],rooms[N3_ROOM_BYTES];
+  u8 pixels[400*240*3];
+  struct {unsigned offset,size;} runs[N3_WALL_RUNS];
+} WallLayer;
+static WallLayer walls[2];
+
+static int wall_runs(WallLayer *layer,unsigned size){
+  const u8 *p=layer->pixels;
+  int n=0;
+  for(unsigned i=0;i<size;){
+    if(!(p[i]|p[i+1]|p[i+2])){
+      /* Skip eight blank pixels at a time across the open sky. */
+      if(!(i&3) && i+24<=size){
+        uint32_t group[6];
+        memcpy(group,p+i,sizeof group);
+        if(!(group[0]|group[1]|group[2]|group[3]|group[4]|group[5])){i+=24;continue;}
+      }
+      i+=3;continue;
+    }
+    unsigned begin=i;
+    do{i+=3;}while(i<size && (p[i]|p[i+1]|p[i+2]));
+    if(n==N3_WALL_RUNS)return 0;
+    layer->runs[n].offset=begin;
+    layer->runs[n++].size=i-begin;
+  }
+  layer->count=n;
+  return 1;
+}
+static int draw_walls(const View *v){
+  Scr *s=v->s;
+  if((s!=&top&&s!=&bot)||s->h!=240||(s->w!=400&&s->w!=320)||
+     (s==&bot&&v->cx!=-24.0f)||world.nrooms<2||g_dim!=1.0f)return 0;
+  int l=MX_COLS,r=0;
+  /* A moving block can cross into an adjacent column. Keep the full
+     displacement on both sides in the original row-major draw order. */
+  if(world.wob_on){
+    if(!world.wob_indexed)return 0;
+    for(int y=0;y<MX_ROWS;y++){
+      if(world.wob_left[y]<l)l=world.wob_left[y];
+      if(world.wob_end[y]>r)r=world.wob_end[y];
+    }
+    if(l<r){l-=MX_WOB_MAX_OFFSET_CELLS;r+=MX_WOB_MAX_OFFSET_CELLS;}
+  }
+  WallLayer *layer=&walls[s==&bot];
+  WallKey key={world.level,world.district,cel_active,v->ox,v->oy,v->ppc,s->w,
+               v->cx,v->cy,world.damage_revision};
+  const u8 *rooms=(const u8 *)&world+offsetof(MxWorld,rooms);
+  /* Defer rebuilding until the camera and damage have settled. Stagger
+     the two screens so a cold start doesn't rasterize both caches at once. */
+  const int ready=s==&top?2:3;
+  if(!layer->age || memcmp(&key,&layer->key,sizeof key)){
+    layer->key=key;
+    layer->age=1;
+    return 0;
+  }
+  if(layer->age<ready)layer->age++;
+  if(layer->age<ready)return 0;
+  if(layer->age==ready ||
+     (l<r&&(l<layer->left||r>layer->end))||
+     memcmp(layer->grid,world.grid,sizeof layer->grid)||
+     memcmp(layer->rooms,rooms,N3_ROOM_BYTES)){
+    /* The extra four columns give the moving strip room to grow. */
+    layer->left=l-4;layer->end=r+4;
+    Scr target={layer->pixels,s->w,s->h};
+    View view=*v;view.s=&target;
+    unsigned bytes=s->w*s->h*3;
+    memset(target.fb,0,bytes);
+    draw_rooms(&view);
+    draw_facades(&view);
+    draw_cell_layer(&view,CELLS_STATIC,layer->left,layer->end);
+    if(!wall_runs(layer,bytes))layer->count=-1;
+    memcpy(layer->grid,world.grid,sizeof layer->grid);
+    memcpy(layer->rooms,rooms,N3_ROOM_BYTES);
+    layer->age=ready+1;
+  }
+  if(layer->count<0)return 0; /* Too many disjoint spans for this view. */
+  for(int i=0;i<layer->count;i++){
+    unsigned at=layer->runs[i].offset;
+    memcpy(s->fb+at,layer->pixels+at,layer->runs[i].size);
+  }
+  draw_cell_layer(v,CELLS_LIVE,layer->left,layer->end);
+  return 1;
 }
 static void draw_roof_trim(const View *v){
   int p=v->ppc;
@@ -1560,7 +1668,9 @@ static void draw_world(const View *v){
 #ifdef MX_NATIVE_POLISH_WORK
   if(v->s==&bot)n3_bottom_world_draws++;
 #endif
-  draw_sky(v); draw_street_dressing(v); draw_rooms(v); draw_facades(v); draw_cells(v); draw_roof_trim(v); draw_summit_flag(v); draw_landlords(v); draw_tubes(v); draw_pads(v); draw_cases(v); draw_sling(v); draw_valve(v); draw_aim(v);
+  draw_sky(v); draw_street_dressing(v);
+  if(!draw_walls(v)){draw_rooms(v);draw_facades(v);draw_cells(v);}
+  draw_roof_trim(v); draw_summit_flag(v); draw_landlords(v); draw_tubes(v); draw_pads(v); draw_cases(v); draw_sling(v); draw_valve(v); draw_aim(v);
   /* Bottom touch-screen camera: ground the sprite on the ledge he is
      standing on, including elevated debris, not only street level. */
   if(world.man.mode==MAN_WALK && world.man.gr)
@@ -1580,9 +1690,15 @@ static void draw_world_3d(const View *vt, int sgn, float sl){
   if(sgn < 0) g_pan += (tp - g_pan) * .08f; /* one camera update per frame, not twice with stereoscopy */
   int fly = (m->mode == MAN_FLY) ? 1 : 0, dv = m->dive ? 3 : 0;
   a.ox = vt->ox + DX(14); draw_sky(&a); draw_street_dressing(&a);                                                   /* far plane (hills/clouds inside carry their own parallax) */
-  a.ox = vt->ox + DX(8); draw_rooms(&a); draw_facades(&a);                               /* dressed interiors sit behind destructible front walls */
-  if(stereo){ a.ox = vt->ox + DX(4); g_dim = .45f; draw_cells(&a); g_dim = 1.0f; }       /* back faces */
-  a.ox = vt->ox; draw_cells(&a); draw_roof_trim(&a); draw_summit_flag(&a);
+  a.ox=vt->ox;
+  /* The stereo back faces can show through glass, so keep their original
+     layer order. The touch screen and flat top can reuse opaque spans. */
+  if(stereo || !draw_walls(&a)){
+    a.ox = vt->ox + DX(8); draw_rooms(&a); draw_facades(&a);                               /* dressed interiors sit behind destructible front walls */
+    if(stereo){ a.ox = vt->ox + DX(4); g_dim = .45f; draw_cells(&a); g_dim = 1.0f; }       /* back faces */
+    a.ox = vt->ox; draw_cells(&a);
+  }
+  draw_roof_trim(&a); draw_summit_flag(&a);
   a.ox = vt->ox + DX(-3); draw_landlords(&a); draw_tubes(&a); draw_pads(&a); draw_cases(&a);
   a.ox = vt->ox + DX(-4); draw_sling(&a); draw_valve(&a);
   a.ox = vt->ox + DX(-5); draw_aim(&a);
@@ -1837,6 +1953,7 @@ static int result_input(u32 down,u32 held,u32 up,const touchPosition *t){
 }
 
 static void load_level(int l){
+  walls[0].age=walls[1].age=0;
   mx_result_controls_reset(&results);
   mx_load(&world, l); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); valve_equipped=0; world.valve_ok=0;
   memset(parts, 0, sizeof parts); part_high_water=0; memset(pops, 0, sizeof pops); mi_reset(&mi);
