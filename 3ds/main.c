@@ -1074,7 +1074,12 @@ static void draw_rooms(const View *v){                  /* the wallpaper behind 
     int x=x0;
     while(x<x1){
       int i = y * MX_COLS + x, n = world.paper[i];
-      if(!n || world.grid[i]){ x++; continue; }
+      if(!n || world.grid[i]){
+#ifndef MX_REFERENCE_ROOM_WORDS
+        if(!(i&3)&&x+3<x1&&mx_room_hidden4(world.paper+i,world.grid+i)){x+=4;continue;}
+#endif
+        ++x;continue;
+      }
       int x2 = x; while(x2 < x1 && world.paper[y * MX_COLS + x2] == n && !world.grid[y * MX_COLS + x2]) x2++;
       int sx = VX(v, (float)x), w = VX(v, (float)x2) - sx; const unsigned char *c = PAP[(n - 1) & 3]; float g = g_dim;
       rect(v->s, sx, sy, w, p, RGB((int)(c[0] * g), (int)(c[1] * g), (int)(c[2] * g)));
