@@ -4,42 +4,49 @@
 #include "../core/scene_text.h"
 
 /* Private platform command, never passed to gh_step or a save file. */
-enum { GH_DC_MENU=64, GH_DC_PLAY_KEYS=GH_LEFT|GH_RIGHT|GH_JUMP|GH_PUNCH|GH_USE };
+enum { GH_DC_MENU=64, GH_DC_UP=128, GH_DC_DOWN=256,
+       GH_DC_PLAY_KEYS=GH_LEFT|GH_RIGHT|GH_JUMP|GH_PUNCH|GH_USE };
+enum { GH_DC_RESUME, GH_DC_GUIDE, GH_DC_RETRY, GH_DC_ROWS };
 typedef struct {
     unsigned previous,blocked;
-    unsigned open,confirm,dirty;
+    unsigned open,confirm,dirty,row,guide;
 } GhDcMenu;
+static inline unsigned gh_dc_menu_close(GhDcMenu *m,unsigned raw,unsigned action){
+    m->open=m->confirm=m->guide=0;m->dirty=1;
+    m->blocked=raw&GH_DC_PLAY_KEYS;
+    return action;
+}
 static inline unsigned gh_dc_menu_input(GhDcMenu *m,unsigned raw){
     unsigned pressed=raw&~m->previous;
     m->previous=raw;
     m->blocked&=raw;
-    /* Preserve the original explicit restart chord, even inside pause.
-       Releasing only Y must not open the menu while START stays held. */
+    /* The original restart chord remains an explicit global shortcut. */
     if(raw&GH_RESTART){
-        if(pressed&GH_RESTART){
-            m->open=m->confirm=0;m->dirty=1;m->blocked=raw&GH_DC_PLAY_KEYS;
-            return GH_RESTART;
-        }
+        if(pressed&GH_RESTART)return gh_dc_menu_close(m,raw,GH_RESTART);
         return 0;
     }
     if(pressed&GH_DC_MENU){
-        m->open=!m->open;m->confirm=0;m->dirty=1;
+        if(m->open)return gh_dc_menu_close(m,raw,0);
+        m->open=1;m->confirm=m->guide=0;m->row=GH_DC_RESUME;m->dirty=1;
         m->blocked=raw&GH_DC_PLAY_KEYS;
-        return m->open?GH_DC_MENU:0;
+        return GH_DC_MENU;
     }
     if(m->open){
         if(m->confirm){
-            if(pressed&GH_JUMP){
-                m->open=m->confirm=0;m->dirty=1;m->blocked=raw&GH_DC_PLAY_KEYS;
-                return GH_RESTART;
-            }
+            if(pressed&GH_JUMP)return gh_dc_menu_close(m,raw,GH_RESTART);
             if(pressed&GH_PUNCH){m->confirm=0;m->dirty=1;}
-        }else{
-            if(pressed&(GH_JUMP|GH_PUNCH)){
-                m->open=0;m->dirty=1;m->blocked=raw&GH_DC_PLAY_KEYS;
-                return 0;
-            }
-            if(pressed&GH_USE){m->confirm=1;m->dirty=1;}
+        }else if(m->guide){
+            if(pressed&(GH_JUMP|GH_PUNCH|GH_USE)){m->guide=0;m->dirty=1;}
+        }else if(pressed&GH_PUNCH)return gh_dc_menu_close(m,raw,0);
+        else if(pressed&GH_USE){m->row=GH_DC_RETRY;m->confirm=1;m->dirty=1;}
+        else if(pressed&(GH_DC_UP|GH_DC_DOWN)){
+            m->row=(m->row+((pressed&GH_DC_DOWN)?1:GH_DC_ROWS-1))%GH_DC_ROWS;
+            m->dirty=1;
+        }else if(pressed&GH_JUMP){
+            if(m->row==GH_DC_RESUME)return gh_dc_menu_close(m,raw,0);
+            if(m->row==GH_DC_GUIDE)m->guide=1;
+            else m->confirm=1;
+            m->dirty=1;
         }
         return GH_DC_MENU;
     }
@@ -60,7 +67,7 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
     gh_dc_menu_rect(dst,16,19,224,150,panel);
     gh_dc_menu_rect(dst,16,19,224,2,gold);
     gh_text(dst,25,27,"GASTRONOMICAL HORRORS",mint,1);
-    gh_text(dst,25,41,m->confirm?"RESTART?":"GAME PAUSED",paper,2);
+    gh_text(dst,25,41,m->confirm?"RESTART?":m->guide?"FIELD GUIDE":"GAME PAUSED",paper,2);
     gh_dc_menu_rect(dst,25,62,206,1,slate);
     if(m->confirm){
         gh_text(dst,25,75,"Restart from the market?",paper,1);
@@ -70,14 +77,25 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
         gh_text(dst,32,121,"A  CONFIRM",gold,1);
         gh_text(dst,137,121,"B  CANCEL",mint,1);
         gh_text(dst,25,151,"START  RESUME WITHOUT RESET",paper,1);
+    }else if(m->guide){
+        gh_text(dst,25,73,"D-PAD / STICK  MOVE",mint,1);
+        gh_text(dst,25,85,"A JUMP   B PUNCH   X USE",paper,1);
+        gh_text(dst,25,97,"MARKET: X ENTER DISTRICTS",paper,1);
+        gh_text(dst,25,109,"A + X ENTER WRECK RUN",gold,1);
+        gh_text(dst,25,121,"AT PADS: HOLD X TO CHARGE",paper,1);
+        gh_text(dst,25,133,"RELEASE X TO LAUNCH",paper,1);
+        gh_text(dst,25,151,"A / B  BACK    START  RESUME",mint,1);
     }else{
-        gh_dc_menu_rect(dst,25,71,206,23,slate);
-        gh_text(dst,32,79,"A / START   RESUME",gold,1);
-        gh_dc_menu_rect(dst,25,99,206,23,slate);
-        gh_text(dst,32,107,"X           RESTART GAME",mint,1);
-        gh_text(dst,25,130,"D-PAD / STICK  MOVE",paper,1);
-        gh_text(dst,25,141,"A JUMP   B PUNCH   X USE",paper,1);
-        gh_text(dst,25,152,"HOLD X TO CHARGE, RELEASE",paper,1);
+        const char *const rows[]={"RESUME GAME","FIELD GUIDE","RESTART GAME"};
+        for(unsigned i=0;i<GH_DC_ROWS;++i){
+            int y=69+(int)i*25,active=i==m->row;
+            gh_dc_menu_rect(dst,25,y,206,22,active?GH_DC_RGB(11,15,16):slate);
+            if(active)gh_dc_menu_rect(dst,25,y,3,22,gold);
+            gh_text(dst,33,y+7,rows[i],active?gold:paper,1);
+            if(active)gh_text(dst,217,y+7,">",gold,1);
+        }
+        gh_text(dst,25,151,"UP/DOWN SELECT    A CONFIRM",mint,1);
+        gh_text(dst,25,161,"B RESUME / X RESTART",paper,1);
     }
 }
 #undef GH_DC_RGB
