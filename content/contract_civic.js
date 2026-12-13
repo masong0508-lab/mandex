@@ -5,9 +5,9 @@ function civicContracts(){
     {name:'Westgate Offices',paper:'#c8d7de',buildings:[[35,24,3,10,6],[76,32,4,9,4]],brief:'Two office wings share a service courtyard.'},
     {name:'Crown Shopping Court',paper:'#e4c5a5',buildings:[[34,30,2,12,2],[78,32,2,11,4]],brief:'A department store faces a glass arcade.'},
     {name:'Northbank Hotel',paper:'#dcc7b7',buildings:[[41,24,5,9,2],[84,24,3,12,3]],brief:'The hotel tower overlooks its dining annex.'},
-    {name:'Municipal Works',paper:'#b8cfc5',buildings:[[33,23,2,13,3],[69,19,4,10,6],[100,15,2,11,2]],brief:'Service offices surround a pump and repair yard.'},
+    {name:'Municipal Works',paper:'#b8cfc5',buildings:[[33,23,2,13,3],[69,19,4,10,6],[100,17,2,11,2]],brief:'Service offices surround a pump and repair yard.'},
     {name:'Riverside Clinic',paper:'#d9e2cf',buildings:[[38,25,3,11,2],[81,28,2,14,4]],brief:'The clinic and reception hall have separate frames.'},
-    {name:'Summit Residences',paper:'#cec2db',buildings:[[35,18,4,10,2],[65,22,5,8,6],[100,15,3,11,2]],brief:'Stepped apartment blocks form a hillside terrace.'}
+    {name:'Summit Residences',paper:'#cec2db',buildings:[[35,18,4,10,2],[65,22,5,8,6],[100,17,3,11,2]],brief:'Stepped apartment blocks form a hillside terrace.'}
   ];
   const modes=[
     ['Survey',9,0,'Clear each occupied floor'],
