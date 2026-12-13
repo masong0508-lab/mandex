@@ -18,6 +18,7 @@
 #include <stdbool.h>
 #include <math.h>
 #include "mx.h"
+#include "mx_walk_latch.h"
 #include "mx_tile_rows.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
@@ -2025,7 +2026,7 @@ int main(void){
   #if defined(__arm__)
   MxFrameClock simulation_clock={0};
   #endif
-  unsigned pending_walk=0;
+  MxWalkLatch walk_latch={0};
   while(aptMainLoop()){
     unsigned requested_steps=1,sim_steps_done=0;
 #if defined(__arm__)
@@ -2203,18 +2204,17 @@ int main(void){
         } else mi_reset(&mi);
       }
       if(app==ST_PLAY){
-      if(world.man.mode==MAN_WALK){
-        pending_walk|=(world.man.in_jump?1u:0u)|(world.man.in_punch?2u:0u)|(world.man.in_stomp?4u:0u);
-        if(requested_steps){
-          world.man.in_jump|=(pending_walk&1u)!=0;
-          world.man.in_punch|=(pending_walk&2u)!=0;
-          world.man.in_stomp|=(pending_walk&4u)!=0;
-          pending_walk=0;
-        }
-      }else pending_walk=0;
+      if(world.state==MX_PLAY && world.man.mode==MAN_WALK){
+        mx_walk_poll(&walk_latch,world.man.in_ax,(world.man.in_jump?MX_WALK_JUMP:0u)|
+            (world.man.in_punch?MX_WALK_PUNCH:0u)|(world.man.in_stomp?MX_WALK_STOMP:0u));
+      }else walk_latch=(MxWalkLatch){0};
         for(unsigned tick=0;tick<requested_steps;++tick){
           if(tick&&world.state!=MX_PLAY)break;
-          mx_update(&world,R(1.0/60.0));++sim_steps_done;
+          if(world.man.mode==MAN_WALK && world.state==MX_PLAY){
+          MxWalkCommand c=mx_walk_tick(&walk_latch);
+          mx_walk_input(&world,c.axis,c.buttons&MX_WALK_JUMP,c.buttons&MX_WALK_PUNCH,c.buttons&MX_WALK_STOMP);
+        }else walk_latch=(MxWalkLatch){0};
+        mx_update(&world,R(1.0/60.0));++sim_steps_done;
           on_events();mx_meta_events(&stats,&world);
         }
       }
@@ -2383,7 +2383,7 @@ int main(void){
       }
     }
     gfxFlushBuffers(); gfxSwapBuffers(); gspWaitForVBlank();
-    if(app!=ST_PLAY)pending_walk=0;
+    if(app!=ST_PLAY)walk_latch=(MxWalkLatch){0};
     n3_frame_complete((int)sim_steps_done);
   }
   n3_save_sync();

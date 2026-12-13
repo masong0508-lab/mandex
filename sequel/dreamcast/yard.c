@@ -108,13 +108,15 @@ static void detach(Yard *y,Piece *b,Vec v){
 static void build_remote(Yard *y,const YardLot *lot){
     int id=y->buildingCount++;
     Facade *g=&y->building[id];
-    *g=(Facade){.x=lot->x,.z=lot->z,.first=y->count,.width=3,.standing=lot->floors};
-    for(int j=0;j<lot->floors;j++)for(int i=0;i<3;i++){
-        int k=add(y,Y_ROOM,(Vec){lot->x+3*(i-1),1.5f+j*3,lot->z},
-            (Vec){1.5f,1.5f,3.5f},lot->skin==1?0xffd1ba:lot->skin==2?0xfff5df:0xb2d5ff);
+    YardPlan plan=yard_plan(lot->plan);
+    *g=(Facade){.x=lot->x,.z=lot->z,.first=y->count,.width=plan.width,.standing=lot->floors,
+        .plan=lot->plan,.front=lot->front,.depth=plan.depth};
+    for(int j=0;j<lot->floors;j++)for(int i=0;i<plan.width;i++){
+        int k=add(y,Y_ROOM,(Vec){lot->x+3*(i-(plan.width-1)*.5f),1.5f+j*3,lot->z},
+            (Vec){1.5f,1.5f,plan.depth*.5f},plan.wall);
         Piece *b=&y->body[k];
         b->group=id;
-        b->material=j%4==0?(i==1?YM_CONCRETE:YM_STEEL):
+        b->material=j%4==0?(i==0||i==plan.width-1?YM_STEEL:YM_CONCRETE):
             lot->skin==3?YM_GLASS:j==1?YM_STONE:YM_BRICK;
     }
     g->end=y->count;
@@ -130,7 +132,12 @@ static void country_stream(Yard *y){
     if(y->target>=y->homeCount)y->target=-1;
     int changed=0;
     for(int i=y->homeCount;i<y->count;i++)
-        if(y->body[i].state!=Y_FIXED || y->body[i].strain>0){changed=1;break;}
+        if(y->body[i].state!=Y_FIXED || y->body[i].strain>0 || y->body[i].broken){
+            changed=1;break;
+        }else{
+            for(int j=0;j<Y_MEMBER_COUNT;j++)if(y->body[i].memberDamage[j]){changed=1;break;}
+            if(changed)break;
+        }
     if(changed){
         int slot=0;
         for(int i=0;i<Y_TOWN_CACHE;i++){
@@ -245,8 +252,8 @@ static void rail(Yard *y){
 }
 static void reset(Yard *y,int job){
     int earned=y->cleared,tools=earned && y->tools;
-    unsigned settings=y->settings;
-    memset(y,0,sizeof *y);y->settings=settings;
+    unsigned settings=y->settings;int story=y->story;
+    memset(y,0,sizeof *y);y->settings=settings;y->story=story;
     y->cleared=earned;y->unlocked=!!earned;y->tools=tools;
     int express=job==Y_DAWN;
     y->job=job;y->active=1;y->express=express;y->seed=1807;
@@ -324,6 +331,19 @@ static float trace(Yard *y){
         Piece *b=&y->body[i];
         float lo=0,hi=best;
         if(b->kind==Y_SLAB && b->state!=Y_FIXED)continue;
+        if(i!=y->held && b->group>=Y_HOME_BUILDINGS && b->state==Y_FIXED){
+            Facade *g=&y->building[b->group];
+            if(!slab(b->p.z-p.z,b->r.z,iz,&lo,&hi) || !slab(b->p.x-p.x,b->r.x,ix,&lo,&hi) ||
+               !slab(b->p.y-p.y,b->r.y+.25f,iy,&lo,&hi))continue;
+            for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+                YardMember m;
+                if(!yard_member(g,b,i,slot,&m))continue;
+                lo=0;hi=best;
+                if(slab(m.p.z-p.z,m.r.z,iz,&lo,&hi) && slab(m.p.x-p.x,m.r.x,ix,&lo,&hi) &&
+                   slab(m.p.y-p.y,m.r.y,iy,&lo,&hi) && hi>0 && lo<best){y->target=i;best=lo;}
+            }
+            continue;
+        }
         if(i!=y->held && slab(b->p.z-p.z,b->r.z,iz,&lo,&hi) &&
            slab(b->p.x-p.x,b->r.x,ix,&lo,&hi) && slab(b->p.y-p.y,b->r.y,iy,&lo,&hi)
            && hi>0 && lo<best){y->target=i;best=lo;}
@@ -331,6 +351,42 @@ static float trace(Yard *y){
     return best;
 }
 static float outside(float d,float r){return fabsf(d)>r?fabsf(d)-r:0;}
+static float member_distance(Vec p,const YardMember *m){
+    float x=outside(m->p.x-p.x,m->r.x),y=outside(m->p.y-p.y,m->r.y),z=outside(m->p.z-p.z,m->r.z);
+    return x*x+y*y+z*z;
+}
+static int damage_member(Yard *y,Piece *b,int slot,const YardMember *m,float load){
+    static const float toughness[]={1.5f,.85f,.18f,3.2f,1.18f};
+    int delta=(int)(load*(255.f/toughness[m->material]));
+    if(delta<1)return 0;
+    int value=b->memberDamage[slot]+delta;
+    b->memberDamage[slot]=(uint8_t)(value>255?255:value);
+    if(slot>=1 && slot<=4)y->building[b->group].dirty=1;
+    if(value<255)return 0;
+    b->broken|=(uint16_t)(1u<<slot);
+    burst(y,m->p,m->color);
+    score(y,slot>=1&&slot<=4?50:10);
+    cue(y,Y_BREAK,m->p.x,m->p.z);
+    return 1;
+}
+/* Apply a local impact to actual masonry, glazing and support members.
+   Keep the mission bay as a coarse load-bearing group, not a solid hitbox. */
+static int remote_strike(Yard *y,Piece *b,Vec p,float radius,float load,Vec v){
+    if(b->group<Y_HOME_BUILDINGS || b->state!=Y_FIXED)return 0;
+    Facade *g=&y->building[b->group];int index=(int)(b-y->body);
+    float rr=radius*radius;
+    int hit=-1;float best=rr;
+    YardMember selected={0};
+    for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+        YardMember m;
+        if(!yard_member(g,b,index,slot,&m))continue;
+        float d=member_distance(p,&m);
+        if(d<best){hit=slot;best=d;selected=m;}
+    }
+    if(hit>=0)damage_member(y,b,hit,&selected,load*(1-sqrtf(best)/radius));
+    if((b->broken&Y_COLUMN_MASK)==Y_COLUMN_MASK)detach(y,b,v);
+    return 1;
+}
 static void pulse(Yard *y,float distance){
     center(y,Y_IMPACT);y->cool=.31f;y->flash=.14f;
     if(y->target<0)return;
@@ -345,6 +401,7 @@ static void pulse(Yard *y,float distance){
         float dx=outside(d.x,b->r.x),dy=outside(d.y,b->r.y),q=dz*dz+dx*dx+dy*dy;
         if(q>3.9f*3.9f)continue;
         float force=1-sqrtf(q)/3.9f;
+        if(remote_strike(y,b,hit,.85f,force*(1/.46f),(Vec){y->aim.x*9,4,y->aim.z*9}))continue;
         if(chipped(y,b,force*(1/.46f)))continue;
         float k=9*force/limit(sqrtf(d.x*d.x+d.y*d.y+d.z*d.z),1,100);
         float vx=b->state==Y_FIXED?b->v.x:0;
@@ -403,7 +460,13 @@ static void structure(Yard *y,Facade *g,float dt){
                 gap=0;
                 Piece *b=y->body+first+i;
                 float capacity=(b->material==YM_STEEL?1.35f:1)*(1-.55f*b->strain);
-                n+=capacity;moment+=capacity*(i-g->width/2);
+                if(g->depth){
+                    float supports=0;
+                    for(int slot=1;slot<=4;slot++)if(!(b->broken&(1u<<slot)))
+                        supports+=1.f-b->memberDamage[slot]*(.5f/255);
+                    capacity*=supports*.25f;
+                }
+                n+=capacity;moment+=capacity*(i-(g->width-1)*.5f);
             }else if(++gap>span)span=gap;
             /* Surviving edge columns cannot bridge four missing bays. */
             if((span<3 || j+1==g->standing) && 100*n>41*g->width && 4*(moment<0?-moment:moment)<n*g->width)continue;
@@ -437,7 +500,7 @@ static void structure(Yard *y,Facade *g,float dt){
         for(int i=0;i<g->width;i++){
             Piece *b=row+i;
             if(b->state!=Y_FALL)continue;
-            float u=(i-g->width/2)*3,shift=u*c+g->lean*drop*.09f;
+            float u=(i-(g->width-1)*.5f)*3,shift=u*c+g->lean*drop*.09f;
             b->p.y=1.5f+3*j-drop-u*s;
             if(g->side){b->p.z=g->z+shift;b->tilt=angle;}
             else{b->p.x=g->x+shift;b->roll=-angle;}
@@ -468,7 +531,7 @@ static Piece *overlap(Yard *y,Piece *b,int first,int end){
 static Piece *contact(Yard *y,Piece *b){
     for(int i=0;i<y->buildingCount;i++){
         Facade *g=&y->building[i];
-        if(fabsf(b->p.z-g->z)>=b->r.z+(g->side?7.5f:3.5f) ||
+        if(fabsf(b->p.z-g->z)>=b->r.z+(g->side?7.5f:g->depth?g->depth*.5f:3.5f) ||
            fabsf(b->p.x-g->x)>=b->r.x+(g->side?3.5f:g->width*1.5f))continue;
         int j=(int)limit((b->p.y-b->r.y)/3,0,g->standing);
         int end=(int)limit((b->p.y+b->r.y)/3+1,0,g->standing);
@@ -644,7 +707,7 @@ static void integrate(Yard *y,Piece *b,float dt){
                 int first=g->first+(level-1)*g->width;
                 for(int j=first;j<first+g->width;j++){
                     Piece *o=y->body+j;
-                    if(o->state==Y_FIXED && fabsf(o->p.x-b->p.x)<=o->r.x+b->r.x &&
+                    if(o->state==Y_FIXED && !(o->broken&1u) && fabsf(o->p.x-b->p.x)<=o->r.x+b->r.x &&
                        fabsf(o->p.z-b->p.z)<=o->r.z+b->r.z){
                         floor=3*level;support=j+1;break;
                     }
@@ -734,6 +797,16 @@ static Piece *body_contact(Yard *y){
         if(b->kind==Y_ROOM && b->state==Y_REST && y->velocity.y>0)continue;
         if(b->state==Y_LOOSE || (b->kind==Y_SLAB && b->state!=Y_FIXED) || fabsf(b->p.z-p.z)>b->r.z+r ||
            fabsf(b->p.x-p.x)>b->r.x+r || fabsf(b->p.y-p.y)>b->r.y+r)continue;
+        if(b->group>=Y_HOME_BUILDINGS && b->state==Y_FIXED){
+            Facade *g=&y->building[b->group];
+            for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+                YardMember m;
+                if(!yard_member(g,b,i,slot,&m) || member_distance(p,&m)>r*r)continue;
+                Vec d={m.p.x-p.x,m.p.y-p.y,m.p.z-p.z};
+                if(d.x*y->velocity.x+d.y*y->velocity.y+d.z*y->velocity.z>0)return b;
+            }
+            continue;
+        }
         Vec d={b->p.x-p.x,b->p.y-p.y,b->p.z-p.z};
         if(d.x*y->velocity.x+d.y*y->velocity.y+d.z*y->velocity.z>0)return b;
     }
@@ -757,6 +830,8 @@ static void smash(Yard *y,Vec p,Piece *direct,int power,float radius,float force
             if(b==direct)strike_bell(y,b,(heading.z<0?-1:1)*force,1);
             continue;
         }
+        if(remote_strike(y,b,p,b==direct?1.6f:radius,strength*force*(1/9.f),
+                         (Vec){heading.x*force,4,heading.z*force}))continue;
         if(b!=direct && chipped(y,b,strength*force*(1/9.f)))continue;
         float f=force*strength;
         float spread=b==direct?0:f/limit(sqrtf(x*x+z*z),1,60);
@@ -850,8 +925,8 @@ static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
 }
 
 static float stick(int val){
-    float n=limit((fabsf((float)val)-18)/109,0,1);
-    return (val<0?-n:n)*(.32f+.68f*n);
+    float n=limit((fabsf((float)val)-12)/115,0,1);
+    return (val<0?-n:n)*(.48f+.52f*n);
 }
 static void tick(Yard *y,YardPad pad,unsigned pressed){
     unsigned keys=pad.keys;
@@ -889,12 +964,23 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             country_bounds(*p,&x,&z);
             for(int i=0;i<y->buildingCount;i++){
                 Facade *g=&y->building[i];
-                float rx=g->side?4:g->width*1.5f+.5f,rz=g->side?g->width*1.5f+.5f:4;
+                float rx=g->side?4:g->width*1.5f+.5f,rz=g->side?g->width*1.5f+.5f:g->depth?g->depth*.5f+.5f:4;
                 if(fabsf(g->x-p->x)>rx+1 || fabsf(g->z-p->z)>rz+1)continue;
                 int row=(int)limit((p->y-1.71f)/3,0,100);
                 int first=g->first+row*g->width;
                 int end=first+2*g->width;if(end>g->end)end=g->end;
-                for(int k=first;k<end;k++)slide_piece(&y->body[k],p,&x,&z);
+                for(int k=first;k<end;k++){
+                    Piece *b=&y->body[k];
+                    if(!g->depth){slide_piece(b,p,&x,&z);continue;}
+                    if(b->state!=Y_FIXED)continue;
+                    for(int slot=1;slot<Y_MEMBER_COUNT;slot++){
+                        YardMember m;
+                        if(yard_member(g,b,k,slot,&m)){
+                            Piece shape={.p=m.p,.r=m.r,.state=Y_FIXED};
+                            slide_piece(&shape,p,&x,&z);
+                        }
+                    }
+                }
             }
             for(int i=y->bridge;i<y->homeCount;i++)slide_piece(&y->body[i],p,&x,&z);
             p->x=x;p->z=z;
@@ -967,7 +1053,10 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
 }
 
 void yard_enter(Yard *y,YardPad pad){
-    reset(y,0);y->board=1;y->previous=y->blocked=pad.keys;
+    y->story=0;reset(y,0);y->board=1;y->previous=y->blocked=pad.keys;
+}
+void yard_enter_story(Yard *y,int job,YardPad pad){
+    y->story=1;reset(y,job);y->cursor=job;y->previous=y->blocked=pad.keys;
 }
 void yard_update(Yard *y,YardPad pad,unsigned steps){
     y->events=0;
@@ -993,12 +1082,13 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
             }
             return;
         }
+        if(y->story && y->done && (pressed&Y_FOCUS)){y->active=0;return;}
         if(y->done && (pressed&Y_FOCUS)){
             reset(y,(y->job+1)%Y_JOBS);
             y->previous=y->blocked=pad.keys;
             return;
         }
-        if(pressed&(Y_DOWN|Y_UP))y->cursor=(y->cursor+(pressed&Y_DOWN?1:Y_JOBS-1))%Y_JOBS;
+        if(!y->story && (pressed&(Y_DOWN|Y_UP)))y->cursor=(y->cursor+(pressed&Y_DOWN?1:Y_JOBS-1))%Y_JOBS;
         if((pressed&Y_PULSE) && y->unlocked && !y->flying)y->tools=!y->tools;
         if(pressed&Y_B)y->active=0;
         else if(pressed&(Y_A|Y_START|Y_Y|Y_X)){
@@ -1013,11 +1103,16 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
         }
         return;
     }
+    if(y->story && y->done && (pressed&Y_START)){y->active=0;return;}
     if(pressed&(Y_START|Y_Y)){
         y->board=1;y->cursor=y->job;y->pressed=0;
         return;
     }
     pad.keys&=~y->blocked;
-    y->pressed|=pressed;
-    for(unsigned i=0;i<steps;i++){tick(y,pad,y->pressed);y->pressed=0;}
+    y->pressed|=pressed&~y->blocked;
+    for(unsigned i=0;i<steps;i++){
+        YardPad effective=pad;
+        effective.keys|=y->pressed&(Y_A|Y_B|Y_X|Y_PULSE|Y_UP|Y_DOWN|Y_LEFT|Y_RIGHT);
+        tick(y,effective,y->pressed);y->pressed=0;
+    }
 }

@@ -350,7 +350,38 @@ def desktop_route(page):
     walk(page,890);state=tap(page,"e")
     assert state["workFinished"] and state["jobsCompleted"]==1 and state["storyDone"]==2
     assert tap(page,"e")["area"]==2
-    walk(page,869);state=tap(page,"e")
+    walk(page,869)
+    checkpoint=tick(page,1)
+    tap(page,"e")
+    assert page.locator("#salvage").is_visible()
+    assert page.locator("#salvage-error").is_hidden()
+    assert "Chapter 3" in page.locator("#job-ticket").text_content()
+    assert page.evaluate("readState()")==checkpoint
+    # Leaving before the objective is complete cannot skip the story gate.
+    page.keyboard.press("Escape")
+    assert page.locator("#salvage").is_hidden()
+    assert page.evaluate("readState()")==checkpoint
+    tap(page,"e")
+    assert page.locator("#salvage").is_visible()
+    def yard_advance(frames, key=None):
+        if key: page.keyboard.down(key)
+        while frames:
+            steps=min(frames,6)
+            page.evaluate("n => advance(1,n*1000/60)",steps)
+            frames-=steps
+        if key: page.keyboard.up(key)
+    yard_advance(3,"f")
+    yard_advance(45,"q")
+    yard_advance(160)
+    assert page.locator("#job").text_content()=="Topple Crown Tower"
+    yard_advance(16,"ArrowDown")
+    yard_advance(45,"q")
+    yard_advance(225)
+    assert page.locator("#job").text_content()=="Job complete"
+    assert page.evaluate("readState()")==checkpoint
+    page.locator("#next-job").click()
+    assert page.locator("#salvage").is_hidden()
+    state=tick(page,2)
     assert state["area"]==3 and state["workStory"]==3 and state["storyDone"]==2
     walk(page,34);assert tap(page,"e")["area"]==2
     walk(page,34)

@@ -126,7 +126,17 @@ assert(Math.abs(trip.player.x-288)<.01);
 assert(trip.country.label.endsWith("Town"));
 const remote=trip.bodies.find(b=>b.building?.remote).building;
 assert(remote.rows[0][0].beam && remote.rows[0][0].material.name==="steel");
-for(const b of remote.rows[0])trip.kick(b,{x:b.x,y:b.y,z:b.z,v:{x:0,z:1}},1);
+// Remove the actual ground-floor support columns, not imaginary solid bays.
+assert(trip.country.active.lots.some(l=>l.type==="office"));
+assert(trip.country.active.lots.some(l=>l.type==="supermarket"));
+const office=trip.buildings.find(g=>g.remote&&g.plan.kind==="office");
+const windowBay=office.rows[1][1],pane=windowBay.members.find(m=>m.role==="glass");
+trip.kick(windowBay,{x:pane.x,y:pane.y,z:pane.z,v:{x:0,z:1}},1);
+assert(pane.state!=="fixed");
+assert.equal(windowBay.state,"fixed");
+for(const b of remote.rows[0])for(const m of b.members.filter(m=>m.role==="column"))
+  for(let hit=0;hit<3&&m.state==="fixed";hit++)
+    trip.kick(b,{x:m.x,y:m.y,z:m.z,v:{x:0,z:1}},1);
 travel(240,0);
 assert.equal(remote.standing,0);
 assert.equal(trip.progress,0);

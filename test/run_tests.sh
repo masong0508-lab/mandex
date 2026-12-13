@@ -13,6 +13,7 @@ run_filtered() (
   sed '/^ok:/d' "$log" || exit $?
   exit "$rc"
 )
+gcc -std=c99 -O2 -Wall -Wextra -Werror mx_walk_latch_test.c -o /tmp/mx_walk_latch_test && /tmp/mx_walk_latch_test
 echo "--- Recovered physics, tool, portrait, contracts, presentation and DS shock-ring behavior ---"
 sh run_recovery_physics_tests.sh
 sh run_recovery_tool_tests.sh

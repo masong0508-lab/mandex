@@ -131,6 +131,16 @@ int main(void) {
             }
             menu.previous=actions;
             actions=gh_dc_menu_close(&menu,actions,0);
+            if(yard.story){
+                int job=yard.job,done=yard.done;
+                yard.story=0;input=(GhInputLatch){0};presentation.shown=0;
+                mx_clock_reset(&clock);
+                if(done && gh_story_yard_job(gh_state())==job){
+                    gh_step(0);gh_step(GH_USE);gh_step(0);
+                }
+                gh_draw();present(textures[i],&headers[i],gh_pixels(),menu.scale);i^=1;
+                continue;
+            }
         }else{
             unsigned opened=menu.open;
             actions=gh_dc_menu_input(&menu,actions);
@@ -161,6 +171,14 @@ int main(void) {
         if(menu.dirty){
             menu.dirty=0;presentation.shown=0;
             mx_clock_reset(&clock);input=(GhInputLatch){0};
+        }
+        int storyJob=gh_story_yard_job(gh_state());
+        if(storyJob>=0 && (actions&GH_USE) && !(actions&(GH_JUMP|GH_PUNCH|GH_RESTART)) &&
+           !(input.polled&GH_USE)){
+            input=(GhInputLatch){0};presentation.shown=0;
+            mx_clock_reset(&clock);phase=0;previousBlank=blank;
+            yard_enter_story(&yard,storyJob,pad);
+            pvr_wait_ready();yard_draw(&yard);continue;
         }
         #ifdef __sh__
         unsigned steps=mx_clock_steps(&clock,timer_ms_gettime64());

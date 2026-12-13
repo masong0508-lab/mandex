@@ -20,6 +20,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "mx.h"
+#include "mx_walk_latch.h"
 #include "mx_meta.h"
 #include "mx_trial_nav.h"
 #include "mx_contract_card.h"
@@ -66,6 +67,7 @@ extern int gfx_man_fur; /* currently worn variant in the indexed sprite renderer
 static int save_off;
 static MxResultControls results;
 static MxWorld world;                         /* ~320 KB, lives in main RAM */
+static MxWalkLatch walk_latch;
 static u8 buf_top[256 * 192] __attribute__((aligned(4)));
 static u8 buf_bot[256 * 192] __attribute__((aligned(4)));
 
@@ -2712,6 +2714,7 @@ int main(void){
 
     /* ---------------- simulation ---------------- */
     int sim_steps_done=0;
+    if(app!=ST_PLAY)walk_latch=(MxWalkLatch){0};
 #ifdef MX_BARE_NDS_H
     /* Menu and pause time is not outstanding gameplay simulation debt. */
     if(app!=ST_PLAY){sim_clock_ready=0;prior_sim_steps=0;pending_step=0;}
@@ -2748,12 +2751,20 @@ int main(void){
         last_sim_vblank=now;
       }
 #endif
+      if(world.state==MX_PLAY && world.man.mode==MAN_WALK){
+        mx_walk_poll(&walk_latch,world.man.in_ax,(world.man.in_jump?MX_WALK_JUMP:0u)|
+            (world.man.in_punch?MX_WALK_PUNCH:0u)|(world.man.in_stomp?MX_WALK_STOMP:0u));
+      }else walk_latch=(MxWalkLatch){0};
       DS_PERF_MARK(1);
       cpuStartTiming(0);
       for(unsigned step=0;step<requested_steps;step++){
         /* Keep the original one-step post-win/lose effects every frame;
            stop only OPTIONAL catch-ups after an outcome has been reached. */
         if(step>0 && world.state!=MX_PLAY)break;
+        if(world.man.mode==MAN_WALK && world.state==MX_PLAY){
+          MxWalkCommand c=mx_walk_tick(&walk_latch);
+          mx_walk_input(&world,c.axis,c.buttons&MX_WALK_JUMP,c.buttons&MX_WALK_PUNCH,c.buttons&MX_WALK_STOMP);
+        }else walk_latch=(MxWalkLatch){0};
         mx_update(&world,DT);
         sim_steps_done++;
         on_events();

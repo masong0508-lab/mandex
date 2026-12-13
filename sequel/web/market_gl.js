@@ -276,8 +276,8 @@ function marketRenderer(canvas) {
       gl.bindVertexArray(vao);gl.drawElementsInstanced(gl.TRIANGLES,vertices,gl.UNSIGNED_BYTE,0,count);
     }};
   }
-  const city=batch(2400),main=batch(1700),smoke=batch(144),fork=batch(72);
-  const wetCity=batch(2400),wetMain=batch(1700),chips=batch(384);
+  const city=batch(2400),main=batch(12000),smoke=batch(144),fork=batch(72);
+  const wetCity=batch(2400),wetMain=batch(12000),chips=batch(384);
   // Cache the immutable mesh descriptions, including a conservative
   // rotation-independent sphere for each instance. Either the main
   // camera or the reflected one can keep an instance in the draw list.
