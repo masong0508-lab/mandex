@@ -198,7 +198,10 @@ static void wreck_hud(const GhState *s){
     for(int i=0;i<GH_WRECK_CAP;++i)
         rect(33+i*3+(i/8)*3,165,2,7,i<w->load?(w->boost?CREAM:i<8?AQUA:GOLD):UI_SLATE);
     int time=w->par-w->active_ticks;
-    if(time>0){
+    if(s->town.active){
+        char section[]="SEC 1/1";section[4]+=(char)w->section;section[6]=(char)('0'+w->sections);
+        gh_text(surface,209,165,section,UI_AMBER,1);
+    }else if(time>0){
         char left[5];gh_four_digits((time+59)/60,left);
         gh_text(surface,212,165,"PAR",UI_AMBER,1);
         gh_text(surface,236,165,left+2,UI_TEXT,1);
@@ -359,6 +362,17 @@ static void wreck_scene(const GhState *s){
         int x=w->guard_x[i]-cam,y=GH_GROUND;
         if(!sees(x-16,33)||w->guard_phase[i]==2)continue;
         if(w->guard_phase[i]==1){rect(x-5,y-10,11,8,INK);rect(x-4,y-9,9,6,GOLD);rect(x-2,y-7,5,1,CREAM);continue;}
+        if(w->guard_rig[i].ticks){
+            const GhRagdoll *r=&w->guard_rig[i];
+            for(int j=1;j<GH_R_COUNT;j++){
+                int a=gh_r_parent[j];
+                int ax=x+r->j[a].x/GH_PHYS_Q,ay=y+r->j[a].y/GH_PHYS_Q;
+                int bx=x+r->j[j].x/GH_PHYS_Q,by=y+r->j[j].y/GH_PHYS_Q;
+                line(ax,ay,bx,by,INK);line(ax+1,ay,bx+1,by,WINE);
+            }
+            disk(x+r->j[GH_R_HEAD].x/GH_PHYS_Q,y+r->j[GH_R_HEAD].y/GH_PHYS_Q,5,PEACH);
+            continue;
+        }
         rect(x-7,y-21,15,15,INK);rect(x-5,y-20,11,13,WINE);
         disk(x,y-26,7,INK);disk(x,y-26,5,PEACH);rect(x-8,y-32,16,3,SLATE);
         plot(x-2,y-26,INK);plot(x+3,y-26,INK);
