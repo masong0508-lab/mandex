@@ -419,7 +419,8 @@ function drawStreetPeople(world,box){
   const pop=world.population,p=world.player;
   if(!pop)return;
   const detail=pop.settings.detail,range=[24,39,57][detail];
-  for(const a of pop.people){
+  let detailed=0;
+  for(const a of pop.visible){
     const dx=a.x-p.x,dz=a.z-p.z;
     if(dx*dx+dz*dz>range*range)continue;
     const j=pop.joints(a);
@@ -430,7 +431,8 @@ function drawStreetPeople(world,box){
     };
     // A single silhouette and two legs at distance; actual joints near
     // the camera, with headgear and shoes at the highest visual setting.
-    const high=detail>0&&dx*dx+dz*dz<(detail===2?32*32:19*19);
+    const high=detail>0&&detailed<48&&dx*dx+dz*dz<(detail===2?32*32:19*19);
+    if(high)++detailed;
     limb(0,1,.38,a.color);limb(1,2,.17,a.skin);
     box(j[2].x,j[2].y,j[2].z,.245,.28,.245,a.skin);
     if(high||a.rig){
