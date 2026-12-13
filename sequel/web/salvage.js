@@ -623,17 +623,51 @@ function salvageYard(sound,job=0) {
       if(arcade && f.base<=3 && (g===tower || g===east))world.progress|=g===tower?1:2;
     }
   }
+  // Only the velocity into the face contributes to fracture. A glancing
+  // impact keeps its tangential motion. Ignore contacts already separating.
+  function wallImpact(b,wall,dt){
+    const dx=wall.x-b.x,dy=wall.y-b.y,dz=wall.z-b.z;
+    const px=(wall.w+b.w)*.5-Math.abs(dx);
+    const py=(wall.h+b.h)*.5-Math.abs(dy);
+    const pz=(wall.d+b.d)*.5-Math.abs(dz);
+    if(px<=0 || py<=0 || pz<=0)return false;
+    // On corner entry choose the last face crossed in this step.
+    const tx=dx*b.vx>0?px/Math.abs(b.vx):Infinity;
+    const ty=dy*b.vy>0?py/Math.abs(b.vy):Infinity;
+    const tz=dz*b.vz>0?pz/Math.abs(b.vz):Infinity;
+    const entry=Math.min(tx,ty,tz);
+    if(entry>dt+1e-6)return false;
+    const nx=entry===tx?Math.sign(dx):0;
+    const ny=!nx && entry===ty?Math.sign(dy):0;
+    const nz=nx || ny?0:Math.sign(dz);
+    const speed=b.vx*nx+b.vy*ny+b.vz*nz;
+    const m=b.material?.mass??mass[b.kind]??1;
+    const load=m*speed*speed/600;
+    if(load<.015 || chipped(wall,load)){
+      const bounce=speed*(1+wall.material.bounce);
+      b.vx-=nx*bounce;b.vy-=ny*bounce;b.vz-=nz*bounce;
+      b.x-=nx*px;b.y-=ny*py;b.z-=nz*pz;
+      if(load>=.1)burst(b.x+nx*b.w*.5,b.y+ny*b.h*.5,b.z+nz*b.d*.5,wall.material.chip,.28);
+    }else{
+      const impulse=1.1*speed*m/(m+wall.material.mass);
+      detach(wall,nx*impulse,ny*impulse,nz*impulse);
+      wall.thrown=b.thrown;
+      const loss=impulse*wall.material.mass/m;
+      b.vx-=nx*loss;b.vy-=ny*loss;b.vz-=nz*loss;
+      world.shake=.07;sound("crack");
+    }
+    return true;
+  }
   // Check only overlapping storeys for moving debris. Rows stay in
   // construction order so simultaneous contacts have a stable winner.
-  function contact(b) {
+  function contact(b,dt) {
     const hx=b.w*.5,hy=b.h*.5,hz=b.d*.5;
     for(const g of buildings){
       if(Math.abs(g.z-b.z)>=g.halfZ+hz || Math.abs(g.x-b.x)>=g.halfX+hx)continue;
       const end=Math.min(g.standing,Math.ceil((b.y+hy)/3));
       for(let j=Math.max(0,Math.floor((b.y-hy)/3));j<end;j++){
         for(const other of g.rows[j]){
-          if(other.state==="fixed" && Math.abs(other.z-b.z)*2<b.d+other.d &&
-             Math.abs(other.x-b.x)*2<b.w+other.w && Math.abs(other.y-b.y)*2<b.h+other.h)return other;
+          if(other.state==="fixed" && wallImpact(b,other,dt))return null;
         }
       }
     }
@@ -752,23 +786,29 @@ function salvageYard(sound,job=0) {
     b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;
     b.roll+=b.spin*dt;b.pitch+=b.vz*dt*.12;
     if(express && b===tram && !world.delivered)deliver(b,previousZ);
-    // Fragments landing on their own surviving storeys must not sink
-    // through them and trigger a spurious second collapse at street level.
+    // Catch slow landings on any exposed storey. Check footprints only
+    // when the bottom crosses a floor plane, including holes in the roof.
     let roof=null;
     const g=b.building;
-    if(g && g.standing && b.vy<=0 && b.y-b.h*.5<=3*g.standing &&
-       b.y-b.h*.5-b.vy*dt>=3*g.standing-.25){
-      for(const bay of g.rows[g.standing-1]){
-        if(bay.state==="fixed" && Math.abs(bay.x-b.x)<=(bay.w+b.w)*.5 &&
-           Math.abs(bay.z-b.z)<=(bay.d+b.d)*.5){roof=bay;break;}
+    const speed2=b.vx*b.vx+b.vy*b.vy+b.vz*b.vz;
+    const bottom=b.y-b.h*.5,level=Math.ceil(bottom/3);
+    if(b.vy<=0 && level>0 && bottom-b.vy*dt>=level*3-.00001){
+      for(const owner of buildings){
+        if(level>owner.standing || (owner!==g && b.vy < -12 && b.age>.065) ||
+           Math.abs(owner.x-b.x)>owner.halfX+b.w*.5 ||
+           Math.abs(owner.z-b.z)>owner.halfZ+b.d*.5)continue;
+        for(const bay of owner.rows[level-1]){
+          if(bay.state==="fixed" && Math.abs(bay.x-b.x)<=(bay.w+b.w)*.5 &&
+             Math.abs(bay.z-b.z)<=(bay.d+b.d)*.5){roof=bay;break;}
+        }
+        if(roof)break;
       }
     }
-    const floor=roof?3*g.standing:0;
-    const speed2=b.vx*b.vx+b.vy*b.vy+b.vz*b.vz;
+    const floor=roof?3*level:0;
     if(!roof && speed2>144 && b.age>.065){
       // Up to 0.65m per tick at throwing speed. The thinnest bridge
       // contact plus the smallest cargo is thicker than that travel.
-      const other=contact(b);
+      const other=contact(b,dt);
       if(other?.kind==="slab"){
         tip(other,Math.abs(b.vz),b.y);b.vz*=-.35;
       }else if(other?.kind==="bell")chime(b,other);
@@ -804,10 +844,10 @@ function salvageYard(sound,job=0) {
           b.roll*=1-9*dt;b.pitch*=1-9*dt;
         }else{
           b.state="rest";b.vx=b.vz=b.spin=b.roll=b.pitch=0;
+          b.support=roof;
           if(b.building){
             const k=b.j*b.building.width+b.i;
             b.pitch=((k*7)%13-6)*.056;b.roll=((k*11)%9-4)*.05;
-            b.support=roof;
             b.h=.35+random()*.8;b.y=floor+b.h*.5+.94*(Math.abs(b.pitch)+Math.abs(b.roll));
           }
         }

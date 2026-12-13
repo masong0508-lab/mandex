@@ -93,10 +93,13 @@ for(const hz of [30,60,120]){
   assert(rows.slice(6).flat().every(b=>b.state!=='falling' && b.state!=='fixed'));
   assert.equal(scene.bodies.length,capacity);
   const resting=scene.tower.rows.flat().filter(b=>b.state==="rest" && b.support);
-  assert(resting.length>0);
+  const onTower=resting.filter(b=>b.support.building===scene.tower);
+  const onNeighbors=resting.filter(b=>b.support.building!==scene.tower);
+  assert(onTower.length>0);
   for(const b of rows[0])scene.kick(b,{x:b.x,y:b.y,z:b.z,v:{x:0,z:1}},1);
   scene.step(1/hz,0,0,false,false);
-  assert(resting.every(b=>b.state==="loose" && !b.support));
+  assert(onTower.every(b=>b.state==="loose" && !b.support));
+  assert(onNeighbors.every(b=>b.state==="rest" && b.support.state==="fixed"));
 }
 const materials=probe(()=>{},0);
 const samples=['concrete','brick','glazed frame','steel','stone'].map(name=>{
@@ -140,3 +143,34 @@ for(const i of [1,2,5]){
 }
 assert.deepEqual(places,new Set(["City","Village","Town"]));
 console.log("Outer settlements, bounded active physics and return-trip damage passed.");
+
+// Actual step path, including the broad phase and contact dispatch.
+for(const hz of [30,60,120]){
+  function impact(vx,vz,kind="crate",index=3){
+    const scene=yard(()=>{},0),wall=scene.tower.rows[0][index];
+    const b=scene.bodies.find(o=>o.kind===kind);
+    Object.assign(b,{x:wall.x,y:1.5,z:wall.z-(wall.d+b.d)/2-vz*(vz<0?1.1:.5)/hz,
+      state:"loose",vx,vy:0,vz,age:1});
+    scene.step(1/hz,0,0,false,false);
+    return {wall,b};
+  }
+  const glance=impact(20,4),square=impact(0,20),steel=impact(0,20,"crate",0);
+  assert.equal(glance.b.vx,20);
+  assert(glance.b.vz<0 && square.b.vz<0);
+  assert(glance.wall.strain<square.wall.strain && steel.wall.strain<square.wall.strain);
+  assert.equal(impact(0,-20).wall.strain,0);
+  const heavy=impact(0,20,"van");
+  assert.equal(heavy.wall.state,"loose");
+  assert(Math.abs(heavy.b.vz*5+heavy.wall.vz*4-100)<1e-6);
+
+  const scene=probe(()=>{},0),bay=scene.tower.rows.at(-1)[3];
+  const crate=scene.bodies.find(b=>b.kind==="crate");
+  Object.assign(crate,{x:bay.x,z:bay.z,y:bay.y+1.5+crate.h/2+.02,vy:-3,state:"loose"});
+  for(let i=0;i<hz;i++)scene.step(1/hz,0,0,false,false);
+  assert.equal(crate.state,"rest");
+  assert.equal(crate.support,bay);
+  scene.kick(bay,{x:bay.x,y:bay.y,z:bay.z,v:{x:0,z:1}},1);
+  scene.step(1/hz,0,0,false,false);
+  assert(crate.state==="loose" && crate.vy<0);
+}
+console.log("Wall deflection, momentum transfer and roof supports passed at 30, 60 and 120 Hz.");
