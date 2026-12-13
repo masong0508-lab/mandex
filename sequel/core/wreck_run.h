@@ -306,7 +306,7 @@ static void wreck_charge(int i){
 static void wreck_release(void){
     GhWreck *w=&state.wreck;
     int kind=w->kind[w->loaded];
-    gh_wreck_launch(kind,state.charge,&state.vx,&state.vy);
+    gh_wreck_course_launch(w,w->loaded,state.charge,&state.vx,&state.vy);
     w->power=kind==GH_FABLED?5:state.charge>=24?3:2;
     w->flight=1;w->phase=0;w->hit_delay=0;
     w->drill=kind==GH_FABLED?14:state.charge>=24?8:4;
