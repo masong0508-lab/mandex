@@ -445,7 +445,19 @@ static void wreck_building(const GhCollapse *c,int camera,int theme,int frame) {
             line(x+2,t,x+4,t+1,p.dark);
         }else if(b->phase==GH_TUMBLE || b->phase==GH_HELD)wreck_falling(b,x,y,p);
         else{
-            if(b->kind==GH_PIER){
+            if(c->open_frame && (b->kind==GH_PIER||b->kind==GH_ROOM)){
+                int l=x-b->w/2,t=y-b->h/2;
+                rect(l,t,b->w,b->h,INK);
+                rect(l+1,t+1,b->w-2,b->h-2,p.mid);
+                rect(l+1,t+1,2,b->h-2,p.edge);
+                for(int j=5;j<b->h-2;j+=7)rect(l+2,t+j,b->w-3,1,p.dark);
+                rect(l-2,t,b->w+4,3,SLATE);
+                rect(l-2,t+b->h-3,b->w+4,3,SLATE);
+                if(b->kind==GH_PIER){
+                    disk(x,y,4,INK);disk(x,y,3,GOLD);
+                    for(int j=0;j<b->hp;j++)plot(x-b->hp+1+j*2,y+6,CREAM);
+                }
+            }else if(b->kind==GH_PIER){
                 wreck_pier(b,x,y,p,frame);
                 if(c->style>=6){
                     int t=y-b->h/2,l=x-b->w/2;
@@ -454,7 +466,12 @@ static void wreck_building(const GhCollapse *c,int camera,int theme,int frame) {
                 }
             }
             else if(b->kind==GH_ROOM)wreck_room(b,x,y,p,c->style,theme,frame);
-            else wreck_slab(b,x,y,p,c->style,theme,frame);
+            else if(c->open_frame){
+                int l=x-b->w/2,t=y-b->h/2;
+                rect(l,t,b->w,b->h,INK);rect(l+1,t+1,b->w-2,b->h-2,p.mid);
+                rect(l,t,b->w,1,p.edge);
+                for(int k=3;k<b->w-2;k+=7)plot(l+k,t+b->h-2,p.dark);
+            }else wreck_slab(b,x,y,p,c->style,theme,frame);
             if(b->hp<b->max_hp){
                 int t=y-b->h/2;
                 line(x-3,t,x+1,t+3,INK);line(x+1,t+3,x-4,y,INK);
