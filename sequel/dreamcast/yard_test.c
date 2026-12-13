@@ -378,6 +378,14 @@ static void crossing_jobs(void){
     }
 }
 int main(void){
+    body_job(Y_NIGHT);
+    hold(53,Y_UP);hold(33,Y_RIGHT);hold(180,0);
+    assert(fabsf(y.eye.x-5)<.1f);
+    hold(30,Y_LEFT);assert(y.eye.x<1);
+    hold(90,0);assert(y.body[y.taxi].p.z>-6.2f);
+    body_job(Y_ARCADE);
+    run(128,0,127,0);
+    assert(fabsf(y.yaw+.196f)<.02f);
     board_options();street_damage();crossing_jobs();y=(Yard){0};
     wardrobe_test();impacts();powers();body_motion();docks();
     y=(Yard){0};body_jobs();

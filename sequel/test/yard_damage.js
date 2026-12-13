@@ -28,3 +28,16 @@ assert(taxi);
 const start=taxi.z;
 for(let i=0;i<120;i++)rush.step(1/60,0,0,false,false);
 assert(taxi.z>start+4);
+
+const lane=yard(()=>{},0);
+function walk(n,f,s){while(n--)lane.step(1/60,f,s,false,false);}
+walk(53,1,0);walk(33,0,1);walk(180,0,0);
+assert(Math.abs(lane.player.x-5)<.1);
+walk(30,0,-1);
+assert(lane.player.x<1);
+walk(90,0,0);
+assert(lane.bodies.at(-1).z>-6.2);
+lane.player.yaw=4*Math.PI-.196;
+walk(1,0,0);
+assert(Math.abs(lane.player.yaw+.196)<1e-6);
+console.log('Traffic yields to Mandex and a full turn preserves the camera heading.');

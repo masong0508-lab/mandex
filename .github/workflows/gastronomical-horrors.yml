@@ -259,10 +259,12 @@ jobs:
         shell: bash
         run: |
           cp sequel/README.md pack/README.md
+          mkdir -p pack/docs
+          cp sequel/docs/{dc-board,web-board,web-hands}.png pack/docs/
           cd pack
           printf 'Repository %s\nCommit %s\nWorkflow run %s/actions/runs/%s\n' \
             "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" > BUILD.txt
-          files=(gastronomical-horrors.{html,nds,3dsx,cdi,elf} README.md BUILD.txt)
+          files=(gastronomical-horrors.{html,nds,3dsx,cdi,elf} README.md BUILD.txt docs/{dc-board,web-board,web-hands}.png)
           for file in "${files[@]}"; do
             test -s "$file" || { echo "Missing or empty package item: $file"; exit 1; }
           done

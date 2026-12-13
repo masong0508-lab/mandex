@@ -683,6 +683,9 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     if((y->combo-=dt)<=0)y->chain=0;
     float turn=(keys&Y_FOCUS)?.45f:1;
     y->yaw+=stick(pad.x)*.049f*turn;
+    /* Blend to the impact view along the short arc. */
+    if(y->yaw>3.14159265f)y->yaw-=6.28318531f;
+    if(y->yaw< -3.14159265f)y->yaw+=6.28318531f;
     y->pitch=limit(y->pitch-stick(pad.y)*.019f*turn,-1.22f,1.35f);
     float sy=sinf(y->yaw),cy=cosf(y->yaw),cp=cosf(y->pitch);
     y->aim=(Vec){sy*cp,sinf(y->pitch),cy*cp};
@@ -738,7 +741,11 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     }
     Piece *cab=y->body+y->taxi;
     if(cab->state==Y_FIXED && cab->v.z>0){
-        cab->p.z+=cab->v.z*dt;
+        /* Keep the crossing clear while the player is in the lane,
+           including a jump that might land on the next tick. */
+        float next=cab->p.z+cab->v.z*dt;
+        if(p->z<=cab->p.z || fabsf(p->x-cab->p.x)>=cab->r.x+.34f ||
+           p->z-next>=cab->r.z+.34f)cab->p.z=next;
         cab->v.z=limit((-6-cab->p.z)*2,0,5.5f);
         if(cab->v.z<.02f)cab->v.z=0;
     }

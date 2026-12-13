@@ -684,6 +684,8 @@ function salvageYard(sound,job=0) {
   }
   function step(dt,forward,strafe,jump,pulsing) {
     world.time+=dt;
+    // Keep the impact camera on the shortest arc after full turns.
+    if(Math.abs(player.yaw)>Math.PI)player.yaw-=Math.round(player.yaw/(2*Math.PI))*2*Math.PI;
     if(world.cutaway)world.cutaway=world.tools || forward || strafe || jump || pulsing || world.charging?
       0:Math.max(0,world.cutaway-dt);
     for(let i=0;i<lamps.length;i++){
@@ -708,7 +710,9 @@ function salvageYard(sound,job=0) {
     tether(dt);
     if(pulsing)pulse();
     if(taxi.state==="fixed" && taxi.vz>0){
-      taxi.z+=taxi.vz*dt;
+      const next=taxi.z+taxi.vz*dt;
+      if(player.z<=taxi.z || Math.abs(player.x-taxi.x)>=taxi.w*.5+.34 ||
+         player.z-next>=taxi.d*.5+.34)taxi.z=next;
       taxi.vz=clamp((-6-taxi.z)*2,0,5.5);
       if(taxi.vz<.02)taxi.vz=0;
     }
