@@ -11,6 +11,7 @@ static void walk(int x){
 }
 static int bonus_rigs,original_rigs,bonus_launches;
 static int bonus_batches[5];
+static int first_batch_ticks,first_batch_min=9999999,first_batch_max,first_batch_count;
 static void check_rigs(void){
     const GhWreck *w=&s->wreck;
     int actual=0,slot=gh_wreck_property_sling(w->number,w->count);
@@ -38,21 +39,39 @@ static void check_rigs(void){
         assert(s->mode==GH_CHARGE&&w->loaded==slot&&s->charge==GH_MAX_CHARGE);
         gh_step(0);
         for(int tick=0;tick<120&&!s->grounded;++tick)gh_step(0);
+        if(s->area!=GH_WRECK||!s->grounded||w->span[slot].broken<=before)
+            fprintf(stderr,"Extra sling %d slot %d: x=%d y=%d landed=%d broken=%d before=%d\n",w->number,slot,s->x,s->y,s->grounded,w->span[slot].broken,before);
         assert(s->area==GH_WRECK&&s->grounded&&w->span[slot].broken>before);
         ++bonus_launches;
     }
 }
 static void clear_property(void){
     assert(s->area==GH_WRECK&&s->town.active);
-    for(int i=0;i<1600&&s->area==GH_WRECK;++i){
+    int n=s->wreck.number,total=s->town.total,sections=s->wreck.sections,last=0;
+    int elapsed=s->wreck.prior_ticks+s->wreck.active_ticks;
+    assert(sections==gh_property_sections(s->town.route));
+    for(int i=0;i<12000&&s->area==GH_WRECK;++i){
         const GhWreck *w=&s->wreck;int target=w->gate;
+        assert(w->number==n&&w->sections==sections&&s->town.total==total);
+        assert(w->section>=last&&w->section<=last+1);
+        if(w->section){
+            assert(w->count==4);
+            for(int j=0;j<w->count;j++)assert(w->span[j].open_frame);
+        }
+        last=w->section;
+        elapsed=w->prior_ticks+w->active_ticks+1;
         if(w->done==w->count&&w->permit_taken<w->permit_required)
             for(int j=0;j<w->permit_required;++j)if(w->guard_phase[j]!=2){target=w->guard_x[j];break;}
         gh_step((s->x>target?GH_LEFT:GH_RIGHT)|GH_PUNCH);
     }
     gh_step(0);
     if(s->area!=GH_TOWN)fprintf(stderr,"Property %d stuck at x=%d y=%d, structures %d/%d, permits %d/%d\n",s->wreck.number,s->x,s->y,s->wreck.done,s->wreck.count,s->wreck.permit_taken,s->wreck.permit_required);
-    assert(s->area==GH_TOWN);
+    assert(s->area==GH_TOWN&&last==sections-1);
+    if(n<=250){
+        first_batch_ticks+=elapsed;++first_batch_count;
+        if(elapsed<first_batch_min)first_batch_min=elapsed;
+        if(elapsed>first_batch_max)first_batch_max=elapsed;
+    }
 }
 int main(void){
     GhTown catalog={0};
@@ -109,6 +128,8 @@ int main(void){
     assert(bonus_rigs==193&&original_rigs==34&&bonus_launches==48);
     assert(bonus_batches[0]==48&&bonus_batches[1]==48&&bonus_batches[2]==49&&bonus_batches[3]==48&&bonus_batches[4]==0);
     printf("GH_PROPERTY_SLINGS_PASS original=%d additional=%d total=%d launches=%d\n",original_rigs,bonus_rigs,original_rigs+bonus_rigs,bonus_launches);
+    assert(first_batch_count==250);
+    printf("GH_PROPERTY_BATCH first=%d frames=%d min=%d max=%d\n",first_batch_count,first_batch_ticks,first_batch_min,first_batch_max);
     gh_init();
     for(int i=0;i<50;++i)gh_town_restore(i,20);
     assert(gh_town_total()==1000);
