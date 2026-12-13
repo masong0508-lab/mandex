@@ -1454,7 +1454,7 @@ function yardPopulation(world,door,inside,plateAt){
     if(a.state!=="walk")return false;
     a.state="down";a.timer=a.enemy?2.8:2.2;a.vx=dx*force*.23;a.vz=dz*force*.23;a.vy=2.5+force*.035;
     a.rig=settings.ragdoll&&rigCount<rigBudget()&&(people.length<=36||a.active)?pose(a).map((p,i)=>({...p,px:p.x-(a.vx+(i%3-1)*.7)/60,py:p.y-a.vy/60,pz:p.z-a.vz/60})):null;
-    if(a.rig)++rigCount;
+    if(a.rig){++rigCount;a.rigClock=0;}
     return true;
   }
   function hit(p,radius,force,nx=0,nz=1){
@@ -1480,6 +1480,12 @@ function yardPopulation(world,door,inside,plateAt){
     return false;
   }
   function rag(a,dt){
+    // Fixed 60 Hz integration preserves impulse distance and damping on
+    // 30/60/120 Hz adapters. Accumulate fractional frames per active rig.
+    a.rigClock=Math.min(.1,(a.rigClock||0)+dt);
+    while(a.rigClock+1e-9>=1/60){a.rigClock=Math.max(0,a.rigClock-1/60);ragTick(a,1/60);}
+  }
+  function ragTick(a,dt){
     const rig=a.rig;
     for(const p of rig){const x=p.x,y=p.y,z=p.z;p.x+=(x-p.px)*.98;p.y+=(y-p.py)*.98-20*dt*dt;p.z+=(z-p.pz)*.98;p.px=x;p.py=y;p.pz=z;}
     for(let pass=0;pass<(settings.ragdoll===2?3:1);pass++){
