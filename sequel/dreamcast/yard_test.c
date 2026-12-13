@@ -6,6 +6,42 @@
 #include <stdio.h>
 #include <math.h>
 #include "../core/scene_text.h"
+#include "../core/sling_model.h"
+
+/* Exercise the geometry that is culled under the normal outfit too.
+   The same surface list has to fit the browser's fixed vertex buffer. */
+static int panels,has_belt,has_shades;
+static inline void sling_quad(SlingPoint a,SlingPoint b,SlingPoint c,SlingPoint d,unsigned rgb){
+    SlingPoint corners[]={a,b,c,d};
+    for(int i=0;i<4;i++){
+        SlingPoint q=corners[i];
+        assert(fabsf(q.x)<32 && fabsf(q.y)<32 && fabsf(q.z)<32);
+    }
+    /* In flight the front of the waistband turns away from the camera. */
+    has_belt|=rgb==0xffafa4 || rgb==0xed4b78 || rgb==0xff87a0 || rgb==0xff7696;
+    has_shades|=rgb==0x231e32;
+    panels++;
+}
+static void wardrobe_test(void){
+    for(int row=0;row<6;row++)for(int i=0;i<9;i++){
+        SlingPoint p=sling_fit(row,i,1,0),q=sling_fit(row,i,-1,0),t=sling_fit(row,i,1,1);
+        assert(p.x==-q.x && p.y==q.y && p.z==q.z);
+        if(!i || i==8)assert(!p.x && !t.x);
+        if(!row)assert(p.x==t.x && p.y==t.y && p.z==t.z);
+        else assert(t.x>=p.x && fabsf(t.z)>fabsf(p.z));
+    }
+    for(unsigned set=0;set<=SLING_CLASSIC;set++)for(int i=0;i<=20;i++){
+        float u=i/20.f;
+        SlingPose p={.lean=u,.inflate=1-u};
+        p.belly.x=p.towel.x=3*u-1.5f;
+        p.hip.x=-p.belly.x;
+        panels=has_belt=has_shades=0;
+        sling_dress(&p,1-u,i%2,0xd23842,0,set);
+        assert(panels>80 && panels<=384);
+        assert(has_belt==!!(set&SLING_TRUNKS));
+        assert(has_shades==!!(set&SLING_SHADES));
+    }
+}
 
 static Yard y;
 static int frames,uploads,vertices,strip,peak,headers;
@@ -254,7 +290,7 @@ static void impacts(void){
     hold(1,0);assert(b->v.z<0 && b->v.x==4 && b->p.z==40);
 }
 int main(void){
-    impacts();powers();body_motion();docks();
+    wardrobe_test();impacts();powers();body_motion();docks();
     y=(Yard){0};body_jobs();
     begin(0);hold(59,Y_X);
     assert(y.held==y.tram);
