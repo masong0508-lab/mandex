@@ -137,12 +137,9 @@ static void wreck_begin(int n,int through){
         w->kind[i]=gh_wreck_kind(n,i);
         if(state.town.active && w->kind[i]!=GH_FABLED){
             int family=state.town.route%5;
-            if(family==GH_TOWN_RESIDENTIAL || (family==GH_TOWN_SHOPS&&!(i&1))){
-                style=6+(int)((k>>5)&1u);
-                if(w->kind[i]==GH_FLING)w->kind[i]=(i&1)?GH_DROP:GH_BLAST;
-            }else if(family==GH_TOWN_CIVIC)style=(int[]){3,2,0,4}[i];
-            else if(family==GH_TOWN_FREIGHT)style=(int[]){2,4,0,5}[i];
-            else if(family==GH_TOWN_ESTATE)style=(int[]){1,5,3,1}[i];
+            style=gh_town_style(state.town.route,n,i);
+            if((family==GH_TOWN_RESIDENTIAL || (family==GH_TOWN_SHOPS&&style>=6)) && w->kind[i]==GH_FLING)
+                w->kind[i]=(i&1)?GH_DROP:GH_BLAST;
         }
         int reach=114+(int)((k>>9)%32u);
         if(w->kind[i]==GH_FABLED)reach+=28;
@@ -151,7 +148,7 @@ static void wreck_begin(int n,int through){
         station+=reach+122+(int)((k>>16)%48u);
     }
     if(state.town.active){
-        w->permit_required=n%5==0?2:1;
+        w->permit_required=gh_town_plan(state.town.route,gh_town_address(n)-1)->permit;
         w->guard_x[0]=w->span[0].center+91;
         w->guard_x[1]=w->span[w->count-1].center+91;
     }
