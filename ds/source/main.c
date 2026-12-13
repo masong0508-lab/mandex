@@ -76,6 +76,7 @@ static MxFpsMeter fps_meter;
    for the L profiler, without allocating another framebuffer. */
 static int ds_vblank_ticks,ds_dma_ticks,ds_draw_top_ticks,ds_draw_bot_ticks;
 #ifdef MX_BARE_NDS_H
+static unsigned pending_step;
 static u16 ds_vblank_prev;static int ds_vblank_primed;
 static void ds_fps_complete(int sim_steps){
   u16 now=MX_IPC->alive;
@@ -980,9 +981,18 @@ static void draw_street_dressing(const View *v){
 #ifndef MX_DS_HUD_CLIP
 #define MX_DS_HUD_CLIP 1
 #endif
+/* Save nonempty base positions only. Spring offsets are always read from
+   the current physics step. An oversized strip falls back to the grid. */
+enum { DS_SWAY_CAP=1024 };
+typedef struct {
+  int count;
+  GfxSwayTile cells[DS_SWAY_CAP];
+} DsSwayList;
+_Static_assert(MX_ROWS*MX_COLS<=65536,"cell id exceeds sway list index");
+
 /* Clip only against opaque screen overlays. A row's possible ink
    includes the full tile and its maximum standing-cell wobble. */
-static void draw_voxel_strip(const View *v,int lo,int hi,int left,int end){
+static void draw_voxel_strip(const View *v,int lo,int hi,int left,int end,DsSwayList *list){
   int ppc = v->ppc, wob = world.wob_on;
   const int margin = wob ? MX_WOB_MAX_OFFSET_CELLS : 0;
   int x0 = v->cx / ppc - margin, x1 = (v->cx + 256) / ppc + 1 + margin;
@@ -1016,6 +1026,9 @@ static void draw_voxel_strip(const View *v,int lo,int hi,int left,int end){
 #endif
       if(d == 0 && world.brk[i]) d = 1;                       /* a snapped joint shows as a crack */
       int sx = x * ppc - v->cx, sy = py;
+      if(list && list->count<DS_SWAY_CAP){
+        list->cells[list->count++]=(GfxSwayTile){gfx_tile_ink(ppc,m,d,(x^y)&1),sx,sy,i};
+      }else if(list)list->count=DS_SWAY_CAP+1;
       if(wob){ sx += (world.ox[i] * ppc) >> 12; sy += (world.oy[i] * ppc) >> 12; }   /* swaying with the wobble */
       gfx_tile(v, m, d, (x ^ y) & 1, sx, sy);
     }
@@ -1023,7 +1036,7 @@ static void draw_voxel_strip(const View *v,int lo,int hi,int left,int end){
 }
 
 static inline void draw_voxels_window(const View *v,int lo,int hi){
-  draw_voxel_strip(v,lo,hi,0,MX_COLS);
+  draw_voxel_strip(v,lo,hi,0,MX_COLS,NULL);
 }
 static inline void draw_voxels(const View *v){draw_voxels_window(v,0,192);}
 
@@ -1476,6 +1489,7 @@ static int backdrop_state;
 typedef struct {
   uint32_t damage_revision,revision;
   int left,end;
+  DsSwayList live;
 } DsMasonry;
 static DsScenery overview;
 static DsMasonry upper_tiles,lower_tiles;
@@ -1559,12 +1573,16 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
           if(l==r && tiles->left<tiles->end){
             View saved=*v;
             saved.buf=s->pixels;
-            draw_voxel_strip(&saved,lo,hi,tiles->left,tiles->end);
+            draw_voxel_strip(&saved,lo,hi,tiles->left,tiles->end,NULL);
             tiles->left=tiles->end=0;
           }
           ds_copy_pixels(v->buf+start,s->pixels+start,bytes);
           DS_LAYER(v,1);DS_LAYER(v,2);DS_LAYER(v,3);
-          draw_voxel_strip(v,lo,hi,tiles->left,tiles->end);
+          if(l<r){
+            if(tiles->live.count<=DS_SWAY_CAP)
+              gfx_sway_tiles(v,&world,tiles->live.cells,tiles->live.count);
+            else draw_voxel_strip(v,lo,hi,tiles->left,tiles->end,NULL);
+          }
           return 1;
         }
         *state=BG_CANDIDATE;
@@ -1574,13 +1592,14 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
         tiles->left=l;tiles->end=r;
         paint_scenery(v,parallax,lo,hi);
         DS_LAYER(v,3);
-        draw_voxel_strip(v,lo,hi,0,l);
-        draw_voxel_strip(v,lo,hi,r,MX_COLS);
+        draw_voxel_strip(v,lo,hi,0,l,NULL);
+        draw_voxel_strip(v,lo,hi,r,MX_COLS,NULL);
         ds_copy_pixels(s->pixels+start,v->buf+start,bytes);
         tiles->revision=scenery_revision;
         tiles->damage_revision=world.damage_revision;
         *state=BG_CACHED;
-        draw_voxel_strip(v,lo,hi,l,r);
+        tiles->live.count=0;
+        draw_voxel_strip(v,lo,hi,l,r,&tiles->live);
         return 0;
       }
     }
@@ -2071,6 +2090,9 @@ static int result_input(int down,int held,int up,const touchPosition *t){
 }
 
 static void load_level(int l){
+#ifdef MX_BARE_NDS_H
+  pending_step=0;
+#endif
 #if MX_DS_SCENERY_CACHE
   if(backdrop_state!=BG_TITLE)backdrop_state=BG_EMPTY;
   overview_state=BG_EMPTY;
@@ -2690,7 +2712,7 @@ int main(void){
     int sim_steps_done=0;
 #ifdef MX_BARE_NDS_H
     /* Menu and pause time is not outstanding gameplay simulation debt. */
-    if(app!=ST_PLAY){sim_clock_ready=0;prior_sim_steps=0;}
+    if(app!=ST_PLAY){sim_clock_ready=0;prior_sim_steps=0;pending_step=0;}
 #endif
 #ifdef MX_FPS_DEMO_LEVEL
     if(frame==180&&app==ST_PLAY&&world.man.mode==MAN_AIM){
@@ -2719,7 +2741,7 @@ int main(void){
         u16 now=MX_IPC->alive;
         if(sim_clock_ready){
           unsigned elapsed=(u16)(now-last_sim_vblank);
-          requested_steps=mx_fps_batch_catchup_steps(elapsed,(unsigned)phys_ticks,prior_sim_steps);
+          requested_steps=mx_fps_retry_steps(elapsed,(unsigned)phys_ticks,prior_sim_steps,&pending_step);
         }else sim_clock_ready=1;
         last_sim_vblank=now;
       }

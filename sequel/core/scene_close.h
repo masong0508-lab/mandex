@@ -53,18 +53,54 @@ static Color skin_mix(Color a,Color b,int t) {
     int blue=(((a>>10)&31)*(16-t)+((b>>10)&31)*t+8)>>4;
     return (Color)(0x8000|r|(g<<5)|(blue<<10));
 }
+#ifndef GH_REFERENCE_RASTER_CLIP
+/* floor(UINT32_MAX / d) undershoots the exact Q32 reciprocal by at
+   most one unit. One remainder check therefore recovers integer
+   division exactly, even on a band boundary or a rounded end cap. */
+static inline int shade_quotient(unsigned n,unsigned d,uint32_t reciprocal){
+    unsigned q=(uint32_t)(((uint64_t)n*reciprocal)>>32);
+    return (int)(q+(n-q*d>=d));
+}
+#endif
 static void shade_segment(Color *pixels,int width,int height,
                           int x,int y,int ex,int ey,int r0,int r1,const Color *ramp) {
     int vx=ex-x,vy=ey-y,length=vx*vx+vy*vy,margin=r0>r1?r0:r1;
     int left=(x<ex?x:ex)-margin,right=(x>ex?x:ex)+margin;
     int top=(y<ey?y:ey)-margin,bottom=(y>ey?y:ey)+margin;
+#ifndef GH_REFERENCE_RASTER_CLIP
+    uint32_t along_inv=length?UINT32_MAX/(unsigned)length:0;
+    /* Only 33 radius bands can occur along a limb. Reuse the two
+       lighting denominators when the limb turns or translates. */
+    enum { MAX_RAD=10*32 };
+    static uint32_t inv_r[MAX_RAD+1],inv_rr[MAX_RAD+1];
+    if(top<0)top=0;
+    if(bottom>=height)bottom=height-1;
+    if(left<0)left=0;
+    if(right>=width)right=width-1;
+#endif
     for(int py=top;py<=bottom;++py)for(int px=left;px<=right;++px) {
         int along=(px-x)*vx+(py-y)*vy;
+#ifdef GH_REFERENCE_RASTER_CLIP
         int t=along<=0 || !length?0:along>=length?32:32*along/length;
+#else
+        int t=along<=0 || !length?0:along>=length?32:shade_quotient(32*along,length,along_inv);
+#endif
         int dx=(px-x)*32-vx*t,dy=(py-y)*32-vy*t,r=r0*(32-t)+r1*t;
         int distance=dx*dx+dy*dy;
         if(distance>r*r)continue;
-        int light=10-5*(dx+dy)/r-5*distance/(r*r);
+        int light;
+#ifndef GH_REFERENCE_RASTER_CLIP
+        if(r<=MAX_RAD){
+            if(!inv_r[r]){
+                inv_r[r]=UINT32_MAX/(unsigned)r;
+                inv_rr[r]=UINT32_MAX/(unsigned)(r*r);
+            }
+            int slope=5*(dx+dy);
+            int value=shade_quotient(gh_phys_abs(slope),r,inv_r[r]);
+            light=10-(slope<0?-value:value)-shade_quotient(5*distance,r*r,inv_rr[r]);
+        }else
+#endif
+        light=10-5*(dx+dy)/r-5*distance/(r*r);
         if(light<0)light=0;
         if(light>16)light=16;
         if((unsigned)px<(unsigned)width && (unsigned)py<(unsigned)height)
@@ -340,10 +376,27 @@ static void raised_thigh(int hx,int hip) {
         int i=y/4,part=y%4;
         int span=(width[i]*(4-part)+width[i+1]*part)/4;
         int center=hx+38-(y*35+19)/39;
+#ifndef GH_REFERENCE_RASTER_CLIP
+        /* The knee profile translates as one piece. Cache its light
+           bands, keeping the dither locked to the actual screen x. */
+        static signed char bands[40][25];
+        static unsigned char ready[40];
+        if(!ready[y]){
+            for(int dx=-span;dx<=span;++dx){
+                int plane=(dx+span/3)*12/span;
+                int light=14-plane*plane/22-(y>24?(y-24)/3:0);
+                bands[y][12+dx]=(signed char)light;
+            }
+            ready[y]=1;
+        }
+        for(int dx=-span;dx<=span;++dx){
+            int value=bands[y][12+dx]+(y%3==0 && (center+dx)%3==0);
+#else
         for(int dx=-span;dx<=span;++dx) {
             int plane=(dx+span/3)*12/span;
             int value=14-plane*plane/22+(y%3==0 && (center+dx)%3==0);
             if(y>24)value-=(y-24)/3;
+#endif
             if(value<0)value=0;
             plot(center+dx,hip-34+y,ramp[value]);
         }
@@ -519,8 +572,10 @@ static void rear_shot(const GhState *s,const CloseBeat *beat,int settle) {
 }
 static void shoulder_shot(const GhState *s,int tick,const CloseBeat *b) {
     int local=tick-86;
-    conversation_actor(PORTRAIT_GUEST,89-b->travel/3,7,local,34,0);
-    conversation_actor(PORTRAIT_BACK,-17+b->travel/2,s->bath_bare?58:45,local,34,0);
+    int reach=swell(local,34,7);
+    int lean=swell(local>4?local-4:0,34,11);
+    conversation_actor(PORTRAIT_GUEST,89-b->travel/3-reach,7+reach/3,local,34,0);
+    conversation_actor(PORTRAIT_BACK,-17+b->travel/2+lean,(s->bath_bare?58:45)-lean/3,local,34,0);
 }
 static void small_turn_cel(int x,int y,const char *const *rows,int h,int w,const Color *p) {
     for(int j=0;j<h;++j) {

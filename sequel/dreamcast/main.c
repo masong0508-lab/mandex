@@ -1,3 +1,4 @@
+#include "../core/input_latch.h"
 #include <kos.h>
 #include "../core/market.h"
 #include "pixels.h"
@@ -9,12 +10,12 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 
 enum { SCREEN_WIDTH = 640, SCREEN_HEIGHT = 480 };
 
-static unsigned read_controls(void) {
+static unsigned read_controls(GhInputLatch *input) {
     maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
     const cont_state_t *pad = device ? maple_dev_status(device) : NULL;
     static unsigned vertical;
     static int horizontal;
-    if (!pad) {horizontal=0;vertical=0;return 0;}
+    if (!pad) {horizontal=0;vertical=0;*input=(GhInputLatch){0};return 0;}
 
     unsigned buttons = 0;
     int move=dc_horizontal(pad->joyx,pad->buttons&CONT_DPAD_LEFT,
@@ -84,14 +85,15 @@ int main(void) {
         pvr_poly_compile(&headers[i], &context);
     }
     gh_init();
-    MxFrameClock clock={0};unsigned queued=0;
+    MxFrameClock clock={0};
+    GhInputLatch input={0};
     GhPresentCache presentation={0};
     GhDcMenu menu={0};
     for (unsigned i = 0; ;) {
-        unsigned actions=read_controls();
+        unsigned actions=read_controls(&input);
         actions=gh_dc_menu_input(&menu,actions);
         if(menu.open){
-            mx_clock_reset(&clock);queued=0;
+            mx_clock_reset(&clock);input=(GhInputLatch){0};
             if(!menu.dirty){vid_waitvbl();continue;}
             menu.dirty=0;presentation.shown=0;
             gh_draw();
@@ -102,9 +104,8 @@ int main(void) {
         }
         if(menu.dirty){
             menu.dirty=0;presentation.shown=0;
-            mx_clock_reset(&clock);queued=0;
+            mx_clock_reset(&clock);input=(GhInputLatch){0};
         }
-        queued|=actions&(GH_JUMP|GH_PUNCH|GH_USE|GH_RESTART);
         #ifdef __sh__
         unsigned steps=mx_clock_steps(&clock,timer_ms_gettime64());
         #else
@@ -112,7 +113,7 @@ int main(void) {
            the same pause, input and presentation path as the console. */
         unsigned steps=1;
         #endif
-        for(unsigned t=0;t<steps;++t){gh_step((actions&~GH_RESTART)|queued);queued=0;}
+        gh_advance_input(&input,actions,steps);
         if(!gh_present_needed(&presentation,gh_state(),steps)){
             vid_waitvbl();
             continue; /* Keep the last scene and do not advance texture ownership. */

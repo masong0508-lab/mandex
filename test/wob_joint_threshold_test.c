@@ -3,10 +3,46 @@
 #include <stdio.h>
 #include "../core/mx.c"
 static MxWorld world;
+#ifdef MX_FIXED
+/* Check the actual solver against the former Q12 stiffness product.
+   Use a single live joint with a stationary anchor and the smallest
+   representable step, so even the stiffest pull stays below the cap. */
+static int check_forces(void){
+  unsigned checks=0;
+  real dt=1,fd[MX_NMAT];
+  for(int m=1;m<MX_NMAT;m++)fd[m]=RI(1)-rmul(MATS[m].damp,dt);
+  wob_nact=1;wob_act[0]=0;wob_nb[0]=1;
+  for(int m=1;m<MX_NMAT;m++)for(int j=1;j<MX_NMAT;j++){
+    world.grid[0]=m;world.grid[1]=j;
+    int k=MATS[m].K<MATS[j].K?MATS[m].K:MATS[j].K;
+    if(k<=0 || k>18000)return 1;
+    for(int x=-RI(2)-1;x<=RI(2)+1;x++){
+      world.ox[0]=world.oy[0]=world.ovx[0]=world.ovy[0]=0;
+      world.ox[1]=x;world.oy[1]=-x;
+      real force=rmul(RI(k),rclamp(x,-RI(2),RI(2)));
+      real vx=rmul(rmul(rmul(force,invd[m]),dt),fd[m]);
+      real vy=rmul(rmul(rmul(-force,invd[m]),dt),fd[m]);
+#if MX_WOB_CACHE_DAMP
+      wobble_step(&world,dt,fd);
+#else
+      wobble_step(&world,dt);
+#endif
+      if(world.ovx[0]!=vx || world.ovy[0]!=vy){
+        fprintf(stderr,"spring mismatch materials=%d/%d extension=%d\n",m,j,x);
+        return 1;
+      }
+      checks++;
+    }
+  }
+  printf("WOB_FORCE_PASS cases=%u\n",checks);
+  return 0;
+}
+#endif
 int main(void){
   init_mats();
   unsigned checks=0,small=0;
 #ifdef MX_FIXED
+  if(check_forces())return 1;
   const real eps=1;
 #else
   const real eps=R(0.00001);

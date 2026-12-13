@@ -1,3 +1,4 @@
+#include "../core/input_latch.h"
 #include <nds.h>
 #include "panel.h"
 #include "clock.h"
@@ -36,7 +37,8 @@ int main(void)
     TIMER0_COUNT = 0;
     TIMER0_CONTROL = 0x81;
     u16 previous_time = TIMER0_COUNT, last_swap = previous_time;
-    unsigned phase = GH_DS_TIMER_HZ, queued_actions = 0, previous_held = 0;
+    unsigned phase = GH_DS_TIMER_HZ, previous_held = 0;
+    GhInputLatch input={0};
     while (1) {
         /* A and X must come from a single ARM7 poll, even when several
            simulation ticks are due before the next display refresh. */
@@ -51,13 +53,7 @@ int main(void)
         u16 now = TIMER0_COUNT;
         unsigned ticks = gh_ds_clock_steps(&phase,(u16)(now - previous_time));
         previous_time = now;
-        /* Match 3DS/Dreamcast: retain a brief action across zero-tick
-           presentations, but consume the restart chord only once. */
-        queued_actions |= actions & (GH_JUMP | GH_PUNCH | GH_USE | GH_RESTART);
-        for(unsigned i=0;i<ticks;++i){
-            gh_step((actions & ~GH_RESTART) | queued_actions);
-            queued_actions=0;
-        }
+        gh_advance_input(&input,actions,ticks);
         if(!gh_present_needed(&presentation,gh_state(),ticks)){
             swiWaitForVBlank();
             continue; /* Keep the visible VRAM bank; no redundant DMA. */

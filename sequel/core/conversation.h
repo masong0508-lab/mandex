@@ -69,6 +69,36 @@ static void portrait_span(int model,int y,int x,Color *out,int count){
         for(int i=lo;i<hi;i++)out[i-x]=pal[src[i]-'@'];
     }
 }
+
+/* The back has no arm, mouth or blink deformation. Its inverse map is
+   constant across each scanline. Interpolate just the two vertical
+   endpoints, preserving the grid's integer rounding and tile mask. */
+static void portrait_back(int left,int top,const PortraitMotion *m,int conversational){
+    enum { COLS=GH_PORTRAIT_W/16, ROWS=GH_PORTRAIT_H/16 };
+    const uint16_t *tiles=portrait_tiles[PORTRAIT_BACK];
+    PortraitOffset a=portrait_offset(PORTRAIT_BACK,0,0,m);
+    for(int j=0;j<ROWS;++j){
+        PortraitOffset b=portrait_offset(PORTRAIT_BACK,0,16*(j+1),m);
+        unsigned mask=conversational?gh_cine_portrait_mask(tiles,j,ROWS,COLS):tiles[j];
+        for(int i=0;i<COLS;){
+            if(!(mask&(1u<<i))){++i;continue;}
+            int start=i*16;
+            do{++i;}while(i<COLS && (mask&(1u<<i)));
+            int lo=start<-left?-left:start,hi=i*16>GH_WIDTH-left?GH_WIDTH-left:i*16;
+            if(lo>=hi)continue;
+            for(int k=0;k<16;++k){
+                int y=16*j+k,py=top+y;
+                int sy=y-(((16-k)*a.y+k*b.y+128)>>8);
+                if((unsigned)py>=GH_HEIGHT || (unsigned)sy>=GH_PORTRAIT_H)continue;
+                int shift=((16-k)*a.x+k*b.x+128)>>8;
+                int first=lo<shift?shift:lo,last=hi>GH_PORTRAIT_W+shift?GH_PORTRAIT_W+shift:hi;
+                if(first<last)portrait_span(PORTRAIT_BACK,sy,first-shift,
+                    surface+py*GH_WIDTH+(left+first),last-first);
+            }
+        }
+        a=b;
+    }
+}
 #endif
 
 /* Keep the lash line when the bather blinks. The temple of Mandex's
@@ -94,6 +124,19 @@ static PortraitMotion conversation_actor_impl(int model,int left,int top,int tic
     };
     /* Gentle acknowledgment nod in the opening and farewell. */
     if(conversational)m.nod+=swell(tick,duration,2);
+    else if(model==PORTRAIT_GUEST){
+        /* In the shoulder shot the palm leads, then his chin dips and
+           the eyes close briefly as the other shoulder moves in. */
+        m.nod+=swell(tick,duration,3);
+        int close=ease(0,2,tick-11,4)-ease(0,2,tick-20,5);
+        if(close>m.lids)m.lids=close;
+    }
+#ifndef GH_REFERENCE_RASTER_CLIP
+    if(model==PORTRAIT_BACK){
+        portrait_back(left,top,&m,conversational);
+        return m;
+    }
+#endif
     enum { COLUMNS=GH_PORTRAIT_W/16, ROWS=GH_PORTRAIT_H/16 };
     PortraitOffset grid[ROWS+1][COLUMNS+1];
     for(int j=0;j<=ROWS;++j)for(int i=0;i<=COLUMNS;++i)
@@ -172,7 +215,7 @@ static PortraitMotion conversation_actor_impl(int model,int left,int top,int tic
     return m;
 }
 
-/* Established non-conversational shots retain their original raster path. */
+/* The reverse camera holds both portraits on screen at once. */
 static void conversation_actor(int model,int left,int top,int tick,int duration,int farewell) {
     conversation_actor_impl(model,left,top,tick,duration,farewell,0);
 }

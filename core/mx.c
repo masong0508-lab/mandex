@@ -92,17 +92,17 @@ void mx_profile_dump(void){
      rest  bounciness when a loose chunk of it hits something
      fric  friction
      brit  brittleness: how much a chunk impact hurts a voxel of this kind (glass shatters, steel shrugs)  */
-typedef struct { int hp; real d; int lim; real K, damp, ymax, rest, fric, brit; } MatProp;
+typedef struct { int hp; real d; int lim, K; real damp, ymax, rest, fric, brit; } MatProp;
 static const MatProp MATS[MX_NMAT] = {
-  {0,   R(0),   0,  R(0),     R(0),    R(0),    R(0),    R(0),   R(0)},
-  {20,  R(0.6), 6,  R(3600),  R(2.0),  R(0.90), R(0.16), R(0.7), R(0.8)},   /* wood   */
-  {40,  R(1.0), 9,  R(8000),  R(3.0),  R(0.30), R(0.12), R(0.8), R(1.3)},   /* brick  */
-  {85,  R(1.6), 14, R(12800), R(3.5),  R(0.26), R(0.08), R(0.8), R(0.6)},   /* stone  */
-  {5,   R(0.5), 2,  R(4400),  R(3.0),  R(0.12), R(0.30), R(0.3), R(3.0)},   /* glass  */
-  {8,   R(0.8), 2,  R(3200),  R(2.0),  R(0.40), R(0.10), R(0.6), R(1.0)},   /* tnt    */
-  {150, R(2.0), 16, R(18000), R(1.0), R(1.30), R(0.25), R(0.5), R(0.3)},   /* steel  */
-  {60,  R(0.7), 8,  R(450),   R(1.6), R(9.0),  R(0.85), R(1.0), R(0)},     /* rubber */
-  {12,  R(1.4), 8,  R(80),    R(7.0),  R(99),   R(0),    R(0.9), R(2.0)}    /* sand   */
+  {0,   R(0),   0,  0,        R(0),    R(0),    R(0),    R(0),   R(0)},
+  {20,  R(0.6), 6,  3600,     R(2.0),  R(0.90), R(0.16), R(0.7), R(0.8)},   /* wood   */
+  {40,  R(1.0), 9,  8000,     R(3.0),  R(0.30), R(0.12), R(0.8), R(1.3)},   /* brick  */
+  {85,  R(1.6), 14, 12800,    R(3.5),  R(0.26), R(0.08), R(0.8), R(0.6)},   /* stone  */
+  {5,   R(0.5), 2,  4400,     R(3.0),  R(0.12), R(0.30), R(0.3), R(3.0)},   /* glass  */
+  {8,   R(0.8), 2,  3200,     R(2.0),  R(0.40), R(0.10), R(0.6), R(1.0)},   /* tnt    */
+  {150, R(2.0), 16, 18000,    R(1.0), R(1.30), R(0.25), R(0.5), R(0.3)},   /* steel  */
+  {60,  R(0.7), 8,  450,      R(1.6), R(9.0),  R(0.85), R(1.0), R(0)},     /* rubber */
+  {12,  R(1.4), 8,  80,       R(7.0),  R(99),   R(0),    R(0.9), R(2.0)}    /* sand   */
 };
 static const uint8_t MAT_RGB[MX_NMAT][3] = {
   {0,0,0},{185,133,67},{192,80,58},{143,146,156},{174,232,247},{214,42,42},{123,138,156},{255,110,170},{226,196,120}};
@@ -640,6 +640,10 @@ static void wob_lean_prepare(void){
 }
 #endif
 static int wob_nact;
+/* Every joint stiffness is an integer. In Q12, clamped extension is
+   already scaled, so K*extension is exact without a 64-bit multiply
+   and shift. Even four maximum pulls fit in signed 32 bits
+   (4 * 18000 * 2 * 4096 = 589824000). Keep float builds in real. */
 static real KK[MX_NMAT][MX_NMAT];                       /* joint stiffness of every pair of kinds (the weaker one) */
 /* A voxel that is barely moving, with only such neighbours, has next to no force on it, so the sub-steps skip it (it keeps its tiny offset until the lattice
    goes to sleep and is zeroed).  Anything kicked, blasted or next to a moving voxel is listed. */
@@ -855,7 +859,9 @@ static MX_HOT void wobble_step(MxWorld *w, real dt
     /* Preserve the exact +x,-x,+y,-y force summation order, while avoiding
        four loop trips / bit shifts / jump-table loads per active voxel.
        No change to forces, substep counts or joint breaking thresholds. */
-#define MX_WOB_PULL(J) do{int j=(J);real K=Km[w->grid[j]];      ax+=rmul(K,rclamp(w->ox[j]-oxi,-RI(2),RI(2)));      ay+=rmul(K,rclamp(w->oy[j]-oyi,-RI(2),RI(2)));}while(0)
+#define MX_WOB_PULL(J) do{int j=(J);real K=Km[w->grid[j]]; \
+      ax+=K*rclamp(w->ox[j]-oxi,-RI(2),RI(2)); \
+      ay+=K*rclamp(w->oy[j]-oyi,-RI(2),RI(2));}while(0)
     if(nb&1)MX_WOB_PULL(i+1);
     if(nb&2)MX_WOB_PULL(i-1);
     if(nb&4)MX_WOB_PULL(i+MX_COLS);
@@ -866,7 +872,7 @@ static MX_HOT void wobble_step(MxWorld *w, real dt
     for(int d = 0; d < 4; d++){
       if(!(nb & (1 << d))) continue;
       int j = i + JD[d]; real K = Km[w->grid[j]];
-      ax += rmul(K, rclamp(w->ox[j] - oxi, -RI(2), RI(2))); ay += rmul(K, rclamp(w->oy[j] - oyi, -RI(2), RI(2)));
+      ax += K*rclamp(w->ox[j] - oxi, -RI(2), RI(2)); ay += K*rclamp(w->oy[j] - oyi, -RI(2), RI(2));
     }
 #endif
     real a = invd[m];

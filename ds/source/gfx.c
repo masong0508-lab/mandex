@@ -746,19 +746,30 @@ static inline void clipped_tile(const View *v,const u8 *t,int n,int px,int py){
   for(int j=0;j<n;j++)for(int i=0;i<n;i++)gfx_px(v->buf,px+i,py+j,t[j*n+i]);
 #endif
 }
-void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py){
-  int n=v->ppc;
-  if(px+n<=0 || py+n<=0 || px>=256 || py>=192)return;
-  const u8 *t=tiles[n-2][mat][dmg][var&1];
-  if(px>=0 && py>=0 && px+n<=256 && py+n<=192){
+const u8 *gfx_tile_ink(int ppc,int mat,int dmg,int var){
+  return tiles[ppc-2][mat][dmg][var&1];
+}
+static inline void stamp_tile(const View *v,const u8 *t,int n,int px,int py){
+  if((unsigned)px<=(unsigned)(256-n) && (unsigned)py<=(unsigned)(192-n)){
     u8 *d=&v->buf[py*256+px];
 #if MX_DS_TILE_DIRECT && MX_DS_FAST_TILES
     if(n==4){mx_ds_copy4(d,t);return;}
     if(n==2){mx_ds_copy2(d,t);return;}
 #endif
     for(int j=0;j<n;j++,d+=256,t+=n)opaque_row(d,t,n);
-  }else{
+  }else if(px+n>0 && py+n>0 && px<256 && py<192){
     clipped_tile(v,t,n,px,py);
+  }
+}
+void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py){
+  stamp_tile(v,gfx_tile_ink(v->ppc,mat,dmg,var),v->ppc,px,py);
+}
+void gfx_sway_tiles(const View *v,const MxWorld *w,const GfxSwayTile *list,int count){
+  const int n=v->ppc;
+  for(int j=0;j<count;j++){
+    const GfxSwayTile *t=list+j;
+    int i=t->cell;
+    stamp_tile(v,t->ink,n,t->x+((w->ox[i]*n)>>12),t->y+((w->oy[i]*n)>>12));
   }
 }
 

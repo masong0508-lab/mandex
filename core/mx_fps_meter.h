@@ -56,4 +56,16 @@ static inline unsigned mx_fps_batch_catchup_steps(unsigned gap,unsigned ticks,un
     while(count>1u && per>330000u/count)--count;
     return count;
 }
+/* Give one missed tick a second chance on the very next render.
+   Expire it after that attempt, on a clock discontinuity or a long
+   stall. Never relax the normal batch count or CPU budget. */
+static inline unsigned mx_fps_retry_steps(unsigned gap,unsigned ticks,unsigned steps,unsigned *pending){
+    unsigned retry=*pending;
+    *pending=0;
+    if(!steps || !gap || gap>4u)return 1u;
+    unsigned due=gap+(retry && gap<4u);
+    unsigned count=mx_fps_batch_catchup_steps(due,ticks,steps);
+    *pending=gap>count;
+    return count;
+}
 #endif

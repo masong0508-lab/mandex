@@ -6,9 +6,39 @@
 #include <nds.h>
 #endif
 #include "../controls.h"
+#include "../../core/input_latch.h"
 #include "../../3ds/display.h"
 #include "../../3ds/clock.h"
 #include "../clock.h"
+
+static unsigned seen[16],count;
+void gh_step(unsigned actions){
+    assert(count<sizeof seen/sizeof seen[0]);
+    seen[count++]=actions;
+}
+static void check_taps(void){
+    GhInputLatch l={0};
+    gh_advance_input(&l,GH_LEFT|GH_JUMP,0);
+    assert(!count);
+    gh_advance_input(&l,0,3);
+    assert(count==3 && seen[0]==(GH_LEFT|GH_JUMP) && !seen[1] && !seen[2]);
+    gh_advance_input(&l,GH_LEFT,0);
+    gh_advance_input(&l,GH_RIGHT,0);
+    gh_advance_input(&l,0,1);
+    assert(count==4 && seen[3]==GH_RIGHT);
+    gh_advance_input(&l,GH_RIGHT|GH_PUNCH,2);
+    gh_advance_input(&l,GH_RIGHT|GH_PUNCH,0);
+    gh_advance_input(&l,0,1);
+    assert(count==7 && seen[4]==(GH_RIGHT|GH_PUNCH) && seen[5]==seen[4] && !seen[6]);
+    gh_advance_input(&l,GH_RIGHT,0);
+    gh_advance_input(&l,GH_LEFT|GH_RIGHT,0);
+    gh_advance_input(&l,0,1);
+    assert(count==8 && !seen[7]);
+    gh_advance_input(&l,GH_USE,0);
+    gh_advance_input(&l,GH_RESTART,0);
+    gh_advance_input(&l,0,4);
+    assert(count==12 && seen[8]==GH_RESTART && !seen[9] && !seen[10] && !seen[11]);
+}
 
 static void check_inputs(void)
 {
@@ -156,6 +186,7 @@ int main(void)
 {
     check_presentation_cache();
     check_ds_clock();
+    check_taps();
     check_inputs();
     check_screen();
     check_3ds_clock();

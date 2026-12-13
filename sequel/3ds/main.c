@@ -1,3 +1,4 @@
+#include "../core/input_latch.h"
 #include <3ds.h>
 #include "../ds/panel.h"
 #include "display.h"
@@ -18,7 +19,7 @@ int main(void)
     unsigned borders = 2; /* Both top framebuffers need their pillarboxes cleared. */
     const u64 frame_ticks = SYSCLOCK_ARM11 / 60;
     uint64_t next_tick = svcGetSystemTick();
-    unsigned queued_actions = 0;
+    GhInputLatch input={0};
     GhPresentCache presentation={0};
     while (aptMainLoop()) {
         hidScanInput();
@@ -32,12 +33,8 @@ int main(void)
             actions |= touch_action(pen.px * 4 / 5, pen.py * 4 / 5);
         }
 
-        queued_actions |= actions & (GH_JUMP | GH_PUNCH | GH_USE | GH_RESTART);
         unsigned ticks = simulation_ticks(svcGetSystemTick(), &next_tick, frame_ticks);
-        for (unsigned i = 0; i < ticks; ++i) {
-            gh_step((actions & ~GH_RESTART) | queued_actions);
-            queued_actions = 0;
-        }
+        gh_advance_input(&input,actions,ticks);
         if(!gh_present_needed(&presentation,gh_state(),ticks)){
             gspWaitForVBlank();
             continue; /* No unchanged scale, cache flush or buffer swap. */

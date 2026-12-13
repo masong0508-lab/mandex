@@ -75,6 +75,14 @@ void gfx_sky_window(const View *v,int parallax,int lo,int hi);
 void gfx_ground_window(const View *v,int lo,int hi);
 static inline void gfx_bg_before_ground(const View *v,int parallax){gfx_sky_window(v,parallax,0,192);}
 static inline void gfx_ground(const View *v){gfx_ground_window(v,0,192);}
+/* One occupied cell in a camera's moving strip, in painter's order. */
+typedef struct {
+  const u8 *ink;
+  int16_t x,y;
+  uint16_t cell;
+} GfxSwayTile;
+const u8 *gfx_tile_ink(int ppc,int mat,int dmg,int var);
+void gfx_sway_tiles(const View *v,const MxWorld *w,const GfxSwayTile *list,int count);
 void gfx_tile(const View *v, int mat, int dmg, int var, int px, int py);
 void gfx_wall(const View *v, int pal, int px, int py);
 

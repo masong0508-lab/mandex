@@ -124,6 +124,8 @@ int main(void){
       world.wob_left[y]=x;world.wob_end[y]=x+1;
       world.ox[i]=RI(3);compare(200,18,0);settle(200,18);
       compare_overview();
+      assert(upper_tiles.live.count>0 && upper_tiles.live.count<=DS_SWAY_CAP);
+      assert(lower_tiles.live.count>0 && lower_tiles.live.count<=DS_SWAY_CAP);
       world.ox[i]=-RI(3);world.oy[i]=RI(1);compare(200,18,1);compare_overview();
       mx_set_wobble(&world,0);mx_set_wobble(&world,1);settle(200,18);
       assert(upper_tiles.left==upper_tiles.end);
@@ -160,6 +162,15 @@ int main(void){
       mx_update(&world,DT);on_events();
     }
   }
+  /* A dense, unindexed strip overflows both lists. Even changes to
+     late entries must appear on the next cache hit, including clipping. */
+  memset(world.grid,MX_BRICK,sizeof world.grid);
+  world.wob_on=1;world.wob_indexed=0;
+  settle(201,19);compare_overview();
+  assert(upper_tiles.live.count>DS_SWAY_CAP && lower_tiles.live.count>DS_SWAY_CAP);
+  world.ox[46*MX_COLS+113]=-RI(2);
+  world.oy[46*MX_COLS+113]=RI(1);
+  compare(201,19,1);compare_overview();
   title_t=0;title_top(&title);
   assert(!memcmp(first,buf_top,sizeof first));
   compare(0,56,0);settle(0,56);

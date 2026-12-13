@@ -56,6 +56,26 @@ int main(void){
    else if(n>1){unsigned per=t/step+(t%step!=0);CK(n<=gap&&per<=330000/n);}
    ++batch_cases;
  }
+ /* A blocked tick survives only one poll. Retry never violates the
+    original cost ceiling, even at a wrap, pause or prolonged stall. */
+ unsigned pending=0;
+ CK(mx_fps_retry_steps(2,180000,1,&pending)==1 && pending==1);
+ CK(mx_fps_retry_steps(1,165000,1,&pending)==2 && pending==0);
+ CK(mx_fps_retry_steps(2,165001,1,&pending)==1 && pending==1);
+ CK(mx_fps_retry_steps(1,165001,1,&pending)==1 && pending==0);
+ CK(mx_fps_retry_steps(1,50000,1,&pending)==1 && pending==0);
+ for(unsigned gap=0;gap<=6;gap++)for(unsigned last=0;last<=3;last++){
+   for(unsigned cost=0;cost<=600000;cost+=100)for(unsigned debt=0;debt<2;debt++){
+     pending=debt;
+     unsigned n=mx_fps_retry_steps(gap,cost,last,&pending);
+     CK(n>=1&&n<=3&&pending<=1);
+     if(!gap||gap>4||!last)CK(n==1&&!pending);
+     else{
+       CK(n+pending<=gap+debt);
+       if(n>1)CK(cost/last+(cost%last!=0)<=330000/n);
+     }
+   }
+ }
  CK(mx_fps_batch_catchup_steps(4,UINT_MAX,1)==1);
  CK(mx_fps_batch_catchup_steps(4,UINT_MAX,3)==1);
  for(unsigned gap=2;gap<=3;gap++){

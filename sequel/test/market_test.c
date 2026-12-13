@@ -1577,7 +1577,7 @@ static void rare_bench(void)
        farewell kiss, pat, and standing up. */
     static const int stages[] = {
         GH_BENCH_GREETING, GH_BENCH_REPLY, GH_BENCH_WELCOME, GH_BENCH_SETTLE, GH_BENCH_CORE,
-        GH_BENCH_DANCE, GH_BENCH_ROCK, GH_BENCH_STEAM, GH_BENCH_STEAM-132, GH_BENCH_STEAM-264,
+        GH_BENCH_DANCE, GH_BENCH_ROCK, GH_BENCH_ROCK-76, GH_BENCH_STEAM, GH_BENCH_STEAM-132, GH_BENCH_STEAM-264,
         GH_BENCH_KISS, GH_BENCH_PAT, GH_BENCH_STAND,
         GH_BENCH_OUTRO, GH_BENCH_RETURN
     };
@@ -1621,6 +1621,7 @@ static void rare_bench(void)
         hold(GH_USE, 1);
         CHECK(actor->message_ticks > 0 && strcmp(actor->message, caption) != 0);
         CHECK(strlen(actor->message)<=40); /* Single line at DS resolution. */
+        if(stages[stage]==GH_BENCH_ROCK-76)CHECK(!strcmp(actor->message,"\"Closer,\" he murmurs."));
         if(stages[stage]>=GH_BENCH_CORE) CHECK(actor->x==invitation_x && actor->vx==0);
         else CHECK(actor->x < GH_BATHER && abs(actor->x - GH_BATHER) <= 12);
         caption = actor->message;

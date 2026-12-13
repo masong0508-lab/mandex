@@ -813,6 +813,7 @@ static void bench_scene(void)
     case GH_BENCH_CORE: say("He leads you by the hand."); break;
     case GH_BENCH_DANCE: say("You settle between his thighs."); break;
     case GH_BENCH_ROCK:  say("His palms guide the roll of your hips."); break;
+    case GH_BENCH_ROCK-76: say("\"Closer,\" he murmurs."); break;
     case GH_BENCH_STEAM: say("He lifts the towel. Your breath catches."); break;
     case GH_BENCH_STEAM-132: say("Two knocks. You grind to the beat."); break;
     case GH_BENCH_STEAM-264: say("Again, you whisper. His grip tightens."); break;
