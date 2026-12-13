@@ -189,7 +189,7 @@ static void wreck_hud(const GhState *s){
     rect(0,0,256,17,UI_INK);
     if(s->town.active){char addr[]="NO 00";int a=gh_town_address(w->number);addr[3]=(char)('0'+a/10);addr[4]=(char)('0'+a%10);gh_text(surface,5,5,addr,UI_AMBER,1);}
     else {gh_text(surface,5,5,num,UI_AMBER,1);gh_text(surface,29,5,"/1001",UI_MUTED,1);}
-    const char *district=s->town.active?gh_town_name(s->town.route):gh_chapter_name(w->theme+1);
+    const char *district=s->town.active?gh_town_property(s->town.route,gh_town_address(w->number)-1):gh_chapter_name(w->theme+1);
     gh_text(surface,133-3*label_length(district),5,district,w->link?UI_MINT:UI_TEXT,1);
     disk(217,8,5,gh_wreck_all(w)?JADE:BRASS);disk(217,8,3,INK);plot(217,8,CREAM);
     gh_text(surface,229,5,count,gh_wreck_all(w)?AQUA:GOLD,1);
