@@ -6,7 +6,7 @@ const a=html.indexOf('function contractAwardProgress(){'),b=html.indexOf('const 
 const end=html.indexOf('const achCount=',b);
 assert(a>=0&&b>a&&end>b);
 const run=new Function('assert',`
- const CONTRACT_START=1110,CONTRACTS=Array(480);
+ const CONTRACT_START=1110,CONTRACTS=Array(504);
  let PD={stars:{},ach:{}},contractAwardCache=null;
  ${html.slice(a,end)}
  const award=ACH.slice(-6);
@@ -24,17 +24,17 @@ const run=new Function('assert',`
  for(let j=0;j<CONTRACTS.length;j++){
    PD.stars={};for(let i=0;i<CONTRACTS.length;i++)if(i!==j)PD.stars[CONTRACT_START+i]=3;
    const p=contractAwardProgress();
-   assert.strictEqual(p.clear,479);assert.strictEqual(p.three,479);
-   assert.strictEqual(p.groups,115);assert.strictEqual(p.perfect,115);cases++;
+   assert.strictEqual(p.clear,503);assert.strictEqual(p.three,503);
+   assert.strictEqual(p.groups,121);assert.strictEqual(p.perfect,121);cases++;
  }
  // A single scan on the first query; repeated predicates do not reread stars.
  let reads=0,stars={1110:1};
  PD.stars=new Proxy(stars,{get:(o,k)=>{reads++;return o[k]}});
- contractAwardProgress();assert.strictEqual(reads,480);
+ contractAwardProgress();assert.strictEqual(reads,504);
  for(let i=0;i<100;i++)for(const a of award){a.t();a.p()}
- assert.strictEqual(reads,480);
+ assert.strictEqual(reads,504);
  stars[1110]=3;contractAwardCache=null;
- assert.strictEqual(contractAwardProgress().three,1);assert.strictEqual(reads,960);
+ assert.strictEqual(contractAwardProgress().three,1);assert.strictEqual(reads,1008);
  return cases;
 `);
-console.log('CONTRACT_AWARDS_BROWSER_PASS cases='+run(assert)+' cached_reads=480');
+console.log('CONTRACT_AWARDS_BROWSER_PASS cases='+run(assert)+' cached_reads=504');
