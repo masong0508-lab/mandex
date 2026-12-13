@@ -466,7 +466,35 @@ static void material_response(void){
     assert(row[base-1].state==Y_FIXED);
     y=(Yard){0};
 }
+static void country_return_trip(void){
+    y=(Yard){0};
+    body_job(Y_NIGHT);
+    const int home=y.count;
+    y.eye.x=9; y.eye.z=4; y.yaw=0;
+    hold(1860,Y_RIGHT);
+    assert(fabsf(y.eye.x-288)<.2f);
+    assert(y.count>home && y.count<=Y_BODIES);
+    Piece *bay=y.body+home;
+    int group=bay->group;
+    assert(group>=7 && bay->kind==Y_ROOM);
+    Facade *remote=y.building+group;
+    for(int i=remote->first;i<remote->first+remote->width;i++){
+        y.body[i].state=Y_LOOSE;
+        y.body[i].v=(Vec){0};
+    }
+    remote->dirty=1;
+    hold(300,0);
+    assert(remote->standing==0 && !remote->direction);
+    assert(!y.towerDown && !y.trainDown && !y.done);
+    hold(1860,Y_LEFT);
+    assert(y.count==home);
+    hold(1860,Y_RIGHT);
+    assert(y.count>home && y.building[group].standing==0);
+    assert(y.body[home].state!=Y_FIXED);
+    y=(Yard){0};
+}
 int main(void){
+    country_return_trip();
     material_response();
     body_job(Y_NIGHT);
     hold(53,Y_UP);hold(33,Y_RIGHT);hold(180,0);

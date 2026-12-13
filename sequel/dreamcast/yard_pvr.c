@@ -433,8 +433,53 @@ static void draw_dust(const Yard *y){
     }
     if(started || nRaised){flush();pvr_list_finish();}
 }
+/* Only nearby cells submit terrain and foliage. Town buildings themselves
+   are rendered from the live rigid bodies below, never duplicate scenery. */
+static void country_ground(float x,float z,float rx,float rz,float h,unsigned color,int mat){
+    face(rotate(sub((Vec){x,h,z},eye)),scale(axisX,rx),scale(axisZ,rz),mat,color);
+}
+static void country_draw(const Yard *y,int daylight){
+    int cx=yard_cell(eye.x),cz=yard_cell(eye.z-4);
+    for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++){
+        int ix=cx+dx,iz=cz+dz;
+        float x=ix*96.f,z=iz*96.f+4;
+        uint32_t seed;
+        int tier=yard_town_tier(ix,iz,&seed);
+        unsigned grass=daylight?0x668c54:0x364c42;
+        if(tier>=0)grass=daylight?0x9f997d:0x53574f;
+        if(!ix && !iz)grass=daylight?0xa4a092:0x555c59;
+        for(int j=-1;j<=1;j+=2)for(int i=-1;i<=1;i+=2)
+            country_ground(x+i*24,z+j*24,24,24,-.08f,grass,WHITE);
+        unsigned road=daylight?0x747a80:0x404451;
+        country_ground(x,z,48,4,-.04f,road,WHITE);
+        country_ground(x+23,z,4,48,-.04f,road,WHITE);
+        country_ground(x-23,z,4,48,-.04f,road,WHITE);
+        if(!ix && !iz)continue;
+        if(tier>=0){
+            if(ix!=y->townX || iz!=y->townZ)continue;
+            YardLot lots[Y_REMOTE_BUILDINGS];
+            int n=yard_lots(ix,iz,lots);
+            for(int i=0;i<n;i++)
+                country_ground(lots[i].x,lots[i].z,5.4f,4.3f,-.015f,daylight?0xbcb4a3:0x70736f,WHITE);
+        }else{
+            for(int i=0;i<14;i++){
+                float tx=(float)(yard_cell_rand(&seed)*86-43),tz=(float)(yard_cell_rand(&seed)*86-43);
+                if(fabsf(tx-23)<8 || fabsf(tx+23)<8 || fabsf(tz)<8)continue;
+                float h=3+(float)yard_cell_rand(&seed)*5;
+                unsigned color=yard_cell_rand(&seed)<.5?0x426f39:0x6a8b45;
+                float xx=x+tx,zz=z+tz,ex=xx-eye.x,ez=zz-eye.z;
+                if(ex*ex+ez*ez>96*96)continue;
+                if(!daylight)color=shade(color);
+                block(xx,h*.35f,zz,.48f,h*.7f,.48f,0x70513d);
+                block(xx,h*.75f,zz,h*.64f,h*.52f,h*.64f,color);
+            }
+        }
+    }
+}
 static void street(const Yard *y){
     int daylight=y->express || y->job==Y_ARCADE;
+    country_draw(y,daylight);
+    if(fabsf(y->eye.x)<=10.7f && y->eye.z>=-21 && y->eye.z<=38){
     /* Silhouettes beyond the breakable blocks keep a skyline after a
        collapse. All layers use the player's actual perspective. */
     for(int i=-6;i<=6;i++)for(int s=-1;s<=1;s+=2){
@@ -445,6 +490,7 @@ static void street(const Yard *y){
     for(int i=-3;i<=3;i++)for(int s=-1;s<=1;s+=2){
         float h=18+((i+6)*17+s*4)%25;
         box((Vec){s*43,h*.5f,10+i*12},(Vec){5,h*.5f,5.98f},0,0,SKYLINE,0xb894cb);
+    }
     }
     for(int j=-3;j<5;j++)face(rotate(sub((Vec){0,0,j*12},eye)),rotate((Vec){13,0,0}),
                              rotate((Vec){0,0,6}),ROAD,daylight?0xffedde:0xcfcfff);
@@ -457,6 +503,10 @@ static void street(const Yard *y){
     }
     for(int i=0;i<y->count;i++){
         const Piece *b=&y->body[i];
+        if(b->group>=Y_HOME_BUILDINGS){
+            float dx=b->p.x-eye.x,dz=b->p.z-eye.z;
+            if(dx*dx+dz*dz>180*180)continue;
+        }
         int mat=WHITE;
         unsigned color=b->color;
         switch(b->kind){
@@ -465,7 +515,7 @@ static void street(const Yard *y){
             if(b->state==Y_FIXED || b->state==Y_FALL){
                 mat=b->hits>=2731?OPEN_BAY:b->p.y<2 && b->state==Y_FIXED?STORE:
                     daylight && (!g->side || g->z>=12)?GLASS:(i*13+i/7)%5<2?DARK:WINDOW;
-                if(y->job==Y_ARCADE && !g->side)color=b->group?0x81ffff:0xffce71;
+                if(y->job==Y_ARCADE && b->group<2 && !g->side)color=b->group?0x81ffff:0xffce71;
                 if(b->material==YM_STEEL)color=0xa7bbcd;
                 if(b->material==YM_STONE)color=0xe7cda5;
                 if(b->hits)color=b->hits<1366?shade(color):b->hits<2731?0xa38c84:0x645866;
