@@ -233,6 +233,26 @@ def play(rom, state):
         else:
             raise AssertionError(f"Wreck Run did not cross the first gate, x={farthest}")
         assert value("area") == 4
+        # Aim both ways off the pad. A normal punch or rush would let
+        # the actor move. The winch anchors him until the throw.
+        tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
+        tap(a | x)
+        assert value("area") == 4
+        advance(right, 11)
+        advance(0, 6)
+        anchor = value("x")
+        assert 158 < anchor < 187
+        advance(b, 3)
+        advance(b | x, 6)
+        advance(x, 28)
+        for direction, face in ((left, -1), (right, 1)):
+            advance(x | direction, 8)
+            assert value("x") == anchor and value("facing") == face, "Lost winch grip"
+        advance(0, 4)
+        assert value("punch_ticks") > 0, "Missing winch throw"
+        advance(right, 32)
+        assert value("x") > anchor + 30, "Thrown support did not open a path"
+        print("DS Wreck Run passed winch, re-aim and throw.")
         assert bench_refreshes and flips
         print(f"DS checked input over {refreshes} refreshes. After Hours presented "
               f"{flips}/{bench_refreshes} frames ({DS_HZ * flips / bench_refreshes:.2f} FPS).")

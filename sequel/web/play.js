@@ -1,6 +1,7 @@
 "use strict";
 
 (async function play() {
+  /* SALVAGE */
   const screen = document.querySelector("#screen");
   const context = screen.getContext("2d", { alpha: false });
   const bytes = Uint8Array.from(atob(document.querySelector("#engine").textContent), c => c.charCodeAt(0));
@@ -162,6 +163,7 @@
   // Repopulate a restored canvas even when the selected record is unchanged.
   screen.addEventListener("contextrestored",()=>draw(true));
 
+  const salvage=midnightSalvage(clear);
   const restartDialog = document.querySelector("#restart-dialog");
   const pauseDialog = document.querySelector("#pause-dialog");
   const keys = { ArrowLeft: 1, KeyA: 1, ArrowRight: 2, KeyD: 2, Space: 4, KeyX: 8, KeyE: 16 };
@@ -259,7 +261,7 @@
     button.addEventListener("contextmenu", event => event.preventDefault());
   }
   window.addEventListener("keydown", event => {
-    if (event.defaultPrevented || restartDialog.open || pauseDialog.open ||
+    if (salvage.active() || event.defaultPrevented || restartDialog.open || pauseDialog.open ||
         event.metaKey || event.ctrlKey || event.altKey) return;
     if (event.code === "Escape") {
       event.preventDefault();
@@ -304,7 +306,7 @@
       tip = "Walk to a named street and press Use. Recover one permit from each street to open the next district. Jump+Use at a door replays its first property.";
     } else if (run) {
       labels = ["Run / steer", "Jump", "Hold to punch / tap to dive", "Hold, then release to launch"];
-      tip = game.gh_town_mode()===2 ? "Break the supports, scare off the guard, recover the permit and cross the right gate to deliver it. Use the left arch to abandon the job." : "Break the gold supports and run through the right gate. With 8 parts, press Use away from a pad for a cart rush. Use the left arch to return.";
+      tip = game.gh_town_mode()===2 ? "Break the supports, scare off the guard, recover the permit and cross the right gate to deliver it. Use the left arch to abandon the job." : "Break the gold supports and run through the right gate. Off a pad, hold Punch and press Use to winch a support. Release Use to throw. Use alone rushes for 8 parts. Use the left arch to return.";
     } else if (game.gh_area() === 3) {
       tip = "Hold Jump in midair and press Punch to slam down.";
     } else if (game.gh_area() === 0) {
@@ -338,7 +340,9 @@
 
   const step=1000/60,maxSteps=4;
   function animate(now) {
-    if (!document.hidden && !restartDialog.open && !pauseDialog.open) {
+    if (salvage.active()) {
+      if (!document.hidden) salvage.frame(previous===null?0:Math.max(0,now-previous));
+    } else if (!document.hidden && !restartDialog.open && !pauseDialog.open) {
       const raw=previous===null?0:Math.max(0,now-previous);
       const start=performance.now();
       elapsed=Math.min(maxSteps*step,elapsed+raw);
@@ -367,6 +371,7 @@
     requestAnimationFrame(animate);
   }
   draw();
+  if (window.location.hash==="#salvage") salvage.enter();
   document.querySelector("main").dataset.ready = "true";
   requestAnimationFrame(animate);
 })().catch(error => {

@@ -1,0 +1,222 @@
+function midnightSalvage(clearCampaign) {
+  const byId=id=>document.getElementById(id);
+  const section=byId("salvage"),main=document.querySelector("main");
+  const keys=new Set(),holds=new Map();
+  let canvas,render,world,audio,noise,lastSound=0,drag=null,stick=null;
+  let strafeStick=0,walkStick=0,elapsed=0,frames=0,interval=0,scale=1,dirty=true;
+  const reduced=matchMedia("(prefers-reduced-motion: reduce)");
+  const coarse=matchMedia("(pointer:coarse)");
+  const active=()=>!section.hidden;
+  function sound(name) {
+    if(!audio)return;
+    const now=audio.currentTime;
+    if(name==="crack" && now-lastSound<.07)return;
+    lastSound=now;
+    const tone=name==="win" || name==="pull";
+    const length=name==="rumble"?1.05:tone?.41:.24;
+    const gain=audio.createGain();
+    gain.gain.setValueAtTime(.0001,now);
+    gain.gain.exponentialRampToValueAtTime(tone?.085:.42,now+.008);
+    gain.gain.exponentialRampToValueAtTime(.0001,now+length);
+    gain.connect(audio.destination);
+    if(tone){
+      const osc=audio.createOscillator();
+      osc.frequency.value=name==="win"?440:145;
+      osc.frequency.exponentialRampToValueAtTime(osc.frequency.value*2,now+length);
+      osc.connect(gain);osc.start(now);osc.stop(now+length);
+    }else{
+      const source=audio.createBufferSource(),filter=audio.createBiquadFilter();
+      source.buffer=noise;
+      filter.frequency.value=name==="rumble"?240:name==="crack"?3000:1250;
+      filter.frequency.exponentialRampToValueAtTime(65,now+length);
+      source.connect(filter);filter.connect(gain);source.start(now);source.stop(now+length);
+    }
+  }
+  function enableSound() {
+    if(!window.AudioContext)return;
+    if(!audio){
+      audio=new AudioContext();
+      noise=audio.createBuffer(1,Math.ceil(audio.sampleRate*1.2),audio.sampleRate);
+      const samples=noise.getChannelData(0);
+      for(let i=0;i<samples.length;i++)samples[i]=Math.random()*2-1;
+    }
+    if(audio.state==="suspended")audio.resume().catch(()=>{});
+  }
+  function resetInput() {
+    keys.clear();holds.clear();drag=stick=null;
+    strafeStick=walkStick=elapsed=frames=interval=0;
+    byId("stick").firstElementChild.style.transform="";
+    if(world)world.release(true);
+  }
+  function rebuild() {
+    resetInput();world=salvageYard(sound);
+    dirty=true;canvas.focus({preventScroll:true});
+  }
+  function exit() {
+    resetInput();clearCampaign();section.hidden=true;main.inert=false;
+    if(audio)audio.suspend().catch(()=>{});
+    byId("screen").focus({preventScroll:true});
+  }
+  function fail(error) {
+    console.warn(error.message);
+    render=null;byId("salvage-error").hidden=false;byId("salvage-hud").hidden=true;
+    byId("go-back").focus();
+  }
+  function enter() {
+    if(active())return;
+    clearCampaign();main.inert=true;section.hidden=false;
+    byId("salvage-error").hidden=true;byId("salvage-hud").hidden=false;
+    if(!canvas){
+      canvas=document.createElement("canvas");
+      canvas.setAttribute("aria-label","First-person salvage yard. Drag or use arrow keys to look.");
+      canvas.tabIndex=0;
+      byId("yard").appendChild(canvas);
+      attachLook();
+      canvas.addEventListener("webglcontextlost",e=>{
+        e.preventDefault();render=null;
+        if(active())exit();
+      });
+    }
+    try {
+      if(!render)render=marketRenderer(canvas);
+      rebuild();
+    }catch(e){fail(e);}
+  }
+  function look(dx,dy) {
+    const p=world.player;
+    p.yaw+=dx;
+    p.pitch=Math.max(-1.3,Math.min(1.35,p.pitch+dy));
+  }
+  function attachLook() {
+    canvas.oncontextmenu=e=>e.preventDefault();
+    canvas.onpointerdown=e=>{
+      if(!render)return;
+      e.preventDefault();canvas.setPointerCapture(e.pointerId);
+      canvas.focus({preventScroll:true});enableSound();
+      if(e.button===2){holds.set(e.pointerId,"grab");world.grab();}
+      else if(!drag)drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+    };
+    canvas.onpointermove=e=>{
+      if(drag?.id!==e.pointerId)return;
+      const x=e.clientX-drag.x,y=e.clientY-drag.y;
+      if(!drag.moved && Math.hypot(x,y)<3)return;
+      const speed=2/Math.min(680,canvas.clientHeight);
+      look(x*speed,-y*speed);
+      drag.x=e.clientX;drag.y=e.clientY;drag.moved=true;
+    };
+    canvas.onpointerup=e=>{
+      if(drag?.id===e.pointerId && !drag.moved)world.pulse();
+    };
+  }
+  byId("enter-yard").onclick=enter;
+  byId("rebuild").onclick=rebuild;
+  byId("leave").onclick=byId("go-back").onclick=exit;
+  const grip=()=>keys.has("KeyQ") || [...holds.values()].includes("grab");
+  function endPointer(e) {
+    if(!active())return;
+    if(drag?.id===e.pointerId)drag=null;
+    if(stick===e.pointerId){
+      stick=null;strafeStick=walkStick=0;
+      byId("stick").firstElementChild.style.transform="";
+    }
+    const mode=holds.get(e.pointerId);
+    holds.delete(e.pointerId);
+    if(mode==="grab" && !grip())world.release(e.type!=="pointerup");
+  }
+  for(const type of ["pointerup","pointercancel","lostpointercapture"])
+    window.addEventListener(type,endPointer);
+  for(const [id,action] of [["pull3d","grab"],["pulse3d","pulse"],["jump3d","jump"]]){
+    const button=byId(id);
+    button.onpointerdown=e=>{
+      e.preventDefault();button.setPointerCapture(e.pointerId);
+      enableSound();holds.set(e.pointerId,action);
+      if(action==="grab")world.grab();
+      if(action==="pulse")world.pulse();
+    };
+    button.oncontextmenu=e=>e.preventDefault();
+  }
+  const pad=byId("stick");
+  pad.onpointerdown=e=>{e.preventDefault();stick=e.pointerId;pad.setPointerCapture(stick);pad.onpointermove(e);};
+  pad.onpointermove=e=>{
+    if(stick!==e.pointerId)return;
+    const r=pad.getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/2;
+    const range=Math.max(31,Math.hypot(x,y));
+    strafeStick=x/range;walkStick=-y/range;
+    pad.firstElementChild.style.transform="translate("+31*strafeStick+"px,"+-31*walkStick+"px)";
+  };
+  window.addEventListener("keydown",e=>{
+    if(!active() || e.ctrlKey || e.altKey || e.metaKey)return;
+    if(e.code==="Escape"){e.preventDefault();exit();return;}
+    if(!render || e.target.closest?.("button") && e.code==="Space")return;
+    if(!/^(Key[WASDQFR]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
+    e.preventDefault();
+    if(e.repeat)return;
+    enableSound();
+    keys.add(e.code);
+    if(e.code==="KeyQ")world.grab();
+    if(e.code==="KeyF")world.pulse();
+    if(e.code==="KeyR")rebuild();
+  });
+  window.addEventListener("keyup",e=>{
+    if(!active())return;
+    keys.delete(e.code);
+    if(e.code==="KeyQ" && world && !grip())world.release();
+  });
+  window.addEventListener("blur",resetInput);
+  document.addEventListener("visibilitychange",resetInput);
+  window.addEventListener("resize",()=>dirty=true);
+  function write(id,text) {
+    const node=byId(id);
+    if(node.textContent!==text)node.textContent=text;
+  }
+  function hud() {
+    const w=world, grip=w.held || w.winching;
+    const touch=coarse.matches;
+    const grab=touch?"Pull":"Q", blast=touch?"Pulse":"F";
+    section.toggleAttribute("data-gripping",!!grip);
+    write("job",w.finished?"Street cleared":!w.trainDown?"Bring down the tram":"Topple Crown Tower");
+    write("order",w.finished?"Free play  ·  Rebuild for a new run":!w.trainDown?
+      "Hold "+grab+" on the gold car, then release.":"Hit the lower floors with "+blast+".");
+    byId("tally").children[0].classList.toggle("won",w.trainDown);
+    byId("tally").children[1].classList.toggle("won",w.towerDown);
+    // Point back toward the active objective if it leaves the field of view.
+    const goal=w.trainDown?w.tower:w.tram;
+    const bearing=Math.atan2(goal.x-w.player.x,goal.z-w.player.z)-w.player.yaw;
+    const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing));
+    const outside=Math.abs(turn)>.62;
+    write("bearing",w.finished?"":(outside?(turn<0?"◀ ":"▶ "):"")+
+        Math.round(Math.hypot(goal.x-w.player.x,goal.z-w.player.z))+" m");
+    write("total",w.score.toLocaleString("en-US"));
+    write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
+    const target=w.trace().target;
+    const name=target?({van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    write("target",w.held?"Release to throw":w.winching?"Pulling…":name?grab+" · "+name:"");
+  }
+  function frame(ms) {
+    if(!render)return;
+    const slow=keys.has("ShiftLeft") || keys.has("ShiftRight");
+    elapsed=Math.min(100,elapsed+ms);
+    const held=[...holds.values()];
+    const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
+    let steps=0;
+    while(elapsed>=1000/60-1e-7){
+      elapsed-=1000/60;
+      look(axis("ArrowRight","ArrowLeft")*.026,axis("ArrowUp","ArrowDown")*.019);
+      world.step((slow?.28:1)/60,walkStick+axis("KeyW","KeyS"),strafeStick+axis("KeyD","KeyA"),
+        keys.has("Space")||held.includes("jump"),keys.has("KeyF")||held.includes("pulse"));
+      steps++;
+    }
+    if(!steps && !dirty)return;
+    dirty=false;
+    try {render(world,scale,reduced.matches);hud();}catch(e){fail(e);return;}
+    interval+=ms;frames++;
+    if(interval>=1250){
+      const rate=frames*1000/interval;
+      if(rate<50)scale=Math.max(.55,scale-.15);
+      if(rate>58)scale=Math.min(1,scale+.05);
+      write("salvage-fps",byId("show-performance").checked?Math.round(rate)+" FPS":"");
+      frames=interval=0;
+    }
+  }
+  return {active,frame,enter};
+}

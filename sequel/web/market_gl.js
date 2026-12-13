@@ -1,0 +1,251 @@
+// One static batch for the city and one streamed batch for salvage.
+// Reflections use a quarter-size buffer. No object allocates a GL resource.
+function marketRenderer(canvas) {
+  const gl=canvas.getContext("webgl2",{alpha:false,antialias:false});
+  if(!gl)throw new Error("WebGL 2 is unavailable");
+  function program(vertex,fragment) {
+    const p=gl.createProgram();
+    for(const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]){
+      const s=gl.createShader(type);
+      gl.shaderSource(s,"#version 300 es\nprecision highp float;\n"+source);
+      gl.compileShader(s);
+      if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));
+      gl.attachShader(p,s);gl.deleteShader(s);
+    }
+    gl.linkProgram(p);
+    if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(p));
+    const u={};
+    for(let i=0;i<gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);i++){
+      const name=gl.getActiveUniform(p,i).name;
+      u[name]=gl.getUniformLocation(p,name);
+    }
+    return {p,u};
+  }
+  const camera=`
+    uniform vec3 eye,right,up,look;
+    uniform vec2 lens;
+    uniform float mirror;
+  `;
+  const solid=program(camera+`
+    layout(location=0) in vec3 corner;
+    layout(location=1) in vec3 face;
+    layout(location=2) in vec3 center;
+    layout(location=3) in vec3 extent;
+    layout(location=4) in vec4 paint;
+    layout(location=5) in vec2 angles;
+    out vec3 normal,pos,tint;
+    out vec2 uv;
+    flat out float layer;
+    mat2 turn(float a) {float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
+    void main(){
+      tint=paint.rgb;layer=paint.w;
+      vec3 v=corner*extent;
+      normal=face;
+      if(layer==-1.){
+        v=right*v.x+up*v.y;
+      }else{
+        mat2 r=turn(angles.x),p=turn(angles.y);
+        v.xy=r*v.xy;v.yz=p*v.yz;
+        normal.xy=r*face.xy;normal.yz=p*normal.yz;
+      }
+      pos=center+v;
+      uv=vec2(face.z!=0.?-corner.x*face.z:corner.z*face.x,-corner.y)+.5;
+      if(face.y!=0.)uv=corner.xz+.5;
+      vec3 delta=pos*vec3(1.,mirror,1.)-eye;
+      vec3 view=vec3(dot(delta,right),dot(delta,up),dot(delta,look));
+      gl_Position=vec4(view.xy*lens,view.z*1.0008-.161,view.z);
+    }`,`
+    uniform highp sampler2DArray tiles;
+    uniform vec3 eye,flashPoint;
+    uniform float flash;
+    in vec3 normal,pos,tint;
+    in vec2 uv;
+    flat in float layer;
+    out vec4 pixel;
+    void main(){
+      if(layer<0.){
+        float fade=max(0.,1.-length(uv-.5)*2.);
+        pixel=vec4(tint,fade*fade*.68);return;
+      }
+      vec3 base=tint;
+      if(layer!=0.)base*=texture(tiles,vec3(uv,layer),-.85).rgb;
+      float lit=max(0.,dot(normal,normalize(vec3(-.65,.65,-.37))));
+      vec3 color=base*(vec3(.52,.57,.74)+lit*vec3(.65,.48,.31));
+      if(layer>=8. || base.r>.88 && base.g>.38)color=max(color,base*1.08);
+      vec3 light=flashPoint-pos;
+      color+=vec3(1.,.57,.25)*(flash*10./(1.+dot(light,light)));
+      float fog=smoothstep(12.,105.,distance(eye,pos));
+      pixel=vec4(mix(color,mix(vec3(.88,.46,.45),vec3(.42,.36,.60),smoothstep(0.,58.,pos.y)),fog*.94),1.);
+    }`);
+  const ground=program(`
+    out vec2 clip;
+    void main(){
+      clip=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
+      gl_Position=vec4(clip,0.,1.);
+    }`,camera+`
+    uniform sampler2D wet;
+    in vec2 clip;
+    out vec4 pixel;
+    float noise(vec2 p){
+      vec3 q=fract(vec3(p.xyx)*vec3(.1031,.11369,.13787));
+      q+=dot(q,q.yzx+19.19);
+      return fract((q.x+q.y)*q.z);
+    }
+    void main(){
+      vec3 ray=normalize(look+right*clip.x/lens.x+up*clip.y/lens.y);
+      float h=max(ray.y*mirror,0.);
+      vec3 sky=mix(vec3(1.,.57,.41),vec3(.38,.29,.57),smoothstep(-.04,.45,h));
+      sky=mix(sky,vec3(.035,.10,.24),smoothstep(.22,.95,h));
+      float sun=distance(ray*vec3(1.,mirror,1.),normalize(vec3(-.28,.23,1.)));
+      sky+=vec3(1.,.54,.25)*(.032/(sun+.01)+.54*(1.-smoothstep(.048,.05,sun)));
+      if(ray.y>=0. || mirror<0.){
+        vec2 star=ray.xz/(.12+h)*200.;
+        sky+=step(.9988,noise(floor(star)))*smoothstep(.25,.85,h);
+        pixel=vec4(sky,1.);return;
+      }
+      vec2 p=eye.xz-ray.xz*eye.y/ray.y;
+      float grain=noise(floor(p*vec2(9.,68.)));
+      float ripple=noise(floor(p*vec2(3.,32.)))-.5;
+      vec2 uv=clip*.5+.5+vec2(ripple*.009,ripple*.033);
+      vec3 reflection=texture(wet,uv).rgb;
+      vec3 road=vec3(.095,.105,.155)+grain*.046;
+      float x=abs(p.x);
+      if(abs(x-.19)<.05 && abs(p.y-4.)>5.7)road=vec3(.94,.51,.14);
+      if(abs(x-3.35)<.06 && mod(p.y,5.)<2.35)road=vec3(.78,.72,.68);
+      if(abs(x-6.92)<.08)road=vec3(.87,.75,.61);
+      if(abs(abs(p.y-4.)-6.)<1.36 && x<6.7 && mod(p.x,1.16)<.67)road=vec3(.78,.71,.69);
+      float fresnel=.16+.41*pow(1.+ray.y,3.);
+      vec3 c=mix(road,reflection,fresnel*(.7+grain*.43));
+      pixel=vec4(mix(c,sky,smoothstep(36.,116.,length(p-eye.xz))),1.);
+    }`);
+  marketTiles(gl);
+  const cube=[];
+  // First face doubles as a billboard for the dust pass.
+  for(const [a,b,c,sign] of [[2,0,1,-1],[2,0,1,1],[0,2,1,-1],[0,2,1,1],[1,0,2,-1],[1,0,2,1]]){
+    for(const [s,t] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
+      const v=[0,0,0],n=[0,0,0];
+      v[a]=sign*.5;v[b]=s*.5;v[c]=t*.5;n[a]=sign;
+      cube.push(...v,...n);
+    }
+  }
+  const geometry=gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER,geometry);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cube),gl.STATIC_DRAW);
+  function batch(capacity) {
+    const vao=gl.createVertexArray(),buffer=gl.createBuffer();
+    const data=new Float32Array(capacity*12);
+    let count=0;
+    gl.bindVertexArray(vao);
+    function attribute(i,size,stride,offset) {
+      gl.enableVertexAttribArray(i);
+      gl.vertexAttribPointer(i,size,gl.FLOAT,false,stride*4,offset*4);
+      if(i>=2)gl.vertexAttribDivisor(i,1);
+    }
+    gl.bindBuffer(gl.ARRAY_BUFFER,geometry);
+    attribute(0,3,6,0);attribute(1,3,6,3);
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    attribute(2,3,12,0);attribute(3,3,12,3);attribute(4,4,12,6);attribute(5,2,12,10);
+    function box(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0) {
+      if(count===capacity)throw Error("Market instance buffer full");
+      let n=count++*12;
+      data[n++]=x;data[n++]=y;data[n++]=z;
+      data[n++]=w;data[n++]=h;data[n++]=d;
+      data[n++]=((color>>16)&255)/255;data[n++]=((color>>8)&255)/255;
+      data[n++]=(color&255)/255;data[n++]=skin;data[n++]=roll;data[n]=pitch;
+    }
+    return {box,clear(){count=0;},upload(){
+      gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*12);
+    },draw(vertices=36){
+      if(!count)return;
+      gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,vertices,count);
+    }};
+  }
+  const city=batch(2400),main=batch(1700),smoke=batch(144),fork=batch(72);
+  marketStreet(city.box);city.upload();
+  const fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer(),wet=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D,wet);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fbo);
+  gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,wet,0);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
+  let rw=0,rh=0;
+  function resize(scale) {
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    const ratio=Math.min(window.devicePixelRatio||1,1.5,1550/w,1024/h)*scale;
+    const cw=Math.max(1,Math.round(w*ratio)),ch=Math.max(1,Math.round(h*ratio));
+    if(canvas.width===cw && canvas.height===ch && rw)return;
+    canvas.width=cw;canvas.height=ch;
+    rw=Math.max(1,cw>>2);rh=Math.max(1,ch>>2);
+    gl.bindTexture(gl.TEXTURE_2D,wet);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,rw,rh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+    gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,rw,rh);
+  }
+  function draw(world,scale,reduced) {
+    resize(scale);
+    const p=world.player,jolt=reduced?0:world.shake;
+    const yaw=p.yaw+.06*jolt*Math.sin(world.time*96);
+    const pitch=p.pitch+.11*jolt*Math.sin(world.time*76)+world.flash*(reduced?0:.012);
+    const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+    const lens=Math.min(1.47,1.14*canvas.width/canvas.height);
+    main.clear();smoke.clear();
+    marketObjects(world,main.box);
+    main.upload();
+    for(const a of world.dust)if(a.life>0){
+      const size=a.size*(1-(1-a.life)**5);
+      smoke.box(a.x,a.y,a.z,size,size,0,a.life>.86?0xffcc8c:0xb39597,-1);
+    }
+    smoke.upload();
+    function use(shader,mirror) {
+      const {p:prog,u}=shader;
+      gl.useProgram(prog);
+      gl.uniform3f(u.eye,p.x,p.y+jolt*.51,p.z);
+      gl.uniform3f(u.right,cy,0,-sy);
+      gl.uniform3f(u.up,-sy*sp,cp,-cy*sp);
+      gl.uniform3f(u.look,sy*cp,sp,cy*cp);
+      gl.uniform1f(u.mirror,mirror);
+      gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
+    }
+    for(const mirror of [-1,1]){
+      const reflecting=mirror<0;
+      gl.bindFramebuffer(gl.FRAMEBUFFER,reflecting?fbo:null);
+      gl.viewport(0,0,reflecting?rw:canvas.width,reflecting?rh:canvas.height);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      gl.disable(gl.DEPTH_TEST);
+      use(ground,mirror);
+      gl.bindVertexArray(null);
+      gl.bindTexture(gl.TEXTURE_2D,reflecting?null:wet);
+      gl.uniform1i(ground.u.wet,1);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.enable(gl.DEPTH_TEST);
+      use(solid,mirror);
+      const point=world.line||p;
+      gl.uniform3f(solid.u.flashPoint,point.x,point.y,point.z);
+      gl.uniform1f(solid.u.flash,world.flash);
+      main.draw();city.draw();
+    }
+    gl.depthMask(false);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    smoke.draw(6);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+
+    const aspect=canvas.width/canvas.height;
+    fork.clear();salvageFork(world,fork.box,reduced,aspect);fork.upload();
+    gl.clear(gl.DEPTH_BUFFER_BIT);
+    gl.uniform3f(solid.u.eye,0,0,0);
+    gl.uniform3f(solid.u.right,1,0,0);
+    gl.uniform3f(solid.u.up,0,1,0);
+    gl.uniform3f(solid.u.look,0,0,1);
+    gl.uniform2f(solid.u.lens,1.42/aspect,1.42);
+    gl.uniform3f(solid.u.flashPoint,0,0,.7);
+    gl.uniform1f(solid.u.flash,world.flash*.05);
+    fork.draw();
+  }
+  return draw;
+}

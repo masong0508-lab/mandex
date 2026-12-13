@@ -18,7 +18,8 @@ $(ENGINE): $(CORE)/market.c $(CORE)/scene.c caption.c Makefile $(wildcard $(CORE
 	mkdir -p $(@D)
 	$(CLANG) $(CFLAGS) $(filter %.c,$^) $(LDFLAGS) -o $@
 
-$(HTML): game.html play.js $(ENGINE) pack.py
+SALVAGE := salvage.js market_art.js market_gl.js midnight.js salvage.css salvage.html
+$(HTML): game.html play.js $(SALVAGE) $(ENGINE) pack.py
 	$(PYTHON) pack.py game.html play.js $(ENGINE) $@
 
 .PHONY: all

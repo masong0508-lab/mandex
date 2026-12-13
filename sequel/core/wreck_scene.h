@@ -367,6 +367,15 @@ static void wreck_scene(const GhState *s){
     if(s->slam_active){
         for(int k=-1;k<2;++k)rect(s->x-cam+7*k,s->y-46+4*k,1,11,CREAM);
     }
+    if(w->tension){
+        const GhBlock *b=&w->span[w->hook_span].block[w->hook_block];
+        int x=s->x-cam,y=s->y-15,bx=b->x-cam,by=b->y;
+        int mid=(x+bx)/2,sag=(y+by)/2+(w->tension<GH_WINCH_PULL?(GH_WINCH_PULL-w->tension)/2:0);
+        line(x,y,mid,sag,CREAM);line(mid,sag,bx,by,AQUA);
+        disk(bx,by,4,INK);disk(bx,by,3,w->tension<GH_WINCH_PULL?GOLD:AQUA);
+        rect(x-13,y-26,26,5,INK);
+        rect(x-12,y-25,w->tension,3,w->tension<GH_WINCH_PULL?GOLD:AQUA);
+    }
     actors(s);
     wreck_hud(s);
 }

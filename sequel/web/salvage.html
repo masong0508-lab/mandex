@@ -1,0 +1,33 @@
+<section id="salvage" hidden aria-label="Midnight Salvage" role="dialog" aria-modal="true">
+  <div id="yard"></div>
+  <div id="salvage-hud">
+    <div id="manifest">
+      <span class="ticket">Wreck Run &nbsp; / &nbsp; Midnight Salvage</span>
+      <div id="brief"><strong id="job"></strong><span id="bearing"></span></div>
+      <span id="order" role="status"></span>
+      <div id="tally"><i></i><i></i></div>
+    </div>
+    <div id="salvage-tools">
+      <div id="points"><b id="total">0</b><span id="streak"></span></div>
+      <button id="rebuild" title="Rebuild street (R)" aria-label="Rebuild street">↻</button>
+      <button id="leave" title="Back to campaign" aria-label="Back to campaign">×</button>
+    </div>
+    <svg id="cable" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M 690 691 Q 609 632 500 500" fill="none" stroke="#42e3e0" stroke-width="4"/>
+      <path d="M 690 691 Q 609 632 500 500" fill="none" stroke="white" stroke-width="2" stroke-dasharray="7 13"/>
+    </svg>
+    <div id="sight"></div>
+    <div id="target"></div>
+    <div id="hints">
+      <span><kbd>WASD</kbd> Move</span><span><kbd>Drag</kbd> Look</span><span><kbd>Click / F</kbd> Pulse</span>
+      <span><kbd>Q</kbd> Hold to pull · Release to throw</span><span><kbd>Space</kbd> Jump</span>
+      <span><kbd>Shift</kbd> Slow motion</span><span><kbd>R</kbd> Rebuild</span>
+    </div>
+    <div id="touch-tools">
+      <div id="stick" aria-label="Move"><i></i></div>
+      <button id="jump3d">Jump</button><button id="pull3d">Pull</button><button id="pulse3d">Pulse</button>
+    </div>
+    <small id="salvage-fps"></small>
+  </div>
+  <p id="salvage-error" role="alert" hidden>Midnight Salvage needs WebGL 2. You can still use the winch in the regular Wreck Run. <button id="go-back">Return to the campaign</button></p>
+</section>

@@ -404,7 +404,7 @@ static void wreck_building(const GhCollapse *c,int camera,int theme,int frame) {
             rect(l,t,b->w,b->h,INK);rect(l+1,t,b->w-2,b->h-1,p.dark);
             line(l+1,t+1,x,t-1,p.mid);rect(x,t-1,3,2,p.mid);plot(x,t-1,p.edge);
             line(x+2,t,x+4,t+1,p.dark);
-        }else if(b->phase==GH_TUMBLE)wreck_falling(b,x,y,p);
+        }else if(b->phase==GH_TUMBLE || b->phase==GH_HELD)wreck_falling(b,x,y,p);
         else{
             if(b->kind==GH_PIER){
                 wreck_pier(b,x,y,p,frame);

@@ -241,7 +241,31 @@ static uint64_t layout(void){
     }
     return h;
 }
+static void winch(void){
+    reset();
+    tap(GH_USE);
+    hold(GH_RIGHT,8); /* Clear the launch pad, still outside punch range. */
+    int x=s->x;
+    tick(GH_PUNCH|GH_USE);
+    CHECK(w->tension==1 && s->x==x && !w->boost);
+    tick(0);
+    CHECK(!w->tension && !w->parts);
+    tick(GH_PUNCH|GH_USE);
+    hold(GH_USE,GH_WINCH_PULL-1);
+    const GhBlock *b=&w->span[w->hook_span].block[w->hook_block];
+    int pulled=w->parts;
+    CHECK(pulled>0 && b->phase==GH_HELD && !w->boost);
+    hold(GH_USE|GH_LEFT,40);
+    CHECK(b->x<x && b->phase==GH_HELD && s->x==x && w->parts==pulled);
+    tick(GH_RIGHT);
+    CHECK(b->phase==GH_TUMBLE && b->vx>0 && !w->tension && w->parts==pulled);
+    hold(0,50);
+    CHECK(w->parts>pulled && !gh_wreck_progress());
+    finish_on_foot();
+    CHECK(w->number==2 && !w->tension && w->cleared==1);
+}
 int main(void){
+    winch();
     CHECK(GH_WRECK_AREAS==1001);
     arcade_entry_chord();
     selector_and_progress();

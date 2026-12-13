@@ -194,6 +194,8 @@ static const char *wreck_prompt(void){
         if(w->kind[w->loaded]==GH_DROP)return "Release USE to drop on the roof";
         return state.charge==GH_MAX_CHARGE?"Release USE for full power!":"Hold USE to aim. Release to fly.";
     }
+    if(w->tension)return w->tension<GH_WINCH_PULL?"Keep holding USE to pull it loose":
+        "Aim L/R. Release USE to throw!";
     if(state.grounded && state.x>w->gate-60 && !gh_wreck_all(w))
         return "< Missed a gold support. Follow arrow.";
     if(w->catch_pad)return "Keep holding USE to catch the next pad";
@@ -218,7 +220,7 @@ static const char *wreck_prompt(void){
     if(state.y<GH_GROUND)return "PUNCH  Break through the floor";
     if(w->boost)return "Cart rush! Steer into the supports.";
     if(w->load>=GH_WRECK_FUEL)return "USE  Cart rush    Hold PUNCH to smash";
-    return "Hold PUNCH to break the gold supports";
+    return "PUNCH smash   PUNCH + USE winch";
 }
 
 /* Dust is cosmetic. Only detached structural pieces add to the cart.
@@ -429,7 +431,7 @@ static void wreck_guards(unsigned buttons){
                     w->guard_phase[i]=1;
                     gh_phys_burst(&state.physics,w->guard_x[i],GH_GROUND-12,state.facing,GH_MAT_METAL,0);
                     say("Guard fled! Recover the dropped permit.");
-                }else if(!w->guard_delay[i]&&state.grounded){
+                }else if(!w->guard_delay[i]&&state.grounded&&!w->tension){
                     int away=state.x<w->guard_x[i]?-1:1;
                     state.x=clamp(state.x+away*6,33,w->gate-16);
                     state.vx=0;w->guard_delay[i]=30;
@@ -443,6 +445,66 @@ static void wreck_guards(unsigned buttons){
         }
     }
 }
+/* The tether reserves one existing pier. While it is taut the pier is
+   still structural, and an intervening collapse can sever the connection.
+   Once pulled free it leaves the load graph exactly once. */
+static int wreck_winch(unsigned buttons,unsigned pressed,int dir){
+    GhWreck *w=&state.wreck;
+    if(!w->tension){
+        if(!(pressed&GH_USE) || !(buttons&GH_PUNCH) || !state.grounded ||
+           state.y!=GH_GROUND || w->boost || (buttons&GH_JUMP))return 0;
+        int face=dir?dir:state.facing;
+        int best=121;
+        for(int i=0;i<w->count;++i){
+            GhCollapse *c=&w->span[i];
+            for(uint32_t bits=c->fixed&c->piers;bits;bits&=bits-1){
+                int k=__builtin_ctz(bits),dx=(c->block[k].x-state.x)*face;
+                if(dx<=0 || dx>=best)continue;
+                best=dx;w->hook_span=i;w->hook_block=k;
+            }
+        }
+        if(best>120)return 0;
+        state.facing=face;
+        state.vx=state.jump_buffer=w->transfer=0;
+    }
+    GhCollapse *c=&w->span[w->hook_span];
+    GhBlock *b=&c->block[w->hook_block];
+    if(b->phase==GH_HELD){
+        if(dir)state.facing=dir;
+        int x=state.x+state.facing*16,y=state.y-29;
+        if(w->tension<GH_WINCH_READY){
+            int left=GH_WINCH_READY-w->tension++;
+            b->x+=(x-b->x)/left;
+            b->y+=(y-b->y)/left;
+        }else{
+            b->x=x;b->y=y;
+        }
+        b->tilt=state.facing*4;
+        if(!(buttons&GH_USE)){
+            /* Start inside the vacated bay so the normal swept side
+               contact test sees even the closest adjacent support. */
+            b->x=state.x;b->y=state.y-14;
+            b->vx=state.facing*116;b->vy=-14;
+            b->phase=GH_TUMBLE;c->active=1;
+            w->tension=0;state.punch_ticks=8;
+            gh_phys_kick(&state.physics,-state.facing,7);
+            gh_phys_burst(&state.physics,b->x,b->y,state.facing,b->material,0);
+        }
+    }else if(b->phase!=GH_FIXED || !(buttons&GH_USE)){
+        w->tension=0;
+    }else if(++w->tension==GH_WINCH_PULL){
+        int before=c->broken;
+        gh_collapse_release(c,w->hook_block,-state.facing*32,-18);
+        b->phase=GH_HELD;
+        gh_collapse_loads(c);
+        wreck_collect(w,c,before);
+        state.impact_x=b->x;state.impact_y=b->y;
+        gh_phys_burst(&state.physics,b->x,b->y,-state.facing,b->material,1);
+        gh_phys_kick(&state.physics,state.facing,8);
+    }
+    return 1;
+}
+
 static void wreck_step(unsigned buttons,unsigned pressed,int dir){
     GhWreck *w=&state.wreck;
     if(w->selecting){wreck_browse(pressed,dir);return;}
@@ -476,6 +538,8 @@ static void wreck_step(unsigned buttons,unsigned pressed,int dir){
         if(i>=0 && ((pressed&GH_USE) || w->catch_pad)){
             w->catch_pad=0;
             wreck_charge(i);
+        }else if(wreck_winch(buttons,pressed,dir)){
+            /* No walking or cart rush while holding a support. */
         }else if(w->catch_pad && state.grounded){
             state.x=clamp(state.x+6,0,GH_WRECK_START);
             state.vx=6;update_walk_distance();

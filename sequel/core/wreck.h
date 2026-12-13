@@ -6,7 +6,7 @@
    the same transfer arch, so the camera can follow a moving handoff. */
 enum { GH_WRECK_AREAS=1001, GH_WRECK_SPANS=4, GH_WRECK_ARCH=78,
        GH_WRECK_START=138, GH_WRECK_LIFT=62, GH_WRECK_FUEL=8,
-       GH_WRECK_CAP=24, GH_WRECK_TRAIL=12 };
+       GH_WRECK_CAP=24, GH_WRECK_TRAIL=12, GH_WINCH_PULL=14, GH_WINCH_READY=24 };
 enum { GH_BLAST, GH_FLING, GH_DROP, GH_FABLED };
 typedef struct {
     int x,y,age,material;
@@ -20,6 +20,7 @@ typedef struct {
     int active_ticks,par,medals,arrival,impact,trail_cursor,fast,road;
     GhPickup pickup[GH_WRECK_TRAIL];
     int permit_required,permit_taken,guard_x[2],guard_phase[2],guard_delay[2];
+    uint8_t tension,hook_span,hook_block;
 } GhWreck;
 
 static inline unsigned gh_wreck_hash(unsigned v){

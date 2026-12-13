@@ -1,0 +1,259 @@
+// Procedural enamel, masonry and shopfronts. Generate once per GL context.
+// Layers are individually mipmapped so lighted signs don't bleed into brick.
+function marketTiles(gl) {
+  const canvas=document.createElement("canvas");
+  canvas.width=canvas.height=256;
+  const c=canvas.getContext("2d");
+  const texture=gl.createTexture();
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D_ARRAY,texture);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,9,gl.RGBA8,256,256,16);
+  const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h);};
+  function save(layer) {
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,256,256,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+  }
+  function print(label,y,size,color) {
+    c.fillStyle=color;
+    c.font="900 "+size+"px sans-serif";
+    c.textAlign="center";
+    c.fillText(label,128,y,232);
+  }
+  function glass(x,y,w,h,warm) {
+    rect(x-5,y-7,w+10,h+14,"#0c1931");
+    const gradient=c.createLinearGradient(0,y,0,y+h);
+    gradient.addColorStop(0,warm?"#ff9353":"#121930");
+    gradient.addColorStop(.66,warm?"#ffdf8d":"#315275");
+    gradient.addColorStop(1,warm?"#e98250":"#946787");
+    rect(x,y,w,h,gradient);
+    for(let i=0;i<3;i++)rect(x,y+i*5,w,2,"#20243766");
+    rect(x+w*.5-2,y,4,h,"#1c2138");
+    rect(x,y+h*.34,w,5,"#21243a");
+    rect(x-6,y+h+6,w+12,4,"#ffcc9b");
+  }
+  rect(0,0,256,256,"white");save(0);
+  for(let k=1;k<=3;k++){
+    rect(0,0,256,256,["","#5b4551","#773e4a","#27344d"][k]);
+    for(let y=0;y<256;y+=16)for(let x=-((y/16)%2)*16;x<256;x+=32)
+      rect(x,y,30,14,["","#cf9576","#ac5450","#425678"][k]);
+    rect(0,0,256,14,"#191d38");rect(0,13,256,4,"#e6ae88");
+    rect(0,229,256,27,"#28293e");rect(0,228,256,5,"#d48360");
+    rect(0,0,12,256,"#1a1c3544");
+    for(let i=0;i<2;i++)glass(32+i*108,44,84,155,k===1?i===0:k===2&&i===1);
+    save(k);
+  }
+  rect(0,0,256,256,"#ffd049");
+  rect(0,0,256,18,"#30334a");rect(0,19,256,6,"#fff7ba");
+  rect(0,30,256,109,"#542d34");
+  for(let i=0;i<7;i++)glass(5+36*i,43,29,76,i!==1&&i!==5);
+  rect(0,148,256,8,"#fff9cc");rect(0,227,256,29,"#35243c");
+  print("M I D N I G H T    •    0 7",209,47,"#631c33");save(4);
+  rect(0,0,256,256,"#182038");
+  for(let i=0;i<3;i++)glass(16+i*80,66,64,150,i!==2);
+  for(let i=0;i<10;i++)rect(i*26,8,26,47,i%2?"#e85038":"#ffcf81");
+  rect(0,55,256,10,"#060d2199");rect(0,239,256,10,"#ce805d");save(5);
+  rect(0,0,256,256,"#19304a");rect(0,0,256,9,"#bac4c8");rect(0,237,256,19,"#101e31");
+  for(let i=0;i<10;i++){
+    rect(i*26,10,4,226,"#4b6675");
+    for(let j=0;j<5;j++)rect(i*26+9,35+42*j,3,10,"#a78d78");
+  }
+  save(6);
+  rect(0,0,256,256,"#ffe7c4");
+  for(let i=0;i<6;i++)rect(0,42*i,256,3,"#462337");
+  for(let i=0;i<2;i++)rect(8+219*i,0,22,256,"#53404d");
+  rect(48,70,160,115,"#502637");print("M",163,104,"#ffd089");save(7);
+  const signs=[
+    ["C R O W N","#4b1e3c","#ffcf65"],["EEL  BAR","#b43039","#ffefac"],
+    ["DUMPLINGS","#0e525e","#9fffe8"],["WHARF","#20284a","#ff8979"],
+    ["M A R K E T","#ab393d","#ffe699"],["07   /   NIGHT LINE","#263344","#f1b84a"],
+    ["H O T E L","#422348","#ffaa96"],["SALVAGE","#0d5a67","#ffdfa3"]
+  ];
+  signs.forEach(([label,bg,fg],i)=>{
+    rect(0,0,256,256,bg);
+    rect(4,8,248,5,fg);rect(4,243,248,5,fg);
+    c.shadowColor=fg;c.shadowBlur=9;
+    print(label,184,154,fg);
+    c.shadowBlur=0;save(i+8);
+  });
+  gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+}
+
+// Immutable geometry outside the breakable storefronts.
+function marketStreet(box) {
+  let seed=732;
+  const rand=()=>((seed=Math.imul(seed,48271)>>>0)/4294967296);
+  for(let i=0;i<105;i++){
+    const t=i*2.4,r=53+rand()*42,x=Math.cos(t)*r,z=Math.sin(t)*r+11;
+    const h=12+rand()*54,w=5+rand()*8;
+    for(let y=0;y<h;y+=5)
+      box(x,y+2.5,z,w,5,w,0x67618b,i%3+1);
+    if(i%4===0){
+      box(x,h+5,z,.22,12,.22,0x282339);
+      box(x,h+11,z,.43,.55,.43,0xff3c43);
+    }
+  }
+  for(const side of [-1,1]){
+    const edge=side*7.5;
+    for(let n=-6;n<11;n++){
+      const z=n*4;
+      if(n===0 || n===1)continue;
+      box(side*10,.06,z,5,.14,3.97,0x746477);
+      box(edge,.15,z,.28,.29,3.96,0xa6928f);
+    }
+    for(let i=0;i<7;i++){
+      const x=side*(9+i*6);
+      box(x,5.65,4,6,.7,3.9,0xbdc8dc,6);
+      box(x,6.1,4,6,.14,3.6,0x29283c);
+      for(let j=-1;j<=1;j+=2){
+        box(x,6.24,4+j*.93,6,.14,.15,0xe0aa80);
+        box(x,6.73,4+j*1.87,6,.1,.09,0xce935a);
+        box(x,6.42,4+j*1.87,.09,.64,.09,0xd98457);
+        box(x,5.3,4+j*1.85,6,.12,.15,0xe47548);
+      }
+      if(i%2===0){
+        box(x,2.65,4,1.3,5.3,3.4,0x763c50);
+        box(x,4.92,4,2.6,.78,3.8,0xa6584f);
+        box(x,.65,4,1.9,1.3,3.9,0x473851);
+      }
+    }
+    for(const z of [-19,-6,9,24,37]){
+      const x=side*7.9;
+      box(x,2.94,z,.14,5.9,.14,0x24293d);
+      box(x,.7,z,.34,1.25,.34,0x282c41);
+      box(x-side*.74,5.9,z,1.56,.11,.13,0x282c41);
+      box(x-side*1.45,5.86,z,.85,.21,.56,0x282c41);
+      box(x-side*1.45,5.73,z,.75,.12,.54,0xffd687);
+      box(x+side*.63,4.4,z,1,1.88,.06,side>0?0xda4e51:0x139998);
+      box(x+side*.63,4.4,z,1,.52,.067,0xffe6a0);
+      const tx=side*9.8;
+      box(tx,1.9,z+2,.46,3.8,.46,0x462c3c);
+      for(let j=0;j<16;j++)box(tx+rand()*2.2-1.1,3.2+rand()*2.2,z+1+rand()*2,
+        1.8,1.55,1.6,[0x285562,0x186162,0x39947b,0x537e64][j%4],0,rand()*.7,rand()*.7);
+    }
+    // Streetcar waiting to be unloaded on each outer span.
+    for(let k=0;k<3;k++){
+      const x=side*(11.6+10.3*k);
+      box(x,7.65,4,9.8,2.65,2.85,0x9e7e8a,4);
+      box(x,9.04,4,9.96,.2,3,0x312f46);
+      for(let j=-1;j<=1;j+=2)box(x+j*3.6,6.34,4,1.6,.57,2.7,0x191f32);
+    }
+  }
+  for(const z of [-5,10,22]){
+    for(let i=-10;i<=10;i++){
+      const x=i*1.18,y=8.8+x*x*.018,angle=x*.036;
+      box(x,y,z,1.27,.052,.05,0x392131,0,angle);
+      if(i%2===0){
+        box(x,y-.22,z,.05,.48,.05,0x382336);
+        box(x,y-.63,z,.41,.61,.41,i%4?0xff8248:0xffcf66);
+        box(x,y-.96,z,.31,.08,.31,0x4a243a);
+      }
+    }
+  }
+}
+
+function marketObjects(world,box) {
+  for(const b of world.bodies){
+    const {x,y,z,w,h,d,color,roll,pitch}=b;
+    const part=(u,v,l,a,e,f,t,skin=0)=>{
+      const cs=Math.cos(roll),sn=Math.sin(roll),cy=Math.cos(pitch),sy=Math.sin(pitch);
+      const vy=sn*u+cs*v;
+      box(x+cs*u-sn*v,y+vy*cy-l*sy,z+vy*sy+l*cy,a,e,f,t,skin,roll,pitch);
+    };
+    if(b.kind==="van"){
+      part(0,-.11,0,w,.81,d,color);
+      part(0,.42,.15,w*.91,.64,d*.69,0x24304a);
+      part(0,.76,.15,w*.94,.12,d*.71,color);
+      for(const j of [-1,1]){
+        part(j*.93,.44,.14,.08,.64,.18,color);
+        part(j*.73,-.03,-2.07,.48,.23,.12,0xffe2a1);
+        part(j*.73,.01,2.07,.47,.22,.12,0xfb3347);
+        for(const k of [-1,1]){
+          part(j*.96,-.44,k*1.24,.34,.69,.68,0x171b2c);
+          part(j*1.15,-.44,k*1.24,.05,.36,.36,0x84909c);
+        }
+      }
+      part(0,-.33,-2.11,2.1,.14,.13,0xdab79f);
+      part(0,-.03,-2.07,.77,.28,.12,0x2a1a30);
+    }else if(b.kind==="tram"){
+      part(0,0,0,w,2.72,d,0xffffff,4);
+      part(0,1.39,0,w+.14,.18,d+.18,0x713747);
+      part(0,1.59,0,3.8,.3,2.25,0x57576b);
+      for(const j of [-1,1]){
+        part(j*3.4,-1.24,0,1.95,.65,2.74,0x292538);
+        part(j*4.4,-.56,-1.51,.32,.25,.06,0xfff8a3);
+      }
+    }else if(b.building && (b.state==="fixed" || b.state==="falling")){
+      const g=b.building,side=g.side;
+      const tone=b.hits?0x79657b:b.color;
+      part(0,0,0,w,h,d,tone,b.skin);
+      if(b.i===(g.width-1)/2){
+        const top=b.j===g.rows.length-1;
+        if(top || b.j===0){
+          const sign=side?(g.z<0?side<0?9:10:g.z<20?side<0?11:12:15):8;
+          const sy=top?1.61:.97;
+          if(!side || !top){
+            part(-side*3.68,sy,side?0:-3.71,side?.38:8.8,top?2:1.1,side?8.8:.38,0xffffff,sign);
+          }
+        }
+      }
+      if(b.j===g.rows.length-1)part(0,1.51,0,w+.12,.25,d+.12,0x75525e);
+    }else{
+      part(0,0,0,w,h,d,b.building?0x9f8080:color,b.building?0:b.skin);
+      if(b.kind==="pier"){
+        part(0,2.21,0,2.13,.81,3.74,0xfc9053);
+        part(0,-2.1,0,1.64,1.09,3.73,0x5b4858);
+        part(0,0,-1.73,.48,3.35,.1,0xffb84b);
+      }
+      if(b.kind==="deck")part(0,.02,-1.98,4.7,.62,.08,0xffffff,13);
+    }
+    if(b.y<3.8 && !b.building)box(x,.032,z,w*1.07,.02,d*1.04,0x201f34);
+  }
+  for(const p of world.chips)if(p.life>0)
+    box(p.x,p.y,p.z,p.size,p.size*.65,p.size*1.2,p.color,0,p.life*8,p.y);
+}
+
+// The feast engine's copper serving fork. Draw in camera space, with
+// the prongs opening under tension and the enamel gauge lighting up.
+function salvageFork(world,box,reduced,aspect) {
+  const grip=world.held || world.winching, light=grip?0x67fff1:0xffbf49;
+  const kick=reduced?0:world.flash*.046;
+  const lean=.73,cs=Math.cos(lean),sn=Math.sin(lean);
+  const x=.218*Math.min(aspect,1.9),y=-.251-kick;
+  const size=Math.min(.77,aspect*.88);
+  function part(u,v,z,w,h,d,color,angle=0,skin=0) {
+    box(x+(u*cs-v*sn)*size,y+(u*sn+v*cs)*size,.48+z*size,w*size,h*size,d*size,
+        color,skin,lean+angle);
+  }
+  const ink=0x1c2339,copper=0xad5436,edge=0xffb45c,shadow=0x533141;
+  part(0,0,-.122,.118,.145,.30,ink);
+  for(let i=0;i<5;i++)part(0,0,-.06-i*.034,.144,.156,.017,i===0?edge:shadow);
+  part(0,0,.011,.289,.158,.15,ink);
+  part(0,0,.023,.286,.169,.109,copper);
+  part(0,0,.071,.30,.182,.022,edge);
+  part(0,0,-.034,.296,.172,.021,shadow);
+  for(const s of [-1,0,1]){
+    const u=s*(grip?.127:.106);
+    part(u,.015,.177,.051,.092,.215,ink);
+    part(u,.031,.179,.041,.075,.205,copper);
+    part(u,.074,.20,.043,.012,.211,edge);
+    part(u,.038,.256,.048,.093,.025,light);
+    part(u,.043,.327,.033,.079,.126,edge);
+    part(u,.058,.40,.022,.048,.035,light);
+    part(u,.095,.012,.046,.01,.072,ink);
+    part(u,.101,.011,.024,.007,.052,light);
+  }
+  for(const s of [-1,1]){
+    part(.118*s,0,-.054,.026,.122,.033,edge);
+    for(const k of [-1,1])part(.117*s,.044*k,-.077,.019,.019,.02,ink,.785);
+  }
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    part(Math.cos(a)*.073,Math.sin(a)*.073,-.075,.022,.041,.05,
+      i%3===0?light:copper,a);
+  }
+  part(0,0,-.081,.112,.112,.051,ink);
+  part(0,0,-.113,.069,.069,.02,light,.785);
+  part(0,0,-.125,.043,.043,.01,ink,.785);
+  part(0,0,-.132,.022,.022,.012,light,.785);
+}

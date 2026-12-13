@@ -8,7 +8,7 @@
    travel, so a heap of rubble can never trap the player. */
 enum { GH_BLOCKS=32 };
 enum { GH_PIER, GH_ROOM, GH_BEAM, GH_CAP };
-enum { GH_FIXED, GH_TUMBLE, GH_RUBBLE };
+enum { GH_FIXED, GH_TUMBLE, GH_RUBBLE, GH_HELD };
 typedef struct {
     uint32_t supports;
     int16_t x,y;                   /* world pixel centre */

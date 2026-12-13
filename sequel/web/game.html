@@ -308,6 +308,7 @@ dialog button[value="resume"] { background: var(--mint); color: var(--ink); }
   .actions button { flex-direction: column; gap: 2px; }
   .brand .mark { display: none; }
 }
+__SALVAGE_CSS__
 </style>
 </head>
 <body>
@@ -317,6 +318,7 @@ dialog button[value="resume"] { background: var(--mint); color: var(--ink); }
       <div><p class="series">A Mandex Misadventure</p><h1>Gastronomical <em>Horrors</em></h1></div>
     </div>
     <div class="tools">
+      <button type="button" class="utility" id="enter-yard" aria-label="Wreck Run 3D" title="Midnight Salvage"><span class="tool-word">Wreck Run</span>3D</button>
       <button type="button" class="utility" id="pause" aria-label="Pause" title="Pause (Esc)" aria-keyshortcuts="Escape">
         <span class="pause-icon" aria-hidden="true"></span><span class="tool-word">Pause</span>
       </button>
@@ -379,6 +381,7 @@ dialog button[value="resume"] { background: var(--mint); color: var(--ink); }
   <label class="perf-toggle"><input type="checkbox" id="show-performance"> Show FPS and simulation monitor</label>
   <form method="dialog"><button type="submit" value="resume" autofocus>Resume</button></form>
 </dialog>
+__SALVAGE_HTML__
 <script id="engine" type="application/octet-stream">__WASM_BASE64__</script>
 <script>
 __GAME_SCRIPT__

@@ -103,6 +103,14 @@ jobs:
           test -s sequel/web/build/gastronomical-horrors.html
           python sequel/test/browser_playthrough.py
           python sequel/test/wreck_browser.py
+      - name: Play and record the offline Midnight Salvage job
+        run: python sequel/test/salvage_browser.py --record midnight-salvage.mp4
+      - uses: actions/upload-artifact@v7
+        with:
+          path: midnight-salvage.mp4
+          archive: false
+          if-no-files-found: error
+          overwrite: true
       - name: Record the encounter and return to the market
         run: python sequel/test/record_encounter.py after-hours-gameplay.mp4
       - uses: actions/upload-artifact@v7
