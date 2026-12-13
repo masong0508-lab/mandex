@@ -29,6 +29,10 @@ int main(void){
         assert(gh_town_credit(&catalog,r,n));assert(!gh_town_credit(&catalog,r,n));
     }
     assert(catalog.total==1001);
+    for(int r=0;r<50;r++)for(int a=0;a<gh_town_count(r);a++){
+        const GhPropertyPlan *p=gh_town_plan(r,a);assert(p->name[0]&&p->permit>=1&&p->permit<=2);
+        for(int i=0;i<4;i++)assert(gh_town_style(r,gh_town_first(r)+a,i)<=7);
+    }
     gh_init();s=gh_state();tap(GH_USE);assert(s->area==GH_TOWN);
     walk(GH_TOWN_EAST);tap(GH_USE);assert(s->town.district==0);
     int properties=0;
