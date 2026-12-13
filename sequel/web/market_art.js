@@ -418,11 +418,25 @@ function roomFinish(b,daylight){
 function drawStreetPeople(world,box){
   const pop=world.population,p=world.player;
   if(!pop)return;
-  const detail=pop.settings.detail,range=[24,39,57][detail];
-  let detailed=0;
+  const tier=Math.max(0,Math.min(2,world.renderTier??2));
+  const detail=pop.settings.detail,range=Math.min([24,39,57][detail],[26,43,57][tier]);
+  const limit=[96,176,256][tier],detailLimit=[8,24,48][tier];
+  let detailed=0,drawn=0;
   for(const a of pop.visible){
-    const dx=a.x-p.x,dz=a.z-p.z;
-    if(dx*dx+dz*dz>range*range)continue;
+    const dx=a.x-p.x,dz=a.z-p.z,d2=dx*dx+dz*dz;
+    if(d2>range*range)continue;
+    if(drawn++>=limit)break;
+    const high=detailed<detailLimit&&(a.rig?d2<24*24:detail>0&&d2<(detail===2?32*32:19*19));
+    if(high)++detailed;
+    // Avoid constructing thirteen animated joint objects for distant
+    // standing actors. Their silhouette still walks with its own phase.
+    if(!high&&!a.rig&&a.state==="walk"){
+      const step=Math.sin(a.phase)*.16,c=Math.cos(a.yaw),s=Math.sin(a.yaw);
+      box(a.x,a.y+1.14,a.z,.38,.55,.28,a.color);
+      box(a.x,a.y+1.64,a.z,.245,.28,.245,a.skin);
+      for(const side of [-1,1])box(a.x+side*(.115*c+step*s),a.y+.49,a.z+side*(-.115*s+step*c),.17,.94,.18,0x343d4b);
+      continue;
+    }
     const j=pop.joints(a);
     const limb=(i,k,w,color)=>{
       const b=j[i],c=j[k],x=c.x-b.x,y=c.y-b.y,z=c.z-b.z,len=Math.hypot(x,y,z);
@@ -431,8 +445,6 @@ function drawStreetPeople(world,box){
     };
     // A single silhouette and two legs at distance; actual joints near
     // the camera, with headgear and shoes at the highest visual setting.
-    const high=detailed<48&&(a.rig?dx*dx+dz*dz<24*24:detail>0&&dx*dx+dz*dz<(detail===2?32*32:19*19));
-    if(high)++detailed;
     limb(0,1,.38,a.color);limb(1,2,.17,a.skin);
     box(j[2].x,j[2].y,j[2].z,.245,.28,.245,a.skin);
     if(high){
