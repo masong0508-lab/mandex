@@ -73,7 +73,61 @@ static void clear_property(void){
         if(elapsed>first_batch_max)first_batch_max=elapsed;
     }
 }
+/* Small isolated fixtures exercise the same helpers used by all native
+   ports, while the settings checks enter/leave using real pad input. */
+static void people_regression(void){
+    GhCrowd c={0};gh_people_defaults(&c);
+    assert(c.initialized&&c.pedestrians==1&&c.enemies==1);
+    gh_people_set(&c,0,99);gh_people_set(&c,1,99);
+    gh_people_set(&c,2,99);gh_people_set(&c,3,99);
+    assert(c.pedestrians==3&&c.enemies==3&&c.detail==2&&c.ragdolls==2);
+    gh_people_begin(&c,0,0);assert(c.count==10);
+    for(int i=0;i<c.count;++i)assert(!c.person[i].enemy);
+    GhWreck w={0};
+    w.number=41;w.section=1;w.sections=6;w.gate=520;w.count=1;
+    gh_collapse_init(&w.span[0],245,GH_GROUND,7,117,2);
+    gh_collapse_open_property(&w.span[0],GH_MAT_BRICK);
+    gh_people_begin(&c,&w,0);assert(c.count==GH_PEOPLE_CAP);
+    GhPerson *p=&c.person[0];
+    assert(p->indoor&&p->y<GH_GROUND);
+    int enemies=0;for(int i=0;i<c.count;i++)enemies+=c.person[i].enemy;
+    assert(enemies==4);
+    gh_people_knock(&c,p,1,3);
+    assert(p->down&&p->rig.ticks==GH_R_TICKS);
+    gh_people_step(&c,&w,p->x,p->y,1,0);
+    assert(p->rig.ticks==GH_R_TICKS-1);
+    /* Remove the fixture's slabs and confirm gravity still operates
+       after the ragdoll has recovered. */
+    w.span[0].fixed=0;
+    for(int t=1;t<180;++t)gh_people_step(&c,&w,p->x,p->y,1,t);
+    assert(p->y==GH_GROUND&&!p->down&&!p->rig.ticks);
+    gh_people_set(&c,3,0);
+    gh_people_knock(&c,p,-1,2);assert(p->down&&!p->rig.ticks);
+    gh_people_set(&c,0,0);gh_people_set(&c,1,0);
+    gh_people_begin(&c,&w,0);assert(c.count==0);
+    printf("GH_PEOPLE_PASS cap=%d enemies=%d floor_fall=1 ragdoll_off=1\n",GH_PEOPLE_CAP,enemies);
+
+    gh_init();s=gh_state();tap(GH_USE);assert(s->area==GH_TOWN);
+    tap(GH_PUNCH);assert(s->crowd.menu&&s->crowd.row==0);
+    tap(GH_RIGHT);tap(GH_RIGHT);assert(s->crowd.pedestrians==3&&s->crowd.count==10);
+    tap(GH_JUMP);tap(GH_LEFT);assert(s->crowd.row==1&&s->crowd.enemies==0);
+    tap(GH_JUMP);tap(GH_RIGHT);assert(s->crowd.detail==2);
+    tap(GH_JUMP);tap(GH_LEFT);assert(s->crowd.ragdolls==0);
+    tap(GH_USE);assert(!s->crowd.menu&&s->area==GH_TOWN);
+    walk(gh_town_door_x(0));tap(GH_USE);
+    assert(s->area==GH_WRECK&&s->crowd.count==10&&s->wreck.permit_required>0);
+    walk(GH_WRECK_ARCH);tap(GH_USE);assert(s->area==GH_TOWN);
+    walk(GH_TOWN_EXIT);tap(GH_PUNCH);
+    tap(GH_LEFT);tap(GH_LEFT);tap(GH_JUMP);tap(GH_RIGHT);
+    tap(GH_JUMP);tap(GH_LEFT);tap(GH_JUMP);tap(GH_RIGHT);
+    tap(GH_USE);
+    assert(!s->crowd.menu&&s->crowd.pedestrians==1&&s->crowd.enemies==1&&s->crowd.detail==1&&s->crowd.ragdolls==1);
+    gh_init();
+    printf("GH_PEOPLE_MENU_PASS input=1 settings=4 permit_independent=1\n");
+}
+
 int main(void){
+    people_regression();
     GhTown catalog={0};
     for(int n=1;n<=1001;++n){
         int r=gh_town_route(n);assert(gh_town_valid(r));assert(gh_town_next(&catalog,r)==n);
