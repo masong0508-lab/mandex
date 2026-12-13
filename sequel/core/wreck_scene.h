@@ -322,21 +322,25 @@ static void people_scene(const GhState *s){
 }
 static void people_menu(const GhState *s){
     const GhCrowd *c=&s->crowd;
-    static const char *const rows[]={"PEDESTRIANS","EXTRA PATROLS","CHARACTER DETAIL","RAGDOLLS"};
+    static const char *const rows[]={"PEDESTRIANS","EXTRA PATROLS","CHARACTER DETAIL","RAGDOLLS","POPULATION SCALE","RAGDOLL CAPACITY"};
     static const char *const density[]={"OFF","LOW","MEDIUM","HIGH"};
     static const char *const detail[]={"SIMPLE","NORMAL","HIGH"};
     static const char *const physics[]={"OFF","LIGHT","FULL"};
-    rect(12,32,232,132,INK);rect(14,34,228,128,UI_INK);
-    gh_text(surface,24,42,"STREET LIFE",GOLD,2);
-    for(int i=0;i<4;++i){
-        int y=65+i*17;
-        if(i==c->row)rect(19,y-3,218,15,TEAL);
+    static const char *const scales[]={"1X","4X","16X","64X","128X"};
+    static const char *const budgets[]={"8","16","32","48"};
+    rect(12,27,232,137,INK);rect(14,29,228,133,UI_INK);
+    gh_text(surface,24,35,"STREET LIFE",GOLD,2);
+    for(int i=0;i<6;++i){
+        int y=55+i*12;
+        if(i==c->row)rect(19,y-2,218,11,TEAL);
         gh_text(surface,24,y,rows[i],i==c->row?MILK:UI_TEXT,1);
         int n=gh_people_value(c,i);
-        const char *value=i<2?density[n]:i==2?detail[n]:physics[n];
+        const char *value=i<2?density[n]:i==2?detail[n]:i==3?physics[n]:i==4?scales[n]:budgets[n];
         gh_text(surface,180,y,value,AQUA,1);
     }
-    gh_text(surface,24,140,"L/R change  JUMP row  USE close",CREAM,1);
+    char total[5];gh_four_digits(c->population_total,total);
+    gh_text(surface,24,130,"AREA POPULATION",UI_MUTED,1);gh_text(surface,192,130,total,AQUA,1);
+    gh_text(surface,24,142,"L/R change JUMP row USE close",CREAM,1);
     gh_text(surface,24,152,"Permit guards remain required.",UI_MUTED,1);
 }
 
