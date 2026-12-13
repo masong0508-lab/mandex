@@ -40,6 +40,20 @@ static inline int gh_wreck_kind(int n,int i){
     if(n<=3)return (n+i-1)%3;
     return (int)((gh_wreck_hash(n+53u)%3u+(unsigned)i*(1u+gh_wreck_hash(n+9u)%2u))%3u);
 }
+/* Extra property courses use a curated launcher rotation. The old arcade
+   marathon retains exactly its 34 rare rigs and unchanged opening shots.
+   One address in every five gets a later-stage sling, unless it already
+   contains the fabled opening rig. Each five-address block rotates the
+   type of property selected. No new save IDs or random state. */
+static inline int gh_wreck_property_sling(int n,int count){
+    if(n<1||n>GH_WRECK_AREAS||count<2||gh_wreck_rare(n))return -1;
+    int a=n-1;
+    if(a%5!=(2+a/5+a/20)%5)return -1;
+    return 1+(int)(gh_wreck_hash((unsigned)n*47u)%(unsigned)(count-1));
+}
+static inline int gh_wreck_property_kind(int n,int i,int count){
+    return i==gh_wreck_property_sling(n,count)?GH_FABLED:gh_wreck_kind(n,i);
+}
 static inline int gh_wreck_lift_x(const GhWreck *w,int i,int charge){
     return w->pad[i]+(w->span[i].center-w->pad[i])*charge/GH_MAX_CHARGE;
 }
