@@ -103,6 +103,76 @@ static void detach(Yard *y,Piece *b,Vec v){
     if(b==y->body+y->taxi && b->state==Y_FIXED)v.z+=b->v.z;
     b->thrown=0;b->state=Y_LOOSE;b->v=v;b->spin=random01(y)*4-2;b->age=0;
 }
+/* Keep the central mission resident; stream just one nearby settlement.
+   Cache only modified towns, preserving the actual debris and load state. */
+static void build_remote(Yard *y,const YardLot *lot){
+    int id=y->buildingCount++;
+    Facade *g=&y->building[id];
+    *g=(Facade){.x=lot->x,.z=lot->z,.first=y->count,.width=3,.standing=lot->floors};
+    for(int j=0;j<lot->floors;j++)for(int i=0;i<3;i++){
+        int k=add(y,Y_ROOM,(Vec){lot->x+3*(i-1),1.5f+j*3,lot->z},
+            (Vec){1.5f,1.5f,3.5f},lot->skin==1?0xffd1ba:lot->skin==2?0xfff5df:0xb2d5ff);
+        Piece *b=&y->body[k];
+        b->group=id;
+        b->material=j%4==0?(i==1?YM_CONCRETE:YM_STEEL):
+            lot->skin==3?YM_GLASS:j==1?YM_STONE:YM_BRICK;
+    }
+    g->end=y->count;
+}
+static void country_stream(Yard *y){
+    int cx=yard_cell(y->eye.x),cz=yard_cell(y->eye.z-4);
+    if(cx==y->cellX && cz==y->cellZ)return;
+    y->cellX=cx;y->cellZ=cz;
+    int nx=((cx>=0?cx+1:cx-1)/3)*3,nz=((cz>=0?cz+1:cz-1)/3)*3;
+    if(nx==y->townX && nz==y->townZ)return;
+    if(y->held>=y->homeCount){detach(y,&y->body[y->held],(Vec){0});y->held=-1;}
+    if(y->hook>=y->homeCount)y->hook=-1;
+    if(y->target>=y->homeCount)y->target=-1;
+    int changed=0;
+    for(int i=y->homeCount;i<y->count;i++)
+        if(y->body[i].state!=Y_FIXED || y->body[i].strain>0){changed=1;break;}
+    if(changed){
+        int slot=0;
+        for(int i=0;i<Y_TOWN_CACHE;i++){
+            if(!y->townCache[i].valid){slot=i;break;}
+            if(y->townCache[i].stamp<y->townCache[slot].stamp)slot=i;
+        }
+        YardTownCache *c=&y->townCache[slot];
+        c->valid=1;c->x=y->townX;c->z=y->townZ;c->stamp=++y->townClock;
+        c->count=y->count-y->homeCount;c->facades=y->buildingCount-Y_HOME_BUILDINGS;
+        memcpy(c->body,y->body+y->homeCount,c->count*sizeof(Piece));
+        memcpy(c->building,y->building+Y_HOME_BUILDINGS,c->facades*sizeof(Facade));
+    }
+    y->count=y->homeCount;y->buildingCount=Y_HOME_BUILDINGS;
+    y->townX=nx;y->townZ=nz;
+    if(!nx && !nz)return;
+    for(int i=0;i<Y_TOWN_CACHE;i++){
+        YardTownCache *c=&y->townCache[i];
+        if(!c->valid || c->x!=nx || c->z!=nz)continue;
+        memcpy(y->body+y->homeCount,c->body,c->count*sizeof(Piece));
+        memcpy(y->building+Y_HOME_BUILDINGS,c->building,c->facades*sizeof(Facade));
+        y->count+=c->count;y->buildingCount+=c->facades;c->valid=0;
+        return;
+    }
+    YardLot lots[Y_REMOTE_BUILDINGS];
+    int n=yard_lots(nx,nz,lots);
+    for(int i=0;i<n;i++)build_remote(y,lots+i);
+}
+/* The original arena bounds remain except at the east-west crossing.
+   Outside the arena the same controls allow travel through the road grid. */
+static void country_bounds(Vec from,float *x,float *z){
+    *x=limit(*x,-24576,24576);*z=limit(*z,-24576,24576);
+    if(fabsf(from.x)<=10.7f && from.z>=-21 && from.z<=38){
+        if(fabsf(from.z-4)>4)*x=limit(*x,-10.7f,10.7f);
+        *z=limit(*z,-21,38);
+    }
+}
+static void slide_piece(const Piece *b,const Vec *p,float *x,float *z){
+    if(b->state!=Y_FIXED || b->p.y-b->r.y>p->y || b->p.y+b->r.y<p->y-1.71f)return;
+    float rx=b->r.x+.34f,rz=b->r.z+.34f;
+    if(fabsf(b->p.z-p->z)<rz && fabsf(b->p.x-*x)<rx)*x=p->x;
+    if(fabsf(b->p.x-*x)<rx && fabsf(b->p.z-*z)<rz)*z=p->z;
+}
 /* Gravity on a rod about one end gives 3g sin(theta)/(2L).
    The leading corner fires once as it crosses the next face. Visit
    back to front so a newly struck slab starts on the following tick. */
@@ -232,6 +302,7 @@ static void reset(Yard *y,int job){
     for(int s=-1;s<=1;s+=2)for(int j=0;j<3;j++)for(int i=0;i<3;i++)
         add(y,Y_CRATE,(Vec){s*(8.3f+i*.97f),.5f,j==0?-8:j==1?8:21},
             (Vec){.475f,.5f,.48f},i==1?0x50ac9d:0xe08338);
+    y->homeCount=y->count;y->buildingCount=Y_HOME_BUILDINGS;
     y->target=job==Y_DOCKS?y->bridge:job==Y_FOUNDRY?y->weight:y->tram;
     y->aim=(Vec){sinf(y->yaw)*cosf(y->pitch),sinf(y->pitch),cosf(y->yaw)*cosf(y->pitch)};
 }
@@ -335,7 +406,7 @@ static void structure(Yard *y,Facade *g,float dt){
                 n+=capacity;moment+=capacity*(i-g->width/2);
             }else if(++gap>span)span=gap;
             /* Surviving edge columns cannot bridge four missing bays. */
-            if((span<4 || j+1==g->standing) && 100*n>41*g->width && 4*(moment<0?-moment:moment)<n*g->width)continue;
+            if((span<3 || j+1==g->standing) && 100*n>41*g->width && 4*(moment<0?-moment:moment)<n*g->width)continue;
             cue(y,Y_RUMBLE,g->x,g->z);
             if(g==y->building && y->job==Y_NIGHT && !y->tools && y->eye.z>16 && !y->cutaway)
                 y->cutaway=3.1f;
@@ -382,7 +453,7 @@ static void structure(Yard *y,Facade *g,float dt){
     if(!left){
         g->direction=0;
         if(g==y->building && g->standing<=1)y->towerDown=1;
-        if(y->job==Y_ARCADE && !g->side && g->standing<=1)
+        if(y->job==Y_ARCADE && g-y->building<2 && !g->side && g->standing<=1)
             y->progress|=1u<<(g-y->building);
     }
 }
@@ -395,7 +466,7 @@ static Piece *overlap(Yard *y,Piece *b,int first,int end){
     return NULL;
 }
 static Piece *contact(Yard *y,Piece *b){
-    for(int i=0;i<Y_BUILDINGS;i++){
+    for(int i=0;i<y->buildingCount;i++){
         Facade *g=&y->building[i];
         if(fabsf(b->p.z-g->z)>=b->r.z+(g->side?7.5f:3.5f) ||
            fabsf(b->p.x-g->x)>=b->r.x+(g->side?3.5f:g->width*1.5f))continue;
@@ -407,7 +478,7 @@ static Piece *contact(Yard *y,Piece *b){
     /* Fixed supports have priority over resting street props. Skip
        sleeping masonry to bound the scan even after every wall falls. */
     Piece *sleeper=NULL;
-    for(int i=y->bridge;i<y->count;i++){
+    for(int i=y->bridge;i<y->homeCount;i++){
         Piece *o=&y->body[i];
         if(o->state!=Y_FIXED && (sleeper || o->state!=Y_REST))continue;
         if(fabsf(b->p.z-o->p.z)>=b->r.z+o->r.z ||
@@ -532,14 +603,14 @@ static void collide(Yard *y,Piece *a,Piece *b){
 static void moving_contacts(Yard *y){
     /* The widest Z extent is a 4.1 m van. Two touching centres must
        share a 5 m band or adjacent bands. Visit each pair once. */
-    int16_t head[15]={0},next[Y_BODIES];
+    int16_t head[64]={0},next[Y_BODIES];
     for(int i=0;i<y->count;i++){
         Piece *a=&y->body[i];
         if(a->state!=Y_LOOSE || a->age<=.065f)continue;
-        int lane=1+(int)((a->p.z+24)*.2f);
+        int lane=(int)floorf(a->p.z*.2f);
         for(int j=lane-1;j<=lane+1;j++)
-            for(int k=head[j];k;k=next[k-1])collide(y,a,&y->body[k-1]);
-        next[i]=head[lane];head[lane]=i+1;
+            for(int k=head[(unsigned)j&63];k;k=next[k-1])collide(y,a,&y->body[k-1]);
+        next[i]=head[(unsigned)lane&63];head[(unsigned)lane&63]=i+1;
     }
 }
 
@@ -567,7 +638,7 @@ static void integrate(Yard *y,Piece *b,float dt){
         float bottom=b->p.y-b->r.y;
         int level=(int)((bottom-b->v.y*dt+.00001f)*(1.f/3));
         if(level>0 && bottom<=3*level){
-            for(int k=0;k<Y_BUILDINGS && !support;k++){
+            for(int k=0;k<y->buildingCount && !support;k++){
                 Facade *g=y->building+k;
                 if(level>g->standing || (k!=b->group && b->v.y < -12))continue;
                 int first=g->first+(level-1)*g->width;
@@ -640,6 +711,11 @@ static void integrate(Yard *y,Piece *b,float dt){
                 }
             }
         }
+    }
+    if(b->group>=Y_HOME_BUILDINGS){
+        float x=y->townX*96.f,z=y->townZ*96.f+4;
+        b->p.x=limit(b->p.x,x-64,x+64);b->p.z=limit(b->p.z,z-64,z+64);
+        return;
     }
     float edge=(express || b->kind==Y_FREIGHT)?45:19;
     if((b->p.x<-edge && b->v.x<0) || (b->p.x>edge && b->v.x>0))b->v.x*=-.36f;
@@ -746,8 +822,10 @@ static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
     }
     y->velocity.y-=(power==Y_TOWEL && y->airtime<1.8f && !y->diving?6:20)*dt;
     Vec *p=&y->eye;
+    Vec previous=*p;
     advance(p,y->velocity,dt);
-    p->x=limit(p->x,-10.7f,10.7f);p->z=limit(p->z,-21,38);
+    country_bounds(previous,&p->x,&p->z);
+    country_stream(y);
     Piece *hit=body_contact(y);
     if(!hit && p->y>1.86f)return;
     if(p->y<1.86f)p->y=1.86f;
@@ -766,7 +844,7 @@ static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
     /* A wall kicks Mandex back out of the falling facade. Use the
        impact heading, independent of where the player looks next. */
     int rebound=hit && hit->kind==Y_ROOM;
-    if(rebound && !y->building[hit->group].side)y->cutaway=3.1f;
+    if(rebound && hit->group<Y_HOME_BUILDINGS && !y->building[hit->group].side)y->cutaway=3.1f;
     y->impact=hit && hit->kind==Y_SLAB?.52f:rebound?.38f:0;y->vy=rebound?3:0;
     y->flying=y->diving=y->flight=0;
 }
@@ -806,22 +884,23 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
         if(f || s || y->impact>0){
             float step=dt*(f && s?6.364f:9);
             float recoil=y->impact>0?y->impact*dt*1.8f:0;
-            float x=limit(p->x+(sy*f+cy*s)*step-y->velocity.x*recoil,-10.7f,10.7f);
-            float z=limit(p->z+(cy*f-sy*s)*step-y->velocity.z*recoil,-21,38);
-            for(int i=0;i<y->count;i++){
-                if(y->job==Y_ARCADE){
-                    if(i==6)i=y->building[1].first;
-                    if(i==y->building[1].first+6)i=y->bridge;
-                }else if(i==14)i=y->bridge;
-                Piece *b=&y->body[i];
-                if(b->state!=Y_FIXED || b->p.y-b->r.y>p->y || b->p.y+b->r.y<p->y-1.71f)continue;
-                float rx=b->r.x+.34f,rz=b->r.z+.34f;
-                if(fabsf(b->p.z-p->z)<rz && fabsf(b->p.x-x)<rx)x=p->x;
-                if(fabsf(b->p.x-x)<rx && fabsf(b->p.z-z)<rz)z=p->z;
+            float x=p->x+(sy*f+cy*s)*step-y->velocity.x*recoil;
+            float z=p->z+(cy*f-sy*s)*step-y->velocity.z*recoil;
+            country_bounds(*p,&x,&z);
+            for(int i=0;i<y->buildingCount;i++){
+                Facade *g=&y->building[i];
+                float rx=g->side?4:g->width*1.5f+.5f,rz=g->side?g->width*1.5f+.5f:4;
+                if(fabsf(g->x-p->x)>rx+1 || fabsf(g->z-p->z)>rz+1)continue;
+                int row=(int)limit((p->y-1.71f)/3,0,100);
+                int first=g->first+row*g->width;
+                int end=first+2*g->width;if(end>g->end)end=g->end;
+                for(int k=first;k<end;k++)slide_piece(&y->body[k],p,&x,&z);
             }
+            for(int i=y->bridge;i<y->homeCount;i++)slide_piece(&y->body[i],p,&x,&z);
             p->x=x;p->z=z;
         }
     }
+    country_stream(y);
     float rate=1/dt;
     sling_step(&y->pose,dt,(p->x-start.x)*rate,y->flying?y->velocity.y:y->vy,(p->z-start.z)*rate,
         sy,cy,gliding?6:20,p->y>1.86f,y->charging,y->flying,y->diving,
@@ -856,7 +935,7 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
         if(((y->express && !y->trainDown) || (y->job==Y_RUSH && !y->done)) && (int)(y->time*2)!=(int)((y->time-dt)*2))
             cue(y,Y_RAIL,y->body[y->tram].p.x,4);
     }
-    for(int i=0;i<Y_BUILDINGS;i++)structure(y,&y->building[i],dt);
+    for(int i=0;i<y->buildingCount;i++)structure(y,&y->building[i],dt);
     for(int i=0;i<y->count;i++){
         Piece *b=y->body+i;
         if(b->state==Y_REST && b->support && y->body[b->support-1].state!=Y_FIXED){
