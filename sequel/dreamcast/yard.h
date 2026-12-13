@@ -86,6 +86,7 @@ enum { Y_A=1, Y_B=2, Y_X=4, Y_Y=8, Y_START=16, Y_UP=32, Y_DOWN=64,
        Y_LEFT=128, Y_RIGHT=256, Y_FOCUS=512, Y_PULSE=1024 };
 typedef struct { int connected,x,y; unsigned keys; } YardPad;
 typedef struct { float x,y,z; } Vec;
+#include "yard_fragments.h"
 typedef struct {
     Vec p,v,r; /* centre, velocity and half extents */
     float roll,tilt,spin,age,offset;
@@ -109,7 +110,7 @@ static inline int yard_member(const Facade *g,const Piece *b,int index,int slot,
     if((unsigned)slot>=Y_MEMBER_COUNT || (b->broken&(1u<<slot)))return 0;
     YardPlan plan=yard_plan(g->plan);
     int row=(index-g->first)/g->width,col=(index-g->first)%g->width;
-    float half=g->depth*.5f,side=(slot&1)?-1.f:1.f;
+    float half=g->depth?g->depth*.5f:3.5f,side=(slot&1)?-1.f:1.f;
     int office=plan.kind==YP_OFFICE,industrial=plan.kind==YP_INDUSTRIAL;
     float sill=office?.33f:industrial?.92f:.72f;
     float window=office?2.08f:plan.kind==YP_RETAIL&&!row?1.98f:1.35f;
@@ -137,6 +138,10 @@ static inline int yard_member(const Facade *g,const Piece *b,int index,int slot,
     }else{
         if(index+g->width<g->end)return 0;
         p.y=1.61f;r=(Vec){1.49f,.11f,half};color=plan.roof;material=YM_CONCRETE;
+    }
+    if(g->side){
+        float u=p.x;p.x=p.z;p.z=u;
+        float h=r.x;r.x=r.z;r.z=h;
     }
     m->p=(Vec){b->p.x+p.x,b->p.y+p.y,b->p.z+p.z};m->r=r;m->color=color;m->material=material;
     return 1;
@@ -177,6 +182,7 @@ typedef struct {
     int homeCount,buildingCount,cellX,cellZ,townX,townZ;
     unsigned townClock;
     YardTownCache townCache[Y_TOWN_CACHE];
+    YFragmentPool fragments;
 } Yard;
 
 static inline Vec yard_lamp(int i){
