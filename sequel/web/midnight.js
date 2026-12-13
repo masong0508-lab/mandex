@@ -1,4 +1,15 @@
-function midnightSalvage(clearCampaign) {
+function midnightSalvage(clearCampaign,onStoryComplete) {
+  let storyJob=-1,storyUnavailable=false;
+  const storyBriefs=[
+    "Ferry clearance: bring down the stranded tram and unsafe Crown Tower.",
+    "Supply route: guide the express cargo into the depot.",
+    "Foundry repair: ring both signal bells to restore the route.",
+    "Dock clearance: remove both rows of unstable slabs and the warehouse.",
+    "Commercial district: dismantle the two condemned arcade towers.",
+    "Rail corridor: clear the three marked freight cars."];
+  let jumpQueue=0,jumpSample=false;
+  const pendingKeys=new Set();
+  const motionKeys=new Set(["KeyW","KeyA","KeyS","KeyD","ArrowLeft","ArrowRight","ArrowUp","ArrowDown"]);
   const byId=id=>document.getElementById(id);
   const section=byId("salvage"),main=document.querySelector("main");
   const board=byId("job-board");
@@ -98,7 +109,7 @@ function midnightSalvage(clearCampaign) {
     if(audio.state==="suspended")audio.resume().catch(()=>{});
   }
   function resetInput() {
-    keys.clear();holds.clear();drag=stick=null;
+    keys.clear();holds.clear();pendingKeys.clear();jumpQueue=0;jumpSample=false;drag=stick=null;
     strafeStick=walkStick=elapsed=frames=interval=0;
     write("salvage-fps","");
     byId("stick").firstElementChild.style.transform="";
@@ -135,7 +146,9 @@ function midnightSalvage(clearCampaign) {
   function rebuild(job=world?.job??0) {
     resetInput();game.gh_sling_reset();world=salvageYard(sound,job);applyKit();displayOptions();
     byId("next-job").hidden=true;
-    write("job-ticket","Wreck Run  /  "+jobs[job].querySelector("strong").textContent);
+    write("job-ticket",(storyJob>=0?"Chapter "+(storyJob+3)+" / ":"Wreck Run  /  ")+jobs[job].querySelector("strong").textContent);
+    write("next-job",storyJob>=0?"Continue story →":"Next job →");
+    write("menu-next",storyJob>=0?"Continue story →":"Next job →");
     section.toggleAttribute("data-dawn",world.daylight);
     const extra=byId("tally").children[2];
     extra.hidden=!world.rush;
@@ -146,17 +159,22 @@ function midnightSalvage(clearCampaign) {
   }
   function exit() {
     if(board.open)board.close();
+    const completed=storyJob>=0 && world?.finished?storyJob:-1;
+    storyJob=-1;
     resetInput();clearCampaign();section.hidden=true;main.inert=false;
     if(audio)audio.suspend().catch(()=>{});
+    if(completed>=0)onStoryComplete(completed);
     byId("screen").focus({preventScroll:true});
   }
   function fail(error) {
     console.warn(error.message);
-    render=null;byId("salvage-error").hidden=false;byId("salvage-hud").hidden=true;
+    render=null;if(storyJob>=0)storyUnavailable=true;byId("salvage-error").hidden=false;byId("salvage-hud").hidden=true;
     byId("go-back").focus();
   }
-  function enter() {
-    if(active())return;
+  function enter(job=0,story=false) {
+    if(active())return false;
+    if(story && storyUnavailable)return false;
+    storyJob=story?job:-1;
     if(inheritMeter)byId("yard-meter").checked=byId("show-performance").checked;
     clearCampaign();main.inert=true;section.hidden=false;
     byId("salvage-error").hidden=true;byId("salvage-hud").hidden=false;
@@ -173,10 +191,12 @@ function midnightSalvage(clearCampaign) {
     }
     try {
       if(!render)render=marketRenderer(canvas);
-      rebuild(0);
+      rebuild(job);
       render(world,scale,reduced.matches);hud();
-      showJobs();
+      if(story){write("order",storyBriefs[job]);enableSound();}
+      else showJobs();
     }catch(e){fail(e);}
+    return true;
   }
   function look(dx,dy) {
     const p=world.player;
@@ -190,7 +210,7 @@ function midnightSalvage(clearCampaign) {
       if(!render)return;
       e.preventDefault();canvas.setPointerCapture(e.pointerId);
       canvas.focus({preventScroll:true});enableSound();
-      if(e.button===2){holds.set(e.pointerId,"grab");world.grab();}
+      if(e.button===2){const already=grip();holds.set(e.pointerId,"grab");if(!already)world.grab();}
       if(!drag)drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
     };
     canvas.onpointermove=e=>{
@@ -198,14 +218,14 @@ function midnightSalvage(clearCampaign) {
       const x=e.clientX-drag.x,y=e.clientY-drag.y;
       if(!drag.moved && Math.hypot(x,y)<3)return;
       const speed=2/Math.min(680,canvas.clientHeight);
-      look(x*speed,-y*speed);
+      look(x*speed,-y*speed);dirty=true;
       drag.x=e.clientX;drag.y=e.clientY;drag.moved=true;
     };
     canvas.onpointerup=e=>{
       if(drag?.id===e.pointerId && !drag.moved && e.button===0)world.pulse();
     };
   }
-  byId("enter-yard").onclick=enter;
+  byId("enter-yard").onclick=()=>enter();
   byId("rebuild").onclick=()=>rebuild();
   function showJobs() {
     resetInput();
@@ -215,6 +235,7 @@ function midnightSalvage(clearCampaign) {
     byId("menu-rebuild").hidden=!world.time;
     byId("job-count").textContent=jobs.filter((_,i)=>cleared&(1<<i)).length+" / "+jobs.length+" cleared";
     for(const [job,card] of jobs.entries()){
+      card.disabled=storyJob>=0 && storyJob!==job;
       card.toggleAttribute("data-current",world.job===job);
       card.toggleAttribute("data-won",!!(cleared&(1<<job)));
       const status=cleared&(1<<job)?"✓  Cleared  ·  ":"";
@@ -225,7 +246,7 @@ function midnightSalvage(clearCampaign) {
     const kit=byId("switch-kit");
     kit.disabled=!unlocked || world.flying;
     write("switch-kit",!unlocked?"Winch locked":tools?"Use Mandex":"Equip winch");
-    write("kit-info",!unlocked?"Clear any job to unlock the winch and pulse.":world.flying?
+    write("kit-info",storyJob>=0?storyBriefs[storyJob]:!unlocked?"Clear any job to unlock the winch and pulse.":world.flying?
       "Land before changing kit.":"Switching jobs restores your powers. Your campaign stays paused.");
     board.showModal();
     brief(world.job);
@@ -240,6 +261,7 @@ function midnightSalvage(clearCampaign) {
     const delta={ArrowRight:1,ArrowLeft:-1,ArrowDown:columns,ArrowUp:-columns};
     const next=jobs[(current+delta[e.key]+jobs.length)%jobs.length];
     e.preventDefault();
+    if(next.disabled)return;
     next.focus({preventScroll:true});
     next.scrollIntoView({block:"nearest"});
   });
@@ -253,12 +275,14 @@ function midnightSalvage(clearCampaign) {
   byId("menu-rebuild").onclick=()=>{board.close();rebuild();};
   byId("next-job").onclick=byId("menu-next").onclick=()=>{
     if(!world.finished)return;
+    if(storyJob>=0){exit();return;}
     if(board.open)board.close();
     rebuild((world.job+1)%jobs.length);
   };
   byId("menu-resume").onclick=byId("resume-job").onclick=()=>board.close();
   for(const [job,card] of jobs.entries()){
     card.onclick=()=>{
+      if(storyJob>=0 && storyJob!==job)return;
       board.close();
       if(world.job!==job)rebuild(job);
     };
@@ -283,19 +307,22 @@ function midnightSalvage(clearCampaign) {
     const button=byId(id);
     button.onpointerdown=e=>{
       e.preventDefault();button.setPointerCapture(e.pointerId);
-      enableSound();holds.set(e.pointerId,action);
-      if(action==="grab")world.grab();
+      enableSound();const already=grip();holds.set(e.pointerId,action);
+      if(action==="grab" && !already)world.grab();
       if(action==="pulse")world.pulse();
+      if(action==="jump")jumpQueue=Math.min(2,jumpQueue+1);
+      dirty=true;
     };
     button.oncontextmenu=e=>e.preventDefault();
   }
   const pad=byId("stick");
-  pad.onpointerdown=e=>{e.preventDefault();stick=e.pointerId;pad.setPointerCapture(stick);pad.onpointermove(e);};
+  pad.onpointerdown=e=>{e.preventDefault();if(stick!==null)return;stick=e.pointerId;pad.setPointerCapture(stick);pad.onpointermove(e);};
   pad.onpointermove=e=>{
     if(stick!==e.pointerId)return;
     const r=pad.getBoundingClientRect(),x=e.clientX-r.x-r.width/2,y=e.clientY-r.y-r.height/2;
-    const range=Math.max(31,Math.hypot(x,y));
-    strafeStick=x/range;walkStick=-y/range;
+    const magnitude=Math.hypot(x,y),range=Math.max(31,magnitude);
+    const gain=magnitude<=3?0:Math.min(1,(magnitude-3)/Math.max(1,range-3))/Math.max(1,magnitude);
+    strafeStick=x*gain;walkStick=-y*gain;
     pad.firstElementChild.style.transform="translate("+31*strafeStick+"px,"+-31*walkStick+"px)";
   };
   window.addEventListener("keydown",e=>{
@@ -306,8 +333,10 @@ function midnightSalvage(clearCampaign) {
     e.preventDefault();
     if(e.repeat)return;
     enableSound();
-    keys.add(e.code);
-    if(e.code==="KeyQ")world.grab();
+    const already=grip();keys.add(e.code);
+    if(motionKeys.has(e.code))pendingKeys.add(e.code);
+    if(e.code==="Space")jumpQueue=Math.min(2,jumpQueue+1);
+    if(e.code==="KeyQ" && !already)world.grab();
     if(e.code==="KeyE")world.cycle();
     if(e.code==="KeyF")world.pulse();
     if(e.code==="KeyR")rebuild();
@@ -431,6 +460,7 @@ function midnightSalvage(clearCampaign) {
       "F"+(sight.j+1)+" · "+sight.material.name+(sight.beam?" support beam":" wall")+
       (sight.hits?" · "+Math.ceil(sight.strain*100)+"% damaged":""):
       sight?.kind==="pier"?"Steel · rail support":w.country.label);
+    if(storyJob>=0 && w.finished)write("order","Route secured · Continue story to return to the campaign.");
     if(!tools){
       const action=touch?"Sling":"Q";
       write("target",w.charging?Math.round(100*w.charge)+"%  ·  Release":w.diving?"Belly slam":
@@ -448,14 +478,19 @@ function midnightSalvage(clearCampaign) {
     const slow=keys.has("ShiftLeft") || keys.has("ShiftRight");
     elapsed=Math.min(100,elapsed+ms);
     const held=[...holds.values()];
-    const axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
+    const axis=(a,b)=>Number(keys.has(a)||pendingKeys.has(a))-Number(keys.has(b)||pendingKeys.has(b));
     let steps=0;
     while(elapsed>=1000/60-1e-7){
       elapsed-=1000/60;
       look(axis("ArrowRight","ArrowLeft")*.026,axis("ArrowUp","ArrowDown")*.019);
       const {x,z}=world.player,dt=(slow?.28:1)/60;
+      const heldJump=keys.has("Space")||held.includes("jump");
+      let jump=heldJump;
+      if(jumpQueue){if(jumpSample)jump=false;else {jump=true;jumpQueue--;}}
+      jumpSample=jump;
       world.step(dt,walkStick+axis("KeyW","KeyS"),strafeStick+axis("KeyD","KeyA"),
-        keys.has("Space")||held.includes("jump"),keys.has("KeyF")||held.includes("pulse"));
+        jump,keys.has("KeyF")||held.includes("pulse"));
+      pendingKeys.clear();
       const p=world.player;
       game.gh_sling_step(dt,(p.x-x)/dt,p.speedY,(p.z-z)/dt,Math.sin(p.yaw),Math.cos(p.yaw),
         p.gravity,p.y>1.86,world.charging,world.flying,world.diving,
@@ -478,5 +513,5 @@ function midnightSalvage(clearCampaign) {
       frames=interval=0;
     }
   }
-  return {active,frame,enter};
+  return {active,frame,enter,enterStory:job=>enter(job,true),storyAvailable:()=>!storyUnavailable};
 }
