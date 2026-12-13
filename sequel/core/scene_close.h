@@ -53,7 +53,8 @@ static Color skin_mix(Color a,Color b,int t) {
     int blue=(((a>>10)&31)*(16-t)+((b>>10)&31)*t+8)>>4;
     return (Color)(0x8000|r|(g<<5)|(blue<<10));
 }
-static void skin_segment(int x,int y,int ex,int ey,int r0,int r1,const Color *ramp) {
+static void shade_segment(Color *pixels,int width,int height,
+                          int x,int y,int ex,int ey,int r0,int r1,const Color *ramp) {
     int vx=ex-x,vy=ey-y,length=vx*vx+vy*vy,margin=r0>r1?r0:r1;
     int left=(x<ex?x:ex)-margin,right=(x>ex?x:ex)+margin;
     int top=(y<ey?y:ey)-margin,bottom=(y>ey?y:ey)+margin;
@@ -66,8 +67,12 @@ static void skin_segment(int x,int y,int ex,int ey,int r0,int r1,const Color *ra
         int light=10-5*(dx+dy)/r-5*distance/(r*r);
         if(light<0)light=0;
         if(light>16)light=16;
-        plot(px,py,ramp[light]);
+        if((unsigned)px<(unsigned)width && (unsigned)py<(unsigned)height)
+            pixels[py*width+px]=ramp[light];
     }
+}
+static void skin_segment(int x,int y,int ex,int ey,int r0,int r1,const Color *ramp) {
+    shade_segment(surface,GH_WIDTH,GH_HEIGHT,x,y,ex,ey,r0,r1,ramp);
 }
 static void close_leg(int x,int y,int kx,int ky,int fx,int fy,int wide,
                       const Color *p,int far) {
@@ -80,7 +85,7 @@ static void close_leg(int x,int y,int kx,int ky,int fx,int fy,int wide,
     skin_segment(calf_x,calf_y,fx,fy,wide/2-2,3,ramp);
     skin_segment(fx,fy,fx-7,fy+2,3,2,ramp);
 }
-static void close_backdrop(int view,int tick) {
+static void close_set(int view) {
     static const Color tile[]={C(0x765664),C(0x805d69),C(0x855f68),C(0x795865)};
     rect(0,0,256,192,C(0x544653));
     int shift=view==0?0:view==1?17:28;
@@ -100,7 +105,7 @@ static void close_backdrop(int view,int tick) {
     line(mirror-16,53,mirror+5,32,JADE); line(mirror-16,60,mirror+12,32,JADE);
     line(mirror-9,61,mirror+14,38,JADE); rect(mirror-17,85,35,2,GOLD);
     int lamp=view==1?213:27;
-    sconce(lamp,64,tick); rect(lamp-5,78,11,2,WOOD);
+    rect(lamp-5,78,11,2,WOOD);
     rect(0,126,256,40,SHADOW_TEAL); rect(0,125,256,2,JADE);
     for(int x=-shift;x<256;x+=23) { rect(x,129,1,33,TEAL); rect(x+3,130,8,1,TEAL); }
     rect(0,164,256,28,C(0x725866)); rect(0,164,256,2,PEACH);
@@ -124,6 +129,17 @@ static void close_backdrop(int view,int tick) {
     int arm=view==1?left:right;
     rect(arm-4,126,6,20,WOOD); rect(arm-3,126,2,17,BRASS);
     rect(arm-7,124,12,5,WINE); rect(arm-5,123,9,2,RED);
+}
+static void close_backdrop(int view,int tick) {
+#if defined(GH_REFERENCE_SCENERY_BOUNDS) || defined(GH_REFERENCE_RASTER_CLIP)
+    close_set(view);
+#else
+    if(!restore_set(SET_BENCH,view,GH_HEIGHT)){
+        close_set(view);
+        capture_set(GH_HEIGHT);
+    }
+#endif
+    sconce(view==1?213:27,64,tick);
 }
 /* Offset the rocking motion of the shoulders and hands from the change of
    weight at the seat. Short and long musical phrases share the same path. */
@@ -220,15 +236,24 @@ static void seat_figure(int model,int left,int flip,int reaching,int fingers,con
             }else if(y<60){start=56;end=69;}
             else if(y>60)end=13;
         }
-        /* One unobstructed destination row is by far the common case.
-           Preserve the old clipped path for stretch rows and elbow cuts. */
+        /* Clip the reaching arm at the elbow once per row, before
+           mirroring. Stretch rows still go through the clipped path. */
+        if(reaching && y>=29 && y<=52){
+            start=21+(y-41)/3;
+            if(start>25)start=25;
+        }
         int dx=left+shift.x;
-        if(!fingers && !reaching && !flip && next==top+1 &&
+        if(!fingers && next==top+1 &&
            (unsigned)top<GH_HEIGHT && dx>=0 && dx<=GH_WIDTH-SEAT_W){
             Color *out=surface+top*GH_WIDTH+dx;
             const char *src=seated_cast[model][y];
-            for(int x=0;x<SEAT_W;++x)
-                if(src[x]>'@')out[x]=palette[src[x]-'@'];
+            if(flip){
+                for(int x=start;x<end;++x)
+                    if(src[x]>'@')out[SEAT_W-1-x]=palette[src[x]-'@'];
+            }else{
+                for(int x=start;x<end;++x)
+                    if(src[x]>'@')out[x]=palette[src[x]-'@'];
+            }
             continue;
         }
 #endif
@@ -326,12 +351,85 @@ static void raised_thigh(int hx,int hip) {
 }
 /* One hand braces against the seat and the opposite arm lies over the
    raised knee. Keep both support points steady as the spine changes angle. */
+#ifndef GH_REFERENCE_RASTER_CLIP
+/* The cutout used over the animated lower back depends only on the
+   painted cel. Keep the contact blend live where the two layers meet. */
+static const char *twist_row(int y,int limbs_only){
+    if(!limbs_only)return twist_cel[y];
+    static char cutout[TWIST_H][TWIST_W];
+    static unsigned char ready[TWIST_H];
+    if(!ready[y]){
+        for(int x=0;x<TWIST_W;x++){
+            char ink=twist_cel[y][x];
+            if(ink<='@')continue;
+            Color shade=twist_palette[ink-'@'];
+            int upper=x<71 && (y<49 || y<72-x/4);
+            if(y>=46 && x>=40 && (shade&31)<=((shade>>5)&31)+3)upper=0;
+            if(upper || (twist_limb_mask[y][x/8] & (1u<<(x%8))))cutout[y][x]=ink;
+        }
+        ready[y]=1;
+    }
+    return cutout[y];
+}
+#endif
+
 static void twist_figure(const CloseBeat *beat,int limbs_only,int settle) {
     int load=limbs_only?0:ease(0,4,settle,26);
+#ifndef GH_REFERENCE_RASTER_CLIP
+    int dx[17],dy[17],compression[TWIST_W]={0};
+    for(int i=0;i<=16;i++){
+        dx[i]=beat->travel*i/16;
+        dy[i]=beat->rise*i/16;
+    }
+    if(load)for(int u=32;u<=88;u++)compression[u]=(u-60)*load/28;
+#endif
     for(int v=0;v<109;++v) {
         int sy=v>85?85+(v-85)*4/3:v;
         int body=sy<81?16:sy<109?(109-sy)*16/29:0;
         int support=sy<59?16:sy<78?(78-sy)*16/20:0;
+#ifndef GH_REFERENCE_RASTER_CLIP
+        Color *out=surface+(59+v)*GH_WIDTH+87;
+        /* Across the head and shoulders the whole row translates as
+           one. Only the two 15-column transitions into the supports
+           need interpolated weights further down the body. */
+        int squeeze=load && sy>=57 && sy<=84;
+        for(int u=0;u<TWIST_W;){
+            int end,weight;
+            if(body==support){end=TWIST_W;weight=body;}
+            else if(u<20){end=20;weight=support;}
+            else if(u>=98){end=TWIST_W;weight=support;}
+            else if(u>=35 && u<83){end=83;weight=body;}
+            else{
+                int inside=u<58?u-19:98-u;
+                weight=(support*(16-inside)+body*inside+8)/16;
+                end=u+1;
+            }
+            int y=sy+dy[weight],shift=dx[weight];
+            if((unsigned)y>=TWIST_H){u=end;continue;}
+            const char *src=twist_row(y,limbs_only);
+            int bend=limbs_only && y>=45 && y<65;
+            if(!squeeze && !bend){
+                int hi=end+shift>TWIST_W?TWIST_W-shift:end;
+                if(u+shift<0)u=-shift;
+                for(;u<hi;++u){
+                    int ink=src[u+shift];
+                    if(ink>'@')out[u]=twist_palette[ink-'@'];
+                }
+            }else for(;u<end;++u){
+                int x=u+shift-(squeeze?compression[u]:0);
+                if((unsigned)x>=TWIST_W || src[x]<='@')continue;
+                Color shade=twist_palette[src[x]-'@'];
+                if(bend && x>=70 && x<88){
+                    Color under=out[u];
+                    int blend=2*(x-70)+52-y;
+                    if(blend<16 && (under&31)>((under>>5)&31)+4)
+                        shade=skin_mix(under,shade,blend<1?1:blend);
+                }
+                out[u]=shade;
+            }
+            u=end;
+        }
+#else
         for(int u=0;u<TWIST_W;++u) {
             /* Fade torso motion into the braced palm and raised foot across
                the length of the limb. A single column boundary would tear
@@ -362,6 +460,7 @@ static void twist_figure(const CloseBeat *beat,int limbs_only,int settle) {
             }
             plot(87+u,59+v,shade);
         }
+#endif
     }
 }
 
@@ -374,6 +473,30 @@ static void bather_forearm(int ex,int ey,int wrist_x,int wrist_y) {
         if(c>'@')plot(wrist_x+x-1,wrist_y+y-7,portrait_palette[PORTRAIT_GUEST][c-'@']);
     }
 }
+/* These two segments translate together without any joint rotation.
+   Shade them once relative to the hip. Zero is transparent because
+   every RGB555 paint color has its top bit set. */
+static void folded_leg(int hx,int hip){
+#ifndef GH_REFERENCE_RASTER_CLIP
+    enum { W=48,H=26,X=13,Y=6 };
+    static Color patch[W*H];
+    static int ready;
+    if(!ready){
+#endif
+        Color ramp[17];
+        for(int i=0;i<=16;++i)ramp[i]=skin_mix(C(0x854630),C(0xda8a54),i);
+#ifdef GH_REFERENCE_RASTER_CLIP
+        skin_segment(hx-3,hip+4,hx+19,hip+5,10,9,ramp);
+        skin_segment(hx+19,hip+5,hx+25,hip+10,9,7,ramp);
+#else
+        shade_segment(patch,W,H,X-3,Y+4,X+19,Y+5,10,9,ramp);
+        shade_segment(patch,W,H,X+19,Y+5,X+25,Y+10,9,7,ramp);
+        ready=1;
+    }
+    for(int y=0;y<H;y++)for(int x=0;x<W;x++)
+        if(patch[y*W+x])plot(hx+x-X,hip+y-Y,patch[y*W+x]);
+#endif
+}
 static void rear_shot(const GhState *s,const CloseBeat *beat,int settle) {
     int hx=136-beat->travel,hip=130-beat->rise;
     seat_figure(PORTRAIT_GUEST,REVERSE_GUEST_X,1,settle>=0,0,beat);
@@ -382,11 +505,8 @@ static void rear_shot(const GhState *s,const CloseBeat *beat,int settle) {
     if(s->bath_bare) {
         /* The original uncovered model keeps its own body art. The two
            thighs now leave its pelvis at separate angles in the twist. */
-        Color ramp[17];
-        for(int i=0;i<=16;++i)ramp[i]=skin_mix(C(0x854630),C(0xda8a54),i);
         raised_thigh(hx,hip);
-        skin_segment(hx-3,hip+4,hx+19,hip+5,10,9,ramp);
-        skin_segment(hx+19,hip+5,hx+25,hip+10,9,7,ramp);
+        folded_leg(hx,hip);
         seated_mandex(PORTRAIT_BACK,hx,hip,beat);
     }
     twist_figure(beat,s->bath_bare,settle);

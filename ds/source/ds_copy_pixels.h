@@ -40,4 +40,33 @@ static inline void ds_copy_pixels(uint8_t *dst,const uint8_t *src,size_t bytes){
 #endif
   memcpy(dst,src,bytes);
 }
+
+/* Compare snapshot bytes for equality only. The bare ARM9 can compare
+   four aligned words with two block loads. A mismatch branches before
+   decrementing the block count, so zero means every full block matched.
+   Unaligned spans and the final 0..15 bytes use the library. */
+static inline int ds_changed(const uint8_t *a,const uint8_t *b,size_t size){
+#if MX_DS_BLOCK_COPY && MX_DS_WIDE_COPY && defined(__arm__) && !defined(__thumb__) && defined(ARM9) && defined(MX_BARE_NDS_H)
+  unsigned remaining=size>>4;
+  if(remaining && !(((uintptr_t)a|(uintptr_t)b)&3u)){
+    __asm__ volatile (
+        "1: ldmia %[a]!, {r4-r7}\n"
+        "   ldmia %[b]!, {r8-r11}\n"
+        "   cmp r4, r8\n"
+        "   cmpeq r5, r9\n"
+        "   cmpeq r6, r10\n"
+        "   cmpeq r7, r11\n"
+        "   bne 2f\n"
+        "   subs %[n], %[n], #1\n"
+        "   bne 1b\n"
+        "2:"
+        : [a] "+&r" (a),[b] "+&r" (b),[n] "+&r" (remaining)
+        : : "r4","r5","r6","r7","r8","r9","r10","r11","cc","memory");
+    if(remaining)return 1;
+    size&=15;
+  }
+
+#endif
+  return size && memcmp(a,b,size);
+}
 #endif

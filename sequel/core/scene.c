@@ -1,4 +1,7 @@
 #include "market.h"
+#if defined(GH_DS_VRAM) && defined(ARM9)
+#include <nds.h>
+#endif
 #include "scene_text.h"
 #if !defined(GH_REFERENCE_RASTER_CLIP) && !defined(GH_REFERENCE_STROKE_SPANS)
 #include "stroke_spans.h"
@@ -360,26 +363,51 @@ static void city_backdrop(int camera) {
     }
 }
 
+#if !defined(GH_REFERENCE_SCENERY_BOUNDS) && !defined(GH_REFERENCE_RASTER_CLIP)
+/* Only one camera can own the painted background. The city and bathhouse
+   use 160 opaque rows. The close shots own the whole page. Never capture
+   soot, moving lights, actors, prompts or the other display bank. */
+enum { SET_CITY=1, SET_BATH, SET_BENCH };
+static struct {
+    Color pixels[GH_WIDTH*GH_HEIGHT] __attribute__((aligned(4)));
+    int set,key,ready;
+} scenery;
+
+static int restore_set(int set,int key,int rows) {
+    if(set!=scenery.set || key!=scenery.key) {
+        scenery.set=set;
+        scenery.key=key;
+        scenery.ready=0;
+        return 0;
+    }
+    if(!scenery.ready)return 0;
+    unsigned bytes=rows*GH_WIDTH*sizeof(Color);
+#if defined(GH_DS_VRAM) && defined(ARM9)
+    /* ARM9 caches are off. DMA3 finishes before the first live stroke. */
+    dmaCopy(scenery.pixels,surface,bytes);
+#else
+    __builtin_memcpy(surface,scenery.pixels,bytes);
+#endif
+    return 1;
+}
+static void capture_set(int rows) {
+    __builtin_memcpy(scenery.pixels,surface,rows*GH_WIDTH*sizeof(Color));
+    scenery.ready=1;
+}
+#endif
+
 static void city(int camera, int frame) {
-#ifdef GH_REFERENCE_SCENERY_BOUNDS
+#if defined(GH_REFERENCE_SCENERY_BOUNDS) || defined(GH_REFERENCE_RASTER_CLIP)
     city_backdrop(camera);
 #else
-    /* Only the first 160 rows are opaque. Each parallax layer depends on
-       one integer quotient of the camera. Keep soot out of the snapshot
-       so it still drifts at full speed when the camera stops. */
-    static Color saved[160*GH_WIDTH] __attribute__((aligned(4)));
-    static int last,known,ready;
-    if(!known || camera/3!=last/3 || camera/5!=last/5 ||
-       camera/11!=last/11 || camera/12!=last/12 || camera/13!=last/13){
-        last=camera;known=1;ready=0;
+    /* The parallax planes only change at these integer boundaries.
+       Skip capture when panning through single-use camera positions. */
+    int last=scenery.key;
+    int same=scenery.set==SET_CITY && camera/3==last/3 && camera/5==last/5 &&
+             camera/11==last/11 && camera/12==last/12 && camera/13==last/13;
+    if(!restore_set(SET_CITY,same?last:camera,160)){
         city_backdrop(camera);
-    }else if(ready){
-        __builtin_memcpy(surface,saved,sizeof saved);
-    }else{
-        /* Avoid a full buffer copy while panning across distinct keys. */
-        city_backdrop(camera);
-        __builtin_memcpy(saved,surface,sizeof saved);
-        ready=1;
+        if(same)capture_set(160);
     }
 #endif
     /* Soot drifting out of the neighborhood's chimneys. */
@@ -1018,14 +1046,25 @@ static void steam_vent(int x,int frame) {
         line(a,y,a+3,y-3,vapor); rect(a+3,y-5,2,3,vapor); line(a+3,y-5,a+1,y-7,vapor);
     }
 }
+static void bath_shell(int cam) {
+    bath_wall(cam);
+    for(int i=0;i<7;++i)bath_window(8+i*76-cam,37,43,32,(i&1));
+}
 static void baths(const GhState *s) {
     int cam=s->camera;
-    bath_wall(cam);
-    for(int i=0;i<7;++i) {
-        int x=8+i*76-cam;
-        bath_window(x,37,43,32,(i&1));
-        sconce(x+57,51,s->frame);
+#if defined(GH_REFERENCE_SCENERY_BOUNDS) || defined(GH_REFERENCE_RASTER_CLIP)
+    bath_shell(cam);
+#else
+    /* The opening pan visits many adjacent positions for only two
+       frames. A full capture there costs more than repainting the wall. */
+    int same=scenery.set==SET_BATH && scenery.key==cam;
+    if(s->bench_ticks>GH_BENCH_GREETING || !restore_set(SET_BATH,cam,160)){
+        bath_shell(cam);
+        if(same && s->bench_ticks<=GH_BENCH_GREETING)capture_set(160);
     }
+#endif
+    /* The lamps are in the gaps between the windows. */
+    for(int i=0;i<7;++i)sconce(65+i*76-cam,51,s->frame);
     /* Wide arched door at the foot of the gallery. */
     int x=GH_BATH_EXIT-cam;
     arched_window(x-16,108,32,51,BRASS,INK);
@@ -2419,6 +2458,62 @@ static void covered_support(const GhState *s,int x,int y,int facing,int guest,in
     if((tick+13)%61<4)plot(nx+2*facing,ny,p[LOW]);
     (void)s;
 }
+/* The farewell is seen from Mandex's side of the bench. Track the
+   guest's palm on the same motion mesh as the portrait, so the contact
+   survives his last breath and the small lift of his elbow. */
+static void parting_touch(int left,int top,int tick,const PortraitMotion *m){
+    PortraitOffset palm=portrait_offset(PORTRAIT_GUEST,18,91,m);
+    int reach=ease(0,48,tick,22)-ease(0,31,tick-47,13);
+    int curl=ease(0,5,tick-17,11)-ease(0,5,tick-42,10);
+    int x=left+18+(palm.x+8)/16-48+reach;
+    int y=top+91+(palm.y+8)/16+24-reach/2;
+    const Color outline=C(0x482837),shade=C(0x713733),low=C(0x934632);
+    const Color skin=C(0xb5603a),warm=C(0xca7546),sun=C(0xe99c5c),nail=C(0xf2b785);
+    /* The middle fingers drape over his palm as the hands meet. */
+    static const signed char tips[]={-3,2,5,3};
+    for(int i=0;i<4;i++){
+        int kx=x-14+i,ky=y-4+i*4;
+        int tip=x+tips[i],ty=ky-2+i/2+(i==3?curl/2:curl);
+        stroke(kx-8,ky+3,kx,ky,6,outline);
+        stroke(kx,ky,tip,ty,5,outline);
+        stroke(kx-8,ky+2,kx,ky,4,skin);
+        stroke(kx,ky,tip,ty,3,i<2?warm:skin);
+        line(kx,ky-1,tip-1,ty-1,i?warm:sun);
+        line(tip-2,ty-1,tip,ty,i?sun:nail);
+    }
+    /* One continuous silhouette from the near edge to the knuckles.
+       Each pair is the top and bottom of a column relative to the palm. */
+    static const signed char hand[][2]={
+        {8,27},{7,26},{6,26},{5,25},{4,24},{2,23},{1,22},{0,21},
+        {-1,20},{-2,19},{-3,18},{-4,18},{-4,17},{-5,17},{-5,16},
+        {-6,16},{-6,15},{-6,15},{-6,14},{-5,14},{-4,13},{-3,12}
+    };
+    int wrist=x-33;
+    for(int i=0;i<wrist+(int)(sizeof hand/sizeof hand[0]);i++){
+        int d=wrist-i,mid=18+(d*5)/8,r=10+(d*8)/59;
+        int a=d>=0?mid-r:hand[-1-d][0],b=d>=0?mid+r:hand[-1-d][1];
+        int h=b-a+1;
+        rect(i,y+a,1,h,outline);
+        rect(i,y+a+1,1,h-2,shade);
+        rect(i,y+a+1,1,h-4,low);
+        rect(i,y+a+1,1,h*2/3,skin);
+        rect(i,y+a+1,1,h/3,warm);
+        if(d>0 || d< -4)rect(i,y+a+1,1,d>6?2:1,sun);
+    }
+    line(x-26,y+3,x-15,y-4,sun);
+    line(x-30,y+12,x-17,y+2,warm);
+    line(x-27,y+16,x-21,y+12,low);
+    line(x-35,y+14,x-31,y+12,low);
+    /* One slow pass of the thumb across the bather's knuckles. */
+    int thumb=swell(tick<16?0:tick-16,32,5);
+    stroke(x-20,y+13,x-12,y+12,7,shade);
+    stroke(x-12,y+12,x-5+thumb,y+7,6,outline);
+    stroke(x-21,y+11,x-12,y+11,6,skin);
+    stroke(x-12,y+11,x-5+thumb,y+7,4,warm);
+    line(x-15,y+9,x-5+thumb,y+5,sun);
+    line(x-7+thumb,y+7,x-5+thumb,y+6,nail);
+}
+
 static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     close_backdrop(guest?0:1,tick);
     int left=guest?72:32;
@@ -2427,7 +2522,9 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
     rect(lamp-2,35,5,45,WOOD);rect(lamp-11,31,23,5,BRASS);
     disk(lamp,43,10,PLUM);disk(lamp,43,7,GOLD);disk(lamp,43,4,CREAM);
     rect(lamp-9,53,19,2,WOOD);
-    conversation_actor_impl(guest?PORTRAIT_GUEST:PORTRAIT_MAN,left,9,tick,duration,farewell,1);
+    PortraitMotion motion=conversation_actor_impl(guest?PORTRAIT_GUEST:PORTRAIT_MAN,
+                                                  left,9,tick,duration,farewell,1);
+    if(guest && farewell)parting_touch(left,9,tick,&motion);
 }
 
 #include "after_hours.h"

@@ -12,6 +12,7 @@ from desmume.emulator import DeSmuME
 HZ = 59.826
 BG3CNT = 0x0400000E
 PAGE = 0x0800
+ALIVE = 0x027FF006  # MxIpc.alive, written by the ARM7 input poll
 RIGHT, LEFT, JUMP, PUNCH = 16, 32, 1, 2
 
 
@@ -33,9 +34,12 @@ def measure(rom, symbols):
         mem = emu.memory
         mem.register_exec(addresses["gh_step"], count_step)
         last_page = None
+        last_poll = None
+        state = addresses["state"]  # First two fields of GhState are x and y.
         for label, duration in [("warmup", 60), ("stationary", 360), ("moving", 600)]:
             start = steps
             flips = 0
+            xs, ys = set(), set()
             for tick in range(duration):
                 keys = 0
                 if label == "moving":
@@ -47,12 +51,21 @@ def measure(rom, symbols):
                         keys |= PUNCH
                 emu.input.keypad_update(keys)
                 emu.cycle(with_joystick=False)
+                poll = mem.read(ALIVE, ALIVE, 2, False)
+                if last_poll is not None and ((poll - last_poll) & 0xffff) != 1:
+                    raise AssertionError(f"Input poll {last_poll} -> {poll} in {label} at refresh {tick}")
+                last_poll = poll
+                if label == "moving":
+                    xs.add(mem.read(state, state, 4, True))
+                    ys.add(mem.read(state+4, state+4, 4, True))
                 page = mem.read(BG3CNT, BG3CNT, 2, False) & PAGE
                 if last_page is not None and page != last_page:
                     flips += 1
                 last_page = page
             if label == "warmup":
                 continue
+            if label == "moving" and (len(xs) < 20 or len(ys) < 5):
+                raise AssertionError(f"Walk and jump inputs reached only {len(xs)} x and {len(ys)} y positions")
             if not flips or steps == start:
                 raise AssertionError(f"No display or simulation progress in {label}")
             print(f"GH_MARKET_CLOCK {label} refreshes={duration} flips={flips} "

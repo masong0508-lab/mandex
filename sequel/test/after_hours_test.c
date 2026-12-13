@@ -38,6 +38,22 @@ static unsigned close_hash(void){
         h=(h^pages[0][2+y*GH_WIDTH+x])*16777619u;
     return h;
 }
+/* Column 69 is outside the guest portrait. Mandex reaches across
+   this gap, holds the other hand, and withdraws before the cut. */
+static void farewell(void){
+    uint16_t gap[50];
+    pose.bench_ticks=GH_BENCH_OUTRO;
+    compare();
+    for(int i=0;i<50;i++)gap[i]=pages[0][2+(85+i)*GH_WIDTH+69];
+    for(int tick=1;tick<60;tick++){
+        pose.bench_ticks=GH_BENCH_OUTRO-tick;
+        compare();
+        int changed=0;
+        for(int i=0;i<50;i++)changed+=gap[i]!=pages[0][2+(85+i)*GH_WIDTH+69];
+        if(tick>=22 && tick<=45)assert(changed>=10);
+        if(tick==59)assert(changed==0);
+    }
+}
 int main(void){
     pose.grounded=1;pose.x=GH_BATHER-10;pose.y=GH_GROUND;pose.facing=1;
     for(int area=GH_MARKET;area<=GH_WHARF;area++){
@@ -62,6 +78,20 @@ int main(void){
         for(int t=GH_BENCH_TOTAL;t>=0;--t){
             pose.bench_ticks=t;
             compare();
+        }
+    }
+    farewell();
+    /* Jump between cameras with overlapping keys, including a return
+       to the same city key after a bench shot replaced its backdrop. */
+    for(int pass=0;pass<3;pass++){
+        pose.bath_bare=pass&1;
+        for(int cam=0;cam<=2;cam++){
+            pose.camera=cam;
+            for(int shot=0;shot<4;shot++){
+                pose.area=shot==0 || shot==3?GH_MARKET:GH_BATH;
+                pose.bench_ticks=shot==2?GH_BENCH_ROCK-43*cam:0;
+                for(int t=0;t<6;t++){pose.frame+=11;compare();}
+            }
         }
     }
     printf("After Hours and streets passed %u pairs of independent RGB555 pages, digest %08x\n",draws,(unsigned)digest);

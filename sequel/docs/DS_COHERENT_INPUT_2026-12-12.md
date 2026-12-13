@@ -6,4 +6,8 @@ The previous input path samples ordinary KEYINPUT on ARM9 while X/Y/touch arrive
 
 Local standalone C verification with GCC ASan/UBSan checked all 8192 possible button/touch combinations and a four-step held chord. [The packaged DS ROM on 48e0375](https://github.com/masong0508-lab/mandex/actions/runs/48980784402/job/150654448104) passed the full DeSmuME playthrough. The unchanged A+X check reached area 4 at x=138, then charging, steam flight, demolition and the first gate all passed. A clean local rebuild repeated that result and measured 120 simulation ticks in 120 refreshes. This confirms the observed repair in the emulator. The previous failures did not capture enough data to prove the cause.
 
-The original Mandex build now polls at line 190 to avoid missed refreshes during its display transfers. The sequel keeps its coherent snapshot at line 200.
+## Background transfers and input polling, 2026-12-13
+
+The first build with DMA background restoration kept flipping pages in DeSmuME while the ARM7 poll counter stopped at 5. The market character stayed at x=32 while Right was held. A transfer just after the page swap can span scanline 200. Both games now poll at line 190, before vertical blanking. The sequel still packs all controls into a single coherent sample.
+
+The packaged ROM test reads the ARM7 counter once per refresh and checks the character's horizontal and vertical movement during the market benchmark. Page flips alone cannot establish that walking and jumping work. The full playthrough also exercises touch, restart and A+X entry into Wreck Run.

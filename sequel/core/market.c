@@ -820,7 +820,7 @@ static void bench_scene(void)
     case GH_BENCH_PAT:   say("Smack!"); break;
     case GH_BENCH_STAND: say("You grin."); break;
     case GH_BENCH_OUTRO: say("Same time tomorrow?"); break;
-    case GH_BENCH_RETURN: say("Make it earlier."); break;
+    case GH_BENCH_RETURN: say("Who said I was leaving?"); break;
     case 0:              say("Warm tile underfoot. The pipes hum."); break;
     default: break;
     }

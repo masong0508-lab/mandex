@@ -138,7 +138,8 @@ jobs:
           test -s sequel/3ds/gastronomical-horrors.3dsx
           mkdir -p out
           cp sequel/ds/gastronomical-horrors.nds sequel/3ds/gastronomical-horrors.3dsx out/
-          arm-none-eabi-nm -n sequel/ds/build/arm9.elf | awk '$3 == "state" {print $1}' > out/arm9-state.txt
+          arm-none-eabi-nm -n sequel/ds/build/arm9.elf > out/arm9.sym
+          awk '$3 == "state" {print $1}' out/arm9.sym > out/arm9-state.txt
           test -s out/arm9-state.txt
       - uses: actions/upload-artifact@v7
         with:
@@ -235,6 +236,11 @@ jobs:
           if changed < 1000:
               raise RuntimeError(f"Holding Right changed only {changed} scene pixels against idle")
           print(f"DS booted both screens. Holding Right changed {changed} scene pixels.")
+      - name: Check DS input heartbeat, movement and frame cadence on the packaged ROM
+        env:
+          SDL_AUDIODRIVER: dummy
+          SDL_VIDEODRIVER: dummy
+        run: python sequel/test/ds_market_clock.py pack/gastronomical-horrors.nds pack/arm9.sym
       - name: Play the rooftop and steam routes on the packaged DS ROM
         env:
           SDL_AUDIODRIVER: dummy

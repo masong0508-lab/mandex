@@ -33,9 +33,47 @@ static PortraitOffset portrait_offset(int model,int x,int y,const PortraitMotion
     return d;
 }
 
+#ifndef GH_REFERENCE_RASTER_CLIP
+/* Opaque runs shared by the portrait, shoulder and kiss cameras. A row may
+   contain disjoint fingers or hair strands. Keep each run separate.
+   count is one plus the number of runs, zero until indexed. If a future
+   portrait exceeds the fixed capacity, use the normal pixel loop. */
+enum { PORTRAIT_RUNS=8 };
+typedef struct { unsigned char count,lo[PORTRAIT_RUNS],hi[PORTRAIT_RUNS]; } PortraitRow;
+static PortraitRow portrait_rows[3][GH_PORTRAIT_H];
+static void portrait_index(PortraitRow *row,const char *src){
+    int count=0;
+    for(int x=0;x<GH_PORTRAIT_W;){
+        if(src[x]<='@'){++x;continue;}
+        if(count==PORTRAIT_RUNS){row->count=PORTRAIT_RUNS+2;return;}
+        row->lo[count]=x;
+        do{++x;}while(x<GH_PORTRAIT_W && src[x]>'@');
+        row->hi[count++]=x;
+    }
+    row->count=count+1;
+}
+/* Only called after clipping both ends of a flat, translated span. */
+static void portrait_span(int model,int y,int x,Color *out,int count){
+    const Color *pal=portrait_palette[model];
+    const char *src=portrait_art[model][y];
+    PortraitRow *row=&portrait_rows[model][y];
+    if(!row->count)portrait_index(row,src);
+    if(row->count>PORTRAIT_RUNS+1){
+        for(int i=0;i<count;i++)
+            if(src[x+i]>'@')out[i]=pal[src[x+i]-'@'];
+        return;
+    }
+    for(int n=0;n<row->count-1;n++){
+        int lo=row->lo[n]>x?row->lo[n]:x;
+        int hi=row->hi[n]<x+count?row->hi[n]:x+count;
+        for(int i=lo;i<hi;i++)out[i-x]=pal[src[i]-'@'];
+    }
+}
+#endif
+
 /* Keep the lash line when the bather blinks. The temple of Mandex's
    sunglasses stays opaque as his hand and chin shift underneath it. */
-static char portrait_sample(int model,int x,int y,int lids) {
+static inline __attribute__((always_inline)) char portrait_sample(int model,int x,int y,int lids) {
     if((unsigned)x>=GH_PORTRAIT_W || (unsigned)y>=GH_PORTRAIT_H)return 0;
     if(model==PORTRAIT_GUEST && lids>0) {
         if(x>=93 && x<=100 && y>=32 && y<32+lids)y-=2;
@@ -44,7 +82,7 @@ static char portrait_sample(int model,int x,int y,int lids) {
     return portrait_art[model][y][x];
 }
 
-static void conversation_actor_impl(int model,int left,int top,int tick,int duration,int farewell,int conversational) {
+static PortraitMotion conversation_actor_impl(int model,int left,int top,int tick,int duration,int farewell,int conversational) {
     int phase=tick+(model==PORTRAIT_GUEST?9:3);
     int envelope=swell(tick,duration,model==PORTRAIT_GUEST?(farewell?8:10):5);
     int blink=(phase+17)%77;
@@ -61,6 +99,12 @@ static void conversation_actor_impl(int model,int left,int top,int tick,int dura
     for(int j=0;j<=ROWS;++j)for(int i=0;i<=COLUMNS;++i)
         grid[j][i]=portrait_offset(model,i*16,j*16,&m);
 
+#ifndef GH_REFERENCE_RASTER_CLIP
+    /* Group flat portions of the motion mesh once per 16-row band.
+       An equal offset at both ends of each grid edge guarantees equal
+       interpolation all the way across, including fractional motion. */
+    int end[COLUMNS];
+#endif
     for(int y=0;y<GH_PORTRAIT_H;++y) {
         int screen_y=top+y;
         if((unsigned)screen_y>=GH_HEIGHT)continue;
@@ -75,6 +119,18 @@ static void conversation_actor_impl(int model,int left,int top,int tick,int dura
         unsigned mask=conversational?
             gh_cine_portrait_mask(portrait_tiles[model],j,ROWS,COLUMNS):
             portrait_tiles[model][j];
+#ifndef GH_REFERENCE_RASTER_CLIP
+        if(!frac || !screen_y){
+            int run=COLUMNS;
+            for(int i=COLUMNS-1;i>=0;--i){
+                PortraitOffset a=grid[j][i],b=grid[j][i+1];
+                PortraitOffset c=grid[j+1][i],d=grid[j+1][i+1];
+                if(!(mask&(1u<<i)) || a.x!=b.x || a.y!=b.y || c.x!=d.x || c.y!=d.y)
+                    run=i;
+                end[i]=run;
+            }
+        }
+#endif
         for(int i=0;i<COLUMNS;++i) {
             int start=i*16,screen_x=left+start;
             if(!(mask & (1u<<i)) || screen_x+16<=0 || screen_x>=GH_WIDTH)continue;
@@ -82,6 +138,18 @@ static void conversation_actor_impl(int model,int left,int top,int tick,int dura
                both ends round alike the entire source span is contiguous. */
             int shift_x=(edge[i].x+128)>>8,shift_y=(edge[i].y+128)>>8;
             int src_x=start-shift_x,src_y=y-shift_y;
+#ifndef GH_REFERENCE_RASTER_CLIP
+            if(end[i]>i && (unsigned)src_y<GH_PORTRAIT_H &&
+               !(model==PORTRAIT_GUEST && m.lids && src_y>=30 && src_y<=34)){
+                int lo=src_x<0?-src_x:0,hi=(end[i]-i)*16;
+                if(screen_x+lo<0)lo=-screen_x;
+                if(src_x+hi>GH_PORTRAIT_W)hi=GH_PORTRAIT_W-src_x;
+                if(screen_x+hi>GH_WIDTH)hi=GH_WIDTH-screen_x;
+                if(hi>lo)portrait_span(model,src_y,src_x+lo,row+(screen_x+lo),hi-lo);
+                i=end[i]-1;
+                continue;
+            }
+#endif
             if(shift_x==((edge[i+1].x+128)>>8) && shift_y==((edge[i+1].y+128)>>8) &&
                src_x>=0 && src_x+16<=GH_PORTRAIT_W && (unsigned)src_y<GH_PORTRAIT_H &&
                screen_x>=0 && screen_x+16<=GH_WIDTH &&
@@ -101,6 +169,7 @@ static void conversation_actor_impl(int model,int left,int top,int tick,int dura
             }
         }
     }
+    return m;
 }
 
 /* Established non-conversational shots retain their original raster path. */

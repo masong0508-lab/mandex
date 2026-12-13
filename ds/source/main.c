@@ -1462,7 +1462,7 @@ static void paint_scenery(const View *v,int parallax,int lo,int hi){
    camera and may be refreshed on a different tick. */
 enum { DS_ROOM_BYTES = offsetof(MxWorld,paper) + sizeof world.paper - offsetof(MxWorld,rooms) };
 typedef struct {
-  u8 pixels[sizeof buf_top],grid[sizeof world.grid],rooms[DS_ROOM_BYTES];
+  u8 pixels[sizeof buf_top];
   int key[8];
 } DsScenery;
 _Static_assert(sizeof(DsScenery)<=TITLE_DS_W*TITLE_DS_H,"scenery exceeds title storage");
@@ -1474,7 +1474,7 @@ enum { BG_EMPTY, BG_TITLE, BG_CANDIDATE, BG_CACHED };
 static int backdrop_state;
 #if MX_DS_SCENERY_CACHE
 typedef struct {
-  uint32_t damage_revision;
+  uint32_t damage_revision,revision;
   int left,end;
 } DsMasonry;
 static DsScenery overview;
@@ -1499,6 +1499,35 @@ static void moving_strip(int *left,int *end){
 }
 #endif
 
+/* Both cameras and the demolition meter consume one immutable snapshot
+   between physics steps. Share the material check, including edits with
+   no damage event (sand, welded debris and district changes). */
+static int paired_views;
+static int standing_cells;
+#if MX_DS_SCENERY_CACHE
+static uint32_t scenery_revision;
+#endif
+static void sync_scenery(void){
+  static u8 grid[sizeof world.grid] __attribute__((aligned(4)));
+  if(ds_changed(grid,world.grid,sizeof grid)){
+    memcpy(grid,world.grid,sizeof grid);
+    standing_cells=mx_cells_left(&world);
+#if MX_DS_SCENERY_CACHE
+    scenery_revision++;
+#endif
+  }
+#if MX_DS_SCENERY_CACHE
+  if(world.nrooms){
+    static u8 rooms[DS_ROOM_BYTES] __attribute__((aligned(4)));
+    const u8 *src=(const u8 *)&world+offsetof(MxWorld,rooms);
+    if(ds_changed(rooms,src,sizeof rooms)){
+      memcpy(rooms,src,sizeof rooms);
+      scenery_revision++;
+    }
+  }
+#endif
+}
+
 static int draw_scenery(const View *v,int parallax,int lo,int hi){
 #if MX_DS_SCENERY_CACHE
   const int top=v->buf==buf_top && v->ppc==4 && parallax && lo==0 && hi==192;
@@ -1513,7 +1542,7 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
     const int key[]={v->cx,v->cy,world.level,world.district,v->ppc,band,
                      band?vx(v,world.man.x):0,band?vy(v,world.man.y):0};
     _Static_assert(sizeof key==sizeof s->key,"scene key size mismatch");
-    const u8 *rooms=(const u8 *)&world+offsetof(MxWorld,rooms);
+    if(!paired_views)sync_scenery();
     if(*state==BG_TITLE || *state==BG_EMPTY || memcmp(s->key,key,sizeof key)){
       memcpy(s->key,key,sizeof key);
       *state=BG_CANDIDATE;
@@ -1523,8 +1552,7 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
       const size_t start=(size_t)lo*256,bytes=(size_t)(hi-lo)*256;
       if(*state==BG_CACHED){
         if((l==r || (l>=tiles->left && r<=tiles->end)) &&
-           !memcmp(s->grid,world.grid,sizeof s->grid) &&
-           !memcmp(s->rooms,rooms,sizeof s->rooms) &&
+           tiles->revision==scenery_revision &&
            tiles->damage_revision==world.damage_revision){
           /* Once the last moving spring comes to rest, bake its strip
              too. Any new motion now misses until the layer is rebuilt. */
@@ -1549,8 +1577,7 @@ static int draw_scenery(const View *v,int parallax,int lo,int hi){
         draw_voxel_strip(v,lo,hi,0,l);
         draw_voxel_strip(v,lo,hi,r,MX_COLS);
         ds_copy_pixels(s->pixels+start,v->buf+start,bytes);
-        memcpy(s->rooms,rooms,sizeof s->rooms);
-        memcpy(s->grid,world.grid,sizeof s->grid);
+        tiles->revision=scenery_revision;
         tiles->damage_revision=world.damage_revision;
         *state=BG_CACHED;
         draw_voxel_strip(v,lo,hi,l,r);
@@ -1646,17 +1673,9 @@ static void draw_men_icons(u8 *b, int x, int y, int bust){
 static void draw_hats(u8 *b, int x, int y){
   for(int i = 0; i < world.ntargets; i++) spr_hat(b, x + i * 9, y, 2, world.targets[i].alive ? 1 : 2);
 }
-/* Damage, collapse and district transitions all reach this meter.
-   Compare the entire material grid so non-destructive hits stay cheap
-   and no mutation site needs a separate invalidation callback. */
 static int demolished_pct(void){
-  static u8 grid[sizeof world.grid] __attribute__((aligned(4)));
-  static int left;
-  if(memcmp(grid,world.grid,sizeof grid)){
-    left=mx_cells_left(&world);
-    memcpy(grid,world.grid,sizeof grid);
-  }
-  return gfx_clamp(100-left*100/(cells0?cells0:1),0,100);
+  if(!paired_views)sync_scenery();
+  return gfx_clamp(100-standing_cells*100/(cells0?cells0:1),0,100);
 }
 
 /* One projected locator for the last landlord or required summit,
@@ -2798,6 +2817,8 @@ int main(void){
     } else if(app == ST_INTRO){
       intro_draw(buf_top, buf_bot);
     } else {
+      sync_scenery();
+      paired_views=1;
       draw_world(&top, 1);
       draw_popups(&top, 2);
       top_hud(buf_top);
@@ -2829,6 +2850,7 @@ int main(void){
         bottom_overview(&bot);
       }
       }
+      paired_views=0;
       if(app == ST_PAUSE){
         panel(buf_top, 56, 64, 144, 60);
         gfx_text_c(buf_top, 128, 72, "PAUSED", C_GOLD, C_BLACK, 2);

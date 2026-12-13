@@ -14,6 +14,9 @@ from desmume.emulator import DeSmuME
 
 
 DS = Path(__file__).resolve().parents[1]
+ALIVE = 0x027FF006  # MxIpc.alive
+BG3CNT, PAGE = 0x0400000E, 0x0800
+DS_HZ = 59.826
 # The ARM9 int and pointer fields in the public GhState through its dialogue.
 FIELDS = ("x y vx vy camera area frame facing mode grounded shutter_hits brick_hits "
           "visits won bath_complete charge punch_ticks message_ticks bath_bare kiss_ticks "
@@ -30,10 +33,29 @@ def play(rom, state):
         address = state + FIELDS.index(field) * 4
         return emu.memory.read(address, address, 4, True)
 
+    last_poll = None
+    refreshes = bench_refreshes = flips = 0
+
     def advance(keys, frames):
+        nonlocal last_poll, refreshes, bench_refreshes, flips
         emu.input.keypad_update(keys)
         for _ in range(frames):
+            bench = value("bench_ticks") > 0
+            if bench:
+                before = emu.memory.read(BG3CNT, BG3CNT, 2, False)
             emu.cycle(with_joystick=False)
+            # A page can flip even when its DMA has starved the input
+            # poll. Require a new controller snapshot on every refresh.
+            refreshes += 1
+            poll = emu.memory.read(ALIVE, ALIVE, 2, False)
+            if last_poll is not None and ((poll - last_poll) & 0xffff) != 1:
+                raise AssertionError(f"ARM7 poll {last_poll} -> {poll} at refresh {refreshes}, "
+                                     f"area {value('area')}, bench {value('bench_ticks')}")
+            last_poll = poll
+            if bench:
+                after = emu.memory.read(BG3CNT, BG3CNT, 2, False)
+                bench_refreshes += 1
+                flips += int(bool((before ^ after) & PAGE))
 
     def tap(keys):
         advance(keys, 8)
@@ -211,6 +233,9 @@ def play(rom, state):
         else:
             raise AssertionError(f"Wreck Run did not cross the first gate, x={farthest}")
         assert value("area") == 4
+        assert bench_refreshes and flips
+        print(f"DS checked input over {refreshes} refreshes. After Hours presented "
+              f"{flips}/{bench_refreshes} frames ({DS_HZ * flips / bench_refreshes:.2f} FPS).")
         print("DS Wreck Run passed charging, steam flight, demolition and the first gate.")
         print(f"DS passed the market, bathhouse, fog bell and return from the bench, touch walking and restart. "
               f"Measured {elapsed} simulation ticks in 120 VBlanks.")

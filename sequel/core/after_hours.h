@@ -17,24 +17,6 @@ static void lantern_light(int x,int y,int tick){
 }
 
 #ifndef GH_REFERENCE_RASTER_CLIP
-/* Visible rows from hair to shoulder for the two painted heads. A row may
-   contain disjoint fingers or hair strands. Keep each run separate.
-   count is one plus the number of runs, zero until indexed. If a future
-   portrait exceeds the fixed capacity, use the normal pixel loop. */
-enum { KISS_ROWS=96, KISS_RUNS=8 };
-typedef struct { unsigned char count,lo[KISS_RUNS],hi[KISS_RUNS]; } KissRow;
-static KissRow kiss_rows[2][KISS_ROWS];
-static void kiss_index(KissRow *row,const char *src){
-    int count=0;
-    for(int x=0;x<GH_PORTRAIT_W;){
-        if(src[x]<='@'){++x;continue;}
-        if(count==KISS_RUNS){row->count=KISS_RUNS+2;return;}
-        row->lo[count]=x;
-        do{++x;}while(x<GH_PORTRAIT_W && src[x]>'@');
-        row->hi[count++]=x;
-    }
-    row->count=count+1;
-}
 static void kiss_pair(Color *p,uint32_t pair){
     __builtin_memcpy(__builtin_assume_aligned(p,4),&pair,4);
     __builtin_memcpy(__builtin_assume_aligned(p+GH_WIDTH,4),&pair,4);
@@ -65,10 +47,10 @@ static void kiss_portrait(int guest,int lip_x,int lip_y,int tilt,int lids,int pr
         const char *src=portrait_art[model][y];
         Color *line0=surface+py*GH_WIDTH;
 #ifndef GH_REFERENCE_RASTER_CLIP
-        if(y<KISS_ROWS && !(guest && lids && y>=30 && y<=34)){
-            KissRow *row=&kiss_rows[model][y];
-            if(!row->count)kiss_index(row,src);
-            if(row->count<=KISS_RUNS+1){
+        if(!(guest && lids && y>=30 && y<=34)){
+            PortraitRow *row=&portrait_rows[model][y];
+            if(!row->count)portrait_index(row,src);
+            if(row->count<=PORTRAIT_RUNS+1){
                 for(int n=0;n<row->count-1;n++){
                     int x=row->lo[n]<lo?lo:row->lo[n],end=row->hi[n]<hi?row->hi[n]:hi;
                     if(x>=end)continue;

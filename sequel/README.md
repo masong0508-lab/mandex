@@ -104,6 +104,8 @@ The reverse shot follows your choice at the hook. If Mandex kept his teal wrap, 
 
 In the reverse angle, Mandex braces one hand on the bench while the bather bends his elbow to reach across. The towel dance lasts six seconds. After the pickup, the front view shows both seated figures down to their feet. Each shifts his weight on the cushion while his feet stay planted. Mandex leans into a slow sway, answers two quicker accents and settles back as the bather follows. Steam curls past the ends of the bench. The camera returns to the room before the farewell.
 
+As the bather asks about tomorrow, Mandex reaches for his open palm. His fingers curl around the offered hand and his thumb brushes the knuckles. The camera pulls back for his answer.
+
 When the scene ends, you have control beside the bench. Tap a direction or press Use, Jump or Punch to stand up early. Press Jump or Punch again to use that action. You can walk back to the vendors with your discoveries intact. Accepting the invitation uses it for that play session.
 
 </details>

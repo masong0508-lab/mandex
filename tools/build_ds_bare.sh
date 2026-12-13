@@ -19,7 +19,7 @@ if [ -n "${MX_DS_SYMBOLS:-}" ]; then
 fi
 # Mandex starts a full-screen DMA at line 192. DeSmuME can skip the ARM7
 # poll at 200 during that transfer, losing one clock tick per presentation.
-# Sample before DMA. The sequel builds ARM7 separately at its original line.
+# Sample before DMA. The sequel selects this same line in sequel/ds/Makefile.
 $CC -march=armv4t -mcpu=arm7tdmi -marm -Os -ffreestanding -DMX_ARM7_POLL_LINE=190 -c $B/arm7.c -o $W/arm7.o
 $CC -march=armv4t -mcpu=arm7tdmi -marm -c $B/crt0_7.S -o $W/crt0_7.o
 $CC -nostartfiles -nostdlib -T $B/arm7.ld $W/crt0_7.o $W/arm7.o -o $W/arm7.elf -lgcc

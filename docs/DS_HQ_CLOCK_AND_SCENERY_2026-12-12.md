@@ -1,6 +1,6 @@
 # Landlord HQ frame timing and rendering
 
-The original DS game starts its screen transfers on line 192. DeSmuME missed the ARM7 poll at line 200 once per presentation during this run. With 420 completed renders, the mailbox counted only 646 of 1,066 display refreshes. That explains how the HUD could suggest about 39 FPS during a 23.57 FPS interval. Moving the poll to line 190 in the original game restored the clock used for audio, simulation catch-up and the HUD. The sequel retains its own line 200 build.
+The original DS game starts its screen transfers on line 192. DeSmuME missed the ARM7 poll at line 200 once per presentation during this run. With 420 completed renders, the mailbox counted only 646 of 1,066 display refreshes. That explains how the HUD could suggest about 39 FPS during a 23.57 FPS interval. Moving the poll to line 190 in the original game restored the clock used for audio, simulation catch-up and the HUD. The sequel [later moved its own poll to line 190](../sequel/docs/DS_COHERENT_INPUT_2026-12-12.md).
 
 ## Headless DeSmuME results
 
@@ -66,3 +66,19 @@ With sound enabled and the additional Golden Cels artwork, the same automatic la
 Rebuilding with an explicit SPI reset before each single-byte write-enable command changed the sound-off diagnostic to 926 refreshes for 420 renders, or 27.13 FPS and 36.85 ms per render. The gap to 16.67 ms is 20.18 ms. The cartridge routine runs outside active play. Code placement and adaptive simulation can change the measured interval, so the difference from 37.21 ms should not be attributed to faster drawing.
 
 The same production game that loads the contracts now has a separate save check. Run `python3 test/ds_eeprom.py mandex.nds` with py-desmume 0.0.9. It uses an isolated temporary save, toggles Building Collapse twice across two processes and checks both v4 records and the unused tail of the cartridge.
+
+
+## Shared scenery checks, 2026-12-13
+
+Both cameras and the demolition meter now check the same material snapshot once per render. Each camera remembers which revision it last painted. A changed grid or room invalidates both, even if the touch display skipped the frame. Standing damage and spring motion still have separate checks.
+
+| Landlord HQ, 420 post-launch renders | Refreshes | FPS | ms per render |
+| --- | ---: | ---: | ---: |
+| 5ab8ae6 with sound | 699 | 35.95 | 27.82 |
+| Shared checks with sound | 619 | 40.59 | 24.63 |
+| 5ab8ae6 without sound | 671 | 37.45 | 26.70 |
+| Shared checks without sound | 639 | 39.32 | 25.43 |
+
+To run the sound-enabled version, omit `-DMX_NOSOUND` from the command above. Compare each row with its own audio baseline. In this DeSmuME run, 7.96 ms per render remain to reach 16.67 ms with sound.
+
+A second comparison held elapsed time constant. Over the first 900 refreshes after launch, with sound, rendered frames went from 621 to 701 and calls to `mx_update` went from 853 to 864. A separate host replay at matching simulation steps compared 59,166 pairs of top and bottom screens against 5ab8ae6. Every byte matched.

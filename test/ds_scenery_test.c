@@ -32,6 +32,23 @@ static void compare_overview(void){
     checks++;hits+=hit;
   }
 }
+/* A lower display can miss both an edit and the following frame.
+   It must still redraw, even when the upper camera already caught up. */
+static void compare_views(int i){
+  u8 old=world.grid[i];
+  for(int phase=0;phase<2;phase++){
+    world.grid[i]=phase?old:MX_WOOD;
+    for(int t=0;t<4;t++){
+      sync_scenery();
+      paired_views=1;
+      compare(200,18,t==0?0:t>=2?1:-1);
+      int pct=100-mx_cells_left(&world)*100/(cells0?cells0:1);
+      assert(demolished_pct()==gfx_clamp(pct,0,100));
+      if(t==3)compare_overview();
+      paired_views=0;
+    }
+  }
+}
 static void settle(int cx,int cy){
   for(int i=0;i<4;i++)compare(cx,cy,-1);
   compare(cx,cy,1);
@@ -120,6 +137,7 @@ int main(void){
     for(int i=0;i<MX_ROWS*MX_COLS;i++){
       int x=i%MX_COLS,y=i/MX_COLS;
       if(x<51||x>110||y<6||y>49||!world.paper[i]||world.grid[i])continue;
+      compare_views(i);
       world.grid[i]=MX_WOOD;
       compare(200,18,0);settle(200,18);
       world.grid[i]=0;
