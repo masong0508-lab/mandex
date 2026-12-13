@@ -1347,7 +1347,7 @@ function salvageYard(sound,job=0) {
    Preserve the four most recently visited populations independently of
    the settlement building cache. Physics quality does not change counts. */
 function yardPopulation(world,door,inside,plateAt){
-  const people=[],visible=[],nearby=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1,multiplier:0,ragdollCapacity:1},cache=new Map();
+  const people=[],visible=[],nearby=[],ranked=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1,multiplier:0,ragdollCapacity:1},cache=new Map();
   const counts=[0,8,16,28],guards=[0,2,5,8],colors=[0x648c9c,0xc49169,0x779e76,0x926d9e,0xb2a66f];
   const skins=[0xe2b996,0xbc8966,0x946047,0x70483b],MAX=4608,ACTIVE=192,VISIBLE=256,RIGS=192;
   const rigBudgets=[24,48,96,192];
@@ -1407,18 +1407,18 @@ function yardPopulation(world,door,inside,plateAt){
   // Rank only periodically; all residents retain identity and patrol state.
   // The lightweight far cohort advances on staggered ticks, not full physics.
   function select(){
-    const p=world.player,ranked=[];
+    const p=world.player;ranked.length=0;
     for(const a of people){
       a.active=false;
       const dx=a.x-p.x,dz=a.z-p.z,d=dx*dx+dz*dz;
-      if(d<=64*64)ranked.push({a,d});
+      if(d<=64*64){a.rankDistance=d;ranked.push(a);}
     }
-    ranked.sort((a,b)=>a.d-b.d||a.a.id-b.a.id);
+    ranked.sort((a,b)=>a.rankDistance-b.rankDistance||a.id-b.id);
     nearby.length=visible.length=0;
     for(let i=0;i<Math.min(ACTIVE,ranked.length);i++){
-      const a=ranked[i].a;a.active=true;a.lastCoarse=elapsed;nearby.push(a);
+      const a=ranked[i];a.active=true;a.lastCoarse=elapsed;nearby.push(a);
     }
-    for(let i=0;i<Math.min(VISIBLE,ranked.length);i++)visible.push(ranked[i].a);
+    for(let i=0;i<Math.min(VISIBLE,ranked.length);i++)visible.push(ranked[i]);
     selectX=p.x;selectZ=p.z;
   }
   function clearRig(a){if(a.rig){a.rig=null;rigCount=Math.max(0,rigCount-1);}}
@@ -1478,11 +1478,12 @@ function yardPopulation(world,door,inside,plateAt){
     return true;
   }
   function hit(p,radius,force,nx=0,nz=1){
-    sync();let hits=0;
+    sync();if(!Number.isFinite(selectX))select();
+    let hits=0;const reach2=(radius+.32)*(radius+.32);
     for(const a of people){
-      const x=a.x-p.x,y=a.y+.9-p.y,z=a.z-p.z,d=Math.hypot(x,y,z);
-      if(d>radius+.32)continue;
-      const len=Math.hypot(x,z);
+      const x=a.x-p.x,y=a.y+.9-p.y,z=a.z-p.z,d2=x*x+y*y+z*z;
+      if(d2>reach2)continue;
+      const d=Math.sqrt(d2),len=Math.hypot(x,z);
       hits+=knock(a,len>.15?x/len:nx,len>.15?z/len:nz,force*Math.max(.25,1-d/(radius+.4)));
     }
     return hits;
@@ -1524,6 +1525,7 @@ function yardPopulation(world,door,inside,plateAt){
     if(!people.length){nearby.length=visible.length=0;return;}
     if(tick%8===0||!Number.isFinite(selectX)||Math.abs(p.x-selectX)>8||Math.abs(p.z-selectZ)>8)select();
     for(let i=tick%12;i<people.length;i+=12)if(!people[i].active)coarse(people[i]);
+    if(!nearby.length)return;
     const bins=new Map();
     function add(b){
       if(Math.abs(b.x-p.x)>68||Math.abs(b.z-p.z)>68||b.vx*b.vx+b.vy*b.vy+b.vz*b.vz<12)return;
