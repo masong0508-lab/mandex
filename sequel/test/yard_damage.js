@@ -500,3 +500,26 @@ for(const alarm of [false,true]){
   assert(walker.x>start+.9);
 }
 console.log("Visitors climbed and evacuated, rounded debris and yielded to traffic. Guards respected walls.");
+// A pane can touch the road on its edge without being stable there.
+// Test each orientation of a thin panel and a tilted floor at three rates.
+for(const hz of [30,60,120]){
+  const scene=yard(()=>{},4);
+  const parts=scene.tower.rows[0].flatMap(b=>b.members).filter(m=>m.role==="glass"||m.role==="floor").slice(0,3);
+  assert.equal(parts.length,3);
+  const extent=m=>.5*(Math.abs(Math.sin(m.roll)*Math.cos(m.pitch))*m.w+
+    Math.abs(Math.cos(m.roll)*Math.cos(m.pitch))*m.h+Math.abs(Math.sin(m.pitch))*m.d);
+  for(let i=0;i<parts.length;i++){
+    const m=parts[i],[w,h,d]=[[2.4,2.1,.06],[.06,2.1,2.4],[3,.3,1.6]][i];
+    Object.assign(m,{state:"loose",x:i*6-5,z:-24,w,h,d,roll:.04,pitch:i===2?1.51:.04});
+    m.y=extent(m);
+    scene.activeMembers.push(m);
+  }
+  for(let i=0;i<hz;i++){
+    scene.step(1/hz,0,0,false,false);
+    for(const m of parts)assert(Math.abs(m.y-extent(m))<.001);
+    if(i===0)for(const m of parts)assert(m.y>.5);
+  }
+  for(const m of parts)assert(m.state==="rest"&&m.y+extent(m)<.65,"material should fall flat");
+  assert.equal(scene.activeMembers.length,0);
+}
+console.log("Loose panels tipped onto their broad faces at 30, 60 and 120 Hz.");

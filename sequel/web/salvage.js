@@ -109,7 +109,7 @@ function salvageYard(sound,job=0) {
         buildings.push(old);
         for(const row of old.rows)for(const bay of row){
           bodies.push(bay);
-          for(const m of bay.members)if(m.state==="loose" && activeMembers.length<MAX_MEMBERS)activeMembers.push(m);
+          for(const m of bay.members)if(m.state==="loose")activate(m);
         }
       }else{
         const g=block(lot.x,lot.z,lot.plan.width,lot.floors,0,lot.plan.wall,lot.skin,lot.plan,lot.front);
@@ -669,6 +669,37 @@ function salvageYard(sound,job=0) {
     const r=m.roll,t=m.pitch;
     return .5*(Math.abs(Math.sin(r)*Math.cos(t))*m.w+Math.abs(Math.cos(r)*Math.cos(t))*m.h+Math.abs(Math.sin(t))*m.d);
   }
+  // Residual contact can leave a detached pane balanced on its thin edge.
+  // Settle toward the nearest broad face, keeping the lowest corner grounded.
+  // Small differences in the final lean keep overlapping sheets distinct.
+  function tipToGround(m){
+    const edge=m.d<Math.min(m.w,m.h),end=m.w<m.h&&!edge;
+    const near=(a,offset)=>offset+Math.PI*Math.round((a-offset)/Math.PI);
+    const r=edge?m.roll:near(m.roll,end?Math.PI/2:0)+.045*Math.sin(m.x*6+m.z);
+    const t=near(m.pitch,edge?Math.PI/2:0)+.045*Math.sin(m.z*5+m.x);
+    m.tip={r:m.roll,t:m.pitch,dr:r-m.roll,dt:t-m.pitch,time:0};
+    m.vx=m.vy=m.vz=m.wr=m.wp=0;
+  }
+  function finishTip(m,dt){
+    const a=m.tip;
+    a.time=Math.min(1,a.time+dt*2.8);
+    const f=a.time*a.time*(3-2*a.time);
+    m.roll=a.r+a.dr*f;m.pitch=a.t+a.dt*f;
+    m.y=memberHalfY(m);
+    if(a.time===1){m.state="rest";m.tip=null;return true;}
+    return false;
+  }
+  let recycle=0;
+  function activate(m){
+    if(activeMembers.length<MAX_MEMBERS){activeMembers.push(m);return;}
+    // Reuse a settling slot first. A sustained collapse must never leave
+    // evicted pieces suspended in mid-air or starve the same slot.
+    const ready=activeMembers.findIndex(p=>p.tip);
+    const i=ready<0?recycle++%MAX_MEMBERS:ready,old=activeMembers[i];
+    if(!old.tip)tipToGround(old);
+    finishTip(old,1);
+    activeMembers[i]=m;
+  }
   function memberPosition(m){
     const b=m.bay,cr=Math.cos(b.roll),sr=Math.sin(b.roll),cp=Math.cos(b.pitch),sp=Math.sin(b.pitch);
     const v=sr*m.dx+cr*m.dy;
@@ -684,15 +715,7 @@ function salvageYard(sound,job=0) {
     const inertiaR=(m.w*m.w+m.h*m.h)/12+.06,inertiaP=(m.d*m.d+m.h*m.h)/12+.06;
     m.wr=clamp((m.dx*vy-m.dy*vx)*.16/inertiaR,-5,5);
     m.wp=clamp((m.dy*vz-m.dz*vy)*.16/inertiaP,-5,5);
-    if(activeMembers.length<MAX_MEMBERS)activeMembers.push(m);
-    else{
-      // Reclaim sleeping or oldest remote debris before exhausting the
-      // bounded active set. Settled geometry remains attached to its lot.
-      const victim=activeMembers.findIndex(p=>p.state==="rest");
-      const i=victim<0?0:victim,old=activeMembers[i];
-      old.state="rest";old.vx=old.vy=old.vz=0;old.y=Math.max(old.y,memberHalfY(old));
-      activeMembers[i]=m;
-    }
+    activate(m);
   }
   function memberDamage(b,hit,energy,vx,vy,vz){
     if(!b.building || b.state!=="fixed" || energy<=0)return;
@@ -751,6 +774,7 @@ function salvageYard(sound,job=0) {
     const grid=new Map();
     for(let i=activeMembers.length-1;i>=0;i--){
       const m=activeMembers[i];if(m.state!=="loose"){activeMembers.splice(i,1);continue;}
+      if(m.tip){if(finishTip(m,dt))activeMembers.splice(i,1);continue;}
       const oldBottom=m.y-memberHalfY(m);
       m.vy-=20*dt;m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt;
       m.roll+=m.wr*dt;m.pitch+=m.wp*dt;
@@ -775,7 +799,7 @@ function salvageYard(sound,job=0) {
         const friction=Math.max(0,1-(speed>2?.38:7*dt));
         m.vx*=friction;m.vz*=friction;m.wr*=friction;m.wp*=friction;
         if(speed<2 && m.vx*m.vx+m.vz*m.vz+m.wr*m.wr+m.wp*m.wp<.08 && floor===0){
-          m.state="rest";m.vx=m.vy=m.vz=m.wr=m.wp=0;activeMembers.splice(i,1);continue;
+          tipToGround(m);continue;
         }
       }
       // Spatial bins bound pair processing; the larger plates occupy
