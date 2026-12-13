@@ -184,3 +184,37 @@ for(const hz of [30,60,120]){
   assert(crate.state==="loose" && crate.vy<0);
 }
 console.log("Wall deflection, momentum transfer and roof supports passed at 30, 60 and 120 Hz.");
+
+
+// A real doorway and a central lift connect intact structural floor plates.
+const occupied=yard(()=>{},0);
+occupied.population.configure({pedestrians:3,enemies:3,ragdoll:2});
+occupied.step(1/60,0,0,false,false);
+assert.equal(occupied.population.people.length,36);
+assert.equal(occupied.population.people.filter(a=>a.enemy).length,8);
+const shop=occupied.buildings.find(g=>g.side&&Math.abs(g.x)<17&&g.standing>1&&g.rows.length>1);
+assert(shop);
+const mid=(Math.floor(shop.width/2)-(shop.width-1)*.5)*3;
+const door=offset=>({x:shop.x-shop.side*shop.front*(shop.depth*.5+offset),z:shop.z+mid});
+Object.assign(occupied.player,door(.6),{y:1.86,vy:0});
+assert(occupied.propertyPrompt().enter&&occupied.useProperty());
+Object.assign(occupied.player,door(-shop.depth*.5));
+assert(occupied.useProperty());
+const floorY=occupied.player.y;
+assert(Math.abs(floorY-4.86)<.01);
+for(let i=0;i<120;i++)occupied.step(1/60,0,0,false,false);
+assert(Math.abs(occupied.player.y-floorY)<.01);
+assert(occupied.useProperty(-1));
+Object.assign(occupied.player,door(-.65));
+assert(occupied.useProperty(-1)&&!occupied.interior);
+const resident=occupied.population.people[0];
+assert(occupied.population.hit({x:resident.x,y:resident.y+.9,z:resident.z},.5,6,1,0)>0);
+assert.equal(resident.state,"down");
+assert.equal(occupied.population.joints(resident).length,13);
+for(let i=0;i<120;i++)occupied.step(1/60,0,0,false,false);
+assert(occupied.population.people.every(a=>Number.isFinite(a.x+a.y+a.z)&&
+    occupied.population.joints(a).every(j=>Number.isFinite(j.x+j.y+j.z))));
+occupied.population.configure({pedestrians:0,enemies:0});
+occupied.step(1/60,0,0,false,false);
+assert.equal(occupied.population.people.length,0);
+console.log("Building entry, lift seams, population settings and articulated impacts passed.");
