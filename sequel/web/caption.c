@@ -58,3 +58,5 @@ int gh_route_percent(void) {
         return gh_phys_clamp((s->x-GH_WRECK_ARCH)*100/(s->wreck.gate-GH_WRECK_ARCH),0,100);
     return s->x * 100 / (gh_world_width(s) - 1);
 }
+
+int gh_story_yard_dispatch(void){return gh_story_yard_job(gh_state());}
