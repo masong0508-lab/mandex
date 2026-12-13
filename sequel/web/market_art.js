@@ -134,8 +134,9 @@ function marketStreet(box) {
   for(let i=0;i<105;i++){
     const t=i*2.4,r=53+rand()*42,x=Math.cos(t)*r,z=Math.sin(t)*r+11;
     const h=12+rand()*54,w=5+rand()*8;
-    for(let y=0;y<h;y+=5)
-      box(x,y+2.5,z,w,5,w,0x67618b,i%3+1);
+    // A single shell, with one window tile per original storey.
+    const floors=Math.ceil(h/5);
+    box(x,floors*2.5,z,w,floors*5,w,0x67618b,i%3+1,0,0,floors);
     if(i%4===0){
       box(x,h+5,z,.22,12,.22,0x282339);
       box(x,h+11,z,.43,.55,.43,0xff3c43);
@@ -310,7 +311,20 @@ function marketObjects(world,box) {
     }else if(b.building && (b.state==="fixed" || b.state==="falling")){
       const g=b.building,side=g.side;
       const tone=b.hits?0x79657b:b.color;
-      part(0,0,0,w,h,d,tone,b.skin);
+      // Only fuse contiguous upright rooms with the same finish.
+      // The physics grid, individual roof caps and signs stay independent.
+      if(b.state==="fixed" && b.j>0 && !b.hits){
+        const below=g.rows[b.j-1][b.i];
+        if(below.state!=="fixed" || below.hits || below.skin!==b.skin){
+          let floors=1;
+          while(b.j+floors<g.rows.length){
+            const next=g.rows[b.j+floors][b.i];
+            if(next.state!=="fixed" || next.hits || next.skin!==b.skin)break;
+            floors++;
+          }
+          box(x,y+(floors-1)*h*.5,z,w,h*floors,d,tone,b.skin,0,0,floors);
+        }
+      }else part(0,0,0,w,h,d,tone,b.skin);
       if(b.i===(g.width-1)/2){
         const top=b.j===g.rows.length-1;
         if(top || b.j===0){
@@ -334,8 +348,46 @@ function marketObjects(world,box) {
     }
     if(b.y<3.8 && !b.building)box(x,.032,z,w*1.07,.02,d*1.04,0x201f34);
   }
-  for(const p of world.chips)if(p.life>0)
-    box(p.x,p.y,p.z,p.size,p.size*.65,p.size*1.2,p.color,0,p.life*8,p.y);
+}
+
+const cuffColors={Beans:0x84ad39,Towel:0x64fff0,Splat:0x91e448,Turbo:0xff612d,
+  Quake:0xc161b2,Breaker:0x648cdf,Burp:0xffad38,"Air valve":0x38c6fa};
+// Camera-space fists. The near knuckles turn inward under sling tension
+// and extend on release. Keep the centre of the sight clear in portrait.
+function mandexHands(world,box,reduced,aspect){
+  const ink=0x442338,skin=0xec9665,warm=0xffc08b,shadow=0xa94c44;
+  const sleeve=cuffColors[world.power] || 0xd23842;
+  const scale=Math.min(1,aspect*.86),charge=world.charge;
+  const punch=reduced?0:Math.sin(Math.PI*world.fist/.28);
+  for(const s of [-1,1]){
+    const reach=(s===1?punch:0)+(world.flying?.48:0);
+    const x=s*(.212*aspect-.11*reach*scale),y=-.205+.046*charge+.09*reach;
+    const roll=s*(.34+charge*.3);
+    const c=Math.cos(roll),t=Math.sin(roll);
+    function part(u,v,z,w,h,d,color){
+      box(x+(u*c-v*t)*scale,y+(u*t+v*c)*scale,.465+z+reach*.05,w*scale,h*scale,d,color,0,roll);
+    }
+    part(0,-.105,.006,.139,.242,.143,shadow);
+    part(0,-.085,-.012,.13,.205,.14,skin);
+    part(0,-.046,-.016,.158,.069,.17,ink);
+    part(0,-.046,-.02,.16,.052,.18,sleeve);
+    part(0,-.053,-.025,.162,.012,.18,0xffbd49);
+    part(0,.045,0,.182,.141,.146,ink);
+    part(0,.041,-.01,.175,.136,.149,skin);
+    for(let j=0;j<4;j++){
+      const u=(j-1.5)*.042,v=.101-(j===0 || j===3?.012:0);
+      part(u,v,-.01,.043,.067,.14,shadow);
+      part(u,v+.005,-.016,.038,.065,.143,warm);
+      part(u,v+.005,-.089,.025,.008,.003,skin);
+    }
+    part(-s*.078,.043,-.043,.057,.082,.111,shadow);
+    part(-s*.079,.05,-.047,.05,.075,.113,warm);
+  }
+  if(world.diving || (world.power==="Air valve" && (charge || world.flying))){
+    const size=world.diving?.115:.07*Math.max(charge,world.flying?1:0);
+    for(let j=-3;j<=3;j++)box(j*size*.53,-.325-j*j*.006,.46,size*.61,size*2,.18,skin);
+    box(0,-.272,.36,size*.13,size*.08,.01,shadow);
+  }
 }
 
 // The feast engine's copper serving fork. Draw in camera space, with

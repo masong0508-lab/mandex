@@ -111,7 +111,7 @@ int main(void) {
         unsigned blank=pvr_get_vbl_count();
         sound_tick(blank-lastAudio);lastAudio=blank;
         if(yard.active){
-            int board=yard.board,cursor=yard.cursor;
+            int board=yard.board,cursor=yard.cursor,tools=yard.tools;
             unsigned now=blank,elapsed=now-previousBlank;
             previousBlank=now;
             if(board)phase=0;
@@ -120,9 +120,9 @@ int main(void) {
             phase%=refresh;
             yard_update(&yard,pad,ticks);
             sound_yard(&yard);
-            if(board!=yard.board || cursor!=yard.cursor || !yard.active)sound_play(Y_CLICK,128);
+            if(board!=yard.board || cursor!=yard.cursor || tools!=yard.tools || !yard.active)sound_play(Y_CLICK,128);
             if(yard.active){
-                if(board==yard.board && cursor==yard.cursor && !ticks)vid_waitvbl();
+                if(board==yard.board && cursor==yard.cursor && tools==yard.tools && !ticks)vid_waitvbl();
                 else yard_draw(&yard);
                 continue;
             }

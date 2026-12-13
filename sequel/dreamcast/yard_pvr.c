@@ -13,6 +13,8 @@ static const Tile tile[]={
     {0,64,64,64},{64,64,64,64},{128,64,64,64},{192,64,64,64},
     {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9}
 };
+typedef struct { float l,r,t,b; } UV;
+static UV coords[sizeof tile/sizeof *tile];
 static _Alignas(32) uint16_t atlas[256*256];
 static pvr_poly_hdr_t header;
 static pvr_ptr_t texture;
@@ -22,6 +24,11 @@ static void paint(int x,int y,int w,int h,unsigned color){
     for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)atlas[256*j+i]=c;
 }
 static void make_atlas(void){
+    for(unsigned i=0;i<sizeof tile/sizeof *tile;i++){
+        Tile t=tile[i];
+        coords[i]=(UV){(t.x+.5f)/256,(t.x+t.w-.5f)/256,
+                       (t.y+.5f)/256,(t.y+t.h-.5f)/256};
+    }
     paint(0,0,256,256,0xffffff);
     paint(0,12,64,12,INK3);paint(0,28,64,12,INK3);
     gh_text(atlas,5,15,"C R O W N",rgb(GOLD3),1);
@@ -136,38 +143,66 @@ static inline Vec sum(Vec p,Vec d){return (Vec){p.x+d.x,p.y+d.y,p.z+d.z};}
 static inline Vec sub(Vec p,Vec d){return (Vec){p.x-d.x,p.y-d.y,p.z-d.z};}
 static inline float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 static inline Vec scale(Vec p,float f){return (Vec){p.x*f,p.y*f,p.z*f};}
+/* The vast majority of scenery is upright. Rotate the three axes
+   once per camera, including the support radii for all five planes. */
+static Vec axisX,axisY,axisZ,extent[5];
+static const float halfX=.921f,halfY=.691f;
+static Vec support(Vec v){
+    return (Vec){fabsf(dot(axisX,v)),fabsf(dot(axisY,v)),fabsf(dot(axisZ,v))};
+}
+static void view_axes(void){
+    axisX=rotate((Vec){1,0,0});axisY=rotate((Vec){0,1,0});axisZ=rotate((Vec){0,0,1});
+    extent[0]=support((Vec){0,0,1});
+    extent[1]=support((Vec){1,0,-halfX});extent[2]=support((Vec){-1,0,-halfX});
+    extent[3]=support((Vec){0,1,-halfY});extent[4]=support((Vec){0,-1,-halfY});
+}
+static inline void project(Vec p,float u,float v,unsigned color,int last){
+    float z=1/p.z;
+    vertex(320+lens*p.x*z,240-lens*p.y*z,z,u,v,color,last);
+}
 typedef struct {Vec p;float u,v;} Corner;
 static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
     float bound=fabsf(right.z)+fabsf(up.z);
     if(mid.z+bound<nearZ)return;
-    Tile t=tile[material];
-    float l=(t.x+.5f)/256,r=(t.x+t.w-.5f)/256,a=(t.y+.5f)/256,b=(t.y+t.h-.5f)/256;
+    /* Test the face itself before projection. A box touching a screen
+       edge can still have two wholly invisible faces. */
+    float dx=fabsf(mid.x)-halfX*mid.z,dy=fabsf(mid.y)-halfY*mid.z;
+    if(dx>0){
+        float h=mid.x<0?-halfX:halfX;
+        if(dx>fabsf(right.x-h*right.z)+fabsf(up.x-h*up.z))return;
+    }
+    if(dy>0){
+        float h=mid.y<0?-halfY:halfY;
+        if(dy>fabsf(right.y-h*right.z)+fabsf(up.y-h*up.z))return;
+    }
+    UV uv=coords[material];
+    float l=uv.l,r=uv.r,a=uv.t,b=uv.b;
     Vec top=sum(mid,up),bottom=sub(mid,up);
+    if(mid.z-bound>=nearZ){
+        project(sub(top,right),l,a,color,0);project(sum(top,right),r,a,color,0);
+        project(sub(bottom,right),l,b,color,0);project(sum(bottom,right),r,b,color,1);
+        return;
+    }
     Corner quad[4]={{sub(top,right),l,a},{sum(top,right),r,a},
                     {sum(bottom,right),r,b},{sub(bottom,right),l,b}};
-    Corner clipped[6],*q=quad;
-    int n=4;
-    if(mid.z-bound<nearZ){
-        /* Clip before division, interpolating texture coordinates at
-           the new vertices. A cut quad can have three to five corners. */
-        n=0;q=clipped;
-        Corner prev=quad[3];
-        for(int i=0;i<4;i++){
-            Corner next=quad[i];
-            if((next.p.z>=nearZ)!=(prev.p.z>=nearZ)){
-                float f=(nearZ-prev.p.z)/(next.p.z-prev.p.z);
-                Vec p=sum(prev.p,scale(sub(next.p,prev.p),f));p.z=nearZ;
-                q[n++]=(Corner){p,prev.u+f*(next.u-prev.u),prev.v+f*(next.v-prev.v)};
-            }
-            if(next.p.z>=nearZ)q[n++]=next;
-            prev=next;
+    /* Clip before division, interpolating texture coordinates at
+       the new vertices. A cut quad can have three to five corners. */
+    Corner q[6],prev=quad[3];
+    int n=0;
+    for(int i=0;i<4;i++){
+        Corner next=quad[i];
+        if((next.p.z>=nearZ)!=(prev.p.z>=nearZ)){
+            float f=(nearZ-prev.p.z)/(next.p.z-prev.p.z);
+            Vec p=sum(prev.p,scale(sub(next.p,prev.p),f));p.z=nearZ;
+            q[n++]=(Corner){p,prev.u+f*(next.u-prev.u),prev.v+f*(next.v-prev.v)};
         }
+        if(next.p.z>=nearZ)q[n++]=next;
+        prev=next;
     }
     if(n<3)return;
     for(int i=0;i<n;i++){
         Corner c=q[i&1?(i+1)/2:(i?n-i/2:0)];
-        float z=1/c.p.z;
-        vertex(320+lens*c.p.x*z,240-lens*c.p.y*z,z,c.u,c.v,color,i==n-1);
+        project(c.p,c.u,c.v,color,i==n-1);
     }
 }
 static unsigned shade(unsigned color){
@@ -175,16 +210,24 @@ static unsigned shade(unsigned color){
 }
 static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int hidden){
     Vec d=sub(p,eye),mid=rotate(d);
-    float radius=r.x+r.y+r.z;
-    if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*.92f+radius*1.37f ||
-       fabsf(mid.y)>mid.z*.70f+radius*1.23f)return;
-    Vec x={1,0,0},z={0,0,1},y={0,1,0};
-    if(roll || tilt){
+    float dx,dy,dz;
+    Vec x,y,z;
+    if(!roll && !tilt){
+        if(mid.z<nearZ && mid.z+dot(r,extent[0])<nearZ)return;
+        float u=fabsf(mid.x)-mid.z*halfX,v=fabsf(mid.y)-mid.z*halfY;
+        if((u>0 && u>dot(r,extent[mid.x<0?2:1])) ||
+           (v>0 && v>dot(r,extent[mid.y<0?4:3])))return;
+        dx=d.x;dy=d.y;dz=d.z;
+        x=scale(axisX,r.x);y=scale(axisY,r.y);z=scale(axisZ,r.z);
+    }else{
+        float radius=r.x+r.y+r.z;
+        if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
+           fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
         float c=cosf(roll),s=sinf(roll),a=cosf(tilt),b=sinf(tilt);
         x=(Vec){c,s,0};y=(Vec){-s*a,c*a,b};z=(Vec){s*b,-c*b,a};
+        dx=dot(d,x);dy=dot(d,y);dz=dot(d,z);
+        x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
     }
-    float dx=dot(d,x),dy=dot(d,y),dz=dot(d,z);
-    x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
     if(!(hidden&4) && fabsf(dz)>r.z)
         face(dz>0?sub(mid,z):sum(mid,z),dz>0?x:scale(x,-1),y,mat,color);
     if(!(hidden&1) && fabsf(dx)>r.x){
@@ -333,9 +376,22 @@ static void street(const Yard *y){
         const Chip *c=&y->chips[i];
         if(c->life<=0)continue;
         Vec p=rotate(sub(c->p,eye));
-        if(p.z<nearZ || fabsf(p.x)>p.z+.2f || fabsf(p.y)>p.z+.2f)continue;
-        float r=.04f+c->life*.11f;
-        face(p,(Vec){r,0,0},(Vec){0,r,0},WHITE,c->color);
+        if(p.z<nearZ || fabsf(p.x)>p.z*halfX+.55f || fabsf(p.y)>p.z*halfY+.55f)continue;
+        /* Taper hot sparks along their projected flight. A shard needs
+           one reciprocal depth and one triangle, even near the camera. */
+        Vec v=rotate(c->v);
+        float z=1/p.z,k=z*lens,x=320+k*p.x,y=240-k*p.y,uv=.5f/256;
+        int hot=c->color==0xffc55d;
+        float radius=(.03f+c->life*.115f)*k;
+        float u=v.x+.18f,w=-v.y+.11f;
+        float f=radius/(fabsf(u)+fabsf(w)+.01f);
+        float dx=u*f,dy=w*f;
+        float tx=hot?k*.021f*u:dx,ty=hot?k*.021f*w:dy;
+        float width=hot?.38f:.88f;
+        unsigned tip=hot && c->life>.5f?0xfff3ba:c->color;
+        vertex(x+dx,y+dy,z,uv,uv,tip,0);
+        vertex(x-tx-dy*width,y-ty+dx*width,z,uv,uv,shade(c->color),0);
+        vertex(x-tx+dy*width,y-ty-dx*width,z,uv,uv,hot?0xff6a2a:c->color,1);
     }
 }
 
@@ -359,11 +415,12 @@ static void label(int x,int y,const char *s,int size,unsigned color){
 }
 static void board(const Yard *y){
     static const char *const title[]={"01   MIDNIGHT SALVAGE","02   DAWN EXPRESS","03   FOUNDRY CHIMES"};
-    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","CATCH AND DELIVER EXPRESS 08","THROW THE WEIGHT AT BOTH BELLS"};
+    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","KNOCK EXPRESS 08 INTO THE BAY","RING BOTH BELLS"};
     panel(92,39,456,386,5,INK3,0x162340);
     bar(92,39,456,5,GOLD3);
     label(121,62,"WRECK RUN 3D",4,PAPER3);
-    label(451,75,"JOBS",2,MINT3);
+    label(427,61,"PAD MOVE",2,MINT3);
+    label(403,80,"STICK LOOK",2,MINT3);
     for(int i=0;i<Y_JOBS;i++){
         int row=109+i*57;
         if(i==y->cursor){bar(109,row,422,54,0x254260);bar(109,row,5,54,MINT3);}
@@ -371,9 +428,10 @@ static void board(const Yard *y){
         label(128,row+31,hint[i],2,0xa8cdda);
     }
     bar(109,283,422,2,0x52627a);
-    label(128,297,"PAD MOVE   STICK LOOK   A JUMP",2,PAPER3);
-    label(128,323,"HOLD X PULL   RELEASE TO THROW",2,PAPER3);
-    label(128,349,"B PULSE    L FOCUS    Y JOBS",2,PAPER3);
+    label(128,295,y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
+    label(128,319,y->tools?"B PULSE   L FOCUS   Y JOBS":"B PUNCH  A JUMP  X DIVE  R POWER",2,PAPER3);
+    label(128,347,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
+        y->tools?"R SWITCH TO MANDEX":"R EQUIP WINCH AND PULSE",2,GOLD3);
     label(128,385,"A PLAY   X REBUILD   B CAMPAIGN",2,MINT3);
 }
 static void sight(int x,int y,int length,int gap,unsigned color){
@@ -405,13 +463,42 @@ static void serving_fork(const Yard *y,int attached){
     fork_bar(x+9,h+14,98,15,4.4f,0x632f40);
     fork_bar(x+39,h-3,40,12,4.45f,light);
 }
+static void fists(const Yard *y){
+    int power=y->flying?y->flight:y->power;
+    static const unsigned cuffs[Y_POWERS]={0xd23842,0x84ad39,MINT3,0x91e448,0xff612d,
+                                           0xc161b2,0x648cdf,0xffad38,0x38c6fa};
+    unsigned cuff=cuffs[power];
+    for(int s=-1;s<=1;s+=2){
+        float reach=(s>0 && y->fist>0?sinf(y->fist*11.22f):0)+(y->flying?.48f:0);
+        int x=320+s*(int)(210-reach*125),h=355-(int)(reach*78+y->charge*35);
+        panel(x-45,h,90,184,4,INK3,INK3);
+        panel(x-39,h,78,184,4.1f,0xffbd85,0xa84f46);
+        panel(x-54,h+26,108,48,4.2f,INK3,INK3);
+        panel(x-50,h+30,100,40,4.3f,cuff,shade(cuff));
+        panel(x-50,h+52,100,8,4.4f,GOLD3,0xff9234);
+        panel(x-59,h-42,118,76,4.5f,INK3,INK3);
+        panel(x-53,h-38,106,67,4.6f,0xffbd85,0xd06c50);
+        for(int i=0;i<4;i++){
+            int u=x-55+i*27,v=h-57+((i==0 || i==3)?7:0);
+            panel(u-2,v-4,30,45,4.7f,INK3,0xad5448);
+            panel(u,v,25,40,4.8f,0xffce97,0xf09462);
+            panel(u+5,v+21,15,4,4.9f,0xd77452,0xd77452);
+        }
+        panel(x-s*49-20,h-23,40,52,4.91f,INK3,0x8f3945);
+        panel(x-s*49-16,h-19,32,43,4.92f,0xffcc90,0xe6845d);
+    }
+    if(y->diving || (power==Y_VALVE && (y->charging || y->flying))){
+        for(int i=-4;i<=4;i++)panel(303+34*i,352+i*i*4,34,135,4,0xffbc86,0xc96551);
+        panel(312,396,16,7,4.1f,0x964142,0xca604e);
+    }
+}
 static void hud(const Yard *y){
     int foundry=y->job==Y_FOUNDRY;
     unsigned accent=y->express?MINT3:foundry?0xff9377:GOLD3;
     const char *goal=y->done?"JOB COMPLETE":foundry?
         (y->rung==1?"RING THE TEAL BELL":y->rung==2?"RING THE GOLD BELL":"RING BOTH BELLS"):
         !y->trainDown?
-        (y->express?"CATCH EXPRESS 08":"DROP THE NIGHT TRAM"):
+        (y->express?"HIT EXPRESS 08":"DROP THE NIGHT TRAM"):
         (y->express?"DELIVER TO FEAST DEPOT":"TOPPLE CROWN TOWER");
     panel(28,24,306,61,5,INK3,0x1d283c);bar(28,24,4,61,accent);
     label(44,35,foundry?"03 / FOUNDRY CHIMES":y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
@@ -430,13 +517,13 @@ static void hud(const Yard *y){
     if(foundry)for(int i=0;i<2;i++){
         int on=y->rung&(1<<i);
         bar(44+i*143,80,136,4,on?MINT3:0x49627c);
-        if(on || y->held<0)continue;
+        if(on || (y->tools && y->held<0))continue;
         Vec p=rotate(sub(y->body[y->bell+i].p,eye));
         if(p.z>nearZ)sight(320+lens*p.x/p.z,240-lens*p.y/p.z,18,12,i?MINT3:GOLD3);
     }
     int attached=y->held>=0 || y->hook>=0;
-    serving_fork(y,attached);
-    if(attached || y->flash>0){
+    if(y->tools)serving_fork(y,attached);else fists(y);
+    if(y->tools && (attached || y->flash>0)){
         for(int j=0;j<14;j++)bar(330+j*12,250+j*10,7,5,attached?MINT3:GOLD3);
     }
     if(y->express && y->trainDown && !y->done){
@@ -448,6 +535,24 @@ static void hud(const Yard *y){
     }
     sight(320,240,13,4,INK3);sight(320,240,11,5,attached?MINT3:PAPER3);
     bar(319,239,3,3,accent);
+    if(!y->tools){
+        static const char *const names[Y_POWERS]={"BODY SLING","BEANS","TOWEL","SPLAT","TURBO","QUAKE","BREAKER","BURP","AIR VALVE"};
+        static const char *const tips[Y_POWERS]={"HOLD X TO LAUNCH","X IN AIR FOR JET","GLIDE FURTHER",
+            "GOO ON IMPACT","FASTER LAUNCH","DIVE FOR QUAKE","PIERCE ONE WALL","X IN AIR TO BURP","WIDER BODY HIT"};
+        int mode=y->flying?y->flight:y->power;
+        const char *prompt=y->diving?"BELLY SLAM":y->flying?
+            (!y->airAction && mode==Y_BEANS?"X FART JET":!y->airAction && mode==Y_BURP?"X BURP":"X BELLY SLAM"):
+            y->charging?(y->charge>=1?"FULL   RELEASE X":
+                y->express && !y->trainDown?"CHARGE TO FULL":"RELEASE X TO FLY"):
+            y->done && !mode?"Y WINCH UNLOCKED":tips[mode];
+        panel(213,333,214,61,5,INK3,0x22283f);
+        label(229,343,names[mode],2,GOLD3);
+        label(223,368,prompt,2,PAPER3);
+        if(y->charge>0)bar(213,389,(int)(214*y->charge),5,MINT3);
+        bar(75,424,490,30,INK3);
+        label(90,432,"A JUMP  B PUNCH  R POWER  L SLOW  Y JOBS",2,PAPER3);
+        return;
+    }
     const char *hint=y->held>=0?"RELEASE X TO THROW":y->hook>=0?"WINCHING":
         y->express && y->trainDown && !y->done?"HOLD X TO RECALL":
         foundry && !y->done && y->body[y->weight].state!=Y_FIXED?"HOLD X TO RECALL":
@@ -473,6 +578,7 @@ void yard_draw(const Yard *y){
     pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(&header,sizeof header);
     sy=sinf(y->yaw);cy=cosf(y->yaw);sp=sinf(y->pitch);cp=cosf(y->pitch);eye=y->eye;
+    view_axes();
     int foundry=y->job==Y_FOUNDRY;
     panel(0,0,640,480,.001f,y->express?0x4b94cf:foundry?0x502c65:0x151938,
           y->express?0xffdea3:foundry?0xff8650:0xb86184);

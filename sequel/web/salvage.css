@@ -151,3 +151,22 @@
   .job-cards svg {height:54px;align-self:center;margin-bottom:3px;}
   .job-cards strong {font-size:16px;}
 }
+
+#salvage #power3d {
+  position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(68px,env(safe-area-inset-bottom));
+  padding:9px 15px 12px;color:var(--sun);font:800 14px var(--mono);letter-spacing:.05em;
+  text-transform:uppercase;overflow:hidden;
+}
+#power-meter {position:absolute;left:0;bottom:0;width:100%;height:5px;background:var(--aqua);transform-origin:left;}
+#salvage[data-charging] #sight {border-color:var(--sun);box-shadow:0 0 9px #ff9b34;}
+.kit-row {display:flex;gap:12px;align-items:center;margin-top:12px;color:#ccd1dc;font:500 12px system-ui;}
+#salvage #switch-kit {flex:none;font:700 13px system-ui;color:#86f5ea;padding:5px 10px;}
+#salvage #switch-kit:disabled {color:#cecbd5;}
+@media(pointer:coarse),(max-width:760px) {
+  #salvage #power3d {left:12px;bottom:119px;font-size:11px;padding:6px 10px 9px;}
+}
+@media(max-height:410px) {
+  .kit-row {margin-top:6px;font-size:11px;}
+  #salvage #power3d {bottom:112px;}
+  .job-cards svg {height:39px;}
+}

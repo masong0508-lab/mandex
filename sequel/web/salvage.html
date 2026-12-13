@@ -20,14 +20,18 @@
     <div id="dock-marker" hidden aria-hidden="true"><i></i>Bay 08</div>
     <div id="sight"></div>
     <div id="target"></div>
+    <button id="power3d" title="Cycle powers (E)" aria-label="Cycle power">
+      <span id="power-name">Body sling</span> <span aria-hidden="true">›</span>
+      <i id="power-meter"></i>
+    </button>
     <div id="hints">
-      <span><kbd>WASD</kbd> Move</span><span><kbd>Drag</kbd> Look</span><span><kbd>Click / F</kbd> Pulse</span>
-      <span><kbd>Q</kbd> Hold to pull · Release to throw</span><span><kbd>Space</kbd> Jump</span>
+      <span><kbd>WASD</kbd> Move</span><span><kbd>Drag</kbd> Look</span><span><kbd>Click / F</kbd> <b id="strike-key">Punch</b></span>
+      <span><kbd>Q</kbd> <b id="sling-key">Charge · Release to fly</b></span><span><kbd>Space</kbd> Jump</span>
       <span><kbd>Shift</kbd> Slow motion</span><span><kbd>R</kbd> Rebuild</span>
     </div>
     <div id="touch-tools">
       <div id="stick" aria-label="Move"><i></i></div>
-      <button id="jump3d">Jump</button><button id="pull3d">Pull</button><button id="pulse3d">Pulse</button>
+      <button id="jump3d">Jump</button><button id="pull3d">Sling</button><button id="pulse3d">Punch</button>
     </div>
     <small id="salvage-fps"></small>
   </div>
@@ -69,7 +73,7 @@
         </svg>
         <small>02 &nbsp; / &nbsp; Feast Depot</small>
         <strong>Dawn Express</strong>
-        <span>Catch the moving car and throw it through Bay 08.</span><b></b>
+        <span>Knock the moving teal car through Bay 08.</span><b></b>
       </button>
       <button id="foundry-job">
         <svg viewBox="0 0 240 94" aria-hidden="true">
@@ -91,10 +95,13 @@
         </svg>
         <small>03 &nbsp; / &nbsp; Bell Works</small>
         <strong>Foundry Chimes</strong>
-        <span>Throw the red weight at both bells to drop the galleries.</span><b></b>
+        <span>Ring both bells to drop the galleries.</span><b></b>
       </button>
     </div>
-    <p>Switching jobs starts a fresh street. Your campaign stays paused.</p>
+    <div class="kit-row">
+      <button id="switch-kit" disabled>Winch locked</button>
+      <span id="kit-info">Clear any job to unlock the winch and pulse.</span>
+    </div>
   </dialog>
   <p id="salvage-error" role="alert" hidden>Midnight Salvage needs WebGL 2. You can still use the winch in the regular Wreck Run. <button id="go-back">Return to the campaign</button></p>
 </section>

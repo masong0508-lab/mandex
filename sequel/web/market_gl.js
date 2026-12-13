@@ -38,7 +38,10 @@ function marketRenderer(canvas) {
     flat out float layer;
     mat2 turn(float a) {float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
     void main(){
-      tint=paint.rgb;layer=paint.w;
+      // Non-negative tile IDs occupy the low five bits. A negative
+      // material is the dust billboard and has no repeated rows.
+      float extra=floor(max(paint.w,0.)/32.);
+      tint=paint.rgb;layer=paint.w-extra*32.;
       vec3 v=corner*extent;
       normal=face;
       if(layer==-1.){
@@ -51,6 +54,7 @@ function marketRenderer(canvas) {
       pos=center+v;
       uv=vec2(face.z!=0.?-corner.x*face.z:corner.z*face.x,-corner.y)+.5;
       if(face.y!=0.)uv=corner.xz+.5;
+      else uv.y*=1.+extra;
       vec3 delta=pos*vec3(1.,mirror,1.)-eye;
       vec3 view=vec3(dot(delta,right),dot(delta,up),dot(delta,look));
       gl_Position=vec4(view.xy*lens,view.z*1.0008-.161,view.z);
@@ -82,11 +86,41 @@ function marketRenderer(canvas) {
                     :mix(vec3(.88,.46,.45),vec3(.42,.36,.60),height);
       pixel=vec4(mix(color,haze,fog*.94),1.);
     }`);
+  // Shards share a three-vertex strip of the cube mesh. Store velocity
+  // in the extent slot, signed remaining life in paint.w and size in
+  // angles.x. The long edge of a spark follows its path in either view.
+  const shards=program(camera+`
+    layout(location=0) in vec3 corner;
+    layout(location=2) in vec3 center;
+    layout(location=3) in vec3 velocity;
+    layout(location=4) in vec4 paint;
+    layout(location=5) in vec2 size;
+    out vec3 shade;
+    void main(){
+      vec3 flip=vec3(1.,mirror,1.);
+      vec3 delta=center*flip-eye,vel=velocity*flip;
+      vec3 view=vec3(dot(delta,right),dot(delta,up),dot(delta,look));
+      vec2 drift=vec2(dot(vel,right),dot(vel,up));
+      vec2 axis=drift+vec2(.18,.11);
+      axis*=inversesqrt(dot(axis,axis)+.001);
+      bool hot=paint.w>0.,tip=corner.x>corner.y;
+      float radius=size.x*(.22+.42*abs(paint.w));
+      vec2 tail=hot?.024*drift:axis*radius;
+      vec2 side=vec2(-axis.y,axis.x)*radius*(hot?.36:.91);
+      view.xy+=tip?axis*radius:-tail+side*sign(corner.x);
+      shade=hot?(tip?vec3(1.,.97,.71):vec3(1.,.38,.08))*min(1.,paint.w*3.):
+        paint.rgb*(tip?1.:.55+corner.x*.25);
+      gl_Position=vec4(view.xy*lens,view.z*1.0008-.161,view.z);
+    }`,`
+    in vec3 shade;
+    out vec4 pixel;
+    void main(){pixel=vec4(shade,1.);}
+  `);
   const ground=program(`
     out vec2 clip;
     void main(){
       clip=vec2(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.);
-      gl_Position=vec4(clip,0.,1.);
+      gl_Position=vec4(clip,1.,1.);
     }`,camera+`
     uniform sampler2D wet;
     uniform highp sampler2DArray clouds;
@@ -171,15 +205,15 @@ function marketRenderer(canvas) {
     attribute(0,3,6,0);attribute(1,3,6,3);
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     attribute(2,3,12,0);attribute(3,3,12,3);attribute(4,4,12,6);attribute(5,2,12,10);
-    function box(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0) {
+    function box(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0,floors=1) {
       if(count===capacity)throw Error("Market instance buffer full");
       let n=count++*12;
       data[n++]=x;data[n++]=y;data[n++]=z;
       data[n++]=w;data[n++]=h;data[n++]=d;
       data[n++]=((color>>16)&255)/255;data[n++]=((color>>8)&255)/255;
-      data[n++]=(color&255)/255;data[n++]=skin;data[n++]=roll;data[n]=pitch;
+      data[n++]=(color&255)/255;data[n++]=skin+32*(floors-1);data[n++]=roll;data[n]=pitch;
     }
-    return {box,clear(){count=0;},upload(){
+    return {box,get count(){return count;},clear(){count=0;},upload(){
       if(!count)return;
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*12);
@@ -189,13 +223,13 @@ function marketRenderer(canvas) {
     }};
   }
   const city=batch(2400),main=batch(1700),smoke=batch(144),fork=batch(72);
-  const wetCity=batch(2400),wetMain=batch(1700);
+  const wetCity=batch(2400),wetMain=batch(1700),chips=batch(384);
   // Cache the immutable mesh descriptions, including a conservative
   // rotation-independent sphere for each instance. Either the main
   // camera or the reflected one can keep an instance in the draw list.
   const scenery=[];
-  function remember(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0) {
-    scenery.push({x,y,z,w,h,d,color,skin,roll,pitch,r:Math.hypot(w,h,d)*.5+.01});
+  function remember(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0,floors=1) {
+    scenery.push({x,y,z,w,h,d,color,skin,roll,pitch,floors,r:Math.hypot(w,h,d)*.5+.01});
   }
   marketStreet(remember);
   const dayCount=scenery.length;
@@ -209,8 +243,8 @@ function marketRenderer(canvas) {
     for(let i=0;i<(dawn?dayCount:scenery.length);i++){
       const b=scenery[i];
       const mask=inView(b.x,b.y,b.z,b.r);
-      if(mask&1)city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch);
-      if(mask&2)wetCity.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch);
+      if(mask&1)city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
+      if(mask&2)wetCity.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
     }
     city.upload();wetCity.upload();
   }
@@ -259,14 +293,21 @@ function marketRenderer(canvas) {
     }
     cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.express || world.foundry,inView);
     main.clear();wetMain.clear();smoke.clear();
-    marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch)=>{
+    marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors)=>{
       const mask=inView(x,y,z,Math.sqrt(w*w+h*h+d*d)*.5+.01);
-      if(mask&1)main.box(x,y,z,w,h,d,color,skin,roll,pitch);
-      if(mask&2)wetMain.box(x,y,z,w,h,d,color,skin,roll,pitch);
+      if(mask&1)main.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
+      if(mask&2)wetMain.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
     });
     main.upload();wetMain.upload();
+    chips.clear();
+    for(const a of world.chips)if(a.life>0){
+      if(!inView(a.x,a.y,a.z,.6))continue;
+      chips.box(a.x,a.y,a.z,a.vx,a.vy,a.vz,a.color,a.color===0xffbe5d?a.life:-a.life,a.size);
+    }
+    chips.upload();
     for(const a of world.dust)if(a.life>0){
       const size=a.size*(1-(1-a.life)**5);
+      if(!(inView(a.x,a.y,a.z,size*.71)&1))continue;
       smoke.box(a.x,a.y,a.z,size,size,0,a.life>.86?0xffcc8c:0xb39597,-1);
     }
     smoke.upload();
@@ -278,7 +319,7 @@ function marketRenderer(canvas) {
       gl.uniform3f(u.up,-sy*sp,cp,-cy*sp);
       gl.uniform3f(u.look,sy*cp,sp,cy*cp);
       gl.uniform1f(u.mirror,mirror);
-      gl.uniform1i(u.dawn,world.express?1:0);
+      if(u.dawn)gl.uniform1i(u.dawn,world.express?1:0);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
     for(const mirror of [-1,1]){
@@ -286,14 +327,14 @@ function marketRenderer(canvas) {
       if(reflecting && !reflect)continue;
       gl.bindFramebuffer(gl.FRAMEBUFFER,reflecting?fbo:null);
       gl.viewport(0,0,reflecting?rw:canvas.width,reflecting?rh:canvas.height);
+      // The road samples only below the horizon. Leave room for
+      // ripple displacement and bilinear filtering at the top edge.
+      if(reflecting){
+        const horizon=.5-.5*sp*lens/cp;
+        gl.enable(gl.SCISSOR_TEST);
+        gl.scissor(0,0,rw,Math.min(rh,Math.ceil((horizon+.017)*rh)+1));
+      }
       gl.clear(gl.DEPTH_BUFFER_BIT);
-      gl.disable(gl.DEPTH_TEST);
-      use(ground,mirror);
-      gl.uniform1i(ground.u.foundry,world.foundry?1:0);
-      gl.bindVertexArray(null);
-      gl.bindTexture(gl.TEXTURE_2D,reflecting?null:wet);
-      gl.uniform1i(ground.u.wet,1);
-      gl.drawArrays(gl.TRIANGLES,0,3);
       gl.enable(gl.DEPTH_TEST);
       use(solid,mirror);
       const point=world.line||p;
@@ -304,7 +345,22 @@ function marketRenderer(canvas) {
       if(reflecting){wetMain.draw();wetCity.draw();}
       else{main.draw();city.draw();}
       gl.disable(gl.CULL_FACE);
+      if(chips.count){use(shards,mirror);chips.draw(3);}
+      // Shade only exposed sky and pavement. Keep the opaque depth
+      // buffer for the dust pass, including when looking straight up.
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(false);
+      use(ground,mirror);
+      gl.uniform1i(ground.u.foundry,world.foundry?1:0);
+      gl.bindVertexArray(null);
+      gl.bindTexture(gl.TEXTURE_2D,reflecting?null:wet);
+      gl.uniform1i(ground.u.wet,1);
+      gl.drawArrays(gl.TRIANGLES,0,3);
+      gl.depthMask(true);
+      gl.depthFunc(gl.LESS);
+      if(reflecting)gl.disable(gl.SCISSOR_TEST);
     }
+    gl.useProgram(solid.p);
     gl.depthMask(false);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
@@ -312,7 +368,10 @@ function marketRenderer(canvas) {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
 
-    fork.clear();salvageFork(world,fork.box,reduced,aspect);fork.upload();
+    fork.clear();
+    if(world.tools)salvageFork(world,fork.box,reduced,aspect);
+    else mandexHands(world,fork.box,reduced,aspect);
+    fork.upload();
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.uniform3f(solid.u.eye,0,0,0);
     gl.uniform3f(solid.u.right,1,0,0);

@@ -124,7 +124,83 @@ static void relay(void){
     assert(rest->state==Y_LOOSE && rest->v.z>15 && rest->v.y>2 && rest->thrown);
     assert(incoming->v.z<20 && !y.score && (y.events&(1<<Y_IMPACT)));
 }
+static void body_job(int job){
+    yard_enter(&y,(YardPad){.connected=1});
+    hold(1,job==Y_DAWN?Y_DOWN:job==Y_FOUNDRY?Y_UP:0);
+    hold(1,Y_A);hold(2,0);
+    assert(y.job==job && !y.tools && !y.used && !y.flying);
+}
+static void body_jobs(void){
+    yard_enter(&y,(YardPad){.connected=1});
+    hold(1,Y_PULSE);
+    assert(!y.tools && !y.unlocked);
+    body_job(Y_NIGHT);
+    hold(45,Y_X);assert(y.charge==1 && !y.used && y.held<0);
+    hold(5,0);assert(y.flying && y.eye.z>-13);
+    hold(155,0);assert(y.trainDown && !y.done);
+    run(16,0,0,127);hold(45,Y_X);hold(240,0);
+    assert(y.towerDown && y.done && y.unlocked && !y.tools);
+    body_job(Y_FOUNDRY);
+    run(4,0,-127,0);hold(45,Y_X);hold(130,0);
+    assert(y.rung==1);
+    run(9,0,127,0);run(4,0,0,127);hold(45,Y_X);hold(160,0);
+    assert(y.rung==3 && y.done);
+    body_job(Y_DAWN);
+    hold(45,Y_X);hold(150,0);
+    assert(y.delivered && y.done);
+    hold(1,Y_START);hold(1,Y_PULSE);hold(1,0);
+    assert(y.tools && y.unlocked);
+}
+static void powers(void){
+    for(int i=1;i<Y_POWERS;i++){
+        body_job(Y_NIGHT);
+        for(int j=0;j<i;j++){hold(1,Y_PULSE);hold(1,0);}
+        assert(y.power==i);
+        hold(45,Y_X);hold(1,0);
+        assert(y.flying && y.flight==i && y.used==(1<<i) && !y.power);
+        if(i==Y_TURBO)assert(y.velocity.z>42);
+        if(i==Y_TOWEL)assert(y.velocity.y>17.55f);
+        if(i==Y_BEANS || i==Y_BURP){
+            hold(1,Y_X);assert(y.airAction && !y.diving);
+            if(i==Y_BEANS)assert(y.velocity.z>48);
+            hold(1,0);
+        }
+        hold(4,0);hold(1,Y_X);assert(y.diving && y.velocity.y<0);
+        hold(40,0);assert(!y.flying && y.eye.y==1.86f);
+        for(int j=0;j<Y_POWERS;j++){
+            hold(1,Y_PULSE);hold(1,0);assert(y.power!=i);
+        }
+    }
+    body_job(Y_NIGHT);
+    hold(1,Y_B);assert(y.fist>0 && !y.score); /* tram is out of arm's reach */
+    hold(1,0);hold(20,Y_X);hold(1,Y_START);hold(1,Y_A);hold(1,0);
+    assert(!y.flying && !y.used && !y.charge);
+    body_job(Y_NIGHT);
+    hold(26,Y_LEFT);hold(21,Y_UP);run(29,0,0,127);
+    hold(1,Y_B);
+    assert(y.fist>0 && y.score>=100 && y.body[y.carsEnd].state==Y_LOOSE);
+}
+static void impacts(void){
+    body_job(Y_NIGHT);
+    Piece *a=&y.body[y.count-2],*b=&y.body[y.count-1];
+    a->state=b->state=Y_LOOSE;a->age=b->age=.25f;a->thrown=1;
+    a->p=(Vec){-.15f,3,-9.48f};b->p=(Vec){.15f,3,-8.52f};
+    a->v=(Vec){2,0,12};b->v=(Vec){2,0,-6};
+    hold(1,0); /* Across a depth band, equal mass and equal tangent speed. */
+    assert(fabsf(a->v.z+b->v.z-6)<.001f && fabsf(b->v.z-a->v.z-3.96f)<.001f);
+    assert(a->v.x==2 && b->v.x==2 && b->thrown && !y.score);
+    assert(a->spin*b->spin<0 && (y.events&(1<<Y_IMPACT)));
+    float vz=a->v.z;
+    hold(1,0);assert(a->v.z==vz);
+    body_job(Y_NIGHT);
+    a->state=Y_LOOSE;a->p=(Vec){0,.5f,-9};a->v=(Vec){6,0,0};
+    hold(1,0);assert(a->state==Y_LOOSE && a->v.x>5 && a->v.x<6);
+    hold(40,0);assert(a->state==Y_REST && a->p.x>1 && a->v.x==0 && a->v.y==0);
+    b->state=Y_LOOSE;b->p=(Vec){0,5,39.99f};b->v=(Vec){4,0,8};
+    hold(1,0);assert(b->v.z<0 && b->v.x==4 && b->p.z==40);
+}
 int main(void){
+    impacts();powers();body_jobs();
     begin(0);hold(59,Y_X);
     assert(y.held==y.tram);
     hold(114,0);assert(y.trainDown && !y.done);
@@ -156,5 +232,5 @@ int main(void){
     run(440,Y_UP|Y_RIGHT|Y_PULSE,127,-33);
     run(500,Y_LEFT|Y_PULSE|Y_FOCUS,-115,76);
     assert(uploads==1);
-    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=3 recall=2 relay=1\n",frames,peak);
+    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=3 kits=2 powers=8 recall=2 relay=1\n",frames,peak);
 }

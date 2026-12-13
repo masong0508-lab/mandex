@@ -2,6 +2,10 @@ function midnightSalvage(clearCampaign) {
   const byId=id=>document.getElementById(id);
   const section=byId("salvage"),main=document.querySelector("main");
   const board=byId("job-board");
+  let unlocked=false,tools=false;
+  const tips={"Body sling":"",Beans:"Tap again for a fart jet",Towel:"Glide for 1.8 seconds",
+    Splat:"Wide goo splash on landing",Turbo:"Launch 35% faster",Quake:"Dive for a harder quake",
+    Breaker:"Punch through the first wall",Burp:"Tap again to burp in flight","Air valve":"Inflate for a wider hit"};
   const keys=new Set(),holds=new Map();
   let canvas,render,world,audio,noise,lastSound=0,drag=null,stick=null;
   let strafeStick=0,walkStick=0,elapsed=0,frames=0,interval=0,scale=1,dirty=true;
@@ -14,7 +18,8 @@ function midnightSalvage(clearCampaign) {
     if(name==="crack" && now-lastSound<.07)return;
     lastSound=now;
     const bell=name==="low" || name==="high";
-    const tone=bell || name==="win" || name==="pull";
+    const special=name==="jet" || name==="belch" || name==="goo";
+    const tone=bell || special || name==="win" || name==="pull";
     const length=bell?1.6:name==="rumble"?1.05:tone?.41:.24;
     const gain=audio.createGain();
     gain.gain.setValueAtTime(.0001,now);
@@ -28,6 +33,16 @@ function midnightSalvage(clearCampaign) {
         partial.gain.value=1/ratio;
         osc.connect(partial);partial.connect(gain);osc.start(now);osc.stop(now+length);
       }
+    }else if(special){
+      const osc=audio.createOscillator();
+      osc.type=name==="goo"?"triangle":"sawtooth";
+      const hz=name==="goo"?420:name==="jet"?78:185;
+      osc.frequency.setValueAtTime(hz,now);
+      for(let i=1;i<=12;i++){
+        const target=name==="jet"?hz+i*7:hz*(1-i*.06);
+        osc.frequency.linearRampToValueAtTime(target*(i%2?1.2:.83),now+length*i/12);
+      }
+      osc.connect(gain);osc.start(now);osc.stop(now+length);
     }else if(tone){
       const osc=audio.createOscillator();
       osc.frequency.value=name==="win"?440:145;
@@ -59,8 +74,16 @@ function midnightSalvage(clearCampaign) {
     if(world)world.release(true);
   }
   const jobs=["night-job","day-job","foundry-job"].map(byId);
+  function applyKit(){
+    world.tools=tools;
+    byId("power3d").hidden=tools;
+    write("pulse3d",tools?"Pulse":"Punch");
+    write("strike-key",tools?"Pulse":"Punch");
+    write("sling-key",tools?"Hold to pull · Release to throw":"Charge · Release to fly");
+    dirty=true;
+  }
   function rebuild(job=world?.job??0) {
-    resetInput();world=salvageYard(sound,job);
+    resetInput();world=salvageYard(sound,job);applyKit();
     write("job-ticket","Wreck Run  /  "+jobs[job].querySelector("strong").textContent);
     section.toggleAttribute("data-dawn",world.express);
     section.toggleAttribute("data-foundry",world.foundry);
@@ -131,9 +154,19 @@ function midnightSalvage(clearCampaign) {
       card.toggleAttribute("data-current",world.job===job);
       card.querySelector("b").textContent=world.job===job?"Resume":"Start job  →";
     }
+    const kit=byId("switch-kit");
+    kit.disabled=!unlocked || world.flying;
+    write("switch-kit",!unlocked?"Winch locked":tools?"Use Mandex":"Equip winch");
+    write("kit-info",!unlocked?"Clear any job to unlock the winch and pulse.":world.flying?
+      "Land before changing kit.":"Switching jobs restores your powers. Your campaign stays paused.");
     board.showModal();
   }
   byId("jobs").onclick=showJobs;
+  byId("switch-kit").onclick=()=>{
+    if(!unlocked || world.flying)return;
+    tools=!tools;applyKit();board.close();
+  };
+  byId("power3d").onclick=()=>{enableSound();world.cycle();canvas.focus({preventScroll:true});};
   byId("resume-job").onclick=()=>board.close();
   for(const [job,card] of jobs.entries()){
     card.onclick=()=>{
@@ -180,12 +213,13 @@ function midnightSalvage(clearCampaign) {
     if(!active() || board.open || e.ctrlKey || e.altKey || e.metaKey)return;
     if(e.code==="Escape"){e.preventDefault();exit();return;}
     if(!render || e.target.closest?.("button") && e.code==="Space")return;
-    if(!/^(Key[WASDQFRJ]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
+    if(!/^(Key[WASDQEFRJ]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
     e.preventDefault();
     if(e.repeat)return;
     enableSound();
     keys.add(e.code);
     if(e.code==="KeyQ")world.grab();
+    if(e.code==="KeyE")world.cycle();
     if(e.code==="KeyF")world.pulse();
     if(e.code==="KeyR")rebuild();
     if(e.code==="KeyJ")showJobs();
@@ -231,7 +265,23 @@ function midnightSalvage(clearCampaign) {
     const aiming=recovery && w.held===w.tram;
     const recall=w.foundry && !w.finished && w.weight.state!=="fixed";
     const goal=w.foundry?w.bells[w.rung&1]:w.trainDown?(w.express?w.dock:w.tower):w.tram;
-    if(w.foundry){
+    if(w.finished)unlocked=true;
+    section.toggleAttribute("data-charging",w.charging);
+    if(tools)write("pull3d","Pull");
+    if(!tools){
+      const button=touch?"Sling":"Q";
+      const task=w.foundry?(w.rung===1?"Ring the teal bell":w.rung===2?"Ring the gold bell":"Ring both bells"):
+        w.express?(w.trainDown?"Drive it into Bay 08":"Hit Express 08"):
+        w.trainDown?"Topple Crown Tower":"Bring down the tram";
+      write("job",w.finished?"Job complete":task);
+      write("order",w.finished?"Winch unlocked  ·  Open Jobs to equip":w.flying?"Tap "+button+" in flight":
+        w.charging?(w.charge>=1?"Full charge. Release to fly!":
+          w.express && !w.trainDown?"Charge to full as the teal car crosses.":"Release to launch Mandex."):
+        w.trainDown && !w.express?"Aim low and launch at the tower.":
+        w.foundry?"Launch into a bell or strike the weight.":"Hold "+button+" to charge. Release to fly.");
+      write("power-name",(touch?"":"E · ")+w.power);
+      byId("power-meter").style.transform="scaleX("+w.charge+")";
+    }else if(w.foundry){
       write("job",w.finished?"Both bells rung":w.rung===1?"Ring the teal bell":w.rung===2?"Ring the gold bell":"Ring both bells");
       write("order",w.finished?"Foundry cleared  ·  Free play":grip?"Aim at a bell and release.":
         "Hold "+grab+(recall?" to recall the weight.":" on the red weight."));
@@ -246,7 +296,7 @@ function midnightSalvage(clearCampaign) {
       write("order",w.finished?"Free play  ·  Rebuild for a new run":!w.trainDown?
         "Hold "+grab+" on the gold car, then release.":"Hit the lower floors with "+blast+".");
     }
-    markGoal(aiming || (w.foundry && grip && !w.finished)?goal:null,w.foundry?(w.rung&1?"Teal":"Gold"):"Bay 08");
+    markGoal(aiming || (w.foundry && (grip || !tools) && !w.finished) || (!tools && recovery)?goal:null,w.foundry?(w.rung&1?"Teal":"Gold"):"Bay 08");
     byId("tally").children[0].classList.toggle("won",w.foundry?!!(w.rung&1):w.trainDown);
     byId("tally").children[1].classList.toggle("won",w.foundry?!!(w.rung&2):w.express?w.delivered:w.towerDown);
     const bearing=Math.atan2(goal.x-w.player.x,goal.z-w.player.z)-w.player.yaw;
@@ -256,6 +306,14 @@ function midnightSalvage(clearCampaign) {
         Math.round(Math.hypot(goal.x-w.player.x,goal.z-w.player.z))+" m");
     write("total",w.score.toLocaleString("en-US"));
     write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
+    if(!tools){
+      const action=touch?"Sling":"Q";
+      write("target",w.charging?Math.round(100*w.charge)+"%  ·  Release":w.diving?"Belly slam":
+        w.flying?action+" · "+(w.airMove || "Belly slam"):w.fist>0?"Punch":
+        tips[w.power] || action+" · Hold to launch");
+      write("pull3d",w.flying?(w.airMove || "Dive"):"Sling");
+      return;
+    }
     const target=grip?null:recall?w.weight:recovery?w.tram:w.trace().target;
     const name=target?({weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
     write("target",aiming || (w.foundry && w.held && !w.finished)?"":w.held?"Release to throw":w.winching?"Pulling…":name?grab+" · "+name:"");

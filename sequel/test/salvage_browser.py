@@ -33,6 +33,28 @@ def play(page, stream):
     before = page.evaluate("readState()")
     page.locator("#enter-yard").click()
     page.evaluate("advance(1)")
+    assert page.locator("#power-name").text_content() == "E · Body sling"
+    page.keyboard.press("j")
+    assert page.locator("#switch-kit").is_disabled()
+    page.locator("#resume-job").click()
+    advance(3, "f")
+    assert page.locator("#total").text_content() == "0"  # out of reach
+    advance(45, "q")
+    advance(160)
+    assert page.locator("#job").text_content() == "Topple Crown Tower"
+    advance(16, "ArrowDown")
+    advance(45, "q")
+    advance(225)
+    assert page.locator("#job").text_content() == "Job complete"
+    assert page.locator("#tally .won").count() == 2
+    assert before == page.evaluate("readState()")
+    page.keyboard.press("j")
+    assert page.locator("#switch-kit").is_enabled()
+    page.locator("#switch-kit").click()
+    page.keyboard.press("r")
+    advance(2)
+    assert page.locator("#power3d").is_hidden()
+    print("Mandex passed body launch, tower impact and optional tool unlock.")
     assert page.locator("#target").text_content() == "Q · Night tram"
     advance(42)
     advance(60, "q")
@@ -127,9 +149,29 @@ def play(page, stream):
 def touch(page):
     page.locator("#enter-yard").tap(force=True)
     page.evaluate("advance(2)")
-    assert page.locator("#target").text_content() == "Pull · Night tram"
+    assert page.locator("#pull3d").text_content() == "Sling"
+    page.locator("#power3d").tap(force=True)
+    page.evaluate("advance(1)")
+    assert page.locator("#power-name").text_content() == "Beans"
+    page.locator("#jobs").tap(force=True)
+    page.locator("#day-job").tap(force=True)
+    page.evaluate("advance(2)")
+    assert page.locator("#power-name").text_content() == "Body sling"
     rect = page.locator("#pull3d").bounding_box()
     session = page.context.new_cdp_session(page)
+    point = {"id": 1, "x": rect["x"] + rect["width"]/2, "y": rect["y"] + rect["height"]/2}
+    session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
+    page.evaluate("advance(8, 100)")
+    session.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+    page.evaluate("advance(26, 100)")
+    assert page.locator("#job").text_content() == "Job complete"
+    page.locator("#jobs").tap(force=True)
+    page.locator("#switch-kit").tap(force=True)
+    page.locator("#jobs").tap(force=True)
+    page.locator("#night-job").tap(force=True)
+    page.evaluate("advance(2)")
+    assert page.locator("#target").text_content() == "Pull · Night tram"
+    print("Touch passed power selection, physical delivery and kit change.")
     point = {"id": 1, "x": rect["x"] + rect["width"]/2, "y": rect["y"] + rect["height"]/2}
     session.send("Input.dispatchTouchEvent", {"type": "touchStart", "touchPoints": [point]})
     page.evaluate("advance(10, 100)")

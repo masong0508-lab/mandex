@@ -11,7 +11,8 @@ function salvageYard(sound,job=0) {
   const player={x:0,y:1.86,z:-14,yaw:0,pitch:foundry?.2:.319,vy:0};
   const buildings=[], bodies=[], dust=[], chips=[];
   const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
-  const world={job:Number(job),express,foundry,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
+  const world={tools:false,power:"Body sling",charge:0,charging:false,flying:false,diving:false,fist:0,impact:0,
+    job:Number(job),express,foundry,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
   let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
@@ -197,7 +198,108 @@ function salvageYard(sound,job=0) {
     }
     detach(b,(b.rail && b.state==="fixed"?b.vx:0)+dx*impulse+hit.v.x*9,4+f*5+dy*impulse,dz*impulse+hit.v.z*9);
   }
+  // Power stock belongs to this job. Only charge releases spend a use.
+  const BEANS=1,TOWEL=2,SPLAT=3,TURBO=4,QUAKE=5,BREAKER=6,BURP=7,VALVE=8;
+  const powers=["Body sling","Beans","Towel","Splat","Turbo","Quake","Breaker","Burp","Air valve"];
+  let selected=0,used=0,flight=0,airtime=0,airAction=false,lastJump=false;
+  const velocity={x:0,y:0,z:0};
+  function cycle(){
+    if(world.tools || world.flying)return;
+    do{selected=(selected+1)%powers.length;}while(used&(1<<selected));
+    world.power=powers[selected];sound("pull");
+  }
+  function smash(p,direct,power,radius,force){
+    const v=world.flying?velocity:aim(),speed=Math.hypot(v.x,v.z)||1;
+    const nx=v.x/speed,nz=v.z/speed;
+    for(const b of bodies){
+      const x=b.x-p.x,z=b.z-p.z,h=b.y-p.y;
+      const dz=Math.max(0,Math.abs(z)-b.d*.5);
+      if(b!==direct && dz>=radius)continue;
+      const dx=Math.max(0,Math.abs(x)-b.w*.5),dy=Math.max(0,Math.abs(h)-b.h*.5);
+      const d2=dx*dx+dy*dy+dz*dz;
+      if(b!==direct && d2>=radius*radius)continue;
+      const strength=b===direct?1:1-Math.sqrt(d2)/radius;
+      if(b.kind==="bell"){
+        if(b===direct)strikeBell(b,(nz<0?-1:1)*force,true);
+        continue;
+      }
+      if(b!==direct && b.building && strength*force<9 && !b.hits++)continue;
+      const f=force*strength;
+      if(b===direct)detach(b,nx*f,b===tram?1.8:4+f*.12,nz*f);
+      else{
+        const spread=f/Math.max(1,Math.hypot(x,z));
+        detach(b,nx*f*.25+x*spread,3+f*.28,nz*f*.25+z*spread);
+      }
+      b.thrown=true;
+    }
+    burst(p.x,p.y,p.z,power===SPLAT?0x91e448:power===BURP?0xffad38:0xffca61,1.3);
+    world.shake=force>=28?.21:.085;
+    sound(power===SPLAT?"goo":power===BURP?"belch":force>=28?"rumble":"crack");
+  }
+  function dive(){
+    if(world.diving)return;
+    world.airMove="";
+    if(!airAction && flight===BEANS){
+      velocity.x*=1.55;velocity.z*=1.55;velocity.y=clamp(velocity.y+6,7,35);
+      airAction=true;sound("jet");
+    }else if(!airAction && flight===BURP){
+      smash(player,null,flight,6,32);airAction=true;
+    }else{
+      velocity.x*=.4;velocity.z*=.4;velocity.y=-30;world.diving=true;
+      sound("pitch");
+    }
+  }
+  function launch(){
+    flight=selected;world.airMove=flight===BEANS?"Jet":flight===BURP?"Burp":"";
+    if(flight)used|=1<<flight;
+    selected=0;world.flying=true;world.diving=airAction=false;airtime=0;
+    const v=aim(),speed=(14+20*world.charge)*(flight===TURBO?1.35:flight===VALVE?.75:1);
+    velocity.x=v.x*speed;velocity.z=v.z*speed;
+    velocity.y=v.y*speed+3+4*world.charge;
+    sound("pitch");
+  }
+  function fly(dt){
+    airtime+=dt;
+    velocity.y-=(flight===TOWEL && airtime<1.8 && !world.diving?6:20)*dt;
+    player.x=clamp(player.x+velocity.x*dt,-10.7,10.7);
+    player.y+=velocity.y*dt;
+    player.z=clamp(player.z+velocity.z*dt,-21,38);
+    const reach=flight===VALVE?1.65:.9;
+    let hit=null;
+    for(const b of bodies){
+      if(b.state==="loose" || Math.abs(b.z-player.z)>b.d*.5+reach ||
+         Math.abs(b.x-player.x)>b.w*.5+reach || Math.abs(b.y-player.y+.4)>b.h*.5+reach)continue;
+      if((b.x-player.x)*velocity.x+(b.y-player.y+.4)*velocity.y+(b.z-player.z)*velocity.z>0){
+        hit=b;break;
+      }
+    }
+    if(!hit && player.y>1.86)return;
+    player.y=Math.max(1.86,player.y);
+    const point={x:player.x,y:player.y-.4,z:player.z};
+    let radius=world.diving?4.8:hit?2.9:2;
+    let force=world.diving?36:clamp(Math.hypot(velocity.x,velocity.z)+2,15,46);
+    if(flight===QUAKE){radius=world.diving?6:5;force=world.diving?52:44;}
+    if(flight===SPLAT){radius=7;force=26;}
+    if(flight===BURP && !airAction){radius=6;force=32;}
+    if(flight===VALVE){radius=5;force=33;}
+    smash(point,hit,flight,radius,force);
+    if(flight===BREAKER && hit?.building && !airAction && player.y>1.86){
+      airAction=true;velocity.x*=.8;velocity.z*=.8;return;
+    }
+    world.impact=hit?.building ? .38 : 0;player.vy=world.impact?3:0;
+    world.flying=world.diving=false;world.power=powers[0];flight=0;
+  }
+
   function pulse() {
+    if(!world.tools){
+      if(world.flying || world.charging || cool>0)return;
+      world.fist=cool=.28;
+      const hit=trace();
+      if(hit.target && Math.hypot(hit.x-player.x,hit.y-player.y,hit.z-player.z)<=3.4)
+        smash(hit,hit.target,0,1.5,25);
+      else sound("pitch");
+      return;
+    }
     if(cool>0 || world.held || world.winching)return;
     const hit=trace();
     cool=.31;world.flash=1;world.line=hit;
@@ -208,6 +310,14 @@ function salvageYard(sound,job=0) {
     burst(hit.x,hit.y,hit.z,0xffb153,1.4);
   }
   function grab() {
+    if(!world.tools){
+      if(world.flying)dive();
+      else if(player.y>1.86){
+        world.flying=world.diving=true;world.airMove="";flight=0;
+        velocity.x=velocity.z=0;velocity.y=-30;
+      }else{world.charging=true;world.charge=0;sound("pull");}
+      return;
+    }
     if(world.held || world.winching)return;
     // After a miss the magnetic tag stays paired until delivery. Even
     // a car buried in rubble or behind the depot can be recovered.
@@ -218,6 +328,11 @@ function salvageYard(sound,job=0) {
     sound("pull");
   }
   function release(cancel=false) {
+    if(world.charging){
+      if(!cancel)launch();
+      world.charging=false;world.charge=0;
+      return;
+    }
     const b=world.held;
     if(b){
       const v=aim();
@@ -328,11 +443,11 @@ function salvageYard(sound,job=0) {
       b.z=b.offset-6*Math.sin(b.pitch);
     }
   }
-  function chime(b,bell) {
+  function strikeBell(bell,vz,credit) {
     const i=bell===bells[0]?0:1;
-    const speed=b.vz+6*bell.spin*Math.cos(bell.pitch);
+    const speed=vz+6*bell.spin*Math.cos(bell.pitch);
     bell.spin=clamp(bell.spin-.046*speed,-1.9,1.9);
-    if(b.thrown && Math.abs(speed)>8){
+    if(credit && Math.abs(speed)>8){
       sound(i?"high":"low");
       burst(bell.x,bell.y,bell.z,bell.color,1.3);
       if(!(world.rung&(1<<i))){
@@ -343,6 +458,9 @@ function salvageYard(sound,job=0) {
         world.shake=.18;
       }
     }
+  }
+  function chime(b,bell){
+    strikeBell(bell,b.vz,b.thrown);
     b.vx*=.55;b.vy*=.6;b.vz*=-.34;b.age=0;b.thrown=false;
   }
   function deliver(b,previousZ) {
@@ -359,6 +477,52 @@ function salvageYard(sound,job=0) {
     burst(dock.x,dock.y,dock.z,0x51fdef,3);
     world.shake=.2;
     sound("rumble");
+  }
+  // Relative to a crate. The express carries a full load.
+  const mass={room:3,pier:4,deck:12,tram:18,express:36,freight:6,van:5,crate:1,weight:6};
+  function collide(a,b) {
+    const dz=b.z-a.z,pz=(a.d+b.d)*.5-Math.abs(dz);
+    if(pz<=0)return;
+    const dx=b.x-a.x,px=(a.w+b.w)*.5-Math.abs(dx);
+    if(px<=0)return;
+    const dy=b.y-a.y,py=(a.h+b.h)*.5-Math.abs(dy);
+    if(py<=0)return;
+    // Exchange normal momentum and retain tangential motion.
+    let nx=0,ny=0,nz=0,depth;
+    if(pz<=px && pz<=py){nz=dz<0?-1:1;depth=pz;}
+    else if(px<=py){nx=dx<0?-1:1;depth=px;}
+    else{ny=dy<0?-1:1;depth=py;}
+    const closing=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny+(a.vz-b.vz)*nz;
+    if(closing<=0)return;
+    const share=mass[b.kind]/(mass[a.kind]+mass[b.kind]);
+    const impulse=closing*(closing>2?1.22:1),va=impulse*share,vb=impulse-va;
+    a.vx-=nx*va;a.vy-=ny*va;a.vz-=nz*va;
+    b.vx+=nx*vb;b.vy+=ny*vb;b.vz+=nz*vb;
+    const correction=clamp((depth-.01)*.65,0,.25),da=correction*share,db=correction-da;
+    a.x-=nx*da;a.y=Math.max(a.h*.5,a.y-ny*da);a.z-=nz*da;
+    b.x+=nx*db;b.y=Math.max(b.h*.5,b.y+ny*db);b.z+=nz*db;
+    if(closing>7){
+      const torque=clamp((dx*nz-dz*nx)*.14,-.5,.5)*closing;
+      a.spin=clamp(a.spin+torque*share,-5,5);
+      b.spin=clamp(b.spin-torque*(1-share),-5,5);
+      if(a.thrown || b.thrown)a.thrown=b.thrown=true;
+      if(!impactSound){sound("crack");impactSound=true;}
+    }
+  }
+  // No loose object exceeds 4.1 m in depth. A 5 m band and its
+  // neighbours cover all moving pairs, even at a band boundary.
+  const head=new Int16Array(15),next=new Int16Array(bodies.length);
+  let impactSound=false;
+  function movingContacts(){
+    head.fill(0);impactSound=false;
+    for(let i=0;i<bodies.length;i++){
+      const a=bodies[i];
+      if(a.state!=="loose" || a.age<=.065)continue;
+      const lane=1+Math.floor((a.z+24)*.2);
+      for(let j=lane-1;j<=lane+1;j++)
+        for(let k=head[j];k;k=next[k-1])collide(a,bodies[k-1]);
+      next[i]=head[lane];head[lane]=i+1;
+    }
   }
   function integrate(b,dt) {
     const previousZ=b.z;
@@ -390,22 +554,34 @@ function salvageYard(sound,job=0) {
     if(b.y<=b.h*.5 && b.vy<0){
       if(b.vy<-8)burst(b.x,.3,b.z,b.color,.8);
       if(!express && b===tram && !world.trainDown){world.trainDown=true;award(500);sound("rumble");}
-      b.vx*=.62;b.vz*=.62;b.spin*=.6;
       b.y=b.h*.5;
-      if(b.vy < -4){b.vy*=-.32;}
-      else{
-        b.state="rest";b.roll*=.17;b.pitch*=.12;
-        if(b.building){b.h=.35+random()*.8;b.y=b.h*.5;}
+      if(b.vy < -4){
+        const bounce=b.kind==="crate"?.42:b.kind==="room"?.2:.32;
+        b.vy*=-bounce;b.vx*=.62;b.vz*=.62;b.spin*=.6;
+      }else{
+        b.vy=0;
+        const speed2=b.vx*b.vx+b.vz*b.vz,drag=(b.kind==="room"?17:11)*dt;
+        if(speed2>drag*drag){
+          const f=1-drag/Math.sqrt(speed2);
+          b.vx*=f;b.vz*=f;b.spin*=1-6*dt;
+          b.roll*=1-9*dt;b.pitch*=1-9*dt;
+        }else{
+          b.state="rest";b.vx=b.vz=b.spin=b.roll=b.pitch=0;
+          if(b.building){b.h=.35+random()*.8;b.y=b.h*.5;}
+        }
       }
     }
-    // Keep the salvage retrievable even after a long throw.
+    // Reflect only the outward component at the edge of the yard.
     const edge=b.rail?45:19;
+    if((b.x<-edge && b.vx<0) || (b.x>edge && b.vx>0))b.vx*=-.36;
+    if((b.z<-24 && b.vz<0) || (b.z>40 && b.vz>0))b.vz*=-.36;
     b.x=clamp(b.x,-edge,edge);b.z=clamp(b.z,-24,40);
   }
   function walk(dt,forward,strafe,jump) {
     const p=player, v=dt*9/Math.max(1,Math.hypot(forward,strafe));
-    const dx=(Math.sin(p.yaw)*forward+Math.cos(p.yaw)*strafe)*v;
-    const dz=(Math.cos(p.yaw)*forward-Math.sin(p.yaw)*strafe)*v;
+    const recoil=world.impact*dt*1.8;
+    const dx=(Math.sin(p.yaw)*forward+Math.cos(p.yaw)*strafe)*v-velocity.x*recoil;
+    const dz=(Math.cos(p.yaw)*forward-Math.sin(p.yaw)*strafe)*v-velocity.z*recoil;
     if(jump && p.y<=1.86)p.vy=8.5;
     p.vy-=20*dt;p.y=Math.max(1.86,p.y+p.vy*dt);
     if(p.y===1.86)p.vy=0;
@@ -429,7 +605,13 @@ function salvageYard(sound,job=0) {
     if((chainLeft-=dt)<=0)world.chain=0;
     world.shake=Math.max(0,world.shake-dt*.52);
     world.flash=Math.max(0,world.flash-dt*6);
-    walk(dt,forward,strafe,jump);
+    world.fist=Math.max(0,world.fist-dt);world.impact=Math.max(0,world.impact-dt);
+    if(world.charging)world.charge=Math.min(1,world.charge+dt/.6);
+    if(world.flying){
+      if(jump && !lastJump)dive();
+      fly(dt);
+    }else walk(dt,forward,strafe,jump && !world.charging);
+    lastJump=jump;
     tether(dt);
     if(pulsing)pulse();
     if(foundry)swing(dt);else bridge(dt);
@@ -438,6 +620,7 @@ function salvageYard(sound,job=0) {
       if(g.fall)collapse(g,dt);
     }
     for(const b of bodies)if(b.state==="loose")integrate(b,dt);
+    movingContacts();
     for(const p of dust)if(p.life>0){
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt*.57;p.size+=dt*2;
     }
@@ -448,5 +631,5 @@ function salvageYard(sound,job=0) {
     const complete=foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
     if(complete && !world.finished){world.finished=world.time;sound("win");}
   }
-  return Object.assign(world,{step,trace,pulse,grab,release,tower,tram,weight,bells});
+  return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells});
 }

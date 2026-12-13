@@ -8,32 +8,55 @@ At the towel hook, Use lets Mandex undress or cover up. The optional After Hours
 
 ## Wreck Run 3D
 
-**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All three jobs run locally at 640×480 using PowerVR. Listen for the winch catching, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
+**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All three jobs run locally at 640×480 using PowerVR. Listen for the Beans boost, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
 
 **Browser** — Choose **Wreck Run 3D** (the **3D** button on phones). Open **Jobs** or press **J** to choose a first-person job. Selecting the current job resumes it. Switching jobs rebuilds the street. Your side-view campaign stays paused. The street, artwork and sound effects are bundled in the offline HTML. It needs WebGL 2. The regular campaign and side-view Wreck Run remain playable without it.
 
+### Launch Mandex
+
+Hold the sling for up to 0.6 seconds, aim and release to send Mandex flying. Tap the sling again in flight to belly slam. A jump followed by a sling tap also works. A punch reaches 3.4 metres, so get close and aim at the piece you want to knock loose. Hold Punch to keep swinging.
+
+| Action | Dreamcast | Browser | Touch |
+| --- | --- | --- | --- |
+| Walk and look | D-pad and stick | WASD and drag or arrows | Left stick and drag |
+| Sling | X | Q or right mouse button | Sling |
+| Punch | B | F or left click | Punch |
+| Jump or trigger an air move | A | Space | Jump |
+| Cycle powers | Right trigger | E | Tap the power name |
+| Slow motion | Hold left trigger | Hold Shift | — |
+| Job board | Y or Start | J | Jobs |
+| Rebuild | X on the board | R | ↻ |
+
+**Body Sling** has unlimited launches. Each extra power lasts for one launch per job. Rebuilding or changing jobs refills the set. Opening the board cancels a charge without spending the power. With Beans or Burp, use the first air tap for the special move and tap again to dive.
+
+| Power | What to try |
+| --- | --- |
+| Beans | Trigger the fart jet in midair for a second burst of height and speed. |
+| Towel | Glide under reduced gravity for up to 1.8 seconds. |
+| Splat | Spread a seven-metre goo blast on contact. |
+| Turbo | Launch 35% faster. |
+| Quake | Dive to make the landing shockwave wider and stronger. |
+| Breaker | Punch through the first wall in flight and carry speed into the next room. |
+| Burp | Trigger a blast in flight or save it for impact. |
+| Air Valve | Inflate for a slower launch with a wider reach and heavier impact. |
+
 ### Midnight Salvage
 
-1. **Pull down the night tram.** Start with the gold car in your sights. Hold **Q** until the cable catches, then release to throw. Or pull one pier and watch the deck tip around the other bearing until it tears free. The first objective clears when the tram hits the street.
-2. **Topple Crown Tower.** Follow the distance marker past the viaduct. Aim low and break a row of rooms, or hollow out one side and watch the upper floors tip. Moving debris can knock out another support. After both objectives, stay and salvage the shops or rebuild the street for another run.
+Launch straight into the gold car to drop the tram. Once the track clears, lower the sight toward the base of Crown Tower and launch again. Removing a row of rooms or breaking supports on one side can bring the upper floors down. Watch for the kickback after a wall hit.
 
 ### Dawn Express
 
-1. **Catch Express 08.** The seven-car freight train runs back and forth over the viaduct. Hold **Q** or **Pull** when the teal car crosses the sight. You can also take out the track and catch the car in the street. Wagons that lose their track carry their sideways momentum into the fall.
-2. **Deliver to Feast Depot.** Stand back from the bay. Line up the sight with the diamond, then release. The marked car has to cross the opening heading into the depot. A successful delivery earns a 1,500-point bonus before the chain multiplier and brings the loading hall down. If you miss, hold **Q** or **Pull** from anywhere to recall the tagged car. After delivery the winch returns to ordinary free play.
+Start charging as soon as the job opens. Keep the initial aim and release at full charge as the teal car crosses. Express 08 must travel into the marked bay. If it lands short, get behind it and hit it again. A delivery earns a 1,500-point bonus before the chain multiplier and brings the loading hall down.
 
 ### Foundry Chimes
 
-1. **Ring either bell.** Hold **X** on Dreamcast or **Q** / **Pull** in the browser to catch the red weight. Aim a little lower than the starting sight, left for gold or right for teal. Release to throw. A hard hit sets the bell swinging and drops the supports under its gallery.
-2. **Recall and throw again.** Hold the same button from anywhere, even after a miss. Each bell counts once. Ring both to return to free play. A pulse alone won't ring a bell.
+Aim slightly left and launch into the red weight to drive it toward the gold bell. Turn toward teal, lower the sight a little and launch yourself into the second bell. Both bells also accept hits from debris you set in motion. Each rings once and drops a gallery. You can hit them in either order.
 
-In all three jobs, fast debris can knock a fallen van or cargo crate back into motion. A piece struck by your throw can even carry the hit into a bell.
+### Unlock the winch and pulse
 
-### First-person controls
+Clear **any one job** to unlock the optional kit for this session. After landing, press the **right trigger on the Dreamcast job board** and resume with **A**, or choose **Jobs → Equip winch** in the browser. Use the same menu to switch back to Mandex. Switching kits preserves the street and the powers you have left.
 
-On **Dreamcast**, walk and strafe with the **D-pad**, aim with the **stick** and jump with **A**. Hold **X** to pull a piece and release to throw. Press **B** or the **right trigger** to pulse. Hold the **left trigger** for slow motion and finer aim. After a missed delivery hold **X** anywhere to recall Express 08.
-
-In the **browser**, move with **WASD**, drag or use the arrow keys to look, and jump with **Space**. Click to pulse or hold **F** to repeat. Hold **Q** or the right mouse button to pull a van, cargo or masonry. Drag with the right button held to aim before releasing. Hold **Shift** for slow motion, **R** to rebuild, or **Esc** to resume the campaign. On touchscreens, use the left stick, drag the street to look and hold **Pull** to grab. The curved arrow rebuilds and × returns to the campaign. Points and chains last for this run. Neither job grants permits or changes story or arcade checkpoints.
+The sling control now pulls a piece and releases it to throw. Punch becomes a pulse. After a miss, hold the pull control from anywhere to recall Express 08 or the foundry weight. Aim for the bay or the bells and release. A pulse alone cannot ring a bell. Rebooting or reloading resets the unlock. The 3D jobs leave campaign saves and arcade checkpoints untouched.
 
 ## Connected district jobs
 

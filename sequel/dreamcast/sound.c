@@ -13,7 +13,9 @@ static const Tone tones[Y_CUES]={
     [Y_THROW]={260,295,70,151,5},     [Y_IMPACT]={245,148,46,177,6},
     [Y_BREAK]={175,410,84,147,5},     [Y_RUMBLE]={850,82,32,169,23},
     [Y_LOW]={1500,294,294,174,26},    [Y_HIGH]={1340,440,440,174,26},
-    [Y_WIN]={775,392,784,153,40},     [Y_RAIL]={145,93,72,109,10}
+    [Y_WIN]={775,392,784,153,40},     [Y_RAIL]={145,93,72,109,10},
+    [Y_JET]={430,78,165,155,12},      [Y_BELCH]={580,185,54,165,12},
+    [Y_GOO]={400,420,80,144,10}
 };
 static sfxhnd_t handle[Y_CUES];
 static int cooldown[Y_CUES],enabled,available;
@@ -49,6 +51,10 @@ static int synth(int id,unsigned char *wav){
             /* Inharmonic partials decay faster than the bell's hum. */
             sample=.47f*sample+.17f*sine(phase*.5f)+decay*(.22f*sine(phase*2.39f)+
                    .12f*sine(phase*3.84f))+.12f*noise*(u<.014f);break;
+        case Y_JET:case Y_BELCH:
+            sample=(.55f*sample+.22f*sine(2*phase)+.44f*low)*
+                   (.71f+.29f*sine(u*(id==Y_JET?14:8)));break;
+        case Y_GOO:sample=.5f*sine(phase+low*.22f)+.55f*low+.23f*noise;break;
         case Y_RUMBLE:sample=.24f*sample+2.25f*low;break;
         case Y_IMPACT:case Y_RAIL:sample=.57f*sample+.75f*low+.26f*noise;break;
         case Y_BREAK:case Y_CATCH:sample=.46f*sample+.47f*noise+.25f*sine(phase*3.7f);break;
