@@ -19,6 +19,7 @@ static void town_enter(int district,int x,int origin){
     state.town.active=0;state.town.district=clamp(district,0,9);
     state.town.origin=origin;
     enter_street(GH_TOWN,x);
+    gh_people_begin(&state.crowd,0,state.town.district);
     state.facing=1;
     say(gh_town_mission(state.town.district));
 }
@@ -30,6 +31,7 @@ static int town_door(void){
 }
 static const char *town_prompt(void){
     const GhTown *t=&state.town;
+    if(state.crowd.menu)return "L/R change  JUMP row  USE close";
     if(town_near(GH_TOWN_EXIT))return t->origin==GH_WHARF?"USE  Return to Lantern Wharf":"USE  Return to Midnight Market";
     if(town_near(GH_TOWN_WEST))return t->district?"USE  Previous district":"First district. Five streets east.";
     if(town_near(GH_TOWN_EAST))return t->district==9?"Last district. Finish every address.":gh_town_unlocked(t,t->district+1,state.story_done)?"USE  Travel to next district":"Clear one property on each street.";
@@ -41,6 +43,25 @@ static const char *town_prompt(void){
 static void wreck_begin(int n,int through);
 static void town_step(unsigned buttons,unsigned pressed,int dir){
     GhTown *t=&state.town;
+    GhCrowd *c=&state.crowd;
+    if(c->menu){
+        state.vx=0;
+        if(pressed&GH_USE){c->menu=0;return;}
+        if(pressed&GH_JUMP)c->row=(uint8_t)((c->row+1)%4);
+        int change=!!(pressed&GH_RIGHT)-!!(pressed&GH_LEFT);
+        if(change){
+            int old=gh_people_value(c,c->row);
+            gh_people_set(c,c->row,old+change);
+            if(c->row<2&&gh_people_value(c,c->row)!=old){
+                int row=c->row;
+                gh_people_begin(c,0,t->district);c->menu=1;c->row=(uint8_t)row;
+            }
+        }
+        return;
+    }
+    if((pressed&GH_PUNCH)&&town_near(GH_TOWN_EXIT)&&state.grounded){
+        c->menu=1;c->row=0;state.vx=0;return;
+    }
     if((pressed&GH_USE)&&state.grounded){
         if(town_near(GH_TOWN_EXIT)){
             int origin=t->origin;
@@ -72,6 +93,7 @@ static void town_step(unsigned buttons,unsigned pressed,int dir){
         state.y+=state.vy;gh_gravity_tick(&state.vy,&gravity_phase);
         if(state.y>=GH_GROUND){state.y=GH_GROUND;state.grounded=1;state.mode=GH_WALK;state.vy=0;}
     }else update_walk_distance();
+    gh_people_step(&state.crowd,0,state.x,state.y,0,state.frame);
     update_camera();
 }
 
@@ -167,6 +189,8 @@ static void wreck_begin(int n,int through){
     w->width=w->gate+(GH_WIDTH-GH_WRECK_ARCH);
     w->par=(w->gate-GH_WRECK_START+2)/3+22*w->count;
     state.camera=start-GH_WRECK_ARCH;
+    if(state.town.active)gh_people_begin(&state.crowd,w,state.town.district);
+    else state.crowd.count=0;
 }
 static void wreck_select(int number){
     enter_street(GH_WRECK,GH_WRECK_START);
@@ -269,6 +293,7 @@ static void wreck_cart(GhWreck *w){
 static int wreck_hit(int x,int y,int radius,int power,int face){
     GhWreck *w=&state.wreck;
     int hit=0;
+    if(state.town.active)gh_people_strike(&state.crowd,x,y,radius,power,face);
     for(int i=0;i<w->count;++i){
         GhCollapse *c=&w->span[i];
         if(gh_phys_abs(c->center-x)>radius+90)continue;
@@ -438,7 +463,7 @@ static void wreck_guards(unsigned buttons){
                 int phase=(state.frame/5+i*9)%32;
                 w->guard_x[i]=home+(phase<16?phase:32-phase)-8;
             }
-            if(w->guard_rig[i].ticks)gh_r_tick(&w->guard_rig[i],0,0,0);
+            if(w->guard_rig[i].ticks)gh_r_tick_quality(&w->guard_rig[i],0,0,0,state.crowd.ragdolls);
             if(w->guard_delay[i])--w->guard_delay[i];
             /* Falling masonry can knock down a guard without touching
                the player's punch latch. Only nearby active spans matter. */
@@ -452,7 +477,7 @@ static void wreck_guards(unsigned buttons){
                             gh_phys_abs(b->x-w->guard_x[i])>b->w/2+8||
                             gh_phys_abs(b->y-(GH_GROUND-16))>b->h/2+15)continue;
                         w->guard_stun[i]=8;
-                        gh_r_hit(&w->guard_rig[i],b->vx/3,b->vy/3);
+                        if(state.crowd.ragdolls)gh_r_hit(&w->guard_rig[i],b->vx/3,b->vy/3);
                         if(w->guard_hp[i])--w->guard_hp[i];
                         if(!w->guard_hp[i])w->guard_phase[i]=1;
                         break;
@@ -466,7 +491,7 @@ static void wreck_guards(unsigned buttons){
                         w->guard_hp[i]=(uint8_t)(w->guard_hp[i]>power?w->guard_hp[i]-power:0);
                         if(w->section){
                             w->guard_stun[i]=8;
-                            gh_r_hit(&w->guard_rig[i],state.facing*(power==2?24:14),-9);
+                            if(state.crowd.ragdolls)gh_r_hit(&w->guard_rig[i],state.facing*(power==2?24:14),-9);
                         }
                         if(!w->guard_hp[i]){
                             w->guard_phase[i]=1;
@@ -626,6 +651,14 @@ static void wreck_step(unsigned buttons,unsigned pressed,int dir){
         w->done+=!!gh_collapse_clear(c);
     }
     wreck_guards(buttons);
+    if(state.town.active){
+        int shove=gh_people_step(&state.crowd,w,state.x,state.y,
+                                  !!(buttons&GH_PUNCH)||w->boost||w->flight,state.frame);
+        if(shove&&state.grounded&&!w->tension&&state.mode!=GH_CHARGE){
+            int nx=clamp(state.x+shove,33,w->gate-16);
+            state.x=gh_people_wall(w,state.x,state.y,nx);
+        }
+    }
     wreck_cart(w);
     gh_phys_tick(&state.physics,w->width,GH_GROUND,GH_ROOF,1,0,-1);
     if(gh_wreck_all(w) && state.x>=w->gate){
