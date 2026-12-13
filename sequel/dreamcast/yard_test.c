@@ -1,0 +1,119 @@
+/* Play the console jobs with only controller input. Check the actual TA
+   submissions, including faces crossing the near plane during a walk. */
+#include "yard.h"
+#include <kos.h>
+#include <assert.h>
+#include <stdio.h>
+#include <math.h>
+#include "../core/scene_text.h"
+
+static Yard y;
+static int frames,uploads,vertices,strip,peak,headers;
+static uint16_t vram[256*256];
+
+void gh_text(uint16_t *dst,int x,int y0,const char *label,uint16_t c,int scale){
+    (void)dst;(void)c;
+    assert(x>=0 && y0>=0 && y0+scale*7<=192);
+    for(;*label;label++,x+=6*scale)assert(x+5*scale<=256);
+}
+pvr_ptr_t pvr_mem_malloc(size_t bytes){assert(bytes==sizeof vram);return vram;}
+void pvr_txr_load(const void *src,pvr_ptr_t dst,uint32 bytes){
+    assert(!uploads++ && dst==vram && src && bytes==sizeof vram);
+}
+void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx,int list,int format,int w,int h,
+                      pvr_ptr_t texture,int filter){
+    assert(list==PVR_LIST_OP_POLY && filter==PVR_FILTER_NONE);
+    assert(format==(PVR_TXRFMT_ARGB1555|PVR_TXRFMT_NONTWIDDLED));
+    assert(w==256 && h==256 && texture==vram);
+    ctx->txr.ptr=texture;
+}
+void pvr_poly_compile(pvr_poly_hdr_t *h,pvr_poly_cxt_t *ctx){h->ptr=ctx->txr.ptr;}
+void pvr_wait_ready(void){}
+void pvr_scene_begin(void){vertices=headers=0;}
+void pvr_list_begin(int type){assert(type==PVR_LIST_OP_POLY);}
+int pvr_prim(void *data,int size){
+    if(!headers++){
+        assert(size==(int)sizeof(pvr_poly_hdr_t) && ((pvr_poly_hdr_t *)data)->ptr==vram);
+        return 0;
+    }
+    assert(size>0 && size%32==0 && size<=512*32 && (uintptr_t)data%32==0);
+    pvr_vertex_t *v=data;
+    for(int i=0;i<size/32;i++,v++){
+        assert(isfinite(v->x) && isfinite(v->y) && v->z>0 && v->z<=8);
+        assert(v->u>=0 && v->u<=1 && v->v>=0 && v->v<=1);
+        ++strip;++vertices;
+        if(v->flags==PVR_CMD_VERTEX_EOL){
+            assert(strip>=3 && strip<=5);strip=0;
+        }else assert(v->flags==PVR_CMD_VERTEX);
+    }
+    return 0;
+}
+void pvr_list_finish(void){assert(!strip && headers>=2);}
+void pvr_scene_finish(void){
+    assert(vertices>200 && vertices<12000);
+    if(vertices>peak)peak=vertices;
+    ++frames;
+}
+static void run(int n,unsigned keys,int x,int vertical){
+    while(n--){
+        yard_update(&y,(YardPad){1,x,vertical,keys},1);
+        assert(y.count<=Y_BODIES);
+        if(y.active)yard_draw(&y);
+    }
+}
+static void hold(int n,unsigned keys){run(n,keys,0,0);}
+static void begin(int express){
+    yard_enter(&y,(YardPad){.connected=1,.keys=Y_A});
+    hold(3,Y_A);
+    assert(y.board && !y.time);
+    hold(1,express?Y_DOWN:0);hold(1,Y_A);hold(1,Y_A);
+    assert(y.active && !y.board && y.express==express && y.eye.y==1.86f);
+    assert(y.target==y.tram && !y.score);
+}
+static void bridge(int side){
+    begin(0);
+    run(6,0,127*side,127);run(9,0,0,127);
+    assert(y.target==y.bridge+(side>0));
+    hold(45,Y_X);
+    Piece *deck=&y.body[y.bridge+2];
+    assert(y.held>=0 && y.body[y.held].kind==Y_PIER);
+    assert(deck->state==Y_FIXED && deck->roll*side<0 && !y.trainDown);
+    assert(fabsf(deck->p.y-side*5*sinf(deck->roll)-5.65f)<.001f);
+    assert(fabsf(deck->p.x-side*5*cosf(deck->roll)+side*5)<.001f);
+    hold(100,Y_X);
+    assert(deck->state!=Y_FIXED && y.trainDown);
+    assert(y.body[y.bridge+(side<0)].state==Y_FIXED);
+}
+int main(void){
+    begin(0);hold(59,Y_X);
+    assert(y.held==y.tram);
+    hold(114,0);assert(y.trainDown && !y.done);
+    run(16,Y_UP,0,127);hold(70,Y_UP);
+    hold(80,Y_B);hold(175,0);
+    assert(y.done && y.towerDown && y.score>1000);
+    hold(1,Y_START);hold(1,Y_DOWN);hold(1,Y_A);
+    assert(y.express && y.carsEnd-y.tram==7 && !y.done && !y.score);
+    hold(38,0);hold(65,Y_X);assert(y.held==y.tram);
+    hold(170,0);assert(!y.done && !y.delivered && y.trainDown);
+    hold(60,Y_X);assert(y.held==y.tram);
+    run(14,Y_X,0,127);hold(20,Y_X);hold(200,0);
+    assert(y.done && y.delivered && y.towerDown);
+    hold(1,Y_Y);hold(1,Y_X);hold(12,Y_X);
+    assert(!y.done && y.express && y.held<0 && y.hook<0);
+    hold(1,0);hold(38,Y_X);assert(y.held==y.tram);
+    float t=y.time;
+    yard_update(&y,(YardPad){0},4);
+    assert(y.board && y.held==y.tram && t==y.time);
+    hold(1,Y_A);
+    assert(y.held<0 && !y.board && !y.body[y.tram].v.z);
+    hold(1,Y_START);hold(1,Y_B);assert(!y.active);
+    bridge(1);bridge(-1);
+    begin(0);
+    run(120,0,17,-18);assert(y.yaw==0 && y.pitch==.319f);
+    yard_update(&y,(YardPad){.connected=1,.keys=Y_A},0);
+    hold(1,0);assert(y.eye.y>1.86f);
+    run(440,Y_UP|Y_RIGHT|Y_PULSE,127,-33);
+    run(500,Y_LEFT|Y_PULSE|Y_FOCUS,-115,76);
+    assert(uploads==1);
+    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=2 recall=1\n",frames,peak);
+}

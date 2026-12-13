@@ -15,7 +15,7 @@ static int vertices,frame=-1,steps,draws,vblanks,presented,initialized;
 static GhState state;
 static maple_device_t controller;
 static cont_state_t pad;
-enum { SKIP=0, GAME=1, MENU=2, FROZEN=-1 };
+enum { SKIP=0, GAME=1, MENU=2, BOARD=3, JOB=4, FROZEN=-1 };
 /* One virtual VBlank per poll. A frozen menu must never call gh_step;
    an unchanged menu must also skip drawing and uploading a texture. */
 static const struct { int connected,stick,stick_y;unsigned keys;int expected,paint,scale; } input[]={
@@ -91,7 +91,22 @@ static const struct { int connected,stick,stick_y;unsigned keys;int expected,pai
     {1,0,0,0,FROZEN,SKIP,GH_DC_FULL},
     {1,0,0,CONT_A,FROZEN,MENU,GH_DC_PIXEL},
     {1,0,0,0,FROZEN,SKIP,GH_DC_PIXEL},
-    {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL}
+    {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START,FROZEN,MENU,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,MENU,0},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,MENU,0},
+    {1,0,0,CONT_A,FROZEN,BOARD,0},
+    {1,0,0,CONT_A,FROZEN,SKIP,0},
+    {1,0,0,CONT_DPAD_DOWN,FROZEN,BOARD,1},
+    {1,0,0,CONT_A,FROZEN,JOB,1},
+    {1,0,0,CONT_A,FROZEN,JOB,1},
+    {1,0,0,CONT_START,FROZEN,BOARD,1},
+    {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL},
+    {1,0,0,0,0,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_B,GH_PUNCH,GAME,GH_DC_PIXEL}
 };
 static unsigned total_steps,total_draws,total_skips,total_paused;
 static const uint16_t colors[]={0x801f,0x83e0,0xfc00,0xffff};
@@ -213,4 +228,13 @@ void pvr_scene_finish(void){
         assert(source[y*GH_WIDTH+x]==colors[(x+2*y+frame)%4]);
     last_texture=uploaded;++presented;
 }
+enum { VID_PAL=8 };
+static struct {unsigned flags;} display,*vid_mode=&display;
+static int pvr_get_vbl_count(void){return frame;}
 #include "main.c"
+void yard_draw(const Yard *y){
+    assert(y->active && y->eye.y==1.86f && !presented && !draws);
+    assert(input[frame].paint==(y->board?BOARD:JOB));
+    assert(input[frame].scale==(y->board?y->cursor:y->express));
+    ++draws;++presented;vid_waitvbl();
+}

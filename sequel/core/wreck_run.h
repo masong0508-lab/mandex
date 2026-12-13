@@ -463,6 +463,18 @@ static int wreck_winch(unsigned buttons,unsigned pressed,int dir){
                 best=dx;w->hook_span=i;w->hook_block=k;
             }
         }
+        /* Prefer a live pier. Otherwise a second throw can recover a
+           settled fragment, even from a heap on a surviving roof. */
+        if(best>120)for(int i=0;i<w->count;i++){
+            GhCollapse *c=&w->span[i];
+            if(!c->broken)continue;
+            for(int k=0;k<c->count;k++){
+                const GhBlock *b=&c->block[k];
+                int dx=(b->x-state.x)*face;
+                if(b->phase!=GH_RUBBLE || dx<=0 || dx>=best)continue;
+                best=dx;w->hook_span=i;w->hook_block=k;
+            }
+        }
         if(best>120)return 0;
         w->lob=0;
         state.facing=face;
@@ -491,14 +503,21 @@ static int wreck_winch(unsigned buttons,unsigned pressed,int dir){
             gh_phys_kick(&state.physics,-state.facing,7);
             gh_phys_burst(&state.physics,b->x,b->y,state.facing,b->material,0);
         }
-    }else if(b->phase!=GH_FIXED || !(buttons&GH_USE)){
+    }else if((b->phase!=GH_FIXED && b->phase!=GH_RUBBLE) || !(buttons&GH_USE)){
         w->tension=w->lob=0;
     }else if(++w->tension==GH_WINCH_PULL){
-        int before=c->broken;
-        gh_collapse_release(c,w->hook_block,-state.facing*32,-18);
-        b->phase=GH_HELD;
-        gh_collapse_loads(c);
-        wreck_collect(w,c,before);
+        if(b->phase==GH_FIXED){
+            int before=c->broken;
+            gh_collapse_release(c,w->hook_block,-state.facing*32,-18);
+            b->phase=GH_HELD;
+            gh_collapse_loads(c);
+            wreck_collect(w,c,before);
+        }else{
+            /* This piece already left the load graph. No new credit,
+               chain, fuel or support loss until it hits something. */
+            b->phase=GH_HELD;
+            b->supports=0;
+        }
         state.impact_x=b->x;state.impact_y=b->y;
         gh_phys_burst(&state.physics,b->x,b->y,-state.facing,b->material,1);
         gh_phys_kick(&state.physics,state.facing,8);

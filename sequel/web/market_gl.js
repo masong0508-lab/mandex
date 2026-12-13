@@ -194,21 +194,14 @@ function marketRenderer(canvas) {
   const dayCount=scenery.length;
   nightSiding(remember);
   let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn;
-  function cityView(x,y,z,yaw,pitch,aspect,lens,dawn,reflect) {
+  function cityView(x,y,z,yaw,pitch,aspect,dawn,inView) {
     if(x===lastX && y===lastY && z===lastZ && yaw===lastYaw && pitch===lastPitch &&
        aspect===lastAspect && dawn===lastDawn)return;
     lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;
-    const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
-    const horizontal=lens/aspect,rx=Math.hypot(1,horizontal),ry=Math.hypot(1,lens);
-    function visible(side,fwd,dy,r){
-      const depth=fwd*cp+dy*sp;
-      return depth+r>=0 && side<=depth+r*rx && Math.abs(dy*cp-fwd*sp)*lens<=depth+r*ry;
-    }
     city.clear();
     for(let i=0;i<(dawn?dayCount:scenery.length);i++){
-      const b=scenery[i],dx=b.x-x,dz=b.z-z;
-      const side=Math.abs(dx*cy-dz*sy)*horizontal,fwd=dx*sy+dz*cy;
-      if(visible(side,fwd,b.y-y,b.r) || (reflect && visible(side,fwd,-b.y-y,b.r)))
+      const b=scenery[i];
+      if(inView(b.x,b.y,b.z,b.r))
         city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch);
     }
     city.upload();
@@ -244,9 +237,24 @@ function marketRenderer(canvas) {
     const lens=Math.min(1.47,1.14*canvas.width/canvas.height);
     const aspect=canvas.width/canvas.height;
     const reflect=sp*lens<cp;
-    cityView(p.x,p.y+jolt*.51,p.z,yaw,pitch,aspect,lens,world.express,reflect);
+    // Test each moving part against both views before packing it. A
+    // bounding sphere remains conservative through roll and pitch.
+    const eyeY=p.y+jolt*.51,horizontal=lens/aspect;
+    const rx=Math.hypot(1,horizontal),ry=Math.hypot(1,lens);
+    function visible(side,fwd,dy,r){
+      const depth=fwd*cp+dy*sp;
+      return depth+r>=0 && side<=depth+r*rx && Math.abs(dy*cp-fwd*sp)*lens<=depth+r*ry;
+    }
+    function inView(x,y,z,r){
+      const dx=x-p.x,dz=z-p.z,side=Math.abs(dx*cy-dz*sy)*horizontal,fwd=dx*sy+dz*cy;
+      return visible(side,fwd,y-eyeY,r) || (reflect && visible(side,fwd,-y-eyeY,r));
+    }
+    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.express,inView);
     main.clear();smoke.clear();
-    marketObjects(world,main.box);
+    marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch)=>{
+      if(inView(x,y,z,Math.sqrt(w*w+h*h+d*d)*.5+.01))
+        main.box(x,y,z,w,h,d,color,skin,roll,pitch);
+    });
     main.upload();
     for(const a of world.dust)if(a.life>0){
       const size=a.size*(1-(1-a.life)**5);

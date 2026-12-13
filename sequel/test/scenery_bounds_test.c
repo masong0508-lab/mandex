@@ -22,6 +22,17 @@ int main(void){
         memset(surface,0,sizeof surface);
         bath_wall(cam);hash_frame();++shots;
     }
+    /* Market overdraw culling must stay exact at every scroll offset,
+       including repeated restores and transitions to a full-height city. */
+    for(int cam=0;cam<=GH_MARKET_WIDTH-GH_WIDTH;cam++){
+        pose.camera=cam;pose.visits=cam%8;
+        for(int i=0;i<3;i++){
+            memset(surface,0x45+i,sizeof surface);
+            pose.frame=cam*7+i*10;market(&pose);hash_frame();++shots;
+        }
+        if(!(cam%8)){city(cam,cam);hash_frame();++shots;}
+    }
+    memset(&pose,0,sizeof pose);
     /* Repeated camera keys must restore only the opaque city, with fresh
        soot and the caller's untouched pixels below the skyline. */
     for(int cam=-26;cam<=420;cam+=7)for(int tick=0;tick<12;tick++){

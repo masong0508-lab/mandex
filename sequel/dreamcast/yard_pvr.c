@@ -1,0 +1,394 @@
+/* One opaque, depth-tested PowerVR list. The texture atlas is resident
+   across jobs. Generate its lettering with the campaign's own font. */
+#include <kos.h>
+#include <math.h>
+#include "yard.h"
+#include "../core/scene_text.h"
+
+enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT };
+enum { INK3=0x10192c, GOLD3=0xffca61, MINT3=0x64fff0, PAPER3=0xfff6de };
+typedef struct { int x,y,w,h; } Tile;
+static const Tile tile[]={
+    {0,0,1,1},{64,0,64,64},{128,0,64,64},{192,0,64,64},
+    {0,64,64,64},{64,64,64,64},{128,64,64,64},{192,64,64,64},
+    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12}
+};
+static _Alignas(32) uint16_t atlas[256*256];
+static pvr_poly_hdr_t header;
+static pvr_ptr_t texture;
+static uint16_t rgb(unsigned c){return 0x8000|((c>>9)&0x7c00)|((c>>6)&0x3e0)|((c>>3)&31);}
+static void paint(int x,int y,int w,int h,unsigned color){
+    uint16_t c=rgb(color);
+    for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)atlas[256*j+i]=c;
+}
+static void make_atlas(void){
+    paint(0,0,256,256,0xffffff);
+    paint(0,12,64,12,INK3);paint(0,28,64,12,INK3);
+    gh_text(atlas,5,15,"C R O W N",rgb(GOLD3),1);
+    gh_text(atlas,4,31,"FEAST BAY",rgb(MINT3),1);
+    for(int i=1;i<4;i++){
+        int x=64*i;
+        paint(x,0,64,64,0x96596a);
+        for(int a=0;a<64;a+=6){
+            paint(x,a,64,1,0x673e58);
+            for(int b=(a%12?2:10);b<64;b+=16)paint(x+b,a,1,4,0x773d52);
+        }
+        paint(x,0,64,5,0xe0af90);paint(x,4,64,4,0x462e49);
+        paint(x+5,12,54,43,INK3);paint(x+3,54,58,4,0xf29d71);
+        for(int a=0;a<2;a++)for(int b=0;b<2;b++){
+            int l=x+8+25*a,t=15+18*b;
+            int lit=i==1 || (i==3 && a);
+            paint(l,t,22,17,lit?0xffac64:0x394770);
+            paint(l,t+7,22,10,lit?0xffda84:0x49577e);
+            paint(l,t+13,22,4,lit?0xffeaad:0x5d6585);
+        }
+        if(i==3){
+            for(int a=0;a<8;a++)paint(x+8*a,8,8,13,a%2?0xffb058:0xbd4242);
+            paint(x+6,41,52,12,INK3);
+            gh_text(atlas,x+9,44,"NIGHT OWL",rgb(GOLD3),1);
+        }
+    }
+    paint(0,64,64,64,INK3);paint(2,65,60,55,0xffffff);
+    paint(6,68,52,25,0x263448);paint(8,70,48,7,0x516580);
+    paint(3,108,58,8,INK3);paint(22,110,20,4,0x98a6a9);
+    for(int i=0;i<2;i++)paint(4+45*i,102,11,9,0xfff0c2);
+    for(int i=1;i<4;i++){
+        int x=64*i;
+        paint(x,64,64,64,0x9790a4);paint(x+4,67,56,58,0xffffff);
+        for(int j=6;j<59;j+=9)paint(x+j,68,3,56,i==2?0xe3c1ad:0xccb6b3);
+        if(i!=2){
+            paint(x+16,78,32,35,0x3e4059);
+            gh_text(atlas,x+22,82,i==1?"+":"M",rgb(PAPER3),4);
+        }
+    }
+    for(int x=0;x<=128;x+=128){
+        paint(x,128,128,40,INK3);paint(x+2,130,124,35,x?0x1ecec1:0xffb22e);
+        paint(x+2,131,124,1,0xfff4ca);
+        paint(x+3,134,122,15,INK3);
+        for(int i=0;i<10;i++){
+            int a=x+5+12*i;
+            paint(a,135,9,12,x?0x365581:0xffb445);
+            paint(a,141,9,6,x?0x5089a0:0xffe49e);
+        }
+        if(x)paint(x+4,150,120,13,0x152744);
+        gh_text(atlas,x+31,153,x?"EXPRESS 08":"MIDNIGHT 07",rgb(x?MINT3:INK3),1);
+        for(int a=0;a<2;a++){
+            paint(x+6+a*105,154,11,4,INK3);
+            paint(x+7+a*105,155,9,2,PAPER3);
+        }
+        paint(x+2,163,124,2,x?MINT3:PAPER3);
+    }
+    paint(0,168,256,24,INK3);
+    for(int i=0;i<96;i++){
+        char c[]={(char)(i+32),0};
+        gh_text(atlas,8*(i%32),168+8*(i/32),c,rgb(0xffffff),1);
+    }
+    /* Baked pools of reflected light and broken lane paint. */
+    unsigned seed=37;
+    for(int j=0;j<64;j++)for(int i=0;i<256;i++){
+        seed=seed*1664525u+1013904223u;
+        int v=seed>>28,lane=i%64;
+        int light=(lane>13 && lane<37 && v>10)?v*3:0;
+        unsigned c=0x21283e + v*0x10101+light*0x20100;
+        if((i==126 || i==130) && j<43)c=0xc0764a;
+        if((i<27 || i>228))c=0x554359+(v/2)*0x10101;
+        if(i==27 || i==228)c=0xb78575;
+        paint(i,192+j,1,1,c);
+    }
+    pvr_txr_load(atlas,texture,sizeof atlas);
+    pvr_poly_cxt_t context;
+    pvr_poly_cxt_txr(&context,PVR_LIST_OP_POLY,PVR_TXRFMT_ARGB1555|PVR_TXRFMT_NONTWIDDLED,
+                     256,256,texture,PVR_FILTER_NONE);
+    context.gen.culling=PVR_CULLING_NONE;context.txr.uv_clamp=PVR_UVCLAMP_UV;
+    pvr_poly_compile(&header,&context);
+}
+
+static _Alignas(32) pvr_vertex_t batch[512];
+static int used;
+static float sy,cy,sp,cp;
+static Vec eye;
+static const float lens=348,nearZ=.32f;
+static void flush(void){
+    if(used)pvr_prim(batch,used*sizeof *batch);
+    used=0;
+}
+static inline void vertex(float x,float y,float z,float u,float v,unsigned color,int last){
+    pvr_vertex_t *out=batch+used++;
+    out->flags=last?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX;
+    out->x=x;out->y=y;out->z=z;out->u=u;out->v=v;
+    out->argb=0xff000000|color;out->oargb=0;
+    if(used==512)flush();
+}
+static Vec rotate(Vec d){
+    float z=d.z*cy+d.x*sy;
+    return (Vec){d.x*cy-d.z*sy,d.y*cp-z*sp,z*cp+d.y*sp};
+}
+static inline Vec sum(Vec p,Vec d){return (Vec){p.x+d.x,p.y+d.y,p.z+d.z};}
+static inline Vec sub(Vec p,Vec d){return (Vec){p.x-d.x,p.y-d.y,p.z-d.z};}
+static inline float dot(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
+static inline Vec scale(Vec p,float f){return (Vec){p.x*f,p.y*f,p.z*f};}
+typedef struct {Vec p;float u,v;} Corner;
+static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
+    float bound=fabsf(right.z)+fabsf(up.z);
+    if(mid.z+bound<nearZ)return;
+    Tile t=tile[material];
+    float l=(t.x+.5f)/256,r=(t.x+t.w-.5f)/256,a=(t.y+.5f)/256,b=(t.y+t.h-.5f)/256;
+    Vec top=sum(mid,up),bottom=sub(mid,up);
+    Corner quad[4]={{sub(top,right),l,a},{sum(top,right),r,a},
+                    {sum(bottom,right),r,b},{sub(bottom,right),l,b}};
+    Corner clipped[6],*q=quad;
+    int n=4;
+    if(mid.z-bound<nearZ){
+        /* Clip before division, interpolating texture coordinates at
+           the new vertices. A cut quad can have three to five corners. */
+        n=0;q=clipped;
+        Corner prev=quad[3];
+        for(int i=0;i<4;i++){
+            Corner next=quad[i];
+            if((next.p.z>=nearZ)!=(prev.p.z>=nearZ)){
+                float f=(nearZ-prev.p.z)/(next.p.z-prev.p.z);
+                Vec p=sum(prev.p,scale(sub(next.p,prev.p),f));p.z=nearZ;
+                q[n++]=(Corner){p,prev.u+f*(next.u-prev.u),prev.v+f*(next.v-prev.v)};
+            }
+            if(next.p.z>=nearZ)q[n++]=next;
+            prev=next;
+        }
+    }
+    if(n<3)return;
+    for(int i=0;i<n;i++){
+        Corner c=q[i&1?(i+1)/2:(i?n-i/2:0)];
+        float z=1/c.p.z;
+        vertex(320+lens*c.p.x*z,240-lens*c.p.y*z,z,c.u,c.v,color,i==n-1);
+    }
+}
+static unsigned shade(unsigned color){
+    return ((color&0xfefefe)>>1)+((color&0xfcfcfc)>>2);
+}
+static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
+    Vec d=sub(p,eye),mid=rotate(d);
+    float radius=r.x+r.y+r.z;
+    if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*.92f+radius*1.37f ||
+       fabsf(mid.y)>mid.z*.70f+radius*1.23f)return;
+    Vec x={1,0,0},z={0,0,1},y={0,1,0};
+    if(roll || tilt){
+        float c=cosf(roll),s=sinf(roll),a=cosf(tilt),b=sinf(tilt);
+        x=(Vec){c,s,0};y=(Vec){-s*a,c*a,b};z=(Vec){s*b,-c*b,a};
+    }
+    float dx=dot(d,x),dy=dot(d,y),dz=dot(d,z);
+    x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
+    if(fabsf(dz)>r.z)
+        face(dz>0?sub(mid,z):sum(mid,z),dz>0?x:scale(x,-1),y,mat,color);
+    if(fabsf(dx)>r.x){
+        int side=mat==TRAM || mat==EXPRESS || mat==VAN?DARK:mat;
+        face(dx>0?sub(mid,x):sum(mid,x),dx>0?scale(z,-1):z,y,side,shade(color));
+    }
+    if(fabsf(dy)>r.y){
+        unsigned roof=mat==WHITE?color:shade(color);
+        face(dy>0?sub(mid,y):sum(mid,y),x,z,WHITE,dy>0?shade(roof):roof);
+    }
+}
+static void block(float x,float y,float z,float w,float h,float d,unsigned color){
+    box((Vec){x,y,z},(Vec){w*.5f,h*.5f,d*.5f},0,0,WHITE,color);
+}
+static void street(const Yard *y){
+    for(int j=-3;j<5;j++)face(rotate(sub((Vec){0,0,j*12},eye)),rotate((Vec){13,0,0}),
+                             rotate((Vec){0,0,6}),ROAD,y->express?0xffedde:0xcfcfff);
+    if(y->building[0].standing==(y->express?8:12)){
+        float roof=y->express?24:36;
+        block(0,roof+.7f,27.5f,9.4f,1.8f,.5f,INK3);
+        face(rotate(sub((Vec){0,roof+.7f,27.2f},eye)),rotate((Vec){4.5f,0,0}),
+             rotate((Vec){0,.84f,0}),y->express?DEPOT:CROWN,0xffffff);
+        block(0,roof+1.65f,27.4f,9.45f,.12f,.7f,y->express?MINT3:GOLD3);
+    }
+    for(int i=0;i<y->count;i++){
+        const Piece *b=&y->body[i];
+        int mat=WHITE;
+        unsigned color=b->color;
+        switch(b->kind){
+        case Y_ROOM:
+            mat=b->state==Y_REST?WHITE:b->p.y<2 && b->state==Y_FIXED?STORE:
+                (i*13+i/7)%5<2?DARK:WINDOW;
+            if(b->hits)color=shade(color);
+            break;
+        case Y_TRAM:mat=y->express?EXPRESS:TRAM;color=0xffffff;break;
+        case Y_VAN:mat=VAN;break;
+        case Y_PIER:mat=PIER;break;
+        case Y_CRATE:mat=CARGO;break;
+        case Y_FREIGHT:mat=FREIGHT;break;
+        }
+        box(b->p,b->r,b->roll,b->tilt,mat,color);
+        if(b->kind==Y_VAN && b->state==Y_FIXED)
+            block(b->p.x,.025f,b->p.z,2.45f,.04f,4.55f,INK3);
+        if(b->kind==Y_PIER && b->state==Y_FIXED){
+            block(b->p.x,4.94f,4,2.14f,.72f,3.82f,0xff9255);
+            block(b->p.x,.57f,4,1.76f,1.14f,3.78f,0x5b4760);
+            block(b->p.x,2.9f,2.28f,.37f,3.38f,.11f,GOLD3);
+        }
+    }
+    for(int s=-1;s<=1;s+=2){
+        block(s*15,5.65f,4,18,.7f,3.9f,0x566487);
+        block(s*15,6,2.1f,18,.12f,.12f,GOLD3);
+        for(int j=-1;j<=2;j++){
+            float z=j*12+2;
+            block(8*s,2.75f,z,.18f,5.5f,.18f,INK3);
+            block(7.5f*s,5.5f,z,1.25f,.18f,.2f,0x42334c);
+            block(7*s,5.12f,z,.48f,.65f,.45f,0xffc263);
+            block(7*s,5.13f,z,.5f,.24f,.48f,0xfff7b6);
+            block(7*s,.035f,z,1.2f,.04f,1.7f,0x96634c);
+        }
+        if(y->express && !y->delivered){
+            block(s*5.6f,3.9f,26,.24f,7.8f,.3f,MINT3);
+            for(int k=0;k<3;k++)for(int h=-1;h<=1;h+=2)
+                box((Vec){s*(3.1f+k*.84f),3.9f+h*.32f,25.8f},(Vec){.08f,.47f,.09f},
+                    -s*h*.65f,0,WHITE,MINT3);
+        }
+    }
+    if(y->express && !y->delivered)block(0,7.8f,26,11.4f,.28f,.3f,MINT3);
+    for(int j=0;j<2;j++){
+        float z=-3+19*j;
+        for(int i=-5;i<=5;i++){
+            float h=9+i*i*.055f;
+            block(i*2,h,z,2.05f,.075f,.08f,INK3);
+            block(i*2,h-.42f,z,.39f,.63f,.43f,i%2?0xff8950:0xffdb69);
+            block(i*2,h-.79f,z,.24f,.13f,.27f,INK3);
+        }
+    }
+    for(int i=0;i<Y_CHIPS;i++){
+        const Chip *c=&y->chips[i];
+        if(c->life<=0)continue;
+        Vec p=rotate(sub(c->p,eye));
+        if(p.z<nearZ || fabsf(p.x)>p.z+.2f || fabsf(p.y)>p.z+.2f)continue;
+        float r=.04f+c->life*.11f;
+        face(p,(Vec){r,0,0},(Vec){0,r,0},WHITE,c->color);
+    }
+}
+
+static void panel(float x,float y,float w,float h,float z,unsigned top,unsigned bottom){
+    float uv=.5f/256;
+    vertex(x,y,z,uv,uv,top,0);vertex(x+w,y,z,uv,uv,top,0);
+    vertex(x,y+h,z,uv,uv,bottom,0);vertex(x+w,y+h,z,uv,uv,bottom,1);
+}
+static void bar(int x,int y,int w,int h,unsigned color){
+    panel(x,y,w,h,6,color,color);
+}
+static void label(int x,int y,const char *s,int size,unsigned color){
+    for(;*s;s++,x+=size*6){
+        int i=*s-32;
+        if(i<=0 || i>=96)continue;
+        float u=(i%32)*8.f/256,v=(168+(i/32)*8.f)/256;
+        float r=x+5*size,b=y+7*size;
+        vertex(x,y,8,u,v,color,0);vertex(r,y,8,u+5.f/256,v,color,0);
+        vertex(x,b,8,u,v+7.f/256,color,0);vertex(r,b,8,u+5.f/256,v+7.f/256,color,1);
+    }
+}
+static void board(const Yard *y){
+    int row=144+64*y->cursor;
+    panel(92,66,456,348,5,INK3,0x162340);
+    bar(92,66,456,5,GOLD3);
+    label(121,93,"WRECK RUN 3D",4,PAPER3);
+    label(451,106,"JOBS",2,MINT3);
+    bar(109,row,422,57,0x254260);bar(109,row,5,57,MINT3);
+    label(128,151,"01   MIDNIGHT SALVAGE",2,y->cursor?PAPER3:GOLD3);
+    label(128,177,"DROP THE TRAM AND TOPPLE CROWN",2,0xa8cdda);
+    label(128,215,"02   DAWN EXPRESS",2,y->cursor?GOLD3:PAPER3);
+    label(128,241,"CATCH AND DELIVER EXPRESS 08",2,0xa8cdda);
+    bar(109,278,422,2,0x52627a);
+    label(128,297,"PAD MOVE   STICK LOOK   A JUMP",2,PAPER3);
+    label(128,323,"HOLD X PULL   RELEASE TO THROW",2,PAPER3);
+    label(128,349,"B PULSE    L FOCUS    Y JOBS",2,PAPER3);
+    label(128,385,"A PLAY   X REBUILD   B CAMPAIGN",2,MINT3);
+}
+static void sight(int x,int y,int length,int gap,unsigned color){
+    bar(x-length,y-1,length-gap,3,color);bar(x+gap,y-1,length-gap,3,color);
+    bar(x-1,y-length,3,length-gap,color);bar(x-1,y+gap,3,length-gap,color);
+}
+/* The serving fork uses its own depth range between the near plane
+   and the HUD so that a carried tram cannot cover the winch. */
+static void fork_bar(float x,float y,float w,float h,float z,unsigned color){
+    float u=.5f/256;
+    vertex(x,y,z,u,u,color,0);vertex(x+w,y-.6f*w,z,u,u,color,0);
+    vertex(x+h*.85f,y+h,z,u,u,shade(color),0);
+    vertex(x+w+h*.85f,y-.6f*w+h,z,u,u,shade(color),1);
+}
+static void serving_fork(const Yard *y,int attached){
+    int x=459,h=370+(int)(y->flash>0?y->flash*90:0);
+    unsigned light=attached?MINT3:GOLD3;
+    fork_bar(x+12,h+16,78,144,4,INK3);
+    fork_bar(x+18,h+18,66,144,4.05f,0x9e5141);
+    fork_bar(x+31,h+21,41,140,4.1f,0x482e4b);
+    for(int i=0;i<3;i++){
+        int a=x-44+40*i,b=h-46-24*i;
+        fork_bar(a,b,19,74,4.15f,INK3);
+        fork_bar(a+3,b+1,12,70,4.2f,0xd8723f);
+        fork_bar(a+3,b+1,8,31,4.25f,light);
+    }
+    fork_bar(x-1,h+11,116,34,4.3f,INK3);
+    fork_bar(x+3,h+13,109,26,4.35f,0xe68549);
+    fork_bar(x+9,h+14,98,15,4.4f,0x632f40);
+    fork_bar(x+39,h-3,40,12,4.45f,light);
+}
+static void hud(const Yard *y){
+    unsigned accent=y->express?MINT3:GOLD3;
+    const char *goal=y->done?"JOB COMPLETE":!y->trainDown?
+        (y->express?"CATCH EXPRESS 08":"DROP THE NIGHT TRAM"):
+        (y->express?"DELIVER TO FEAST DEPOT":"TOPPLE CROWN TOWER");
+    panel(28,24,306,61,5,INK3,0x1d283c);bar(28,24,4,61,accent);
+    label(44,35,y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
+    label(44,60,goal,2,PAPER3);
+    if(!y->done){
+        Vec target=!y->trainDown?y->body[y->tram].p:(Vec){0,y->express?3.9f:1.5f,26};
+        Vec p=rotate(sub(target,eye));
+        if(p.z<=0 || fabsf(p.x)*lens>p.z*290)
+            label(p.x<0?28:590,225,p.x<0?"<":">",4,accent);
+    }
+    panel(440,24,172,38,5,INK3,0x1d283c);
+    char digits[]="0000000  X0";
+    int score=y->score;
+    for(int i=6;i>=0;i--){digits[i]+=(score%10);score/=10;}
+    digits[10]+=y->chain;label(460,36,digits,2,accent);
+    int attached=y->held>=0 || y->hook>=0;
+    serving_fork(y,attached);
+    if(attached || y->flash>0){
+        for(int j=0;j<14;j++)bar(330+j*12,250+j*10,7,5,attached?MINT3:GOLD3);
+    }
+    if(y->express && y->trainDown && !y->done){
+        Vec dock=rotate(sub((Vec){0,3.9f,26},eye));
+        if(dock.z>nearZ){
+            int x=320+lens*dock.x/dock.z,h=240-lens*dock.y/dock.z;
+            sight(x,h,16,11,MINT3);
+        }
+    }
+    sight(320,240,13,4,INK3);sight(320,240,11,5,attached?MINT3:PAPER3);
+    bar(319,239,3,3,accent);
+    const char *hint=y->held>=0?"RELEASE X TO THROW":y->hook>=0?"WINCHING":
+        y->express && y->trainDown && !y->done?"HOLD X TO RECALL":
+        y->target==y->tram?"HOLD X TO CATCH":y->target>=0?"X PULL  B PULSE":"";
+    if(*hint){
+        int len=0;
+        while(hint[len])len++;
+        bar(312-len*6,270,len*12+16,26,INK3);label(321-len*6,276,hint,2,accent);
+        if(y->hook>=0)bar(264,296,(int)(y->pull*325),4,MINT3);
+    }
+    bar(75,424,490,30,INK3);
+    label(90,432,"PAD MOVE   STICK LOOK   L FOCUS   Y JOBS",2,PAPER3);
+}
+void yard_draw(const Yard *y){
+    if(!texture){
+        texture=pvr_mem_malloc(sizeof atlas);
+        if(!texture)return;
+        make_atlas();
+    }
+    pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
+    pvr_prim(&header,sizeof header);
+    sy=sinf(y->yaw);cy=cosf(y->yaw);sp=sinf(y->pitch);cp=cosf(y->pitch);eye=y->eye;
+    panel(0,0,640,480,.001f,y->express?0x4b94cf:0x151938,y->express?0xffdea3:0xb86184);
+    if(!y->express)for(int i=0;i<57;i++){
+        int x=(i*281)%640,h=(i*i*49)%300;
+        panel(x,h,2,2,.002f,0xfadabc,PAPER3);
+    }
+    street(y);
+    if(y->board)board(y);
+    else hud(y);
+    flush();
+    pvr_list_finish();pvr_scene_finish();
+}

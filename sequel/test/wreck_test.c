@@ -264,6 +264,24 @@ static void winch(void){
     finish_on_foot();
     CHECK(w->number==2 && !w->tension && w->cleared==1);
 }
+static void salvage_rubble(void){
+    reset();tap(GH_USE);hold(GH_RIGHT,8);
+    tick(GH_PUNCH|GH_USE);hold(GH_USE,40);hold(0,110);
+    CHECK(w->done==1 && w->parts>0 && !w->span[0].active);
+    int parts=w->parts,load=w->load;
+    tick(GH_USE|GH_PUNCH);
+    const GhBlock *b=&w->span[w->hook_span].block[w->hook_block];
+    CHECK(w->tension && b->phase==GH_RUBBLE);
+    tick(0);
+    CHECK(!w->tension && b->phase==GH_RUBBLE);
+    tick(GH_USE|GH_PUNCH);hold(GH_USE,40);
+    CHECK(b->phase==GH_HELD && !b->supports && !w->boost);
+    tick(GH_USE|GH_JUMP);tick(0);
+    CHECK(b->phase==GH_TUMBLE && b->vy<0);
+    hold(0,90);
+    CHECK(b->phase==GH_RUBBLE && !w->span[0].active);
+    CHECK(w->parts==parts && w->load==load && w->done==1 && !w->cleared);
+}
 static void throw_guide(void){
     for(int high=0;high<=1;++high){
         reset();tap(GH_USE);hold(GH_RIGHT,8);
@@ -298,6 +316,7 @@ static void throw_guide(void){
 }
 int main(void){
     winch();
+    salvage_rubble();
     throw_guide();
     CHECK(GH_WRECK_AREAS==1001);
     arcade_entry_chord();

@@ -3,6 +3,7 @@
 #include "../core/market.h"
 #include "pixels.h"
 #include "menu.h"
+#include "yard.h"
 #include "../../core/mx_frame_clock.h"
 #include "../../dreamcast/dc_axis.h"
 
@@ -10,13 +11,19 @@ KOS_INIT_FLAGS(INIT_DEFAULT);
 
 enum { SCREEN_WIDTH = 640, SCREEN_HEIGHT = 480 };
 
-static unsigned read_controls(GhInputLatch *input) {
+static unsigned read_controls(GhInputLatch *input,YardPad *yard) {
     maple_device_t *device = maple_enum_type(0, MAPLE_FUNC_CONTROLLER);
     const cont_state_t *pad = device ? maple_dev_status(device) : NULL;
     static unsigned vertical;
     static int horizontal;
     if (!pad) {horizontal=0;vertical=0;*input=(GhInputLatch){0};return 0;}
 
+    unsigned k=pad->buttons;
+    *yard=(YardPad){1,pad->joyx,pad->joyy,
+        (k&CONT_A?Y_A:0)|(k&CONT_B?Y_B:0)|(k&CONT_X?Y_X:0)|(k&CONT_Y?Y_Y:0)|
+        (k&CONT_DPAD_LEFT?Y_LEFT:0)|(k&CONT_DPAD_RIGHT?Y_RIGHT:0)|
+        (k&CONT_DPAD_UP?Y_UP:0)|(k&CONT_DPAD_DOWN?Y_DOWN:0)|(k&CONT_START?Y_START:0)|
+        (pad->ltrig>64?Y_FOCUS:0)|(pad->rtrig>64?Y_PULSE:0)};
     unsigned buttons = 0;
     int move=dc_horizontal(pad->joyx,pad->buttons&CONT_DPAD_LEFT,
                            pad->buttons&CONT_DPAD_RIGHT,&horizontal);
@@ -89,9 +96,41 @@ int main(void) {
     GhInputLatch input={0};
     GhPresentCache presentation={0};
     GhDcMenu menu={0};
+    static Yard yard;
+    unsigned previousBlank=0,phase=0;
+    const unsigned refresh=vid_mode->flags&VID_PAL?50:60;
     for (unsigned i = 0; ;) {
-        unsigned actions=read_controls(&input);
-        actions=gh_dc_menu_input(&menu,actions);
+        /* Sample after the tile accelerator is available. The native
+           scene already swaps at VBlank. A second millisecond gate
+           can miss the next field when a 16.67 ms interval rounds down. */
+        if(yard.active)pvr_wait_ready();
+        YardPad pad={0};
+        unsigned actions=read_controls(&input,&pad);
+        if(yard.active){
+            int board=yard.board,cursor=yard.cursor;
+            unsigned now=pvr_get_vbl_count(),elapsed=now-previousBlank;
+            previousBlank=now;
+            if(board)phase=0;
+            else phase+=(elapsed>4?4:elapsed)*60;
+            unsigned ticks=phase/refresh;
+            phase%=refresh;
+            yard_update(&yard,pad,ticks);
+            if(yard.active){
+                if(board==yard.board && cursor==yard.cursor && !ticks)vid_waitvbl();
+                else yard_draw(&yard);
+                continue;
+            }
+            menu.previous=actions;
+            actions=gh_dc_menu_close(&menu,actions,0);
+        }else actions=gh_dc_menu_input(&menu,actions);
+        if(actions==GH_DC_LAUNCH){
+            input=(GhInputLatch){0};presentation.shown=0;
+            mx_clock_reset(&clock);
+            yard_enter(&yard,pad);
+            pvr_wait_ready();
+            yard_draw(&yard);
+            continue;
+        }
         if(menu.open){
             mx_clock_reset(&clock);input=(GhInputLatch){0};
             if(!menu.dirty){vid_waitvbl();continue;}

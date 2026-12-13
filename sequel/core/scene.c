@@ -311,10 +311,10 @@ static void moon(int x, int y) {
     rect(x-20,y+8,18,1,C(0x9b788d)); rect(x-25,y+10,18,1,C(0x8e6b83));
 }
 
-static void city_backdrop(int camera) {
+static void city_backdrop(int camera,int rows) {
     static const Color sky[] = { C(0x27223a), C(0x2e2942), C(0x383047), C(0x47374e),
         C(0x593e56), C(0x714b60), C(0x895b6c), C(0xa06d77), C(0xa77c80) };
-    for (int i=0;i<9;++i) rect(0,i*10,GH_WIDTH,i==8?80:10,sky[i]);
+    for (int i=0;i<9;++i) rect(0,i*10,GH_WIDTH,i==8?rows-80:10,sky[i]);
     for (int i=0;i<58;++i) {
         unsigned k=pattern((unsigned)i+3);
         int x=(int)(k&511u) - camera/12, y=(int)((k>>9)%64u)+2;
@@ -328,7 +328,7 @@ static void city_backdrop(int camera) {
         unsigned k=pattern((unsigned)(i+51));
         int x=i*21-14-camera/5, y=63-(int)(k%16u), w=17+(int)((k>>8)%10u);
         if (!sees(x,w)) continue;
-        rect(x,y,w,68,C(0x5e4d64)); rect(x+3,y-4,w-6,5,C(0x5e4d64));
+        rect(x,y,w,rows-y<68?rows-y:68,C(0x5e4d64)); rect(x+3,y-4,w-6,5,C(0x5e4d64));
         if ((i%3)==0) {
             rect(x+w/2-1,y-15,2,14,C(0x5a4b62));
             for(int j=0;j<8;++j) rect(x+w/2-j,y-10+j,2*j+1,1,C(0x5e4d64));
@@ -341,7 +341,7 @@ static void city_backdrop(int camera) {
         unsigned k=pattern((unsigned)(i+30));
         int x=i*39-14-camera/3, y=76-(int)(k%15u), w=31+(int)((k>>8)%12u);
         if (!sees(x-3,w+6)) continue;
-        rect(x,y,w,81,C(0x3f394f));
+        rect(x,y,w,rows-y<81?rows-y:81,C(0x3f394f));
         int rise=(i%3==1)?13:6;
         for(int j=0;j<rise;++j) {
             int inset=(rise-j);
@@ -367,7 +367,7 @@ static void city_backdrop(int camera) {
 /* Only one camera can own the painted background. The city and bathhouse
    use 160 opaque rows. The close shots own the whole page. Never capture
    soot, moving lights, actors, prompts or the other display bank. */
-enum { SET_CITY=1, SET_BATH, SET_BENCH };
+enum { SET_CITY=1, SET_BATH, SET_BENCH, SET_MARKET };
 static struct {
     Color pixels[GH_WIDTH*GH_HEIGHT] __attribute__((aligned(4)));
     int set,key,ready;
@@ -396,18 +396,24 @@ static void capture_set(int rows) {
 }
 #endif
 
-static void city(int camera, int frame) {
+static void city_layer(int camera,int frame,int market) {
 #if defined(GH_REFERENCE_SCENERY_BOUNDS) || defined(GH_REFERENCE_RASTER_CLIP)
-    city_backdrop(camera);
+    (void)market;
+    city_backdrop(camera,160);
 #else
+    /* In the market, overlapping 55 px storefronts at 54 px intervals
+       cover rows 112..158. Pavement covers 159 onward. Keep the entire
+       skyline for other streets and out-of-range cinematic cameras. */
+    int cut=market && (unsigned)camera<=GH_MARKET_WIDTH-GH_WIDTH;
+    int rows=cut?112:160,set=cut?SET_MARKET:SET_CITY;
     /* The parallax planes only change at these integer boundaries.
        Skip capture when panning through single-use camera positions. */
     int last=scenery.key;
-    int same=scenery.set==SET_CITY && camera/3==last/3 && camera/5==last/5 &&
+    int same=scenery.set==set && camera/3==last/3 && camera/5==last/5 &&
              camera/11==last/11 && camera/12==last/12 && camera/13==last/13;
-    if(!restore_set(SET_CITY,same?last:camera,160)){
-        city_backdrop(camera);
-        if(same)capture_set(160);
+    if(!restore_set(set,same?last:camera,rows)){
+        city_backdrop(camera,rows);
+        if(same)capture_set(rows);
     }
 #endif
     /* Soot drifting out of the neighborhood's chimneys. */
@@ -417,6 +423,8 @@ static void city(int camera, int frame) {
     }
 }
 
+static void city(int camera,int frame){city_layer(camera,frame,0);}
+
 /* Low shops behind the stalls anchor the street to the sky. Narrow windows,
    boot scrapers and drainpipes make recognizable silhouettes in the alleys. */
 static void back_street(int camera,int frame) {
@@ -424,7 +432,14 @@ static void back_street(int camera,int frame) {
     for(int i=span.first;i<span.end;++i) {
         int x=i*54-28-camera/2, y=112-(i%3)*7;
         if(!sees(x,56)) continue;
-        rect(x,y,55,159-y,DEEP); rect(x+2,y+2,50,156-y,C(0x494256));
+#ifdef GH_REFERENCE_SCENERY_BOUNDS
+        rect(x,y,55,159-y,DEEP);
+#else
+        /* Paint only the border around the opaque shop interior. */
+        rect(x,y+2,2,156-y,DEEP);rect(x+52,y+2,3,156-y,DEEP);
+        rect(x,158,55,1,DEEP);
+#endif
+        rect(x+2,y+2,50,156-y,C(0x494256));
         rect(x-2,y-1,57,3,SLATE); rect(x+2,y+3,51,2,DEEP);
         rect(x+5,y+7,20,21,DEEP); rect(x+7,y+9,16,17,C(0x60505e));
         rect(x+8,y+10,6,12,(i&1)?C(0x87636c):PLUM);
@@ -534,7 +549,14 @@ static void stall(int x, int kind, int frame, int visited) {
     static const Color cloth[3]={TEAL,VERMILION,RED}, stripe[3]={JADE,PEACH,CREAM};
     Color rim=cloth[kind], highlight=stripe[kind];
     int left=x-33, top=kind==0?91:kind==1?98:94;
+#ifdef GH_REFERENCE_SCENERY_BOUNDS
     rect(left+3,top+4,61,157-top,INK);
+#else
+    /* The canopy, posts and panel overwrite the rest of this backing. */
+    rect(left+3,top+4,2,154-top,INK);
+    rect(left+62,top+4,2,154-top,INK);
+    rect(left+3,158,61,3,INK);
+#endif
     rect(left+5,top+5,57,153-top,kind==0?SHADOW_TEAL:kind==1?WOOD:WINE);
     for (int i=0;i<6;++i) rect(left+8+i*9,top+14,1,32,kind==0?TEAL:PLUM);
     rect(left+3,top+23,61,2,INK);
@@ -777,7 +799,7 @@ static void wharf_door(int x,int open) {
 }
 static void market(const GhState *s) {
     int cam=s->camera;
-    city(cam,s->frame); back_street(cam,s->frame); festoon(cam);
+    city_layer(cam,s->frame,1); back_street(cam,s->frame); festoon(cam);
     /* Three discrete street fronts, followed by the walk-through loading dock. */
     stall(GH_STALL_A-cam,0,s->frame,s->visits&1);
     stall(GH_STALL_B-cam,1,s->frame,s->visits&2);

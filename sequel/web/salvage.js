@@ -12,7 +12,7 @@ function salvageYard(sound,express=false) {
   const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
   const world={express,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
-  let chainLeft=0, cool=0, pull=0;
+  let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
     const b={x,y,z,w,h,d,color,skin,kind,roll:0,pitch:0,vx:0,vy:0,vz:0,spin:0,
              state:"fixed",hits:0,age:0,rail:false,offset:0,building:null};
@@ -65,7 +65,7 @@ function salvageYard(sound,express=false) {
       if(car.state!=="fixed")continue;
       car.x=car.offset+13*Math.sin(phase);
       car.vx=6.89*Math.cos(phase);
-      if(deck.state!=="fixed" && Math.abs(car.x)<5.7)detach(car,car.vx,-1,-2.5);
+      if(deck.state!=="fixed" && Math.abs(car.x)<5.7)detach(car,car.vx-deck.roll*8,-1,-2.5);
     }
   }
   for(const [x,z,color] of [[-4,-7,0xff9643],[5,-1,0x34b5c6],[3.9,15,0xe95748],
@@ -76,6 +76,35 @@ function salvageYard(sound,express=false) {
     for(const z of [-8,8,21]){
       for(let i=0;i<3;i++)body(side*(8.3+i*.97),.5,z, .95,1,.96,
         i===1?0x50ac9d:0xe08338,"crate",7);
+    }
+  }
+  function bridge(dt) {
+    if(deck.state==="fixed"){
+      const left=piers[0].state==="fixed",right=piers[1].state==="fixed";
+      if(!left || !right){
+        // Pivot about the surviving bearing until the joint tears loose.
+        // Removing both piers at once leaves no pivot and no sideways kick.
+        lean+=dt;
+        const side=right?1:-1;
+        if(left || right){
+          deck.roll=side*.64*lean*lean;
+          deck.x=side*5*(1-Math.cos(deck.roll));
+          deck.y=5.65-side*5*Math.sin(deck.roll);
+        }
+        if((!left && !right) || lean>=.76){
+          detach(deck,0,-2,0);
+          deck.spin=left || right?side*.8:0;
+        }
+      }
+    }
+    if(express)moveTrain();
+    else if(tram.state==="fixed"){
+      if(deck.state!=="fixed")detach(tram,-deck.roll*8,-1,-2.5);
+      else {
+        tram.roll=deck.roll;
+        tram.x=deck.x-2*Math.sin(deck.roll);
+        tram.y=deck.y+2*Math.cos(deck.roll);
+      }
     }
   }
   function award(points) {
@@ -351,9 +380,7 @@ function salvageYard(sound,express=false) {
     walk(dt,forward,strafe,jump);
     tether(dt);
     if(pulsing)pulse();
-    if(deck.state==="fixed" && piers.every(p=>p.state!=="fixed"))detach(deck,0,-2,0);
-    if(express)moveTrain();
-    else if(tram.state==="fixed" && deck.state!=="fixed")detach(tram,0,0,-3);
+    bridge(dt);
     for(const g of buildings){
       if(g.dirty && !g.fall)checkLoads(g);
       if(g.fall)collapse(g,dt);

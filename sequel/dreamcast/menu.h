@@ -4,7 +4,7 @@
 #include "../core/scene_text.h"
 
 /* Private platform command, never passed to gh_step or a save file. */
-enum { GH_DC_MENU=64, GH_DC_UP=128, GH_DC_DOWN=256,
+enum { GH_DC_MENU=64, GH_DC_UP=128, GH_DC_DOWN=256, GH_DC_LAUNCH=512,
        GH_DC_PLAY_KEYS=GH_LEFT|GH_RIGHT|GH_JUMP|GH_PUNCH|GH_USE };
 /* A deliberate tilt selects one row. Hysteresis prevents a noisy stick
    near the activation threshold from generating repeated menu presses. */
@@ -15,7 +15,7 @@ static inline unsigned gh_dc_menu_vertical(int y,unsigned previous){
     if(previous==GH_DC_DOWN&&y>32)return GH_DC_DOWN;
     return 0;
 }
-enum { GH_DC_RESUME, GH_DC_GUIDE, GH_DC_RETRY, GH_DC_DISPLAY, GH_DC_ROWS };
+enum { GH_DC_RESUME, GH_DC_GUIDE, GH_DC_RETRY, GH_DC_YARD, GH_DC_DISPLAY, GH_DC_ROWS };
 enum { GH_DC_PIXEL, GH_DC_TV_SAFE, GH_DC_FULL, GH_DC_SCALES };
 typedef struct {
     unsigned previous,blocked;
@@ -54,6 +54,7 @@ static inline unsigned gh_dc_menu_input(GhDcMenu *m,unsigned raw){
             m->dirty=1;
         }else if(pressed&GH_JUMP){
             if(m->row==GH_DC_RESUME)return gh_dc_menu_close(m,raw,0);
+            if(m->row==GH_DC_YARD)return gh_dc_menu_close(m,raw,GH_DC_LAUNCH);
             if(m->row==GH_DC_GUIDE)m->guide=1;
             else if(m->row==GH_DC_DISPLAY)m->scale=(m->scale+1u)%GH_DC_SCALES;
             else m->confirm=1;
@@ -106,14 +107,14 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
         gh_text(dst,25,151,"A / B  BACK    START  RESUME",mint,1);
     }else{
         const char *const sizes[]={"DISPLAY  2X PIXEL","DISPLAY  TV SAFE","DISPLAY  FULL SCREEN"};
-        const char *const rows[]={"RESUME GAME","FIELD GUIDE","RESTART GAME",
+        const char *const rows[]={"RESUME GAME","FIELD GUIDE","RESTART GAME","WRECK RUN 3D",
                                   sizes[m->scale<GH_DC_SCALES?m->scale:0]};
         for(unsigned i=0;i<GH_DC_ROWS;++i){
-            int y=68+(int)i*20,active=i==m->row;
-            gh_dc_menu_rect(dst,25,y,206,18,active?GH_DC_RGB(11,15,16):slate);
-            if(active)gh_dc_menu_rect(dst,25,y,3,18,gold);
-            gh_text(dst,33,y+5,rows[i],active?gold:paper,1);
-            if(active)gh_text(dst,217,y+5,">",gold,1);
+            int y=66+(int)i*16,active=i==m->row;
+            gh_dc_menu_rect(dst,25,y,206,14,active?GH_DC_RGB(11,15,16):slate);
+            if(active)gh_dc_menu_rect(dst,25,y,3,14,gold);
+            gh_text(dst,33,y+4,rows[i],active?gold:paper,1);
+            if(active)gh_text(dst,217,y+4,">",gold,1);
         }
         gh_text(dst,25,151,"PAD/STICK SELECT  A CONFIRM",mint,1);
         gh_text(dst,25,161,"B RESUME / X RESTART",paper,1);

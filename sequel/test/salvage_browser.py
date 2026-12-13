@@ -58,6 +58,18 @@ def play(page, stream):
     advance(6)
     assert page.locator("#total").text_content() == "0"
     assert page.locator("#target").text_content() == "Q · Night tram"
+    # One missing pier should tip the deck and throw off the tram,
+    # even if the player never touches the other pier or the train.
+    advance(10, "ArrowRight", "ArrowDown")
+    advance(5, "ArrowDown")
+    assert page.locator("#target").text_content() == "Q · Pier"
+    page.keyboard.down("q")
+    advance(46)
+    assert page.locator("#tally .won").count() == 0
+    advance(96)
+    page.keyboard.up("q")
+    assert page.locator("#job").text_content() == "Topple Crown Tower"
+    print("Midnight Salvage passed single-pier bridge failure.")
     page.keyboard.press("j")
     assert page.locator("#job-board").is_visible()
     advance(40)

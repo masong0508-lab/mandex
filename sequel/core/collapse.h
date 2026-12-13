@@ -238,6 +238,9 @@ static inline void gh_collapse_contact_impl(GhCollapse *c,GhPhysics *p,GhBlock *
     /* A purely upward/stationary fragment cannot satisfy either
        swept-contact direction. No candidate can mutate it in that case. */
     if(!reference && !a->vx && a->vy<=0)return;
+    /* Fixed bay centres are within 60 px of the span origin. Both
+       halves are at most 15 px wide. Long throws leave this region. */
+    if(!reference && gh_phys_abs(a->x-c->center)>90)return;
     for(uint32_t bits=c->fixed;bits;bits&=bits-1){
         int i=__builtin_ctz(bits);
         GhBlock *b=&c->block[i];
