@@ -1347,9 +1347,11 @@ function salvageYard(sound,job=0) {
    Preserve the four most recently visited populations independently of
    the settlement building cache. Physics quality does not change counts. */
 function yardPopulation(world,door,inside,plateAt){
-  const people=[],visible=[],nearby=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1,multiplier:0},cache=new Map();
+  const people=[],visible=[],nearby=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1,multiplier:0,ragdollCapacity:1},cache=new Map();
   const counts=[0,8,16,28],guards=[0,2,5,8],colors=[0x648c9c,0xc49169,0x779e76,0x926d9e,0xb2a66f];
-  const skins=[0xe2b996,0xbc8966,0x946047,0x70483b],MAX=4608,ACTIVE=192,VISIBLE=256,RIGS=24;
+  const skins=[0xe2b996,0xbc8966,0x946047,0x70483b],MAX=4608,ACTIVE=192,VISIBLE=256,RIGS=192;
+  const rigBudgets=[24,48,96,192];
+  const rigBudget=()=>settings.ragdoll?rigBudgets[settings.ragdollCapacity]:0;
   const scales=[1,4,16,64,128];
   let zone=undefined,dirty=true,tick=0,rigCount=0,selectX=Infinity,selectZ=Infinity,elapsed=0;
   const rest=[[0,.94,0],[0,1.27,0],[0,1.64,0],[-.23,1.31,0],[-.32,1.06,0],[-.36,.84,0],
@@ -1358,15 +1360,19 @@ function yardPopulation(world,door,inside,plateAt){
     .map(([a,b])=>[a,b,Math.hypot(...rest[a].map((v,k)=>v-rest[b][k]))]);
   function configure(opts){
     for(const key of Object.keys(settings))if(Object.hasOwn(opts,key)&&Number.isFinite(+opts[key])){
-      const v=Math.max(0,Math.min(key==="multiplier"?4:key==="pedestrians"||key==="enemies"?3:2,Math.trunc(+opts[key])));
+      const v=Math.max(0,Math.min(key==="multiplier"?4:key==="pedestrians"||key==="enemies"||key==="ragdollCapacity"?3:2,Math.trunc(+opts[key])));
       if(settings[key]!==v){settings[key]=v;if(key==="pedestrians"||key==="enemies"||key==="multiplier"){dirty=true;cache.clear();}}
+    }
+    if(rigCount>rigBudget()){
+      const rigs=people.filter(a=>a.rig).sort((a,b)=>Math.hypot(a.x-world.player.x,a.z-world.player.z)-Math.hypot(b.x-world.player.x,b.z-world.player.z));
+      for(let i=rigBudget();i<rigs.length;i++)clearRig(rigs[i]);
     }
     return {...settings};
   }
   function sync(){
     const tile=world.country.active,key=tile?tile.x+","+tile.z:"home";
     if(key===zone&&!dirty)return;
-    if(zone!==undefined&&!dirty){cache.set(zone,people.slice());while(cache.size>4)cache.delete(cache.keys().next().value);}
+    if(zone!==undefined&&!dirty){for(const a of people)clearRig(a);cache.set(zone,people.slice());while(cache.size>4)cache.delete(cache.keys().next().value);}
     zone=key;people.length=visible.length=nearby.length=0;rigCount=0;selectX=Infinity;selectZ=Infinity;
     if(!dirty&&cache.has(key)){
       people.push(...cache.get(key));cache.delete(key);
@@ -1434,8 +1440,8 @@ function yardPopulation(world,door,inside,plateAt){
       a.yaw=Math.atan2(dx,dz);
     }
   }
-  function stats(){return {total:people.length,pedestrians:people.reduce((n,a)=>n+!a.enemy,0),
-    enemies:people.reduce((n,a)=>n+!!a.enemy,0),active:nearby.length,visible:visible.length,ragdolls:rigCount};}
+  function stats(){sync();if(!Number.isFinite(selectX))select();return {total:people.length,pedestrians:people.reduce((n,a)=>n+!a.enemy,0),
+    enemies:people.reduce((n,a)=>n+!!a.enemy,0),active:nearby.length,visible:visible.length,ragdolls:rigCount,ragdollBudget:rigBudget()};}
   function pose(a){
     const c=Math.cos(a.yaw),s=Math.sin(a.yaw),stride=Math.sin(a.phase);
     return rest.map(([x,y,z],i)=>{
@@ -1447,7 +1453,7 @@ function yardPopulation(world,door,inside,plateAt){
   function knock(a,dx,dz,force){
     if(a.state!=="walk")return false;
     a.state="down";a.timer=a.enemy?2.8:2.2;a.vx=dx*force*.23;a.vz=dz*force*.23;a.vy=2.5+force*.035;
-    a.rig=settings.ragdoll&&rigCount<RIGS&&(people.length<=36||a.active)?pose(a).map((p,i)=>({...p,px:p.x-(a.vx+(i%3-1)*.7)/60,py:p.y-a.vy/60,pz:p.z-a.vz/60})):null;
+    a.rig=settings.ragdoll&&rigCount<rigBudget()&&(people.length<=36||a.active)?pose(a).map((p,i)=>({...p,px:p.x-(a.vx+(i%3-1)*.7)/60,py:p.y-a.vy/60,pz:p.z-a.vz/60})):null;
     if(a.rig)++rigCount;
     return true;
   }
