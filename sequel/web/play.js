@@ -369,9 +369,14 @@
       elapsed=Math.min(maxSteps*step,elapsed+raw);
       const steps=Math.min(maxSteps,Math.floor((elapsed+1e-7)/step));
       for(let i=0;i<steps;i++){
+        const priorSample = sampled;
         const buttons = sampleButtons();
         const gate=(buttons&16) && !(buttons&(4|8|32))?storyGate():-1;
-        if(gate>=0 && salvage.enterStory(gate)){elapsed=0;break;}
+        if(gate>=0 && salvage.enterStory(gate)){
+          // The intercepted action never reached gh_step. Keep the latch
+          // synchronized with the last action actually consumed by the core.
+          sampled=priorSample;elapsed=0;break;
+        }
         game.gh_step(buttons);
         if (buttons === 32) {restoreRun();restoreTown();}
       }
