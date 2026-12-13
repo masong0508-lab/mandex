@@ -245,8 +245,8 @@ static void rail(Yard *y){
 }
 static void reset(Yard *y,int job){
     int earned=y->cleared,tools=earned && y->tools;
-    unsigned settings=y->settings;
-    memset(y,0,sizeof *y);y->settings=settings;
+    unsigned settings=y->settings;int story=y->story;
+    memset(y,0,sizeof *y);y->settings=settings;y->story=story;
     y->cleared=earned;y->unlocked=!!earned;y->tools=tools;
     int express=job==Y_DAWN;
     y->job=job;y->active=1;y->express=express;y->seed=1807;
@@ -850,8 +850,8 @@ static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
 }
 
 static float stick(int val){
-    float n=limit((fabsf((float)val)-18)/109,0,1);
-    return (val<0?-n:n)*(.32f+.68f*n);
+    float n=limit((fabsf((float)val)-12)/115,0,1);
+    return (val<0?-n:n)*(.48f+.52f*n);
 }
 static void tick(Yard *y,YardPad pad,unsigned pressed){
     unsigned keys=pad.keys;
@@ -967,7 +967,10 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
 }
 
 void yard_enter(Yard *y,YardPad pad){
-    reset(y,0);y->board=1;y->previous=y->blocked=pad.keys;
+    y->story=0;reset(y,0);y->board=1;y->previous=y->blocked=pad.keys;
+}
+void yard_enter_story(Yard *y,int job,YardPad pad){
+    y->story=1;reset(y,job);y->cursor=job;y->previous=y->blocked=pad.keys;
 }
 void yard_update(Yard *y,YardPad pad,unsigned steps){
     y->events=0;
@@ -993,12 +996,13 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
             }
             return;
         }
+        if(y->story && y->done && (pressed&Y_FOCUS)){y->active=0;return;}
         if(y->done && (pressed&Y_FOCUS)){
             reset(y,(y->job+1)%Y_JOBS);
             y->previous=y->blocked=pad.keys;
             return;
         }
-        if(pressed&(Y_DOWN|Y_UP))y->cursor=(y->cursor+(pressed&Y_DOWN?1:Y_JOBS-1))%Y_JOBS;
+        if(!y->story && (pressed&(Y_DOWN|Y_UP)))y->cursor=(y->cursor+(pressed&Y_DOWN?1:Y_JOBS-1))%Y_JOBS;
         if((pressed&Y_PULSE) && y->unlocked && !y->flying)y->tools=!y->tools;
         if(pressed&Y_B)y->active=0;
         else if(pressed&(Y_A|Y_START|Y_Y|Y_X)){
@@ -1013,11 +1017,16 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
         }
         return;
     }
+    if(y->story && y->done && (pressed&Y_START)){y->active=0;return;}
     if(pressed&(Y_START|Y_Y)){
         y->board=1;y->cursor=y->job;y->pressed=0;
         return;
     }
     pad.keys&=~y->blocked;
-    y->pressed|=pressed;
-    for(unsigned i=0;i<steps;i++){tick(y,pad,y->pressed);y->pressed=0;}
+    y->pressed|=pressed&~y->blocked;
+    for(unsigned i=0;i<steps;i++){
+        YardPad effective=pad;
+        effective.keys|=y->pressed&(Y_A|Y_B|Y_X|Y_PULSE|Y_UP|Y_DOWN|Y_LEFT|Y_RIGHT);
+        tick(y,effective,y->pressed);y->pressed=0;
+    }
 }
