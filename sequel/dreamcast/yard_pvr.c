@@ -884,7 +884,7 @@ static void hud(const Yard *y){
     int foundry=y->job==Y_FOUNDRY;
     int docks=y->job==Y_DOCKS,arcade=y->job==Y_ARCADE,rush=y->job==Y_RUSH;
     unsigned accent=docks?0x80f3db:y->express?MINT3:foundry?0xff9377:GOLD3;
-    const char *goal=y->done?"JOB COMPLETE":arcade?
+    const char *goal=y->done?(y->story?"START: CONTINUE STORY":"JOB COMPLETE"):arcade?
         (y->progress==1?"TOPPLE EAST TOWER":y->progress==2?"TOPPLE WEST TOWER":"TOPPLE BOTH TOWERS"):
         rush?(y->body[y->bridge+2].state==Y_FIXED?"BREAK A RED PIER":"DROP THE GOLD CARS"):docks?
         (y->lanes==3?"BRING DOWN CROWN":y->lanes==1?"TIP THE TEAL ROW":y->lanes==2?"TIP THE GOLD ROW":"TIP BOTH ROWS"):foundry?
