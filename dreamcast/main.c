@@ -34,6 +34,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "mx.h"
+#include "mx_walk_latch.h"
 #include "mx_tile_rows.h"
 #include "mx_tool_feedback.h"
 #include "mx_objective.h"
@@ -1708,7 +1709,7 @@ int main(int argc, char **argv){
   #if defined(__sh__)
   MxFrameClock simulation_clock={0};
   #endif
-  unsigned pending_walk=0;
+  MxWalkLatch walk_latch={0};
   uint32 blocked_gameplay=0;
   DcMenuRepeat menu_repeat={0};
   DcMenuStick menu_stick={0};
@@ -1856,23 +1857,22 @@ int main(int argc, char **argv){
     if(!st || !dc_world_tick_allowed() || world.state!=MX_PLAY || world.man.mode!=MAN_AIM)
       dc_aim=(DcAim){0};
     if(!st || !dc_world_tick_allowed() || world.state!=MX_PLAY || world.man.mode!=MAN_WALK){
-      pending_walk=0;
+      walk_latch=(MxWalkLatch){0};
       walk_x=walk_y=0;
       if(world.man.mode==MAN_WALK)mx_walk_input(&world,0,0,0,0);
     }
     if(on_title){ title_t++; }
     else if(dc_world_tick_allowed()){
-      if(world.man.mode==MAN_WALK){
-        pending_walk|=(world.man.in_jump?1u:0u)|(world.man.in_punch?2u:0u)|(world.man.in_stomp?4u:0u);
-        if(requested_steps){
-          world.man.in_jump|=(pending_walk&1u)!=0;
-          world.man.in_punch|=(pending_walk&2u)!=0;
-          world.man.in_stomp|=(pending_walk&4u)!=0;
-          pending_walk=0;
-        }
-      }else pending_walk=0;
+      if(world.state==MX_PLAY && world.man.mode==MAN_WALK){
+        mx_walk_poll(&walk_latch,world.man.in_ax,(world.man.in_jump?MX_WALK_JUMP:0u)|
+            (world.man.in_punch?MX_WALK_PUNCH:0u)|(world.man.in_stomp?MX_WALK_STOMP:0u));
+      }else walk_latch=(MxWalkLatch){0};
       for(unsigned tick=0;tick<requested_steps;++tick){
         if(tick&&world.state!=MX_PLAY)break;
+        if(world.man.mode==MAN_WALK && world.state==MX_PLAY){
+          MxWalkCommand c=mx_walk_tick(&walk_latch);
+          mx_walk_input(&world,c.axis,c.buttons&MX_WALK_JUMP,c.buttons&MX_WALK_PUNCH,c.buttons&MX_WALK_STOMP);
+        }else walk_latch=(MxWalkLatch){0};
         mx_update(&world,DT);++sim_steps_done;
         handle_events();mx_meta_events(&stats,&world);
       }
@@ -1923,7 +1923,7 @@ int main(int argc, char **argv){
         dc_draw_ms_window=dc_draw_window_frames=0;
       }
     }
-    if(!dc_world_tick_allowed())pending_walk=0;
+    if(!dc_world_tick_allowed())walk_latch=(MxWalkLatch){0};
     dc_frame_complete((int)sim_steps_done);
   }
   return 0;
