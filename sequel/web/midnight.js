@@ -27,7 +27,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       displayOptions();
     };
   }
-  const populationKeys={pedestrians:"yard-pedestrians",enemies:"yard-enemies",detail:"yard-person-detail",ragdoll:"yard-ragdolls"};
+  const populationKeys={pedestrians:"yard-pedestrians",enemies:"yard-enemies",detail:"yard-person-detail",ragdoll:"yard-ragdolls",multiplier:"yard-population-scale"};
   const crowdKey="mandex.gh.population.v1";
   let crowdPrefs={};
   try{crowdPrefs=JSON.parse(localStorage.getItem(crowdKey)||"{}")||{};}catch{}
@@ -43,6 +43,8 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
   function displayOptions(){
     if(!world)return;
     world.population.configure(Object.fromEntries(Object.entries(populationKeys).map(([k,i])=>[k,+byId(i).value])));
+    const pop=world.population.stats();
+    write("yard-population-count",pop.total.toLocaleString()+" residents / "+pop.enemies.toLocaleString()+" patrols. Local physics is budgeted.");
     world.showModel=byId("corner-model").checked;
     world.bump=byId("yard-bump").checked;
     world.impactView=byId("impact-view").checked;
@@ -57,6 +59,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       byId("view-"+name).setAttribute("aria-pressed",String(page===name));
     }
     if(page==="jobs" && world)brief(world.job);
+    if(page==="options"&&world)displayOptions();
     board.scrollTop=0;
   }
   for(const name of views)byId("view-"+name).onclick=()=>menuPage(name);
