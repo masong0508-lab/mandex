@@ -291,3 +291,33 @@ for(const quality of [0,2]){
   assert(Number.isFinite(person.x+person.y+person.z));
 }
 console.log("Repeated impacts, duplicate suppression and bounded impulses passed.");
+
+
+// Quality presets must trade presentation cost, not population or physics.
+const quality=vm.runInNewContext(fs.readFileSync(__dirname+"/../web/midnight.js","utf8")+"\nyardPerformance");
+const streetArt=vm.runInNewContext(fs.readFileSync(__dirname+"/../web/market_art.js","utf8")+"\ndrawStreetPeople");
+const performanceProfile=quality(0,true);
+assert.equal(performanceProfile.tier,1);
+for(let i=0;i<8;i++)performanceProfile.sample(30,25);
+assert.equal(performanceProfile.tier,0);
+assert(performanceProfile.scale>=.55);
+for(let i=0;i<40;i++)performanceProfile.sample(60,5);
+assert.equal(performanceProfile.tier,2);
+performanceProfile.configure(1);
+for(let i=0;i<40;i++)performanceProfile.sample(60,5);
+assert.equal(performanceProfile.tier,0);
+const budgetScene=yard(()=>{},0);
+budgetScene.population.configure({pedestrians:3,enemies:3,multiplier:4,detail:2});
+Object.assign(budgetScene.player,{x:576,z:4,y:1.86});
+budgetScene.step(1/60,0,0,false,false);
+const rosterBefore=budgetScene.population.people.map(a=>[a.id,a.x,a.y,a.z]);
+const geometry=[0,1,2].map(tier=>{
+  budgetScene.renderTier=tier;let n=0;
+  streetArt(budgetScene,(...args)=>{assert(args.slice(0,7).every(Number.isFinite));n++;});
+  return n;
+});
+assert(geometry[0]<=600&&geometry[0]<geometry[1]&&geometry[1]<geometry[2]);
+assert.equal(budgetScene.population.stats().total,4608);
+assert.equal(budgetScene.population.stats().active,192);
+assert.deepEqual(budgetScene.population.people.map(a=>[a.id,a.x,a.y,a.z]),rosterBefore);
+console.log("Adaptive mobile profiles preserve simulation; crowd geometry "+geometry.join("/")+".");
