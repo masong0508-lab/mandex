@@ -282,12 +282,23 @@ function marketTiles(gl) {
     }
     save(k);
   }
-  rect(0,0,256,256,"#554e50");
-  for(let i=0;i<160;i++){
-    const x=(i*111)%256,y=(i*i*7+i*41)%256;
-    rect(x,y,12+i%37,3+i%17,["#a49688","#625753","#807677","#403d41"][i%4]);
-    rect(x,y,12+i%37,2,"#cbbaa6");
+  rect(0,0,256,256,"#736d65");
+  let rubbleTexSeed=98371;
+  const rockRand=()=>((rubbleTexSeed=(Math.imul(rubbleTexSeed,1664525)+1013904223)>>>0)/4294967296);
+  const tones=["#918a80","#b2a79a","#78746f","#d3c7b6","#9a9288","#655f5a"];
+  for(let i=0;i<370;i++){
+    const x=rockRand()*256,y=rockRand()*256,r=3+rockRand()*10;
+    const color=tones[i%tones.length];
+    for(let dx=-256;dx<=256;dx+=256)for(let dy=-256;dy<=256;dy+=256){
+      const u=x+dx,v=y+dy;
+      if(u<-r || u>256+r || v<-r || v>256+r)continue;
+      c.beginPath();c.moveTo(u-r*.85,v-r*.25);c.lineTo(u-r*.35,v-r*.86);
+      c.lineTo(u+r*.6,v-r*.63);c.lineTo(u+r*.92,v+r*.21);
+      c.lineTo(u+r*.28,v+r*.82);c.lineTo(u-r*.7,v+r*.53);c.closePath();
+      c.fillStyle=color;c.fill();c.strokeStyle="#504b4666";c.lineWidth=.65;c.stroke();
+    }
   }
+  for(let i=0;i<1800;i++)rect(rockRand()*256,rockRand()*256,1+rockRand()*1.4,1+rockRand(),i%2?"#433f3a55":"#f0e4d355");
   save(25);
   rect(0,0,256,256,"#103748");
   rect(0,10,256,8,"#ecc47e");rect(0,238,256,8,"#ecc47e");
@@ -416,8 +427,48 @@ function marketObjects(world,box) {
     pole(side*.52,4.22,.91,.37,.1,0xffe0ab);
   }
   if(world.express)receivingBay(world,box);
+  // Preserve the main rigid-body collision bounds but draw fractured
+  // masonry as slabs and smaller cores. Secondary fragments are actual
+  // ballistic pieces, not billboard sparks, with a bounded draw budget.
+  const px=world.player.x,pz=world.player.z;
+  let rubbleDraw=0;
+  for(const p of world.rubble){
+    const dx=p.x-px,dz=p.z-pz;
+    if(dx*dx+dz*dz>48*48 || rubbleDraw>=220)continue;
+    box(p.x,p.y,p.z,p.w,p.h,p.d,p.color,p.skin,p.roll,p.pitch);rubbleDraw++;
+  }
   for(const b of world.bodies){
     const {x,y,z,w,h,d,color,roll,pitch}=b;
+    const dx=x-px,dz=z-pz,range2=dx*dx+dz*dz;
+    if(range2>220*220)continue;
+    if(b.building){
+      const g=b.building,near=range2<30*30,mid=range2<75*75;
+      const cr=b.roll?Math.cos(b.roll):1,sr=b.roll?Math.sin(b.roll):0;
+      const cp=b.pitch?Math.cos(b.pitch):1,sp=b.pitch?Math.sin(b.pitch):0;
+      for(const m of b.members){
+        if(m.detail===2 && !near || m.detail===1 && !mid)continue;
+        if(m.state==="fixed"){
+          if(b.state!=="fixed" && b.state!=="falling" && m.role!=="foundation")continue;
+          const v=sr*m.dx+cr*m.dy;
+          const xx=b.state==="loose"||b.state==="rest"?m.x:b.x+cr*m.dx-sr*m.dy;
+          const yy=b.state==="loose"||b.state==="rest"?m.y:b.y+v*cp-m.dz*sp;
+          const zz=b.state==="loose"||b.state==="rest"?m.z:b.z+v*sp+m.dz*cp;
+          // Sunlight and interior darkness give the windows architectural
+          // depth; glazing is a thin panel, never a solid room-sized cube.
+          const tone=m.damage>.4?(m.color&0xfefefe)>>1:m.color;
+          box(xx,yy,zz,m.w,m.h,m.d,tone,m.skin,b.roll,b.pitch);
+        }else if(range2<96*96){
+          box(m.x,m.y,m.z,m.w,m.h,m.d,m.color,m.skin,m.roll,m.pitch);
+        }
+      }
+      // A small rooftop plant or a chimney distinguishes office roofs
+      // from residential roofs. No permanent ornament over collapsed bays.
+      if(b.state==="fixed" && b.j===g.rows.length-1 && b.i===Math.floor(g.width/2) && mid){
+        if(g.plan.kind==="office" || g.plan.kind==="hotel")box(b.x,b.y+1.92,b.z,2.05,.84,1.8,0x737d81);
+        else if(g.plan.kind==="house")box(b.x+.65,b.y+2.04,b.z+.7,.54,1.05,.58,0x925c48);
+      }
+      continue;
+    }
     // Every fitting on the vehicle or swinging bell shares one rotation.
     const cs=roll?Math.cos(roll):1,sn=roll?Math.sin(roll):0;
     const cy=pitch?Math.cos(pitch):1,sy=pitch?Math.sin(pitch):0;
@@ -509,57 +560,8 @@ function marketObjects(world,box) {
         part(j*3.4,-1.24,0,1.95,.65,2.74,0x292538);
         part(j*4.4,-.56,-1.51,.32,.25,.06,0xfff8a3);
       }
-    }else if(b.building && (b.state==="fixed" || b.state==="falling")){
-      const g=b.building,side=g.side;
-      const tone=!b.hits?b.color:b.hits<1366?0xd7c4ae:b.hits<2731?0xa38c84:0x645866;
-      const skin=roomFinish(b,world.daylight);
-      // Only fuse contiguous upright rooms with the same finish.
-      // The physics grid, individual roof caps and signs stay independent.
-      if(b.state==="fixed" && b.j>0 && !b.hits){
-        const below=g.rows[b.j-1][b.i];
-        if(below.state!=="fixed" || below.hits || b.j===1 || roomFinish(below,world.daylight)!==skin){
-          let floors=1;
-          while(b.j+floors<g.rows.length){
-            const next=g.rows[b.j+floors][b.i];
-            if(next.state!=="fixed" || next.hits || roomFinish(next,world.daylight)!==skin)break;
-            floors++;
-          }
-          box(x,y+(floors-1)*h*.5,z,w,h*floors,d,tone,skin,0,0,floors);
-        }
-      }else part(0,0,0,w,h,d,tone,skin);
-      if(b.beam){
-        const finish=b.hits?0xbd633d:0x536b81;
-        part(-side*3.55,0,side?0:-3.55,.28,3,.28,finish);
-        part(-side*3.55,1.33,side?0:-3.55,side?.32:3,.28,side?3:.32,finish);
-      }
-      if(b.i===(g.width-1)/2){
-        const top=b.j===g.rows.length-1;
-        if(top || b.j===0){
-          const sign=side?(g.z<0?side<0?9:10:g.z<20?side<0?11:12:15):8;
-          const sy=top?1.61:.97;
-          if((!side || !top) && (side || !world.express || top)){
-            const face=side?sign:world.arcade?(x<0?26:11):world.foundry?21:world.express?19:sign;
-            part(-side*3.68,sy,side?0:-3.71,side?.38:8.8,top?2:1.1,side?8.8:.38,0xffffff,face);
-          }
-        }
-      }
-      if(b.j===g.rows.length-1)part(0,1.51,0,w+.12,.25,d+.12,0x75525e);
     }else{
-      if(b.building){
-        const g=b.building;
-        if(b.j<g.standing){
-          // An open bay keeps its back wall and a broken floor lip.
-          const side=g.side;
-          box(b.ox+side*2.97,b.oy,b.oz+(side?0:2.97),side?.42:2.98,2.99,side?2.98:.42,0xffffff,24);
-          box(b.ox,b.oy-1.37,b.oz,side?6.5:2.97,.25,side?2.97:6.5,0xb5a79c,25);
-        }
-        const rest=b.state==="rest";
-        const tint=b.beam?0x91a5be:b.material.name==="glazed frame"?0xa8deef:
-          b.material.name==="brick"?0xd38b70:rest?0xc4b2a2:0xd2bdac;
-        part(0,0,0,w,h,d,tint,b.beam?6:25);
-        // A distant pile needs one silhouette. Keep the broken lip close up.
-        if(rest && (x-world.player.x)**2+(z-world.player.z)**2<324)part((b.i%3-1)*.46,h*.48,0,w*.62,h*.83,d*.64,0xffead3,25);
-      }else part(0,0,0,w,h,d,color,b.skin);
+      part(0,0,0,w,h,d,color,b.skin);
       if(b.kind==="pier"){
         part(0,2.21,0,2.13,.81,3.74,0xfc9053);
         part(0,-2.1,0,1.64,1.09,3.73,0x5b4858);
