@@ -204,7 +204,8 @@ static void make_atlas(void){
 }
 
 static _Alignas(32) pvr_vertex_t batch[512];
-static int used;
+static int used,sceneVertices,faceLimit;
+enum { Y_WORLD_VERTEX_LIMIT=8000, Y_FRAGMENT_VERTEX_LIMIT=1000 };
 static float sy,cy,sp,cp;
 static Vec eye;
 static const float lens=348,nearZ=.32f;
@@ -213,7 +214,7 @@ static void flush(void){
     used=0;
 }
 static inline void vertex(float x,float y,float z,float u,float v,unsigned color,int last){
-    pvr_vertex_t *out=batch+used++;
+    pvr_vertex_t *out=batch+used++;sceneVertices++;
     out->flags=last?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX;
     out->x=x;out->y=y;out->z=z;out->u=u;out->v=v;
     out->argb=0xff000000|color;out->oargb=0;
@@ -273,6 +274,8 @@ static void add_bump(const pvr_vertex_t *v,int material){
 }
 typedef struct {Vec p;float u,v;} Corner;
 static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
+    /* Never truncate a triangle strip. Clipping can emit five vertices. */
+    if(faceLimit && sceneVertices+5>faceLimit)return;
     float bound=fabsf(right.z)+fabsf(up.z);
     if(mid.z+bound<nearZ)return;
     /* Test the face itself before projection. A box touching a screen
@@ -489,15 +492,27 @@ static void country_draw(const Yard *y,int daylight){
 }
 /* The live native facade and hit tests share member dimensions.
    Distant, undamaged floors use their original single-bay LOD only. */
-static void remote_building(const Yard *y,const Piece *b,int index){
+static int structural_band(const Piece *b){
+    float dx=b->p.x-eye.x,dz=b->p.z-eye.z,dist=dx*dx+dz*dz;
+    if(dist>180.f*180.f)return -1;
+    if(b->state!=Y_FIXED && b->state!=Y_FALL && b->broken)return -1;
+    Vec mid=rotate(sub(b->p,eye));
+    float radius=b->r.x+b->r.y+b->r.z+.4f;
+    if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
+       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return -1;
+    return dist<28.f*28.f?0:dist<52.f*52.f?1:2;
+}
+static void structural_building(const Yard *y,const Piece *b,int index,int allowance){
     const Facade *g=&y->building[b->group];
     float dx=b->p.x-eye.x,dz=b->p.z-eye.z,dist=dx*dx+dz*dz;
     if(dist>180.f*180.f)return;
     if(b->state!=Y_FIXED && b->state!=Y_FALL){
-        box(b->p,b->r,b->roll,b->tilt,STONE,b->color);
+        /* The old mission proxy is not an additional solid cube. Only
+           test-injected debris that did not release members needs a fallback. */
+        if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,STONE,b->color);
         return;
     }
-    if(b->state==Y_FIXED && !b->broken && dist>62.f*62.f){
+    if(b->state==Y_FIXED && !b->broken && (dist>52.f*52.f || allowance<55)){
         solid(b->p,b->r,0,0,WINDOW,b->color,covered(y,b));
         return;
     }
@@ -507,12 +522,16 @@ static void remote_building(const Yard *y,const Piece *b,int index){
     if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
        fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
     float c=b->roll?cosf(b->roll):1,s=b->roll?sinf(b->roll):0;
+    float a=b->tilt?cosf(b->tilt):1,t=b->tilt?sinf(b->tilt):0;
     for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+        /* Distant broken frames retain their floor and support silhouette. */
+        if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15)continue;
         YardMember m;
         if(!yard_member(g,b,index,slot,&m))continue;
         Vec offset=sub(m.p,b->p);
-        m.p.x=b->p.x+offset.x*c-offset.y*s;
-        m.p.y=b->p.y+offset.x*s+offset.y*c;
+        m.p.x=b->p.x+offset.x*c-offset.y*s*a+offset.z*s*t;
+        m.p.y=b->p.y+offset.x*s+offset.y*c*a-offset.z*c*t;
+        m.p.z=b->p.z+offset.y*t+offset.z*a;
         int mat=m.material==YM_GLASS?GLASS:m.material==YM_CONCRETE?STONE:WHITE;
         unsigned color=m.color;
         if(b->memberDamage[slot]>128)color=shade(color);
@@ -546,36 +565,10 @@ static void street(const Yard *y){
     }
     for(int i=0;i<y->count;i++){
         const Piece *b=&y->body[i];
-        if(b->group>=Y_HOME_BUILDINGS){
-            remote_building(y,b,i);
-            continue;
-        }
+        if(b->kind==Y_ROOM)continue;
         int mat=WHITE;
         unsigned color=b->color;
         switch(b->kind){
-        case Y_ROOM:{
-            const Facade *g=y->building+b->group;
-            if(b->state==Y_FIXED || b->state==Y_FALL){
-                mat=b->hits>=2731?OPEN_BAY:b->p.y<2 && b->state==Y_FIXED?STORE:
-                    daylight && (!g->side || g->z>=12)?GLASS:(i*13+i/7)%5<2?DARK:WINDOW;
-                if(y->job==Y_ARCADE && b->group<2 && !g->side)color=b->group?0x81ffff:0xffce71;
-                if(b->material==YM_STEEL)color=0xa7bbcd;
-                if(b->material==YM_STONE)color=0xe7cda5;
-                if(b->hits)color=b->hits<1366?shade(color):b->hits<2731?0xa38c84:0x645866;
-            }else{
-                mat=STONE;color=0xb8a79b;
-                int k=i-g->first,row=k/g->width;
-                if(row<g->standing){
-                    float u=(k%g->width-g->width/2)*3,dir=g->x<0?-1:1;
-                    Vec back={g->x+(g->side?3*dir:u),1.5f+row*3,g->z+(g->side?u:3)};
-                    face(rotate(sub(back,eye)),scale(g->side?axisZ:axisX,1.5f),
-                        scale(axisY,1.5f),OPEN_BAY,0xffffff);
-                    block(g->x+(g->side?-3*dir:u),.15f+row*3,g->z+(g->side?u:-3),
-                          g->side?.8f:3,.3f,g->side?3:.8f,0xb5a796);
-                }
-            }
-            break;
-        }
         case Y_BELL:foundry_bell(b,y->rung&(1<<(i-y->bell)));continue;
         case Y_SLAB:{
             /* Hinge and safety stripes follow the same axis as the slab. */
@@ -624,8 +617,7 @@ static void street(const Yard *y){
         case Y_CRATE:mat=CARGO;break;
         case Y_FREIGHT:mat=y->job==Y_RUSH && fabsf(b->offset)<11?TRAM:FREIGHT;if(mat==TRAM)color=0xffffff;break;
         }
-        int hidden=b->kind==Y_ROOM && b->state==Y_FIXED?covered(y,b):0;
-        if(b->kind!=Y_VAN)solid(b->p,b->r,b->roll,b->tilt,mat,color,hidden);
+        if(b->kind!=Y_VAN)solid(b->p,b->r,b->roll,b->tilt,mat,color,0);
         if(b->kind==Y_VAN && b->state==Y_FIXED){
             block(b->p.x,.025f,b->p.z,2.45f,.04f,4.55f,INK3);
             for(int k=-1;k<=1;k+=2){
@@ -710,6 +702,44 @@ static void street(const Yard *y){
     }
 }
 
+/* Render mission props and terrain first. Distribute the remaining world
+   vertices among visible building bays, not a fixed cutoff in array order.
+   Reserve one coarse box (three clipped faces) for each later bay whenever
+   possible, then spend spare geometry on the closest architectural detail. */
+static void architecture(const Yard *y){
+    signed char band[Y_BODIES];int remaining=0;
+    for(int i=0;i<y->count;i++){
+        const Piece *b=y->body+i;
+        int k=b->kind==Y_ROOM && b->group>=0?structural_band(b):-1;
+        band[i]=(signed char)k;remaining+=k>=0;
+    }
+    int reserve=remaining*15;
+    int fragmentRoom=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
+    if(fragmentRoom>Y_FRAGMENT_VERTEX_LIMIT)fragmentRoom=Y_FRAGMENT_VERTEX_LIMIT;
+    if(fragmentRoom>=5){
+        faceLimit=sceneVertices+fragmentRoom;
+        for(int i=y->fragments.count-1,drawn=0;i>=0 && drawn<110 && sceneVertices+5<=faceLimit;i--){
+            const YFragment *f=y->fragments.body+i;
+            float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
+            if(dx*dx+dz*dz>52*52)continue;
+            int before=sceneVertices;
+            box(f->p,f->r,f->roll,f->tilt,f->material==YM_GLASS?GLASS:f->material==YM_STEEL?WHITE:STONE,f->color);
+            drawn+=sceneVertices>before;
+        }
+    }
+    for(int k=0;k<3;k++)for(int i=0;i<y->count;i++)if(band[i]==k){
+        int available=Y_WORLD_VERTEX_LIMIT-sceneVertices;
+        if(available<5){faceLimit=0;return;}
+        int allowance=available-(remaining-1)*15;
+        if(allowance<15)allowance=available/remaining;
+        if(allowance>145)allowance=145;
+        remaining--;
+        if(allowance<5)continue;
+        faceLimit=sceneVertices+allowance;
+        structural_building(y,y->body+i,i,allowance);
+    }
+    faceLimit=0;
+}
 static void panel(float x,float y,float w,float h,float z,unsigned top,unsigned bottom){
     float uv=.5f/256;
     vertex(x,y,z,uv,uv,top,0);vertex(x+w,y,z,uv,uv,top,0);
@@ -1044,6 +1074,7 @@ void yard_draw(const Yard *y){
         if(!texture)return;
         make_atlas();
     }
+    sceneVertices=faceLimit=0;
     pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(&header,sizeof header);
     float t=y->cutaway;
@@ -1076,6 +1107,7 @@ void yard_draw(const Yard *y){
        The warm dawn light and night shop lights strike opposite sides. */
     bumpLight=day?0x78856f9fu:0x907080deu;
     street(y);
+    architecture(y);
     if(y->board)board(y);
     else hud(y);
     flush();

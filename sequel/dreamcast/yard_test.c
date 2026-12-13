@@ -233,6 +233,14 @@ static void body_jobs(void){
     hold(155,0);assert(y.trainDown && !y.done);
     run(16,0,0,127);hold(45,Y_X);hold(240,0);
     assert(y.towerDown && y.done && y.unlocked && !y.tools);
+    assert(y.fragments.count>0 && y.fragments.count<=YF_CAP);
+    int settled=0;
+    for(int i=0;i<y.fragments.count;i++){
+        YFragment *f=&y.fragments.body[i];
+        assert(isfinite(f->p.x)&&isfinite(f->p.y)&&isfinite(f->p.z));
+        settled+=f->state==2;
+    }
+    assert(settled>0);
     body_job(Y_FOUNDRY);
     run(4,0,-127,0);hold(45,Y_X);hold(130,0);
     assert(y.rung==1);
@@ -431,6 +439,21 @@ static void crossing_jobs(void){
         hold(1,0);assert(y.progress==2 && !y.done);
     }
 }
+static void fragment_response(void){
+    YFragment a={.p={0,2,0},.r={.5f,.5f,.5f},.v={6,0,0},.invMass=1,.bounce=.2f,.state=1};
+    YFragment b={.p={.9f,2,0},.r={.5f,.5f,.5f},.invMass=.5f,.bounce=.2f,.state=1};
+    yf_pair(&a,&b);assert(fabsf(a.v.x+2*b.v.x-6)<.0001f && a.v.x<b.v.x);
+    static YFragmentPool pool;
+    yf_spawn(&pool,(Vec){0,4,0},(Vec){.6f,.13f,.6f},(Vec){3,0,1},YM_CONCRETE,0xaaaaaa,(Vec){.2f,.1f,.3f});
+    assert(pool.count==1);
+    for(int i=0;i<1200;i++)yf_step(&pool,(Vec){0,0,0},1.f/60);
+    assert(pool.body[0].state==2 && pool.body[0].p.y>=yf_half_y(pool.body));
+    for(int i=0;i<YF_CAP*2;i++)yf_spawn(&pool,(Vec){i%12,2,0},(Vec){.2f,.2f,.2f},(Vec){0},YM_BRICK,0xaabbcc,(Vec){0});
+    assert(pool.count==YF_CAP);
+    for(int i=0;i<360;i++)yf_step(&pool,(Vec){0,0,0},1.f/60);
+    for(int i=0;i<pool.count;i++)assert(isfinite(pool.body[i].p.y)&&pool.body[i].p.y>=yf_half_y(pool.body+i)-.002f);
+    puts("YARD_FRAGMENT_PASS momentum, settling, bounded pool, dense debris");
+}
 static void material_response(void){
     y=(Yard){0};
     body_job(Y_NIGHT);
@@ -497,6 +520,7 @@ static void country_return_trip(void){
     y=(Yard){0};
 }
 int main(void){
+    fragment_response();
     country_return_trip();
     material_response();
     body_job(Y_NIGHT);
