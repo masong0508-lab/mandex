@@ -337,7 +337,15 @@ static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int h
         float radius=r.x+r.y+r.z;
         if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
            fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
-        float c=cosf(roll),s=sinf(roll),a=cosf(tilt),b=sinf(tilt);
+        /* Adjacent falling bays share a floor rotation. Cache only world
+           angles, never camera-space axes. Skip the unused axis entirely. */
+        static float lastRoll,lastTilt,c=1,s,a=1,b;
+        if(roll!=lastRoll){
+            lastRoll=roll;c=roll?cosf(roll):1;s=roll?sinf(roll):0;
+        }
+        if(tilt!=lastTilt){
+            lastTilt=tilt;a=tilt?cosf(tilt):1;b=tilt?sinf(tilt):0;
+        }
         x=(Vec){c,s,0};y=(Vec){-s*a,c*a,b};z=(Vec){s*b,-c*b,a};
         dx=dot(d,x);dy=dot(d,y);dz=dot(d,z);
         x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
@@ -455,9 +463,12 @@ static void street(const Yard *y){
         case Y_ROOM:{
             const Facade *g=y->building+b->group;
             if(b->state==Y_FIXED || b->state==Y_FALL){
-                mat=b->hits?OPEN_BAY:b->p.y<2 && b->state==Y_FIXED?STORE:
+                mat=b->hits>=2731?OPEN_BAY:b->p.y<2 && b->state==Y_FIXED?STORE:
                     daylight && (!g->side || g->z>=12)?GLASS:(i*13+i/7)%5<2?DARK:WINDOW;
                 if(y->job==Y_ARCADE && !g->side)color=b->group?0x81ffff:0xffce71;
+                if(b->material==YM_STEEL)color=0xa7bbcd;
+                if(b->material==YM_STONE)color=0xe7cda5;
+                if(b->hits)color=b->hits<1366?shade(color):b->hits<2731?0xa38c84:0x645866;
             }else{
                 mat=STONE;color=0xb8a79b;
                 int k=i-g->first,row=k/g->width;

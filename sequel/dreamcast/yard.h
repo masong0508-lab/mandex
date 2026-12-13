@@ -6,6 +6,7 @@
 /* Metres, seconds, positive Z down the street. Stable indices let the
    winch and the bridge refer to the same piece throughout a collapse. */
 enum { Y_ROOM, Y_PIER, Y_DECK, Y_TRAM, Y_FREIGHT, Y_VAN, Y_CRATE, Y_BELL, Y_WEIGHT, Y_SLAB };
+enum { YM_CONCRETE, YM_BRICK, YM_GLASS, YM_STEEL, YM_STONE };
 enum { Y_BODY, Y_BEANS, Y_TOWEL, Y_SPLAT, Y_TURBO, Y_QUAKE, Y_BREAKER, Y_BURP, Y_VALVE, Y_POWERS };
 enum { Y_NIGHT, Y_DAWN, Y_FOUNDRY, Y_DOCKS, Y_ARCADE, Y_RUSH, Y_JOBS };
 enum { Y_CLICK, Y_HOP, Y_PULL, Y_CATCH, Y_THROW, Y_IMPACT, Y_BREAK, Y_RUMBLE,
@@ -21,11 +22,13 @@ typedef struct {
     Vec p,v,r; /* centre, velocity and half extents */
     float roll,tilt,spin,age,offset;
     uint32_t color;
-    int kind,state,group,hits,thrown;
+    int kind,state,group,hits,thrown,material;
+    float strain;
+    int support; /* one-based supporting bay, zero for street */
 } Piece;
 typedef struct {
     int first,end,width,standing,dirty,side,direction;
-    float x,z,age;
+    float x,z,age,lean;
 } Facade;
 typedef struct { Vec p,v; float life; uint32_t color; } Chip;
 typedef struct {

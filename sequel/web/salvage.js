@@ -458,6 +458,7 @@ function salvageYard(sound,job=0) {
     const reach=flight===VALVE?1.65:.9;
     let hit=null;
     for(const b of bodies){
+      if(b.building && b.state==="rest" && velocity.y>0)continue;
       if(b.state==="loose" || (b.kind==="slab" && b.state!=="fixed") || Math.abs(b.z-player.z)>b.d*.5+reach ||
          Math.abs(b.x-player.x)>b.w*.5+reach || Math.abs(b.y-player.y+.4)>b.h*.5+reach)continue;
       if((b.x-player.x)*velocity.x+(b.y-player.y+.4)*velocity.y+(b.z-player.z)*velocity.z>0){
@@ -563,14 +564,15 @@ function salvageYard(sound,job=0) {
     g.dirty=false;
     for(let j=0;j<g.standing;j++){
       const row=g.rows[j];
-      let support=0,moment=0;
+      let support=0,moment=0,gap=0,span=0;
       for(const b of row)if(b.state==="fixed"){
+        gap=0;
         const capacity=(b.beam?1.35:1)*(1-.55*b.strain);
         support+=capacity;
         moment+=capacity*(b.i-(g.width-1)/2);
-      }
+      }else span=Math.max(span,++gap);
       // Damaged bays carry less weight. A centred failure drops vertically.
-      if(support>g.width*.41 && Math.abs(moment)<support*g.width*.25)continue;
+      if((span<4 || j+1===g.standing) && support>g.width*.41 && Math.abs(moment)<support*g.width*.25)continue;
       if(g===tower && !job && !world.tools && player.z>16 && !world.cutaway)world.cutaway=3.1;
       g.standing=j;
       const lean=support?clamp(-moment/(support*g.width*.25),-1,1):0;

@@ -396,6 +396,14 @@ function receivingBay(world,box) {
   for(let i=-7;i<=7;i++)box(i*.7,.038,z,.47,.04,1.18,i%2?0x173246:light);
 }
 
+// Physics materials change between floors even when the painted facade
+// does not. Merge runs by the texture actually submitted to the GPU.
+function roomFinish(b,daylight){
+  if(b.hits>=2731)return 24;
+  if(b.material.name==="stone")return 22;
+  const g=b.building;
+  return b.j && daylight?(!g.side || g.z>20?23:g.side<0?22:b.skin):b.skin;
+}
 function marketObjects(world,box) {
   for(let i=0;i<world.lamps.length;i++){
     const side=i<5?-1:1,x=side*7.9,z=world.lampZ[i%5];
@@ -504,17 +512,16 @@ function marketObjects(world,box) {
     }else if(b.building && (b.state==="fixed" || b.state==="falling")){
       const g=b.building,side=g.side;
       const tone=!b.hits?b.color:b.hits<1366?0xd7c4ae:b.hits<2731?0xa38c84:0x645866;
-      const skin=b.hits>=2731?24:b.material.name==="stone"?22:b.j && world.daylight?
-        (!side || g.z>20?23:side<0?22:b.skin):b.skin;
+      const skin=roomFinish(b,world.daylight);
       // Only fuse contiguous upright rooms with the same finish.
       // The physics grid, individual roof caps and signs stay independent.
       if(b.state==="fixed" && b.j>0 && !b.hits){
         const below=g.rows[b.j-1][b.i];
-        if(below.state!=="fixed" || below.hits || below.skin!==b.skin || below.material!==b.material){
+        if(below.state!=="fixed" || below.hits || b.j===1 || roomFinish(below,world.daylight)!==skin){
           let floors=1;
           while(b.j+floors<g.rows.length){
             const next=g.rows[b.j+floors][b.i];
-            if(next.state!=="fixed" || next.hits || next.skin!==b.skin || next.material!==b.material)break;
+            if(next.state!=="fixed" || next.hits || roomFinish(next,world.daylight)!==skin)break;
             floors++;
           }
           box(x,y+(floors-1)*h*.5,z,w,h*floors,d,tone,skin,0,0,floors);
@@ -547,7 +554,9 @@ function marketObjects(world,box) {
           box(b.ox,b.oy-1.37,b.oz,side?6.5:2.97,.25,side?2.97:6.5,0xb5a79c,25);
         }
         const rest=b.state==="rest";
-        part(0,0,0,w,h,d,rest?0xc4b2a2:0xd2bdac,25);
+        const tint=b.beam?0x91a5be:b.material.name==="glazed frame"?0xa8deef:
+          b.material.name==="brick"?0xd38b70:rest?0xc4b2a2:0xd2bdac;
+        part(0,0,0,w,h,d,tint,b.beam?6:25);
         // A distant pile needs one silhouette. Keep the broken lip close up.
         if(rest && (x-world.player.x)**2+(z-world.player.z)**2<324)part((b.i%3-1)*.46,h*.48,0,w*.62,h*.83,d*.64,0xffead3,25);
       }else part(0,0,0,w,h,d,color,b.skin);

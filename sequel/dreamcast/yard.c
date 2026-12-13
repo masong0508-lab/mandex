@@ -18,6 +18,22 @@ static int add(Yard *y,int kind,Vec p,Vec r,uint32_t color){
     y->body[i]=(Piece){.kind=kind,.p=p,.r=r,.color=color,.group=-1};
     return i;
 }
+/* Match the browser bay profiles. Store inverse strength for SH-4. */
+static const struct { float mass,invStrength,delay,bounce; unsigned chip; } profile[]={
+    [YM_CONCRETE]={4,1,.067f,.12f,0xc6beb0},
+    [YM_BRICK]={3,1/.84f,.048f,.19f,0xb97151},
+    [YM_GLASS]={2,1/.66f,.032f,.23f,0xb8ebff},
+    [YM_STEEL]={5,1/1.45f,.074f,.17f,0xffb653},
+    [YM_STONE]={4.5f,1/1.18f,.061f,.09f,0xd8c6a1}
+};
+static int chipped(Yard *y,Piece *b,float load){
+    if(b->kind!=Y_ROOM || b->state!=Y_FIXED)return 0;
+    if(load<=0)return 1;
+    b->strain=limit(b->strain+load*profile[b->material].invStrength,0,1);
+    b->hits=(int)(4096*b->strain);
+    y->building[b->group].dirty=1;
+    return b->strain<1;
+}
 static void build(Yard *y,int id,float x,float z,int floors){
     int arcade=y->job==Y_ARCADE && id<2;
     int side=id && !arcade,width=arcade?3:side?5:7;
@@ -29,6 +45,8 @@ static void build(Yard *y,int id,float x,float z,int floors){
         Vec r={side?3.5f:1.5f,1.5f,side?1.5f:3.5f};
         int k=add(y,Y_ROOM,p,r,id%3==1?0xffd1ba:id%3==2?0xb2d5ff:0xfff5df);
         y->body[k].group=id;
+        y->body[k].material=j%4==0?((!i || i==width-1)?YM_STEEL:YM_CONCRETE):
+            arcade || id%3==2?YM_GLASS:j==1?YM_STONE:YM_BRICK;
     }
     g->end=y->count;
 }
@@ -75,7 +93,7 @@ static void detach(Yard *y,Piece *b,Vec v){
     if(b->state==Y_FIXED || b->state==Y_FALL){
         cue(y,Y_BREAK,b->p.x,b->p.z);
         score(y,b->kind==Y_TRAM?350:b->kind==Y_VAN?100:50);
-        burst(y,b->p,b->kind==Y_ROOM?0xb8ebff:b->color);
+        burst(y,b->p,b->kind==Y_ROOM?profile[b->material].chip:b->color);
         if(b->group>=0){
             y->building[b->group].dirty=1;
             b->r.x=b->r.z=1.425f;
@@ -256,7 +274,7 @@ static void pulse(Yard *y,float distance){
         float dx=outside(d.x,b->r.x),dy=outside(d.y,b->r.y),q=dz*dz+dx*dx+dy*dy;
         if(q>3.9f*3.9f)continue;
         float force=1-sqrtf(q)/3.9f;
-        if(b->state==Y_FIXED && b->kind==Y_ROOM && force<.46f && !b->hits++)continue;
+        if(chipped(y,b,force*(1/.46f)))continue;
         float k=9*force/limit(sqrtf(d.x*d.x+d.y*d.y+d.z*d.z),1,100);
         float vx=b->state==Y_FIXED?b->v.x:0;
         detach(y,b,(Vec){vx+d.x*k+y->aim.x*9,4+force*5+d.y*k,d.z*k+y->aim.z*9});
@@ -307,37 +325,59 @@ static void structure(Yard *y,Facade *g,float dt){
     if(g->dirty && !g->direction){
         g->dirty=0;
         for(int j=0;j<g->standing;j++){
-            int first=g->first+j*g->width,n=0,moment=0;
+            int first=g->first+j*g->width;
+            float n=0,moment=0;
+            int span=0,gap=0;
             for(int i=0;i<g->width;i++)if(y->body[first+i].state==Y_FIXED){
-                n++;moment+=i-g->width/2;
-            }
-            if(100*n>41*g->width && 4*(moment<0?-moment:moment)<n*g->width)continue;
+                gap=0;
+                Piece *b=y->body+first+i;
+                float capacity=(b->material==YM_STEEL?1.35f:1)*(1-.55f*b->strain);
+                n+=capacity;moment+=capacity*(i-g->width/2);
+            }else if(++gap>span)span=gap;
+            /* Surviving edge columns cannot bridge four missing bays. */
+            if((span<4 || j+1==g->standing) && 100*n>41*g->width && 4*(moment<0?-moment:moment)<n*g->width)continue;
             cue(y,Y_RUMBLE,g->x,g->z);
             if(g==y->building && y->job==Y_NIGHT && !y->tools && y->eye.z>16 && !y->cutaway)
                 y->cutaway=3.1f;
             g->standing=j;g->direction=moment<0?1:-1;g->age=0;
+            g->lean=n?limit(-4*moment/(n*g->width),-1,1):0;
+            float delay=0;
+            for(int k=first;k<g->end;k+=g->width){
+                Piece *row=y->body+k;
+                row->offset=delay;
+                int beam=row->material==YM_STEEL &&
+                    (row->state==Y_FIXED || row[g->width-1].state==Y_FIXED);
+                delay+=profile[beam?YM_STEEL:row[1].material].delay;
+            }
             for(int i=first;i<g->end;i++)if(y->body[i].state==Y_FIXED)y->body[i].state=Y_FALL;
             break;
         }
     }
     if(!g->direction)return;
     g->age+=dt;
-    float angle=g->direction*g->age*g->age*.12f,drop=4.7f*g->age*g->age;
-    float c=cosf(angle),s=sinf(angle),base=3*g->standing;
-    int left=0,first=g->first+g->standing*g->width;
-    for(int i=first;i<g->end;i++){
-        Piece *b=&y->body[i];
-        if(b->state!=Y_FALL)continue;
-        float u=((i-first)%g->width-g->width/2)*3,h=1.5f+3*((i-first)/g->width);
-        b->p.y=base+h*c-u*s-drop;
-        if(g->side){b->p.z=g->z+u*c+h*s;b->tilt=angle;}
-        else{b->p.x=g->x+u*c+h*s;b->roll=-angle;b->p.z=g->z-.11f*drop;}
-        if(b->p.y<=base+1.52f || g->age>2.25f){
-            if(b->p.y<base+1.5f)b->p.y=base+1.5f;
-            Vec v;
-            v.x=g->direction*(random01(y)*6+1);v.y=2+random01(y)*4;v.z=-random01(y)*9;
-            detach(y,b,v);
-        }else left++;
+    int left=0;
+    float base=3*g->standing;
+    for(int j=g->standing,k=g->first+j*g->width;k<g->end;j++,k+=g->width){
+        Piece *row=y->body+k;
+        float t=g->age-row->offset;
+        if(t<=0){left=1;break;}
+        float drop=10*t*t,angle=g->lean*limit(.14f*t*t,0,.36f);
+        float c=angle?cosf(angle):1,s=angle?sinf(angle):0;
+        for(int i=0;i<g->width;i++){
+            Piece *b=row+i;
+            if(b->state!=Y_FALL)continue;
+            float u=(i-g->width/2)*3,shift=u*c+g->lean*drop*.09f;
+            b->p.y=1.5f+3*j-drop-u*s;
+            if(g->side){b->p.z=g->z+shift;b->tilt=angle;}
+            else{b->p.x=g->x+shift;b->roll=-angle;}
+            if(b->p.y>base+1.5f){left=1;continue;}
+            b->p.y=base+1.5f;
+            float speed=limit(t*20,0,24),spread=2+speed*.23f;
+            float along=g->lean*speed*.16f+(random01(y)-.5f)*spread;
+            float out=(.35f+random01(y))*spread;
+            detach(y,b,(Vec){g->side?(g->x<0?out:-out):along,
+                speed*profile[b->material].bounce,g->side?along:-out});
+        }
     }
     if(!left){
         g->direction=0;
@@ -414,6 +454,44 @@ static void chime(Yard *y,Piece *b,Piece *bell){
     strike_bell(y,bell,b->v.z,b->thrown);
     b->v.x*=.55f;b->v.y*=.6f;b->v.z*=-.34f;b->age=0;b->thrown=0;
 }
+static float piece_mass(const Yard *y,const Piece *b){
+    static const float mass[]={3,4,12,18,6,5,1,1,6,1};
+    if(b->kind==Y_ROOM)return profile[b->material].mass;
+    if(y->express && b->kind==Y_TRAM)return 36;
+    return mass[b->kind];
+}
+/* Latest face entered this tick. Compare penetration / speed by cross
+   multiplication so glancing and receding hits need no SH-4 divides. */
+static void wall_hit(Yard *y,Piece *b,Piece *wall,float dt){
+    float best=dt+.000001f,den=1,speed=0;
+    int axis=-1;
+    float d[]={wall->p.x-b->p.x,wall->p.y-b->p.y,wall->p.z-b->p.z};
+    float r[]={wall->r.x+b->r.x,wall->r.y+b->r.y,wall->r.z+b->r.z};
+    float v[]={b->v.x,b->v.y,b->v.z};
+    for(int k=0;k<3;k++){
+        float depth=r[k]-fabsf(d[k]),closing=fabsf(v[k]);
+        if(d[k]*v[k]>0 && depth*den<=best*closing){
+            axis=k;best=depth;den=speed=closing;
+        }
+    }
+    if(axis<0)return;
+    Vec n={0};
+    float sign=d[axis]<0?-1:1;
+    if(axis==0)n.x=sign;else if(axis==1)n.y=sign;else n.z=sign;
+    float m=piece_mass(y,b),load=m*speed*speed*(1.f/600);
+    if(load<.015f || chipped(y,wall,load)){
+        advance(&b->p,n,-best);
+        advance(&b->v,n,-speed*(1+profile[wall->material].bounce));
+        if(load>=.1f)cue(y,Y_IMPACT,b->p.x,b->p.z);
+    }else{
+        float mw=profile[wall->material].mass,k=1.1f*speed/(m+mw);
+        Vec transfer={0};
+        advance(&transfer,n,k*m);
+        detach(y,wall,transfer);
+        wall->thrown=b->thrown;
+        advance(&b->v,n,-k*mw);
+    }
+}
 /* Moving salvage can meet in flight. Use the shallowest overlap as
    the contact normal. Only the normal component changes, so a glancing
    hit keeps its lateral momentum. Masses are relative to one crate. */
@@ -431,12 +509,7 @@ static void collide(Yard *y,Piece *a,Piece *b){
     else{n.y=dy<0?-1:1;depth=py;}
     float closing=(a->v.x-b->v.x)*n.x+(a->v.y-b->v.y)*n.y+(a->v.z-b->v.z)*n.z;
     if(closing<=0)return;
-    static const float mass[]={ [Y_ROOM]=3,[Y_PIER]=4,[Y_DECK]=12,[Y_TRAM]=18,
-        [Y_FREIGHT]=6,[Y_VAN]=5,[Y_CRATE]=1,[Y_WEIGHT]=6 };
-    /* The loaded express carries twice the mass of the night tram. */
-    float ma=mass[a->kind],mb=mass[b->kind];
-    if(y->express && a->kind==Y_TRAM)ma*=2;
-    if(y->express && b->kind==Y_TRAM)mb*=2;
+    float ma=piece_mass(y,a),mb=piece_mass(y,b);
     float share=mb/(ma+mb);
     float impulse=closing*(closing>2?1.22f:1);
     advance(&a->v,n,-impulse*share);
@@ -486,10 +559,33 @@ static void integrate(Yard *y,Piece *b,float dt){
             burst(y,(Vec){0,3.9f,26},0x51fdef);
         }
     }
+    /* Only scan footprints when rubble crosses a three-metre floor.
+       Fast impacts on neighbouring walls still go to the impact solver. */
+    float floor=0;
+    int support=0;
+    if(b->kind==Y_ROOM && b->v.y<0){
+        float bottom=b->p.y-b->r.y;
+        int level=(int)((bottom-b->v.y*dt+.00001f)*(1.f/3));
+        if(level>0 && bottom<=3*level){
+            for(int k=0;k<Y_BUILDINGS && !support;k++){
+                Facade *g=y->building+k;
+                if(level>g->standing || (k!=b->group && b->v.y < -12))continue;
+                int first=g->first+(level-1)*g->width;
+                for(int j=first;j<first+g->width;j++){
+                    Piece *o=y->body+j;
+                    if(o->state==Y_FIXED && fabsf(o->p.x-b->p.x)<=o->r.x+b->r.x &&
+                       fabsf(o->p.z-b->p.z)<=o->r.z+b->r.z){
+                        floor=3*level;support=j+1;break;
+                    }
+                }
+            }
+        }
+    }
     Vec v=b->v;
-    if(b->age>.065f && v.x*v.x+v.y*v.y+v.z*v.z>144){
+    if(!support && b->age>.065f && v.x*v.x+v.y*v.y+v.z*v.z>144){
         Piece *o=contact(y,b);
-        if(o && o->kind==Y_SLAB){
+        if(o && o->kind==Y_ROOM)wall_hit(y,b,o,dt);
+        else if(o && o->kind==Y_SLAB){
             tip(y,o,fabsf(v.z),b->p.y);
             b->v.z*=-.35f;
         }else if(o && o->kind==Y_BELL)chime(y,b,o);
@@ -510,15 +606,15 @@ static void integrate(Yard *y,Piece *b,float dt){
             b->v=(Vec){v.x*keep,v.y*keep,v.z*keep};
         }
     }
-    if(b->p.y<=b->r.y && b->v.y<0){
+    if(b->p.y<=floor+b->r.y && b->v.y<0){
         if(b->v.y<-8){burst(y,b->p,b->color);cue(y,Y_IMPACT,b->p.x,b->p.z);}
         if(y->job==Y_RUSH && (b->kind==Y_TRAM || b->kind==Y_FREIGHT) && fabsf(b->offset)<11){
             unsigned bit=b->offset<0?1:b->offset>0?4:2;
             if(!(y->progress&bit)){y->progress|=bit;score(y,500);center(y,Y_RUMBLE);}
         }else if(!y->express && b->kind==Y_TRAM && !y->trainDown){y->trainDown=1;score(y,500);}
-        b->p.y=b->r.y;
+        b->p.y=floor+b->r.y;
         if(b->v.y < -4){
-            float bounce=b->kind==Y_CRATE?.42f:b->kind==Y_ROOM?.2f:.32f;
+            float bounce=b->kind==Y_CRATE?.42f:b->kind==Y_ROOM?profile[b->material].bounce:.32f;
             b->v.y*=-bounce;b->v.x*=.62f;b->v.z*=.62f;b->spin*=.6f;
         }else{
             /* Sliding friction removes speed per second, including
@@ -539,7 +635,8 @@ static void integrate(Yard *y,Piece *b,float dt){
                     b->tilt=((k*7)%13-6)*.056f;
                     b->roll=((k*11)%9-4)*.05f;
                     b->r.y=.175f+random01(y)*.4f;
-                    b->p.y=b->r.y+.94f*(fabsf(b->roll)+fabsf(b->tilt));
+                    b->support=support;
+                    b->p.y=floor+b->r.y+.94f*(fabsf(b->roll)+fabsf(b->tilt));
                 }
             }
         }
@@ -557,6 +654,8 @@ static Piece *body_contact(Yard *y){
     float r=y->flight==Y_VALVE?1.65f:.9f;
     for(int i=0;i<y->count;i++){
         Piece *b=y->body+i;
+        /* Loose floor fragments should not cancel a rising launch. */
+        if(b->kind==Y_ROOM && b->state==Y_REST && y->velocity.y>0)continue;
         if(b->state==Y_LOOSE || (b->kind==Y_SLAB && b->state!=Y_FIXED) || fabsf(b->p.z-p.z)>b->r.z+r ||
            fabsf(b->p.x-p.x)>b->r.x+r || fabsf(b->p.y-p.y)>b->r.y+r)continue;
         Vec d={b->p.x-p.x,b->p.y-p.y,b->p.z-p.z};
@@ -582,7 +681,7 @@ static void smash(Yard *y,Vec p,Piece *direct,int power,float radius,float force
             if(b==direct)strike_bell(y,b,(heading.z<0?-1:1)*force,1);
             continue;
         }
-        if(b!=direct && b->kind==Y_ROOM && strength*force<9 && !b->hits++)continue;
+        if(b!=direct && chipped(y,b,strength*force*(1/9.f)))continue;
         float f=force*strength;
         float spread=b==direct?0:f/limit(sqrtf(x*x+z*z),1,60);
         Vec v={heading.x*f*.25f+x*spread,3+f*.28f,heading.z*f*.25f+z*spread};
@@ -758,7 +857,13 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             cue(y,Y_RAIL,y->body[y->tram].p.x,4);
     }
     for(int i=0;i<Y_BUILDINGS;i++)structure(y,&y->building[i],dt);
-    for(int i=0;i<y->count;i++)if(y->body[i].state==Y_LOOSE)integrate(y,&y->body[i],dt);
+    for(int i=0;i<y->count;i++){
+        Piece *b=y->body+i;
+        if(b->state==Y_REST && b->support && y->body[b->support-1].state!=Y_FIXED){
+            b->state=Y_LOOSE;b->support=0;b->age=0;
+        }
+        if(b->state==Y_LOOSE)integrate(y,b,dt);
+    }
     moving_contacts(y);
     if(y->settings&Y_NO_CAMERA)y->cutaway=0;
     for(int i=0;i<Y_LAMPS;i++){

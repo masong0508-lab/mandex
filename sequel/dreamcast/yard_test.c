@@ -381,7 +381,16 @@ static void street_damage(void){
     int rubble=0,lamps=0;
     for(int i=0;i<y.building[0].end;i++)if(y.body[i].state==Y_REST){
         Piece *b=y.body+i;
-        assert(b->p.y>=b->r.y && b->p.y<3);
+        float floor=0;
+        if(b->support){
+            assert(b->support<=y.count);
+            Piece *o=y.body+b->support-1;
+            assert(o->state==Y_FIXED && o->kind==Y_ROOM);
+            assert(fabsf(b->p.x-o->p.x)<=b->r.x+o->r.x);
+            assert(fabsf(b->p.z-o->p.z)<=b->r.z+o->r.z);
+            floor=o->p.y+o->r.y;
+        }
+        assert(b->p.y>=floor+b->r.y && b->p.y<floor+3);
         if(fabsf(b->tilt)>.01f)rubble++;
     }
     for(int i=0;i<Y_LAMPS;i++)if(y.lamp[i]>1.4f)lamps++;
@@ -422,7 +431,43 @@ static void crossing_jobs(void){
         hold(1,0);assert(y.progress==2 && !y.done);
     }
 }
+static void material_response(void){
+    y=(Yard){0};
+    body_job(Y_NIGHT);
+    Facade *g=y.building;
+    Piece *row=y.body+g->first,*crate=y.body+y.count-1;
+    assert(crate->kind==Y_CRATE && row->material==YM_STEEL);
+    assert(row[3].material==YM_CONCRETE && row[g->width+3].material==YM_STONE);
+    float previous=0;
+    for(int i=0;i<=3;i+=3){
+        crate->p=(Vec){row[i].p.x,1.5f,27.5f-crate->r.z-.1f};
+        crate->v=(Vec){4,0,20};crate->state=Y_LOOSE;crate->age=1;
+        hold(1,0);
+        assert(crate->v.x==4 && crate->v.z<0);
+        assert(row[i].state==Y_FIXED && row[i].strain>previous);
+        previous=row[i].strain;
+    }
+    /* Resting masonry must wake when the supporting roof goes. */
+    Piece *fragment=row+g->end-g->first-4;
+    Piece *support=fragment-g->width;
+    fragment->state=Y_REST;
+    fragment->r=(Vec){1.425f,.4f,1.425f};
+    fragment->p.y=support->p.y+support->r.y+fragment->r.y;
+    fragment->support=(int)(support-y.body)+1;
+    support->state=Y_HELD;
+    hold(1,0);
+    assert(fragment->state==Y_LOOSE && !fragment->support && fragment->v.y<0);
+    /* An unsupported middle storey fails before the one above it. */
+    int base=5*g->width;
+    for(int i=1;i<=4;i++)row[base+i].state=Y_HELD;
+    g->dirty=1;hold(12,0);
+    assert(g->standing==5 && g->direction);
+    assert(row[base+2*g->width].p.y-row[base+g->width].p.y>3);
+    assert(row[base-1].state==Y_FIXED);
+    y=(Yard){0};
+}
 int main(void){
+    material_response();
     body_job(Y_NIGHT);
     hold(53,Y_UP);hold(33,Y_RIGHT);hold(180,0);
     assert(fabsf(y.eye.x-5)<.1f);
