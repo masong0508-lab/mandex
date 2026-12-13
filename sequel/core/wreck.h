@@ -1,6 +1,7 @@
 #ifndef GH_WRECK_H
 #define GH_WRECK_H
 #include "collapse.h"
+#include "ragdoll.h"
 
 /* Only the current stretch of road lives in memory. Both ends represent
    the same transfer arch, so the camera can follow a moving handoff. */
@@ -21,7 +22,16 @@ typedef struct {
     GhPickup pickup[GH_WRECK_TRAIL];
     int permit_required,permit_taken,guard_x[2],guard_phase[2],guard_delay[2];
     uint8_t tension,hook_span,hook_block,lob;
+    /* One property ID now streams a complete complex. No persistent
+       record changes and no enlargement of the current road geometry. */
+    int section,sections,prior_ticks;
+    uint8_t guard_hp[2],guard_stun[2];
+    GhRagdoll guard_rig[2];
 } GhWreck;
+
+static inline int gh_property_sections(int route){
+    return route%5>=2?6:5;
+}
 
 static inline unsigned gh_wreck_hash(unsigned v){
     v=(v^(v>>16))*0x7feb352du;
