@@ -23,6 +23,61 @@ static void paint(int x,int y,int w,int h,unsigned color){
     uint16_t c=rgb(color);
     for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)atlas[256*j+i]=c;
 }
+/* Four 64-square materials in one twiddled PowerVR bump texture.
+   S (high byte) is elevation, R (low byte) is the tangent azimuth.
+   Reuse the staging atlas once the colour upload is complete. */
+static pvr_ptr_t bumpTexture;
+static pvr_poly_hdr_t bumpHeader;
+static unsigned spread6(unsigned v){
+    v=(v|(v<<4))&0x0f0f;
+    v=(v|(v<<2))&0x3333;
+    return (v|(v<<1))&0x5555;
+}
+static int surface_height(int mat,int x,int y){
+    x&=63;y&=63;
+    if(mat==0){
+        if(y<8 || y>=54)return y<5 || y<58?6:2;
+        if(x>=5 && x<59 && y>=12){
+            int u=(x-8)%25,v=(y-15)%18;
+            return u<0 || v<0 || u>=22 || v==17?6:1;
+        }
+        return y%6==0 || (x+((y/6)&1)*8)%16==2?0:4;
+    }
+    if(mat==1){
+        int u=x%21,v=y%32;
+        return u<2 || u>19 || v<3 || v==9 || v>=25?6:1;
+    }
+    if(mat==2)return x%9<3?1:6;
+    if(y==0 || y==30 || y==31 || x%12==0)return 1;
+    return 4+((x*29+y*11+x*y)%3);
+}
+static void make_bump(void){
+    bumpTexture=pvr_mem_malloc(128*128*2);
+    if(!bumpTexture)return;
+    /* Quantized slopes only need a small polar lookup, never atan2
+       or a square root per pixel in the frame loop. */
+    uint16_t polar[13][13];
+    for(int y=-6;y<=6;y++)for(int x=-6;x<=6;x++){
+        float q=atan2f(y,x);
+        if(q<0)q+=6.28318531f;
+        int s=255-(int)(atanf(sqrtf(x*x+y*y)*.21f)*162.338f);
+        polar[y+6][x+6]=(uint16_t)((s<<8)|(int)(q*40.5845f));
+    }
+    for(int y=0;y<128;y++)for(int x=0;x<128;x++){
+        int m=(x>>6)+2*(y>>6);
+        int u=surface_height(m,x-1,y)-surface_height(m,x+1,y);
+        int v=surface_height(m,x,y-1)-surface_height(m,x,y+1);
+        atlas[spread6(y)|(spread6(x)<<1)]=polar[v+6][u+6];
+    }
+    pvr_txr_load(atlas,bumpTexture,128*128*2);
+    pvr_poly_cxt_t c;
+    pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,PVR_TXRFMT_BUMP,128,128,bumpTexture,PVR_FILTER_BILINEAR);
+    c.gen.culling=PVR_CULLING_NONE;c.gen.specular=1;
+    c.txr.env=PVR_TXRENV_MODULATE;c.txr.uv_clamp=PVR_UVCLAMP_UV;
+    c.blend.src=PVR_BLEND_ZERO;c.blend.dst=PVR_BLEND_SRCALPHA;
+    c.depth.comparison=PVR_DEPTHCMP_GEQUAL;c.depth.write=PVR_DEPTHWRITE_DISABLE;
+    pvr_poly_compile(&bumpHeader,&c);
+}
 static void make_atlas(void){
     for(unsigned i=0;i<sizeof tile/sizeof *tile;i++){
         Tile t=tile[i];
@@ -145,6 +200,7 @@ static void make_atlas(void){
     pvr_poly_cxt_col(&context,PVR_LIST_TR_POLY);
     context.gen.culling=PVR_CULLING_NONE;
     pvr_poly_compile(&dustHeader,&context);
+    make_bump();
 }
 
 static _Alignas(32) pvr_vertex_t batch[512];
@@ -188,6 +244,33 @@ static inline void project(Vec p,float u,float v,unsigned color,int last){
     float z=1/p.z;
     vertex(320+lens*p.x*z,240-lens*p.y*z,z,u,v,color,last);
 }
+/* Reuse the four projected vertices, including the exact opaque depth.
+   Cap both geometry and fill. Distant and near-clipped faces use colour. */
+static _Alignas(32) pvr_vertex_t raised[32*4];
+static int nRaised,bumpEnabled;
+static float reliefArea;
+static unsigned bumpLight;
+static void add_bump(const pvr_vertex_t *v,int material){
+    int tile;
+    switch(material){
+        case WINDOW:case DARK:case STORE:tile=0;break;
+        case GLASS:case OPEN_BAY:tile=1;break;
+        case CARGO:case PIER:case FREIGHT:tile=2;break;
+        case STONE:tile=3;break;
+        default:return;
+    }
+    float area=.5f*fabsf((v[3].x-v[0].x)*(v[2].y-v[1].y)-(v[3].y-v[0].y)*(v[2].x-v[1].x));
+    if(area<700 || area+reliefArea>132000)return;
+    reliefArea+=area;
+    for(int i=0;i<4;i++){
+        pvr_vertex_t *out=&raised[nRaised++];
+        *out=v[i];
+        out->u=(tile&1)*.5f+(i&1?63.5f:.5f)/128;
+        out->v=(tile>>1)*.5f+(i>=2?63.5f:.5f)/128;
+        out->argb=0xffffffff;
+        out->oargb=bumpLight;
+    }
+}
 typedef struct {Vec p;float u,v;} Corner;
 static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
     float bound=fabsf(right.z)+fabsf(up.z);
@@ -207,8 +290,11 @@ static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
     float l=uv.l,r=uv.r,a=uv.t,b=uv.b;
     Vec top=sum(mid,up),bottom=sub(mid,up);
     if(mid.z-bound>=nearZ){
+        if(used>=508)flush();
+        int first=used;
         project(sub(top,right),l,a,color,0);project(sum(top,right),r,a,color,0);
         project(sub(bottom,right),l,b,color,0);project(sum(bottom,right),r,b,color,1);
+        if(bumpEnabled && mid.z<32 && nRaised<128)add_bump(batch+first,material);
         return;
     }
     Corner quad[4]={{sub(top,right),l,a},{sum(top,right),r,a},
@@ -311,6 +397,11 @@ static void draw_dust(const Yard *y){
     static const float dy[]={0,.88f,.88f,0,-.88f,-.88f,0};
     float area=0;
     int started=0;
+    if(nRaised){
+        pvr_list_begin(PVR_LIST_TR_POLY);
+        pvr_prim(&bumpHeader,sizeof bumpHeader);
+        pvr_prim(raised,nRaised*sizeof *raised);
+    }
     for(int i=0;i<Y_DUST;i++){
         const Chip *c=y->dust+i;
         if(c->life<=0)continue;
@@ -321,7 +412,7 @@ static void draw_dust(const Yard *y){
         if(r*r+area>76000)continue;
         area+=r*r;
         if(!started){
-            pvr_list_begin(PVR_LIST_TR_POLY);
+            if(!nRaised)pvr_list_begin(PVR_LIST_TR_POLY);
             pvr_prim(&dustHeader,sizeof dustHeader);started=1;
         }
         unsigned tint=c->life>.88f?0xffcc87:0xc5afa3,alpha=(unsigned)(c->life*178);
@@ -332,7 +423,7 @@ static void draw_dust(const Yard *y){
             vertex(x+dx[j+1]*r,h+dy[j+1]*r,z,0,0,tint,1);batch[used-1].argb=tint;
         }
     }
-    if(started){flush();pvr_list_finish();}
+    if(started || nRaised){flush();pvr_list_finish();}
 }
 static void street(const Yard *y){
     int daylight=y->express || y->job==Y_ARCADE;
@@ -620,12 +711,12 @@ static void board(const Yard *y){
         label(x+22,82,tabs[i],2,selected?GOLD3:PAPER3);
     }
     if(y->board==2){
-        static const char *const names[]={"CORNER MODEL","IMPACT CAMERA","CONTROL HINTS"};
-        static const char *const help[]={"SHOW MANDEX DURING A LAUNCH","PULL BACK WHEN THE TOWER FALLS","SHOW THE BOTTOM BUTTON GUIDE"};
-        for(int i=0;i<3;i++){
-            int row=124+i*78,on=!(y->settings&(1u<<i));
-            bar(66,row,508,64,y->option==i?0x28475f:0x1e2840);
-            if(y->option==i){panel(66,row,5,64,7,GOLD3,GOLD3);label(78,row+13,">",2,GOLD3);}
+        static const char *const names[]={"CORNER MODEL","IMPACT CAMERA","CONTROL HINTS","BUMP MAPPING"};
+        static const char *const help[]={"SHOW MANDEX DURING A LAUNCH","PULL BACK WHEN THE TOWER FALLS","SHOW THE BOTTOM BUTTON GUIDE","LIGHT BRICKS AND STEEL RIDGES"};
+        for(int i=0;i<4;i++){
+            int row=114+i*62,on=!(y->settings&(1u<<i));
+            bar(66,row,508,58,y->option==i?0x28475f:0x1e2840);
+            if(y->option==i){panel(66,row,5,58,7,GOLD3,GOLD3);label(78,row+13,">",2,GOLD3);}
             label(98,row+13,names[i],2,PAPER3);
             label(98,row+37,help[i],2,0xb5c5d6);
             label(440,row+13,on?" ON":"OFF",2,on?MINT3:0xff9983);
@@ -875,11 +966,16 @@ void yard_draw(const Yard *y){
         int x=(i*281)%640,h=(i*i*49)%300;
         panel(x,h,2,2,.002f,0xfadabc,PAPER3);
     }
+    nRaised=0;reliefArea=0;
+    bumpEnabled=bumpTexture && !y->board && !(y->settings&Y_NO_BUMP);
+    /* Ambient, elevation, grazing response and azimuth in K1/K2/K3/Q.
+       The warm dawn light and night shop lights strike opposite sides. */
+    bumpLight=day?0x78856f9fu:0x907080deu;
     street(y);
     if(y->board)board(y);
     else hud(y);
     flush();
     pvr_list_finish();
-    if(y->dustCount && !y->board)draw_dust(y);
+    if((nRaised || y->dustCount) && !y->board)draw_dust(y);
     pvr_scene_finish();
 }

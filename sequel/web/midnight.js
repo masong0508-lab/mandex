@@ -3,7 +3,7 @@ function midnightSalvage(clearCampaign) {
   const section=byId("salvage"),main=document.querySelector("main");
   const board=byId("job-board");
   let cleared=0,tools=false;
-  const optionIds=["corner-model","impact-view","yard-hints","yard-meter"];
+  const optionIds=["corner-model","impact-view","yard-hints","yard-meter","yard-bump"];
   const prefsKey="mandex.gh.yard.display.v1";
   const saved=(()=>{try{return localStorage.getItem(prefsKey)||"";}catch{return "";}})();
   let inheritMeter=!saved;
@@ -18,6 +18,7 @@ function midnightSalvage(clearCampaign) {
   }
   function displayOptions(){
     world.showModel=byId("corner-model").checked;
+    world.bump=byId("yard-bump").checked;
     world.impactView=byId("impact-view").checked;
     section.toggleAttribute("data-quiet",!byId("yard-hints").checked);
     if(!byId("yard-meter").checked)write("salvage-fps","");

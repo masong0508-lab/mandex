@@ -208,10 +208,48 @@ static const WreckPaint wreck_paint[]={
     {WINE,C(0xc86b4d),C(0xffac75)}, {TEAL,C(0x58bbcf),C(0xd3f6ee)}
 };
 
+/* The software ports light a tiny repeating normal field per material.
+   Precompute left/right grazing light in RGB555 so moving the camera
+   never means shading the whole screen. 4 * 2 * 8 * 16 * 2 = 2 KiB. */
+static int wreck_height(int material,int x,int y){
+    x&=15;y&=7;
+    switch(material){
+    case GH_MAT_BRICK:return y%4==3 || (x+(y&4))%8==7?0:4;
+    case GH_MAT_WOOD:return x%8==7?0:2+((x*7+y/3+x*y/7)%3);
+    case GH_MAT_METAL:return (x&3)==0?0:(x&3)==2?4:3;
+    default:return (x+y)%8==0?1:3;
+    }
+}
+static void wreck_relief(int l,int top,int w,int h,int material,int reverse){
+    static Color lit[4][2][8][16];
+    Color (*tile)[16]=lit[material][!!reverse];
+    if(!tile[0][0]){
+        Color paint=wreck_paint[material].mid;
+        for(int v=0;v<8;v++)for(int u=0;u<16;u++){
+            int nx=wreck_height(material,u-1,v)-wreck_height(material,u+1,v);
+            int ny=wreck_height(material,u,v-1)-wreck_height(material,u,v+1);
+            int light=((reverse?3:-3)*nx-4*ny)/4;
+            unsigned pixel=0x8000u;
+            for(int bit=0;bit<15;bit+=5){
+                int c=((paint>>bit)&31)+light;
+                pixel|=(unsigned)(c<0?0:c>31?31:c)<<bit;
+            }
+            tile[v][u]=(Color)pixel;
+        }
+    }
+    int left=l<0?0:l,right=l+w>GH_WIDTH?GH_WIDTH:l+w;
+    int end=top+h>GH_HEIGHT?GH_HEIGHT:top+h;
+    for(int y=top<0?0:top;y<end;y++){
+        const Color *row=tile[(y-top)&7];
+        Color *dst=surface+GH_WIDTH*y;
+        for(int x=left;x<right;x++)dst[x]=row[(x-l)&15];
+    }
+}
+
 static void wreck_pier(const GhBlock *b,int x,int y,WreckPaint p,int frame) {
     int l=x-b->w/2,r=l+b->w-1,top=y-b->h/2,w=b->w,h=b->h;
     rect(l,top,w,h,INK);rect(l+1,top+1,w-2,h-2,p.dark);
-    rect(l+1,top+1,w-5,h-2,p.mid);rect(l+1,top+1,1,h-2,p.edge);
+    wreck_relief(l+1,top+1,w-5,h-2,b->material,(b->x>>7)&1);rect(l+1,top+1,1,h-2,p.edge);
     if(b->material==GH_MAT_BRICK){
         for(int i=4;i<h;i+=4){
             rect(l+1,top+i,w-3,1,p.dark);
@@ -352,7 +390,7 @@ static void wreck_slab(const GhBlock *b,int x,int y,WreckPaint p,int style,
     }
     rect(l,t,w,6,INK);rect(l+1,t+1,w-2,3,p.dark);
     rect(l,t,w,1,MILK);rect(l+1,t+1,w-2,1,p.edge);
-    rect(l+3,t+3,w-6,1,p.mid);plot(l+1,t+3,trim);plot(l+w-2,t+3,trim);
+    wreck_relief(l+3,t+2,w-6,2,b->material,(b->x>>7)&1);plot(l+1,t+3,trim);plot(l+w-2,t+3,trim);
 }
 
 /* Integer scanlines follow the physical tilt. A second span at a step in
@@ -402,6 +440,7 @@ static void wreck_building(const GhCollapse *c,int camera,int theme,int frame) {
         if(b->phase==GH_RUBBLE){
             int l=x-b->w/2,t=y-b->h/2;
             rect(l,t,b->w,b->h,INK);rect(l+1,t,b->w-2,b->h-1,p.dark);
+            wreck_relief(l+2,t,b->w-4,b->h>3?2:1,b->material,(b->x>>7)&1);
             line(l+1,t+1,x,t-1,p.mid);rect(x,t-1,3,2,p.mid);plot(x,t-1,p.edge);
             line(x+2,t,x+4,t+1,p.dark);
         }else if(b->phase==GH_TUMBLE || b->phase==GH_HELD)wreck_falling(b,x,y,p);

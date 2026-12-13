@@ -92,6 +92,9 @@ jobs:
           /tmp/gh-handheld-ctr
           make -C sequel/dreamcast test
           node sequel/test/yard_damage.js
+          node sequel/test/yard_normals.js
+          gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/wreck_relief_test.c -o /tmp/gh-relief
+          /tmp/gh-relief
       - name: Install the WebAssembly toolchain and browser
         run: |
           sudo apt-get update -qq

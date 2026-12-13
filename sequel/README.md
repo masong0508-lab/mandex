@@ -18,9 +18,11 @@ Start from **Wreck Run 3D** to pick one of six jobs. Each ticket shows the targe
 
 ![Six job tickets in the browser](docs/web-board.png)
 
-**Options** — Switch **Corner model** off to keep first-person hands during a launch. Turn off **Impact camera** to stay behind the sight when a tower falls. **Control hints** hides the button strip. The browser also has a **Frame rate** readout. Dreamcast keeps these choices until shutdown. The browser remembers them when local storage is available.
+**Options** — Switch **Corner model** off to keep first-person hands during a launch. Turn off **Impact camera** to stay behind the sight when a tower falls. **Control hints** toggles the button strip. **Bump mapping** adds surface lighting to masonry, steel and window frames. It starts on. Turn it off for a flatter look or to reduce rendering work. The browser also has a **Frame rate** readout. Dreamcast keeps these choices until shutdown. The browser remembers them when local storage is available.
 
 [See the first-person hands](docs/web-hands.png)
+
+The browser uses mipmapped normal maps and rippled wet pavement. Dreamcast uses a 32 KiB PowerVR bump texture on nearby faces, with a limit of 32 faces per frame. The side-view arcade mode in all four editions uses small prelit RGB555 tiles for wood, metal, glass and brick. The 3D switch applies only to the six first-person jobs.
 
 ### Launch Mandex
 

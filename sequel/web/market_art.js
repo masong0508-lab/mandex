@@ -1,3 +1,80 @@
+// Sculpt relief separately from the paint so a printed letter, reflection
+// or lit window never becomes a raised edge. RG stores tangent-space XY.
+function marketNormals(layer){
+  if(!((layer>=1 && layer<=7) || (layer>=16 && layer<=18) ||
+      layer===20 || (layer>=22 && layer<=25)))return null;
+  const height=new Uint8Array(128*128),rg=new Uint8Array(128*128*2);
+  let seed=455;
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    const i=y*128+x;
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    const grain=seed>>>30;
+    let h=0;
+    if(layer<=3){
+      h=y%8===7 || (x+((y>>3)&1)*8)%16===15?1:9+grain;
+      if(y<9 || y>=114)h=y<7 || y>=117?3:16;
+      const a=x-16,local=a%54;
+      if(a>=-3 && a<99 && y>=19 && y<=102){
+        h=14;
+        if(a>=0 && local<42 && y>=22 && y<100)
+          h=local===21 || y===49 || y===50?12:3;
+      }
+    }else if(layer===4 || layer===5){
+      const tram=layer===4;
+      const u=(x+(tram?16:32))%(tram?18:40);
+      h=y<(tram?70:28)?10:4;
+      if(y>=(tram?21:33) && y<(tram?60:108))h=u< (tram?14:32)?2:14;
+      if(y>110)h=11;
+    }else if(layer===6 || (layer>=16 && layer<=18)){
+      h=x%(layer===6?13:5)<2?5:13;
+      if(y<10 || y>116)h=16;
+      if(layer>=16 && x>8 && x<119 && y>25 && y<99)h=6;
+    }else if(layer===7){
+      h=y%21<2?1:11+grain;
+      if(x<14 || x>=114)h=15;
+    }else if(layer===20){
+      h=grain*2+((seed>>>25)&3);
+    }else if(layer===25){
+      h=4+grain;
+    }else{
+      const rim=layer===23?1:8;
+      h=x%32===0 || y%24===0?4:10+grain;
+      if(x>=rim && x<128-rim && y>=11 && y<112){
+        const u=(x-rim-2)%((125-2*rim)/3);
+        h=u<2 || y<14 || (y>=41 && y<44)?14:3;
+      }
+      if(y<6 || (y>=112 && y<117) || y>=122)h=16;
+    }
+    height[i]=h;
+  }
+  if(layer===25)for(let i=0;i<160;i++){
+    const x=((i*111)%256)>>1,y=((i*i*7+i*41)%256)>>1;
+    for(let row=y;row<Math.min(128,y+((3+i%17)>>1));row++)
+      height.fill(9+i%6,128*row+x,128*row+Math.min(128,x+((12+i%37)>>1)));
+  }
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    const i=y*128+x;
+    const dx=height[y*128+((x+127)&127)]-height[y*128+((x+1)&127)];
+    const dy=height[(i+16256)&16383]-height[(i+128)&16383];
+    const k=126/Math.sqrt(144+dx*dx+dy*dy);
+    rg[2*i]=128+Math.round(dx*k);rg[2*i+1]=128+Math.round(dy*k);
+  }
+  return rg;
+}
+function uploadNormals(gl){
+  gl.activeTexture(gl.TEXTURE2);
+  const target=gl.TEXTURE_2D_ARRAY;
+  gl.bindTexture(target,gl.createTexture());
+  gl.texStorage3D(target,8,gl.RG8,128,128,27);
+  const flat=new Uint8Array(128*128*2).fill(128);
+  for(let i=0;i<27;i++)
+    gl.texSubImage3D(target,0,0,0,i,128,128,1,gl.RG,gl.UNSIGNED_BYTE,marketNormals(i)||flat);
+  gl.generateMipmap(target);
+  gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.activeTexture(gl.TEXTURE0);
+}
+
 // Procedural enamel, masonry and shopfronts. Generate once per GL context.
 // Layers are individually mipmapped so lighted signs don't bleed into brick.
 function marketTiles(gl) {

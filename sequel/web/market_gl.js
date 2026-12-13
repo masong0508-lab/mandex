@@ -34,6 +34,7 @@ function marketRenderer(canvas) {
     layout(location=4) in vec4 paint;
     layout(location=5) in vec2 angles;
     out vec3 normal,pos,tint;
+    flat out vec3 tangent,bitangent;
     out vec2 uv;
     flat out float layer;
     mat2 turn(float a) {float c=cos(a),s=sin(a);return mat2(c,s,-s,c);}
@@ -44,12 +45,17 @@ function marketRenderer(canvas) {
       tint=paint.rgb;layer=paint.w-extra*32.;
       vec3 v=corner*extent;
       normal=face;
+      // These axes follow the actual UV winding on each box face.
+      tangent=face.y!=0.?vec3(1.,0.,0.):vec3(-face.z,0.,face.x);
+      bitangent=face.y!=0.?vec3(0.,0.,1.):vec3(0.,-1.,0.);
       if(layer==-1.){
         v=right*v.x+up*v.y;
       }else if(any(notEqual(angles,vec2(0.)))){
         mat2 r=turn(angles.x),p=turn(angles.y);
         v.xy=r*v.xy;v.yz=p*v.yz;
         normal.xy=r*face.xy;normal.yz=p*normal.yz;
+        tangent.xy=r*tangent.xy;tangent.yz=p*tangent.yz;
+        bitangent.xy=r*bitangent.xy;bitangent.yz=p*bitangent.yz;
       }
       pos=center+v;
       uv=vec2(face.z!=0.?-corner.x*face.z:corner.z*face.x,-corner.y)+.5;
@@ -64,6 +70,9 @@ function marketRenderer(canvas) {
     uniform float flash;
     uniform bool dawn;
     in vec3 normal,pos,tint;
+    flat in vec3 tangent,bitangent;
+    uniform highp sampler2DArray normals;
+    uniform float relief;
     in vec2 uv;
     flat in float layer;
     out vec4 pixel;
@@ -74,13 +83,20 @@ function marketRenderer(canvas) {
       }
       vec3 base=tint;
       if(layer!=0.)base*=texture(tiles,vec3(uv,layer),-.85).rgb;
-      float lit=max(0.,dot(normal,normalize(vec3(-.65,.65,-.37))));
+      float range=distance(eye,pos);
+      vec3 n=normal;
+      if(relief>0. && layer>0. && range<relief){
+        vec2 slope=(texture(normals,vec3(uv,layer)).rg*255.-128.)/127.;
+        slope*=1.-smoothstep(relief*.65,relief,range);
+        n=normal*sqrt(max(0.,1.-dot(slope,slope)))+tangent*slope.x+bitangent*slope.y;
+      }
+      float lit=max(0.,dot(n,normalize(vec3(-.65,.65,-.37))));
       vec3 color=base*(vec3(.52,.57,.74)+lit*vec3(.65,.48,.31));
-      if(dawn)color+=base*(vec3(.23,.25,.23)+vec3(.16,.09,.04)*max(0.,normal.x));
+      if(dawn)color+=base*(vec3(.23,.25,.23)+vec3(.16,.09,.04)*max(0.,n.x));
       if((layer>=8. && layer<22.) || layer==26. || base.r>.88 && base.g>.38)color=max(color,base*1.08);
       vec3 light=flashPoint-pos;
       color+=vec3(1.,.57,.25)*(flash*10./(1.+dot(light,light)));
-      float fog=smoothstep(12.,105.,distance(eye,pos));
+      float fog=smoothstep(12.,105.,range);
       float height=smoothstep(0.,58.,pos.y);
       vec3 haze=dawn?mix(vec3(1.,.77,.54),vec3(.38,.66,.81),height)
                     :mix(vec3(.88,.46,.45),vec3(.42,.36,.60),height);
@@ -123,6 +139,8 @@ function marketRenderer(canvas) {
       gl_Position=vec4(clip,1.,1.);
     }`,camera+`
     uniform sampler2D wet;
+    uniform highp sampler2DArray normals;
+    uniform float relief;
     uniform highp sampler2DArray clouds;
     uniform bool dawn,foundry,docks;
     in vec2 clip;
@@ -160,6 +178,11 @@ function marketRenderer(canvas) {
       float grain=noise(floor(p*vec2(9.,68.)));
       float ripple=noise(floor(p*vec2(3.,32.)))-.5;
       vec2 uv=clip*.5+.5+vec2(ripple*.009,ripple*.033);
+      vec2 slope=vec2(0.);
+      if(relief>0.){
+        slope=(texture(normals,vec3(p*.17,20.)).rg-.502)*.88;
+        uv+=slope*vec2(.015,.026);
+      }
       vec3 reflection=texture(wet,uv).rgb;
       vec3 road=vec3(.095,.105,.155)+grain*.046;
       if(dawn)road+=vec3(.13,.12,.13);
@@ -175,10 +198,17 @@ function marketRenderer(canvas) {
       }
       float pool=texture(clouds,vec3(p*vec2(.074,.17),20.)).r;
       float fresnel=(.13+.55*pow(1.+ray.y,3.))*(.58+.72*smoothstep(.3,.58,pool));
+      road*=1.+dot(slope,vec2(-.47,.28));
       vec3 c=mix(road,reflection,fresnel*(.7+grain*.43));
       pixel=vec4(mix(c,sky,smoothstep(36.,116.,length(p-eye.xz))),1.);
     }`);
   marketTiles(gl);
+  uploadNormals(gl);
+  for(const shader of [solid,ground]){
+    gl.useProgram(shader.p);
+    gl.uniform1i(shader.u.normals,2);
+    gl.uniform1f(shader.u.relief,0);
+  }
   const cube=[],indices=[];
   // First face doubles as a billboard for the dust pass.
   for(const [a,b,c,sign] of [[2,0,1,-1],[2,0,1,1],[0,2,1,-1],[0,2,1,1],[1,0,2,-1],[1,0,2,1]]){
@@ -419,6 +449,9 @@ function marketRenderer(canvas) {
       gl.uniform3f(u.look,sy*cp,sp,cy*cp);
       gl.uniform1f(u.mirror,mirror);
       if(u.dawn)gl.uniform1i(u.dawn,world.daylight?1:0);
+      // Skip the quarter-resolution reflections. Keep contact detail
+      // on nearby surfaces when the adaptive scale is under pressure.
+      if(u.relief)gl.uniform1f(u.relief,mirror<0 || !world.bump?0:scale<.72?14:42);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
     const fullBody=world.showModel && !world.tools && (world.charging || world.flying || (game.gh_sling_pose(0)>0 && world.fist<=0));
@@ -449,6 +482,7 @@ function marketRenderer(canvas) {
         gl.depthRange(0,.06);
         gl.useProgram(solid.p);
         gl.uniform1f(solid.u.mirror,1);
+        gl.uniform1f(solid.u.relief,0);
         gl.uniform1i(solid.u.dawn,world.daylight?1:0);
         gl.uniform3f(solid.u.eye,0,0,0);
         gl.uniform3f(solid.u.right,1,0,0);

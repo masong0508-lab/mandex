@@ -8,9 +8,11 @@ typedef void *pvr_ptr_t;
 #define KOS_INIT_FLAGS(x)
 #define INIT_DEFAULT 0
 typedef struct { int tex, fmt, w, h; void *ptr; int pad[3]; } pvr_poly_hdr_t;       /* (not the same size as a vertex, unlike the real thing: the stub tells them apart by size) */
-typedef struct { struct { int culling; } gen; struct { int uv_clamp, fmt, w, h; void *ptr; int tex; } txr; } pvr_poly_cxt_t;
+typedef struct { struct { int culling, specular; } gen; struct { int uv_clamp, fmt, w, h; void *ptr; int tex, env; } txr;
+    struct { int comparison,write; } depth; struct { int src,dst; } blend; } pvr_poly_cxt_t;
 typedef struct { uint32 flags; float x, y, z, u, v; uint32 argb, oargb; } pvr_vertex_t;
 enum { PVR_CMD_VERTEX = 0xe0000000, PVR_CMD_VERTEX_EOL = 0xf0000000, PVR_LIST_TR_POLY = 2, PVR_CULLING_NONE = 0 };
+enum { PVR_TXRFMT_BUMP=4<<27, PVR_DEPTHCMP_GEQUAL=6, PVR_DEPTHWRITE_DISABLE=1, PVR_BLEND_ZERO=0, PVR_BLEND_SRCALPHA=4, PVR_TXRENV_MODULATE=1 };
 enum { PVR_TXRFMT_ARGB1555 = 0x00000000, PVR_TXRFMT_RGB565 = 0x08000000, PVR_TXRFMT_ARGB4444 = 0x10000000, PVR_TXRFMT_NONTWIDDLED = 0x04000000, PVR_FILTER_BILINEAR = 2, PVR_UVCLAMP_UV = 3 };
 void pvr_init_defaults(void); void pvr_poly_cxt_col(pvr_poly_cxt_t*,int); void pvr_poly_compile(pvr_poly_hdr_t*,pvr_poly_cxt_t*);
 void pvr_poly_cxt_txr(pvr_poly_cxt_t*, int list, int fmt, int w, int h, pvr_ptr_t ptr, int filter);

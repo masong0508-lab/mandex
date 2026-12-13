@@ -801,7 +801,7 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
         if(y->board!=1){
             if(pressed&(Y_B|Y_Y|Y_START)){y->board=1;return;}
             if(y->board==2){
-                if(pressed&(Y_UP|Y_DOWN))y->option=(y->option+(pressed&Y_DOWN?1:2))%3;
+                if(pressed&(Y_UP|Y_DOWN))y->option=(y->option+(pressed&Y_DOWN?1:3))%4;
                 if(pressed&Y_A){
                     y->settings^=1u<<y->option;
                     if(y->settings&Y_NO_CAMERA)y->cutaway=0;

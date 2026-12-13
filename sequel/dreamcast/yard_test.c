@@ -55,19 +55,39 @@ static void wardrobe_test(void){
 static Yard y;
 static int frames,uploads,vertices,strip,peak,headers,dustPass,translucent;
 static unsigned cues;
-static uint16_t vram[256*256];
+static uint16_t vram[256*256],relief[128*128];
+static int bumpUploads,bumped,bumpFrame,bumpPeak,isBump;
 
 void gh_text(uint16_t *dst,int x,int y0,const char *label,uint16_t c,int scale){
     (void)dst;(void)c;
     assert(x>=0 && y0>=0 && y0+scale*7<=192);
     for(;*label;label++,x+=6*scale)assert(x+5*scale<=256);
 }
-pvr_ptr_t pvr_mem_malloc(size_t bytes){assert(bytes==sizeof vram);return vram;}
+pvr_ptr_t pvr_mem_malloc(size_t bytes){
+    if(bytes==sizeof relief)return relief;
+    assert(bytes==sizeof vram);return vram;
+}
 void pvr_txr_load(const void *src,pvr_ptr_t dst,uint32 bytes){
+    if(dst==relief){
+        assert(!bumpUploads++ && bytes==sizeof relief);
+        int raised=0,flat=0;
+        for(unsigned i=0;i<128*128;i++){
+            int s=((const uint16_t*)src)[i]>>8;
+            if(s==255)flat++;
+            if(s<210)raised++;
+        }
+        assert(raised>500 && flat>500);
+        return;
+    }
     assert(!uploads++ && dst==vram && src && bytes==sizeof vram);
 }
 void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx,int list,int format,int w,int h,
                       pvr_ptr_t texture,int filter){
+    if(texture==relief){
+        assert(list==PVR_LIST_TR_POLY && filter==PVR_FILTER_BILINEAR);
+        assert(format==PVR_TXRFMT_BUMP && w==128 && h==128);
+        ctx->txr.ptr=texture;return;
+    }
     assert(list==PVR_LIST_OP_POLY && filter==PVR_FILTER_NONE);
     assert(format==(PVR_TXRFMT_ARGB1555|PVR_TXRFMT_NONTWIDDLED));
     assert(w==256 && h==256 && texture==vram);
@@ -77,25 +97,40 @@ void pvr_poly_cxt_col(pvr_poly_cxt_t *ctx,int list){
     assert(list==PVR_LIST_TR_POLY);
     ctx->txr.ptr=NULL;
 }
-void pvr_poly_compile(pvr_poly_hdr_t *h,pvr_poly_cxt_t *ctx){h->ptr=ctx->txr.ptr;}
+void pvr_poly_compile(pvr_poly_hdr_t *h,pvr_poly_cxt_t *ctx){
+    h->ptr=ctx->txr.ptr;
+    if(h->ptr==relief){
+        assert(ctx->gen.specular && ctx->blend.src==PVR_BLEND_ZERO && ctx->blend.dst==PVR_BLEND_SRCALPHA);
+        assert(ctx->depth.write==PVR_DEPTHWRITE_DISABLE && ctx->depth.comparison==PVR_DEPTHCMP_GEQUAL);
+    }
+}
 void pvr_wait_ready(void){}
-void pvr_scene_begin(void){vertices=headers=0;}
+void pvr_scene_begin(void){vertices=headers=bumpFrame=0;}
 void pvr_list_begin(int type){
     translucent=type==PVR_LIST_TR_POLY;
     assert(translucent || type==PVR_LIST_OP_POLY);
     headers=0;
 }
 int pvr_prim(void *data,int size){
-    if(!headers++){
-        assert(size==(int)sizeof(pvr_poly_hdr_t) && ((pvr_poly_hdr_t *)data)->ptr==(translucent?NULL:vram));
+    if(!headers || (translucent && isBump && size==(int)sizeof(pvr_poly_hdr_t) && bumpFrame)){
+        assert(size==(int)sizeof(pvr_poly_hdr_t));
+        void *src=((pvr_poly_hdr_t *)data)->ptr;
+        isBump=src==relief;
+        assert(translucent?(src==NULL || isBump):src==vram);
+        headers=1;
         return 0;
     }
+    headers++;
     assert(size>0 && size%32==0 && size<=512*32 && (uintptr_t)data%32==0);
     pvr_vertex_t *v=data;
     for(int i=0;i<size/32;i++,v++){
         assert(isfinite(v->x) && isfinite(v->y) && v->z>0 && v->z<=8);
         assert(v->u>=0 && v->u<=1 && v->v>=0 && v->v<=1);
-        if(translucent){assert((v->argb>>24)<255);dustPass++;}
+        if(isBump){
+            assert(v->oargb && !y.board && !(y.settings&Y_NO_BUMP));
+            assert(++bumpFrame<=32*4);bumped++;
+            if(bumpFrame>bumpPeak)bumpPeak=bumpFrame;
+        }else if(translucent){assert((v->argb>>24)<255);dustPass++;}
         ++strip;++vertices;
         if(v->flags==PVR_CMD_VERTEX_EOL){
             assert(strip>=3 && strip<=5);strip=0;
@@ -313,7 +348,15 @@ static void board_options(void){
     hold(1,Y_RIGHT);hold(1,0);assert(y.board==2);
     hold(4,Y_A);hold(1,0);assert(y.settings==Y_HIDE_MODEL && !y.time);
     hold(1,Y_DOWN);hold(1,Y_A);assert(y.settings==(Y_HIDE_MODEL|Y_NO_CAMERA));
-    hold(1,Y_RIGHT);hold(1,0);assert(y.board==3 && !y.time);
+    hold(1,Y_DOWN);hold(1,0);hold(1,Y_DOWN);hold(1,Y_A);
+    assert(y.option==3 && (y.settings&Y_NO_BUMP));
+    hold(1,Y_B);hold(1,Y_A);
+    int initial=bumped;
+    hold(8,0);assert(!y.board && bumped==initial && y.time>0);
+    float paused=y.time;
+    hold(1,Y_START);hold(1,Y_RIGHT);hold(1,Y_A);
+    assert(!(y.settings&Y_NO_BUMP));
+    hold(1,Y_RIGHT);hold(1,0);assert(y.board==3 && y.time==paused);
     hold(1,Y_B);hold(1,0);assert(y.board==1 && y.active);
     hold(1,Y_DOWN);hold(1,Y_A);hold(1,0);assert(y.job==Y_DAWN);
     assert(y.settings==(Y_HIDE_MODEL|Y_NO_CAMERA));
@@ -419,6 +462,7 @@ int main(void){
     hold(1,0);assert(y.eye.y>1.86f);
     run(440,Y_UP|Y_RIGHT|Y_PULSE,127,-33);
     run(500,Y_LEFT|Y_PULSE|Y_FOCUS,-115,76);
-    assert(uploads==1);
+    assert(uploads==1 && bumpUploads==1 && bumped>500);
+    printf("GH_PVR_BUMP_PASS peak=%d vertices, %d total\n",bumpPeak,bumped);
     printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=6 kits=2 powers=8 recall=2 relay=1\n",frames,peak);
 }
