@@ -48,8 +48,9 @@ function marketRenderer(canvas) {
       // These axes follow the actual UV winding on each box face.
       tangent=face.y!=0.?vec3(1.,0.,0.):vec3(-face.z,0.,face.x);
       bitangent=face.y!=0.?vec3(0.,0.,1.):vec3(0.,-1.,0.);
-      if(layer==-1.){
+      if(layer==-1.||layer==-2.){
         v=right*v.x+up*v.y;
+        normal=vec3(angles,extent.z);
       }else if(any(notEqual(angles,vec2(0.)))){
         mat2 r=turn(angles.x),p=turn(angles.y);
         v.xy=r*v.xy;v.yz=p*v.yz;
@@ -77,9 +78,34 @@ function marketRenderer(canvas) {
     flat in float layer;
     out vec4 pixel;
     void main(){
+      if(layer==-3.){
+        float edge=smoothstep(.4,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
+        float streak=smoothstep(.86,.99,cos(uv.x*8.+uv.y*4.));
+        pixel=vec4(tint,.15+.30*edge+.09*streak);return;
+      }
+      if(layer==-4.){
+        // World-space seams stay aligned across independently breakable slabs.
+        vec2 seam=abs(fract(pos.xz*1.25)-.5);
+        float joint=smoothstep(.475,.499,max(seam.x,seam.y));
+        vec3 tile=normal.y>.5?vec3(.89,.88,.84):normal.y<-.5?vec3(.69,.74,.78):vec3(.42,.48,.54);
+        vec3 ceramic=tile*tint*(1.-.16*joint);
+        pixel=vec4(mix(ceramic,tint*.76,smoothstep(7.,21.,distance(eye,pos))),1.);return;
+      }
       if(layer<0.){
-        float fade=max(0.,1.-length(uv-.5)*2.);
-        pixel=vec4(tint,fade*fade*.68);return;
+        vec2 q=uv*2.-1.;
+        float fade=max(0.,1.-dot(q,q));
+        if(layer<-1.){
+          // Sample the existing tileable sky noise once. Unused box
+          // rotation and depth carry age, phase and density.
+          vec2 offset=vec2(normal.y,normal.y*.41+normal.x*.22);
+          float cloud=texture(tiles,vec3(uv*.81+offset,20.)).r;
+          float density=smoothstep(.20,.83,cloud+.13*fade);
+          vec3 shade=tint*(1.13-.28*uv.y+.24*(cloud-.5));
+          pixel=vec4(shade,normal.z*fade*fade*(.31+density));
+        }else{
+          pixel=vec4(tint,fade*fade*fade*.38);
+        }
+        return;
       }
       vec3 base=tint;
       if(layer!=0.)base*=texture(tiles,vec3(uv,layer),-.85).rgb;
@@ -277,7 +303,8 @@ function marketRenderer(canvas) {
       gl.bindVertexArray(vao);gl.drawElementsInstanced(gl.TRIANGLES,vertices,gl.UNSIGNED_BYTE,0,count);
     }};
   }
-  const city=batch(2400),main=batch(12000),smoke=batch(144),fork=batch(72);
+  const city=batch(2400),main=batch(12000),smoke=batch(168),fork=batch(72);
+  const windows=batch(1200);
   const wetCity=batch(2400),wetMain=batch(12000),chips=batch(384);
   // Cache the immutable mesh descriptions, including a conservative
   // rotation-independent sphere for each instance. Either the main
@@ -443,13 +470,18 @@ function marketRenderer(canvas) {
         mirrorWorld=world;mirrorAge=0;
       }
     }
-    main.clear();wetMain.clear();smoke.clear();
+    main.clear();wetMain.clear();smoke.clear();windows.clear();
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors)=>{
       const mask=boxView(x,y,z,w,h,d,roll,pitch);
+      if(skin===-3){
+        if(mask&1)windows.box(x,y,z,w,h,d,color,skin,roll,pitch);
+        if(mask&2)wetMain.box(x,y,z,w,h,d,color);
+        return;
+      }
       if(mask&1)main.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
       if(mask&2)wetMain.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
     });
-    main.upload();wetMain.upload();
+    main.upload();wetMain.upload();windows.upload();
     chips.clear();
     for(const a of world.chips)if(a.life>0){
       if(!inView(a.x,a.y,a.z,.6))continue;
@@ -459,12 +491,29 @@ function marketRenderer(canvas) {
     // Limit transparent overdraw in screen space. Dense near-field
     // dust must never obscure the entire view or eat a dozen fills.
     let coverage=0;
+    const budget=tier===0?1.6:tier===1?2.8:4;
+    for(const a of world.powder){
+      const age=(world.time-a.start)/(2.2+a.force*1.6);
+      if(age>=1)continue;
+      // Displaced air rapidly slows. Fine powder keeps lifting and
+      // drifting gently down the street after the rubble has settled.
+      const spread=1-(1-age)**5;
+      const w=a.force*(1.6+7*spread+3*age),h=w*(.59+.19*a.seed);
+      const x=a.x+a.vx*.7*spread+age*1.8,y=a.y+h*.39+age*1.2,z=a.z+a.vz*.7*spread;
+      const depth=((x-p.x)*sy+(z-p.z)*cy)*cp+(y-eyeY)*sp;
+      if(depth<w*.58 || !(inView(x,y,z,w*.65)&1))continue;
+      const area=w*h/(depth*depth);
+      if(coverage+area>budget*.85)continue;
+      coverage+=area;
+      const alpha=(reduced?.35:.7)*Math.min(1,age*15,(1-age)*1.7,3*(depth/w-.58));
+      smoke.box(x,y,z,w,h,alpha,world.daylight?0xc7b39f:0xae9290,-2,age,a.seed);
+    }
     for(const a of world.dust)if(a.life>0){
       const size=a.size*(1-(1-a.life)**5);
       const depth=((a.x-p.x)*sy+(a.z-p.z)*cy)*cp+(a.y-eyeY)*sp;
       if(depth<size*.82 || !(inView(a.x,a.y,a.z,size*.71)&1))continue;
       const area=size*size/(depth*depth);
-      if(coverage+area>4)continue;
+      if(coverage+area>budget)continue;
       coverage+=area;
       smoke.box(a.x,a.y,a.z,size,size,0,a.life>.86?0xffcc8c:world.daylight?0xb3a898:0xa68884,-1);
     }
@@ -554,6 +603,11 @@ function marketRenderer(canvas) {
     gl.depthMask(false);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    if(windows.count){
+      gl.enable(gl.CULL_FACE);
+      windows.draw();
+      gl.disable(gl.CULL_FACE);
+    }
     smoke.draw(6);
     gl.disable(gl.BLEND);
     gl.depthMask(true);

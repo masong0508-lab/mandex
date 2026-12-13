@@ -62,6 +62,19 @@ def play(page, stream):
     relief.check()
     corner.check()
     page.locator("#resume-job").click()
+    # Follow the ordinary movement path from spawn, with no access keys.
+    # Strafe into the west shop, climb to the landing and return outside.
+    advance(20, "w")
+    advance(115, "a")
+    assert "Stairs" in page.locator("#structure").text_content()
+    advance(34, "a")
+    assert "Floor 2" in page.locator("#structure").text_content()
+    advance(100, "d")
+    assert "Floor " not in page.locator("#structure").text_content()
+    assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
+    page.keyboard.press("r")
+    advance(1)
+    print("Reached the upstairs landing on foot and returned to the street.")
     advance(3, "f")
     assert page.locator("#total").text_content() == "0"  # out of reach
     advance(45, "q")
