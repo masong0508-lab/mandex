@@ -54,8 +54,10 @@ int gh_route_percent(void) {
     if (s->board_open) return s->job_selected * 100 / (GH_JOB_COUNT - 1);
     if (s->area == GH_WRECK && s->wreck.selecting)
         return (s->wreck.number - 1) * 100 / (GH_WRECK_AREAS - 1);
-    if (s->area == GH_WRECK)
-        return gh_phys_clamp((s->x-GH_WRECK_ARCH)*100/(s->wreck.gate-GH_WRECK_ARCH),0,100);
+    if (s->area == GH_WRECK){
+        int local=gh_phys_clamp((s->x-GH_WRECK_ARCH)*100/(s->wreck.gate-GH_WRECK_ARCH),0,100);
+        return s->wreck.sections>0?(s->wreck.section*100+local)/s->wreck.sections:local;
+    }
     return s->x * 100 / (gh_world_width(s) - 1);
 }
 
