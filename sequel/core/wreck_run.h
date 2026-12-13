@@ -90,6 +90,10 @@ static void wreck_return(void){
 static void wreck_begin(int n,int through){
     GhWreck *w=&state.wreck;
     int cleared=w->cleared,load=w->load,chain=w->chain,timer=w->chain_ticks;
+    int same=through&&state.town.active&&n==w->number;
+    int section=same?w->section+1:0;
+    int sections=state.town.active?gh_property_sections(state.town.route):0;
+    int link=same?w->link:0,prior=same?w->prior_ticks+w->active_ticks:0;
     int fast=through && w->active_ticks<=w->par;
     int medals=through?w->medals+fast:0;
     int road=through?w->road+w->gate-GH_WRECK_ARCH:0;
@@ -102,6 +106,7 @@ static void wreck_begin(int n,int through){
     w->cleared=cleared;
     w->road=road;w->medals=medals;w->fast=fast;
     w->number=n;
+    w->section=section;w->sections=sections;w->link=link;w->prior_ticks=prior;
     w->theme=gh_wreck_district(n);
     w->loaded=-1;
     if(state.town.active)w->load=state.town.cart;
@@ -122,8 +127,8 @@ static void wreck_begin(int n,int through){
     /* The six silhouettes and ten district materials are recombined with
        different bays, support positions, gap lengths and launch stations.
        Each tenth delivery is an extended, four-building stretch. */
-    unsigned seed=gh_wreck_hash(n*313u);
-    w->count=(n%10==0 || n==1001)?4:n<=3?2:2+(int)(seed%(w->theme>=3?3u:2u));
+    unsigned seed=gh_wreck_hash(n*313u+(unsigned)section*7349u);
+    w->count=section?4:(n%10==0 || n==1001)?4:n<=3?2:2+(int)(seed%(w->theme>=3?3u:2u));
     int station=GH_WRECK_START;
     int last=-1;
     for(int i=0;i<w->count;++i){
@@ -134,23 +139,29 @@ static void wreck_begin(int n,int through){
         if(n==1001)style=(int[]){3,1,4,5}[i];
         last=style;
         w->pad[i]=station;
-        w->kind[i]=state.town.active?gh_wreck_property_kind(n,i,w->count):gh_wreck_kind(n,i);
+        w->kind[i]=section?(int)((k>>19)%3u):
+            state.town.active?gh_wreck_property_kind(n,i,w->count):gh_wreck_kind(n,i);
         if(state.town.active && w->kind[i]!=GH_FABLED){
             int family=state.town.route%5;
-            style=gh_town_style(state.town.route,n,i);
+            style=gh_town_style(state.town.route,n,(i+section)&3);
             if((family==GH_TOWN_RESIDENTIAL || (family==GH_TOWN_SHOPS&&style>=6)) && w->kind[i]==GH_FLING)
                 w->kind[i]=(i&1)?GH_DROP:GH_BLAST;
         }
         int reach=114+(int)((k>>9)%32u);
         if(w->kind[i]==GH_FABLED)reach+=28;
-        if(n==1 && !i)reach=114;
+        if(n==1 && !i && !section)reach=114;
         gh_collapse_init(&w->span[i],station+reach,GH_GROUND,style,k,w->theme);
+        if(section){
+            const GhPropertyPlan *p=gh_town_plan(state.town.route,gh_town_address(n)-1);
+            gh_collapse_open_property(&w->span[i],p->material);
+        }
         station+=reach+122+(int)((k>>16)%48u);
     }
     if(state.town.active){
         w->permit_required=gh_town_plan(state.town.route,gh_town_address(n)-1)->permit;
         w->guard_x[0]=w->span[0].center+91;
         w->guard_x[1]=w->span[w->count-1].center+91;
+        for(int i=0;i<w->permit_required;i++)w->guard_hp[i]=(uint8_t)(section?2:1);
     }
     w->gate=station+18;
     w->width=w->gate+(GH_WIDTH-GH_WRECK_ARCH);
@@ -209,6 +220,8 @@ static const char *wreck_prompt(void){
         };
         return help[w->kind[i]];
     }
+    if(gh_wreck_all(w) && state.town.active && w->section+1<w->sections)
+        return "Clear! Right to the next building court >";
     if(gh_wreck_all(w) && w->link)return "Gate open! Right to continue the story >";
     if(gh_wreck_all(w) && state.town.active)return "Deliver the permit at the right gate >";
     if(gh_wreck_all(w))return w->number==GH_WRECK_AREAS?
@@ -420,15 +433,48 @@ static void wreck_guards(unsigned buttons){
         if(w->guard_phase[i]==2)continue;
         int home=(i?w->span[w->count-1].center:w->span[0].center)+91;
         if(w->guard_phase[i]==0){
-            int phase=(state.frame/5+i*9)%32;
-            w->guard_x[i]=home+(phase<16?phase:32-phase)-8;
+            if(w->guard_stun[i])--w->guard_stun[i];
+            else{
+                int phase=(state.frame/5+i*9)%32;
+                w->guard_x[i]=home+(phase<16?phase:32-phase)-8;
+            }
+            if(w->guard_rig[i].ticks)gh_r_tick(&w->guard_rig[i],0,0,0);
             if(w->guard_delay[i])--w->guard_delay[i];
+            /* Falling masonry can knock down a guard without touching
+               the player's punch latch. Only nearby active spans matter. */
+            if(w->section&&!w->guard_stun[i]){
+                for(int j=0;j<w->count&&!w->guard_stun[i];j++){
+                    GhCollapse *c=&w->span[j];
+                    if(!c->active||gh_phys_abs(c->center-w->guard_x[i])>150)continue;
+                    for(int k=0;k<c->count;k++){
+                        GhBlock *b=&c->block[k];
+                        if(b->phase!=GH_TUMBLE||gh_phys_abs(b->vx)+gh_phys_abs(b->vy)<48||
+                            gh_phys_abs(b->x-w->guard_x[i])>b->w/2+8||
+                            gh_phys_abs(b->y-(GH_GROUND-16))>b->h/2+15)continue;
+                        w->guard_stun[i]=8;
+                        gh_r_hit(&w->guard_rig[i],b->vx/3,b->vy/3);
+                        if(w->guard_hp[i])--w->guard_hp[i];
+                        if(!w->guard_hp[i])w->guard_phase[i]=1;
+                        break;
+                    }
+                }
+            }
             if(gh_phys_abs(state.x-w->guard_x[i])<=30&&state.y>=GH_GROUND-33){
                 if((buttons&GH_PUNCH)||w->boost||w->flight){
-                    w->guard_phase[i]=1;
-                    gh_phys_burst(&state.physics,w->guard_x[i],GH_GROUND-12,state.facing,GH_MAT_METAL,0);
-                    say("Guard fled! Recover the dropped permit.");
-                }else if(!w->guard_delay[i]&&state.grounded&&!w->tension){
+                    if(!w->guard_stun[i]&&w->guard_phase[i]==0){
+                        int power=w->boost||w->flight?2:1;
+                        w->guard_hp[i]=(uint8_t)(w->guard_hp[i]>power?w->guard_hp[i]-power:0);
+                        if(w->section){
+                            w->guard_stun[i]=8;
+                            gh_r_hit(&w->guard_rig[i],state.facing*(power==2?24:14),-9);
+                        }
+                        if(!w->guard_hp[i]){
+                            w->guard_phase[i]=1;
+                            gh_phys_burst(&state.physics,w->guard_x[i],GH_GROUND-12,state.facing,GH_MAT_METAL,0);
+                            say("Guard fled! Recover the dropped permit.");
+                        }
+                    }
+                }else if(!w->guard_stun[i]&&!w->guard_delay[i]&&state.grounded&&!w->tension&&w->guard_phase[i]==0){
                     int away=state.x<w->guard_x[i]?-1:1;
                     state.x=clamp(state.x+away*6,33,w->gate-16);
                     state.vx=0;w->guard_delay[i]=30;
@@ -584,6 +630,12 @@ static void wreck_step(unsigned buttons,unsigned pressed,int dir){
     gh_phys_tick(&state.physics,w->width,GH_GROUND,GH_ROOF,1,0,-1);
     if(gh_wreck_all(w) && state.x>=w->gate){
         if(state.town.active){
+            if(w->section+1<w->sections){
+                int n=w->number,catch_pad=state.grounded&&(buttons&GH_USE);
+                wreck_begin(n,1);
+                w->catch_pad=catch_pad;
+                return;
+            }
             int credited=gh_town_credit(&state.town,state.town.route,w->number);
             if(credited)state.town.cart=w->load;
             if(w->link){w->link=0;state.town.active=0;next_story();return;}
