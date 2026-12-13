@@ -93,7 +93,7 @@
   let lastArea = -1;
   let lastControl = -1, lastTown = -1, lastTownTotal = -1;
   // gh_wreck_controls() describes the action at Mandex's feet.
-  const entrance = 1, pad = 2, drawing = 3, full = 4, airborne = 5, chooser = 6, finish = 7;
+  const entrance = 1, pad = 2, drawing = 3, full = 4, airborne = 5, chooser = 6, finish = 7, straight = 8, lob = 9;
   function readText(ptr) {
     return ptr ? decoder.decode(memory.subarray(ptr, memory.indexOf(0, ptr))) : "";
   }
@@ -144,11 +144,14 @@
       buttons.forEach((button, i) => {
         const use = button.dataset.bit === "16";
         const punch = button.dataset.bit === "8";
-        const label = punch && control === airborne ? "Dive" : use && control === full ? "Let go"
+        const aiming = control === straight || control === lob;
+        const label = aiming && i === 2 ? (control === straight ? "Lob" : "Low")
+          : aiming && use ? "Let go"
+          : punch && control === airborne ? "Dive" : use && control === full ? "Let go"
           : control === finish && use ? "Market" : control === finish && punch ? "Pick"
           : use && control === drawing ? "Hold" : labels[i];
         button.toggleAttribute("data-launch", use && control >= entrance && control <= full);
-        button.toggleAttribute("data-full", use && control === full);
+        button.toggleAttribute("data-full", use && (control === full || aiming));
         button.setAttribute("aria-label", use && control === pad ? "Use (hold to charge)" : label);
         const verb = button.querySelector(".verb");
         if (verb) verb.textContent = (board >= 0 || control === chooser) && i === 2 ? "District" : label;
@@ -306,7 +309,7 @@
       tip = "Walk to a named street and press Use. Recover one permit from each street to open the next district. Jump+Use at a door replays its first property.";
     } else if (run) {
       labels = ["Run / steer", "Jump", "Hold to punch / tap to dive", "Hold, then release to launch"];
-      tip = game.gh_town_mode()===2 ? "Break the supports, scare off the guard, recover the permit and cross the right gate to deliver it. Use the left arch to abandon the job." : "Break the gold supports and run through the right gate. Off a pad, hold Punch and press Use to winch a support. Release Use to throw. Use alone rushes for 8 parts. Use the left arch to return.";
+      tip = game.gh_town_mode()===2 ? "Break the supports, scare off the guard, recover the permit and cross the right gate to deliver it. Use the left arch to abandon the job." : "Break the gold supports and run through the right gate. Off a pad, hold Punch and press Use to winch a support. While holding Use, tap Jump to swap high and low. Release Use to throw. Use alone rushes for 8 parts. Use the left arch to return.";
     } else if (game.gh_area() === 3) {
       tip = "Hold Jump in midair and press Punch to slam down.";
     } else if (game.gh_area() === 0) {

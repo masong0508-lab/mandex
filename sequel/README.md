@@ -6,14 +6,23 @@ The **After Hours bathhouse** has its own entrance on the market street. Look up
 
 At the towel hook, Use lets Mandex undress or cover up. The optional After Hours scenes feature two adult men, Mandex and the silver-haired bather. Press Use when the bather invites you to kiss, or walk past him. Moving away ends the kiss immediately.
 
-## Midnight Salvage · Wreck Run 3D
+## Wreck Run 3D
 
-Choose **Wreck Run 3D** in the browser edition (the **3D** button on phones). This first-person job pauses the campaign where you left it. The street, artwork and sound effects are bundled in the offline HTML. It needs WebGL 2. The regular campaign and side-view Wreck Run remain playable without it.
+Choose **Wreck Run 3D** in the browser edition (the **3D** button on phones). Open **Jobs** or press **J** to choose a first-person job. Selecting the current job resumes it. Switching jobs rebuilds the street. Your side-view campaign stays paused. The street, artwork and sound effects are bundled in the offline HTML. It needs WebGL 2. The regular campaign and side-view Wreck Run remain playable without it.
+
+### Midnight Salvage
 
 1. **Pull down the night tram.** Start with the gold car in your sights. Hold **Q** until the cable catches, then release to throw. Or break its track and let gravity do the work. The first objective clears when the tram hits the street.
 2. **Topple Crown Tower.** Follow the distance marker past the viaduct. Aim low and break a row of rooms, or hollow out one side and watch the upper floors tip. Moving debris can knock out another support. After both objectives, stay and salvage the shops or rebuild the street for another run.
 
-Move with **WASD**, drag or use the arrow keys to look, and jump with **Space**. Click to pulse or hold **F** to repeat. Hold **Q** or the right mouse button to pull a van, cargo or masonry. Turn to aim before releasing. Hold **Shift** for slow motion, **R** to rebuild, or **Esc** to resume the campaign. On touchscreens, use the left stick, drag the street to look and hold **Pull** to grab. The curved arrow rebuilds and × returns to the campaign. Points and chains last for this run. The job grants no permits and changes no story or arcade checkpoints.
+### Dawn Express
+
+1. **Catch Express 08.** The seven-car freight train runs back and forth over the viaduct. Hold **Q** or **Pull** when the teal car crosses the sight. You can also take out the track and catch the car in the street. Wagons that lose their track carry their sideways momentum into the fall.
+2. **Deliver to Feast Depot.** Stand back from the bay. Line up the sight with the diamond, then release. The marked car has to cross the opening heading into the depot. A successful delivery earns a 1,500-point bonus before the chain multiplier and brings the loading hall down. If you miss, hold **Q** or **Pull** from anywhere to recall the tagged car. After delivery the winch returns to ordinary free play.
+
+### First-person controls
+
+Move with **WASD**, drag or use the arrow keys to look, and jump with **Space**. Click to pulse or hold **F** to repeat. Hold **Q** or the right mouse button to pull a van, cargo or masonry. Drag with the right button held to aim before releasing. Hold **Shift** for slow motion, **R** to rebuild, or **Esc** to resume the campaign. On touchscreens, use the left stick, drag the street to look and hold **Pull** to grab. The curved arrow rebuilds and × returns to the campaign. Points and chains last for this run. Neither job grants permits or changes story or arcade checkpoints.
 
 ## Connected district jobs
 
@@ -27,7 +36,7 @@ The runaway feast engine is hungry for the city's scrap. Bring the market cart t
 
 - **Travel by impact.** The boiler fires low and fast. The giant spoon tosses you over roofs. Hold Use to ride a moving crane, then release to drop through the roof. Look for the gold **Fabled Sling** in 34 areas, starting at 30 and ending at 1,001. The marks show the first contact of a shot without steering. Steer in flight or tap Punch to dive early.
 - **Take down the supports.** The gold circles at street level mark the piers. Hit one and the sections above it can come down on the next bay. You can also jump onto surviving floors and punch down through them. Hold Punch on foot to batter a stubborn pier. Follow the arrow back if you missed one. All the piers must fall to open the right arch.
-- **Winch a pier on every edition.** Step off the pad and face a nearby gold support at street level. Hold Punch and press Use, then keep holding Use until the cable turns green. Aim left or right and release Use to throw the pier into the next bay. Release early to cancel. Use **B + X** on DS, 3DS or Dreamcast, or **X + E** in the browser. This uses the actual support and its falling load, costs no cart fuel and counts each detached piece once.
+- **Winch a pier on every edition.** Step off the pad and face a nearby gold support at street level. Hold Punch and press Use, then keep holding Use until the cable turns green. While holding Use, tap Jump to switch between a direct throw and a high lob. The dotted guide shows the path up to the first impact. A green ring marks a structural hit and a peach ring marks the ground. Aim left or right and release Use to throw the pier into the next bay. Release early to cancel. Use **B + X** on DS, 3DS or Dreamcast, or **X + E** in the browser. This uses the actual support and its falling load, costs no cart fuel and counts each detached piece once.
 - **Fill the cart.** Every piece that breaks loose adds a part, up to 24. Each bright segment of eight fuels a rush. Press Use away from a station or exit to spend one segment and plow through the next building. Quick breaks keep your chain alive. Beat the par clock for a gold delivery. There is no time limit on finishing.
 - **Catch the next ride.** Run right through the open arch, or hold Use past the last building to rush through and automatically catch the next launcher. Release to fire. Your cart load carries over. At the final arch, deliver the cart.
 - **Take the scenic route in the story.** Try Punch at Lantern Wharf's unlocked NEXT gate or at a completed district hand-in before the final chapter ends. Clear one wrecking area and the right arch takes you into the next story sector. Use at the left arch goes back to the wharf. Ordinary Use at hand-in still continues directly.

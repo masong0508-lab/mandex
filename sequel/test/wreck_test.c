@@ -264,8 +264,41 @@ static void winch(void){
     finish_on_foot();
     CHECK(w->number==2 && !w->tension && w->cleared==1);
 }
+static void throw_guide(void){
+    for(int high=0;high<=1;++high){
+        reset();tap(GH_USE);hold(GH_RIGHT,8);
+        tick(GH_USE|GH_PUNCH);
+        hold(GH_USE,40);
+        const GhCollapse *c=&w->span[w->hook_span];
+        const GhBlock *b=&c->block[w->hook_block];
+        CHECK(b->phase==GH_HELD && !w->lob);
+        hold(GH_JUMP|GH_USE,7);
+        CHECK(w->lob && s->grounded);
+        tick(GH_USE);
+        if(!high)tick(GH_USE|GH_JUMP);
+        tick(GH_USE);
+        CHECK(w->lob==high);
+        GhBlock preview=*b;
+        gh_wreck_throw(&preview,s->x,s->y,1,high);
+        int hit=0,low_y=s->y,parts=w->parts;
+        for(int i=0;i<40 && !hit;++i){
+            hit=gh_wreck_throw_step(c,&preview,GH_GROUND);
+            tick(0);
+            if(!hit){
+                CHECK(b->x==preview.x && b->y==preview.y && w->parts==parts);
+                if(b->y<low_y)low_y=b->y;
+            }
+        }
+        CHECK(hit && !w->lob && !w->tension && s->grounded);
+        CHECK((low_y<GH_GROUND-35)==high);
+        if(hit>0)CHECK(w->parts>parts || b->vx<=0 || b->vy<0);
+        else CHECK(b->phase==GH_RUBBLE || b->vy<0);
+        CHECK(!gh_wreck_progress());
+    }
+}
 int main(void){
     winch();
+    throw_guide();
     CHECK(GH_WRECK_AREAS==1001);
     arcade_entry_chord();
     selector_and_progress();

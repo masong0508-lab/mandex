@@ -1,4 +1,4 @@
-"""Run the packaged 3D job offline with actual keyboard and touch events.
+"""Run the packaged 3D jobs offline with actual keyboard and touch events.
 Optionally capture a silent gameplay clip. Only the animation clock is driven.
 """
 import argparse
@@ -58,6 +58,28 @@ def play(page, stream):
     advance(6)
     assert page.locator("#total").text_content() == "0"
     assert page.locator("#target").text_content() == "Q · Night tram"
+    page.keyboard.press("j")
+    assert page.locator("#job-board").is_visible()
+    advance(40)
+    page.locator("#day-job").click()
+    advance(36)
+    assert page.locator("#target").text_content() == "Q · Express 08"
+    page.keyboard.down("q")
+    advance(40)
+    assert page.locator("#job").text_content() == "Break into Bay 08"
+    assert page.locator("#dock-marker").is_visible()
+    advance(14, "ArrowDown")
+    advance(22)
+    page.keyboard.up("q")
+    advance(30)
+    assert page.locator("#tally .won").count() == 1
+    advance(64)
+    assert page.locator("#job").text_content() == "Delivery made"
+    advance(120)
+    assert page.locator("#tally .won").count() == 2
+    assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
+    assert before == page.evaluate("readState()")
+    print("Dawn Express passed moving pickup, aimed throw, depot delivery and campaign isolation.")
     page.keyboard.press("Escape")
     assert not page.locator("#salvage").is_visible()
     assert page.evaluate("matchesFramebuffer()")
@@ -85,6 +107,38 @@ def touch(page):
     page.locator("#pulse3d").tap(force=True)
     page.evaluate("advance(2)")
     assert page.locator("#total").text_content() != "0"
+    page.locator("#jobs").tap(force=True)
+    page.locator("#day-job").tap(force=True)
+    page.evaluate("advance(5, 100)")
+    assert page.locator("#target").text_content() == "Pull · Express 08"
+
+    def touch_event(kind, *points):
+        session.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": list(points)})
+
+    rect = page.locator("#pull3d").bounding_box()
+    point = {"id": 1, "x": rect["x"] + rect["width"]/2, "y": rect["y"] + rect["height"]/2}
+    touch_event("touchStart", point)
+    page.evaluate("advance(13, 100)")
+    assert page.locator("#dock-marker").is_visible()
+    # Deliberately overshoot the bay. A collapsed building alone cannot deliver the wagon.
+    touch_event("touchEnd")
+    page.evaluate("advance(27, 100)")
+    assert page.locator("#tally .won").count() == 1
+    assert "recall" in page.locator("#order").text_content()
+    touch_event("touchStart", point)
+    page.evaluate("advance(10, 100)")
+    # Aim with a second finger, then let go of the first.
+    touch_event("touchStart", point, {"id": 2, "x": 248, "y": 134})
+    touch_event("touchMove", point, {"id": 2, "x": 248, "y": 182})
+    page.evaluate("advance(8, 100)")
+    touch_event("touchEnd")
+    page.evaluate("advance(24, 100)")
+    assert page.locator("#job").text_content() == "Delivery made"
+    page.locator("#jobs").tap(force=True)
+    page.locator("#day-job").tap(force=True)
+    page.evaluate("advance(2)")
+    assert page.locator("#tally .won").count() == 2
+    print("Dawn Express passed missed delivery, recall, two-finger aim and resume.")
     page.locator("#leave").tap(force=True)
     assert page.evaluate("matchesFramebuffer()")
     session.detach()

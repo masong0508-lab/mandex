@@ -25,6 +25,22 @@ def arrive(page, number):
     check_area(page, number)
 
 
+def winch_arc(page):
+    hold(page, "d", 8)
+    page.keyboard.down("x")
+    page.keyboard.down("e")
+    tick(page, 32)
+    page.keyboard.up("x")
+    jump = page.locator('[data-bit="4"] .verb')
+    assert jump.text_content() == "Lob"
+    state = hold(page, "Space", 6)
+    assert state["grounded"] and jump.text_content() == "Low"
+    assert page.evaluate("matchesFramebuffer()")
+    page.keyboard.up("e")
+    assert tick(page, 2)["punch"] > 0 and jump.text_content() == "Jump"
+    assert page.evaluate("k => localStorage.getItem(k)", KEY) is None
+
+
 def clear_first(page):
     # The first steam pad sits under the player on entry. Charge with a
     # fresh press, release, dive, and finish any standing piers on foot.
@@ -155,6 +171,9 @@ def main():
         desk.add_init_script(OBSERVE + TEST_CLOCK)
         page = open_game(desk, html, False, errors)
         choose_route(page)
+        arrive(page, 1)
+        winch_arc(page)
+        restart(page)
         arrive(page, 1)
         clear_first(page)
         assert page.evaluate("k => localStorage.getItem(k)", KEY) == "1"

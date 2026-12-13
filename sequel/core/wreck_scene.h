@@ -162,6 +162,25 @@ static void wreck_guide(const GhState *s){
         }
     }
 }
+static void wreck_throw_guide(const GhState *s,const GhBlock *held){
+    const GhWreck *w=&s->wreck;
+    const GhCollapse *c=&w->span[w->hook_span];
+    GhBlock flight=*held;
+    gh_wreck_throw(&flight,s->x,s->y,s->facing,w->lob);
+    for(int i=1;i<=40;++i){
+        int hit=gh_wreck_throw_step(c,&flight,GH_GROUND);
+        int x=flight.x-s->camera,y=flight.y;
+        if(x < -5 || x>=GH_WIDTH+5)break;
+        if(hit){
+            disk(x,y,4,INK);disk(x,y,3,hit>0?AQUA:PEACH);disk(x,y,1,INK);
+            break;
+        }
+        if(!(i&1)){
+            rect(x-1,y-1,4,4,INK);
+            rect(x,y,2,2,w->lob?GOLD:CREAM);
+        }
+    }
+}
 static void wreck_hud(const GhState *s){
     const GhWreck *w=&s->wreck;
     char num[5],count[]="0/0",chain[5];
@@ -369,6 +388,7 @@ static void wreck_scene(const GhState *s){
     }
     if(w->tension){
         const GhBlock *b=&w->span[w->hook_span].block[w->hook_block];
+        if(b->phase==GH_HELD)wreck_throw_guide(s,b);
         int x=s->x-cam,y=s->y-15,bx=b->x-cam,by=b->y;
         int mid=(x+bx)/2,sag=(y+by)/2+(w->tension<GH_WINCH_PULL?(GH_WINCH_PULL-w->tension)/2:0);
         line(x,y,mid,sag,CREAM);line(mid,sag,bx,by,AQUA);

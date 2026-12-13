@@ -1,4 +1,4 @@
-// One static batch for the city and one streamed batch for salvage.
+// One visibility-filtered batch for the city and one streamed batch for salvage.
 // Reflections use a quarter-size buffer. No object allocates a GL resource.
 function marketRenderer(canvas) {
   const gl=canvas.getContext("webgl2",{alpha:false,antialias:false});
@@ -58,6 +58,7 @@ function marketRenderer(canvas) {
     uniform highp sampler2DArray tiles;
     uniform vec3 eye,flashPoint;
     uniform float flash;
+    uniform bool dawn;
     in vec3 normal,pos,tint;
     in vec2 uv;
     flat in float layer;
@@ -71,11 +72,15 @@ function marketRenderer(canvas) {
       if(layer!=0.)base*=texture(tiles,vec3(uv,layer),-.85).rgb;
       float lit=max(0.,dot(normal,normalize(vec3(-.65,.65,-.37))));
       vec3 color=base*(vec3(.52,.57,.74)+lit*vec3(.65,.48,.31));
+      if(dawn)color+=base*(vec3(.23,.25,.23)+vec3(.16,.09,.04)*max(0.,normal.x));
       if(layer>=8. || base.r>.88 && base.g>.38)color=max(color,base*1.08);
       vec3 light=flashPoint-pos;
       color+=vec3(1.,.57,.25)*(flash*10./(1.+dot(light,light)));
       float fog=smoothstep(12.,105.,distance(eye,pos));
-      pixel=vec4(mix(color,mix(vec3(.88,.46,.45),vec3(.42,.36,.60),smoothstep(0.,58.,pos.y)),fog*.94),1.);
+      float height=smoothstep(0.,58.,pos.y);
+      vec3 haze=dawn?mix(vec3(1.,.77,.54),vec3(.38,.66,.81),height)
+                    :mix(vec3(.88,.46,.45),vec3(.42,.36,.60),height);
+      pixel=vec4(mix(color,haze,fog*.94),1.);
     }`);
   const ground=program(`
     out vec2 clip;
@@ -84,6 +89,8 @@ function marketRenderer(canvas) {
       gl_Position=vec4(clip,0.,1.);
     }`,camera+`
     uniform sampler2D wet;
+    uniform highp sampler2DArray clouds;
+    uniform bool dawn;
     in vec2 clip;
     out vec4 pixel;
     float noise(vec2 p){
@@ -96,11 +103,17 @@ function marketRenderer(canvas) {
       float h=max(ray.y*mirror,0.);
       vec3 sky=mix(vec3(1.,.57,.41),vec3(.38,.29,.57),smoothstep(-.04,.45,h));
       sky=mix(sky,vec3(.035,.10,.24),smoothstep(.22,.95,h));
+      if(dawn){
+        sky=mix(vec3(1.,.74,.44),vec3(.39,.76,.88),smoothstep(.08,.62,h));
+        sky=mix(sky,vec3(.13,.39,.67),smoothstep(.46,1.,h));
+        float cloud=texture(clouds,vec3(.24*ray.xz/(h+.15),20.)).r;
+        sky=mix(sky,vec3(1.,.94,.82),smoothstep(.49,.78,cloud)*.88);
+      }
       float sun=distance(ray*vec3(1.,mirror,1.),normalize(vec3(-.28,.23,1.)));
       sky+=vec3(1.,.54,.25)*(.032/(sun+.01)+.54*(1.-smoothstep(.048,.05,sun)));
       if(ray.y>=0. || mirror<0.){
         vec2 star=ray.xz/(.12+h)*200.;
-        sky+=step(.9988,noise(floor(star)))*smoothstep(.25,.85,h);
+        if(!dawn)sky+=step(.9988,noise(floor(star)))*smoothstep(.25,.85,h);
         pixel=vec4(sky,1.);return;
       }
       vec2 p=eye.xz-ray.xz*eye.y/ray.y;
@@ -109,6 +122,7 @@ function marketRenderer(canvas) {
       vec2 uv=clip*.5+.5+vec2(ripple*.009,ripple*.033);
       vec3 reflection=texture(wet,uv).rgb;
       vec3 road=vec3(.095,.105,.155)+grain*.046;
+      if(dawn)road+=vec3(.13,.12,.13);
       float x=abs(p.x);
       if(abs(x-.19)<.05 && abs(p.y-4.)>5.7)road=vec3(.94,.51,.14);
       if(abs(x-3.35)<.06 && mod(p.y,5.)<2.35)road=vec3(.78,.72,.68);
@@ -119,10 +133,12 @@ function marketRenderer(canvas) {
       pixel=vec4(mix(c,sky,smoothstep(36.,116.,length(p-eye.xz))),1.);
     }`);
   marketTiles(gl);
-  const cube=[];
+  const cube=[],indices=[];
   // First face doubles as a billboard for the dust pass.
   for(const [a,b,c,sign] of [[2,0,1,-1],[2,0,1,1],[0,2,1,-1],[0,2,1,1],[1,0,2,-1],[1,0,2,1]]){
-    for(const [s,t] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){
+    const base=cube.length/6;
+    indices.push(base,base+1,base+2,base,base+2,base+3);
+    for(const [s,t] of [[-1,-1],[1,-1],[1,1],[-1,1]]){
       const v=[0,0,0],n=[0,0,0];
       v[a]=sign*.5;v[b]=s*.5;v[c]=t*.5;n[a]=sign;
       cube.push(...v,...n);
@@ -131,11 +147,15 @@ function marketRenderer(canvas) {
   const geometry=gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER,geometry);
   gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(cube),gl.STATIC_DRAW);
+  const elements=gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(indices),gl.STATIC_DRAW);
   function batch(capacity) {
     const vao=gl.createVertexArray(),buffer=gl.createBuffer();
     const data=new Float32Array(capacity*12);
     let count=0;
     gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
     function attribute(i,size,stride,offset) {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i,size,gl.FLOAT,false,stride*4,offset*4);
@@ -154,15 +174,45 @@ function marketRenderer(canvas) {
       data[n++]=(color&255)/255;data[n++]=skin;data[n++]=roll;data[n]=pitch;
     }
     return {box,clear(){count=0;},upload(){
+      if(!count)return;
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*12);
     },draw(vertices=36){
       if(!count)return;
-      gl.bindVertexArray(vao);gl.drawArraysInstanced(gl.TRIANGLES,0,vertices,count);
+      gl.bindVertexArray(vao);gl.drawElementsInstanced(gl.TRIANGLES,vertices,gl.UNSIGNED_BYTE,0,count);
     }};
   }
   const city=batch(2400),main=batch(1700),smoke=batch(144),fork=batch(72);
-  marketStreet(city.box);city.upload();
+  // Cache the immutable mesh descriptions, including a conservative
+  // rotation-independent sphere for each instance. Either the main
+  // camera or the reflected one can keep an instance in the draw list.
+  const scenery=[];
+  function remember(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0) {
+    scenery.push({x,y,z,w,h,d,color,skin,roll,pitch,r:Math.hypot(w,h,d)*.5+.01});
+  }
+  marketStreet(remember);
+  const dayCount=scenery.length;
+  nightSiding(remember);
+  let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn;
+  function cityView(x,y,z,yaw,pitch,aspect,lens,dawn,reflect) {
+    if(x===lastX && y===lastY && z===lastZ && yaw===lastYaw && pitch===lastPitch &&
+       aspect===lastAspect && dawn===lastDawn)return;
+    lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;
+    const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+    const horizontal=lens/aspect,rx=Math.hypot(1,horizontal),ry=Math.hypot(1,lens);
+    function visible(side,fwd,dy,r){
+      const depth=fwd*cp+dy*sp;
+      return depth+r>=0 && side<=depth+r*rx && Math.abs(dy*cp-fwd*sp)*lens<=depth+r*ry;
+    }
+    city.clear();
+    for(let i=0;i<(dawn?dayCount:scenery.length);i++){
+      const b=scenery[i],dx=b.x-x,dz=b.z-z;
+      const side=Math.abs(dx*cy-dz*sy)*horizontal,fwd=dx*sy+dz*cy;
+      if(visible(side,fwd,b.y-y,b.r) || (reflect && visible(side,fwd,-b.y-y,b.r)))
+        city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch);
+    }
+    city.upload();
+  }
   const fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer(),wet=gl.createTexture();
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D,wet);
@@ -192,6 +242,9 @@ function marketRenderer(canvas) {
     const pitch=p.pitch+.11*jolt*Math.sin(world.time*76)+world.flash*(reduced?0:.012);
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const lens=Math.min(1.47,1.14*canvas.width/canvas.height);
+    const aspect=canvas.width/canvas.height;
+    const reflect=sp*lens<cp;
+    cityView(p.x,p.y+jolt*.51,p.z,yaw,pitch,aspect,lens,world.express,reflect);
     main.clear();smoke.clear();
     marketObjects(world,main.box);
     main.upload();
@@ -208,10 +261,12 @@ function marketRenderer(canvas) {
       gl.uniform3f(u.up,-sy*sp,cp,-cy*sp);
       gl.uniform3f(u.look,sy*cp,sp,cy*cp);
       gl.uniform1f(u.mirror,mirror);
+      gl.uniform1i(u.dawn,world.express?1:0);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
     for(const mirror of [-1,1]){
       const reflecting=mirror<0;
+      if(reflecting && !reflect)continue;
       gl.bindFramebuffer(gl.FRAMEBUFFER,reflecting?fbo:null);
       gl.viewport(0,0,reflecting?rw:canvas.width,reflecting?rh:canvas.height);
       gl.clear(gl.DEPTH_BUFFER_BIT);
@@ -235,7 +290,6 @@ function marketRenderer(canvas) {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
 
-    const aspect=canvas.width/canvas.height;
     fork.clear();salvageFork(world,fork.box,reduced,aspect);fork.upload();
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.uniform3f(solid.u.eye,0,0,0);

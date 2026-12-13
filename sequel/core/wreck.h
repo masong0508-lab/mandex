@@ -20,7 +20,7 @@ typedef struct {
     int active_ticks,par,medals,arrival,impact,trail_cursor,fast,road;
     GhPickup pickup[GH_WRECK_TRAIL];
     int permit_required,permit_taken,guard_x[2],guard_phase[2],guard_delay[2];
-    uint8_t tension,hook_span,hook_block;
+    uint8_t tension,hook_span,hook_block,lob;
 } GhWreck;
 
 static inline unsigned gh_wreck_hash(unsigned v){
@@ -64,6 +64,22 @@ static inline int gh_wreck_contact(const GhWreck *w,int x,int y){
         }
     }
     return 0;
+}
+static inline void gh_wreck_throw(GhBlock *b,int x,int y,int face,int lob){
+    b->x=x;b->y=y-14;
+    b->vx=face*(lob?76:116);b->vy=lob?-88:-14;
+    b->rx=b->ry=0;
+    b->phase=GH_TUMBLE;
+}
+/* A thrown support belongs to its source span. Predict up to the first
+   solid hit or bounce only. Moving debris never obstructs the path. */
+static inline int gh_wreck_throw_step(const GhCollapse *c,GhBlock *b,int ground){
+    int ox=b->x,oy=b->y;
+    gh_collapse_advance(b);
+    if(gh_phys_abs(b->x-c->center)<100)
+        for(uint32_t bits=c->fixed;bits;bits&=bits-1)
+            if(gh_collapse_axis(b,&c->block[__builtin_ctz(bits)],ox,oy))return 1;
+    return b->vy>0 && b->y+b->h/2>=ground?-1:0;
 }
 static inline int gh_wreck_all(const GhWreck *w){return w->done==w->count && w->permit_taken==w->permit_required;}
 #endif

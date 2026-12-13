@@ -214,6 +214,23 @@ static inline void gh_collapse_rest(GhBlock *b,int bottom,uint32_t support,int i
     b->y=(int16_t)(bottom-b->h/2);b->tilt=0;
     b->supports=support;
 }
+/* The winch guide uses the same Q4 integration and contact rules as
+   live debris. Neither calculation disturbs the structure or particles. */
+static inline void gh_collapse_advance(GhBlock *b){
+    int sx=b->rx+b->vx,sy=b->ry+b->vy;
+    b->x=(int16_t)(b->x+sx/16);b->rx=(int8_t)(sx%16);
+    b->y=(int16_t)(b->y+sy/16);b->ry=(int8_t)(sy%16);
+    b->vy=(int8_t)gh_phys_clamp(b->vy+5,-96,104);
+}
+/* Return 2 for a landing (including a corner), 1 for a side hit. */
+static inline int gh_collapse_axis(const GhBlock *a,const GhBlock *b,int ox,int oy){
+    int w=(a->w+b->w)/2,h=(a->h+b->h)/2;
+    int dx=a->x-b->x,dy=a->y-b->y;
+    if(gh_phys_abs(dx)>=w || gh_phys_abs(dy)>=h)return 0;
+    int down=oy<=b->y-h && a->vy>0;
+    int side=(ox<=b->x-w && a->vx>0) || (ox>=b->x+w && a->vx<0);
+    return down?2:side;
+}
 /* Swept contacts only. A heavy falling slab can punch through a floor.
    A kicked pier can shear off a neighbouring column before it lands.
    A glancing blow rebounds rather than damaging a block every tick. */
@@ -224,12 +241,11 @@ static inline void gh_collapse_contact_impl(GhCollapse *c,GhPhysics *p,GhBlock *
     for(uint32_t bits=c->fixed;bits;bits&=bits-1){
         int i=__builtin_ctz(bits);
         GhBlock *b=&c->block[i];
+        int axis=gh_collapse_axis(a,b,ox,oy);
+        if(!axis)continue;
+        int down=axis==2;
         int w=(a->w+b->w)/2,h=(a->h+b->h)/2;
-        int dx=a->x-b->x,dy=a->y-b->y;
-        if(gh_phys_abs(dx)>=w || gh_phys_abs(dy)>=h)continue;
-        int down=oy<=b->y-h && a->vy>0;
-        int side=(ox<=b->x-w && a->vx>0) || (ox>=b->x+w && a->vx<0);
-        if(!down && !side)continue;
+        int dx=a->x-b->x;
         int speed=down?a->vy:gh_phys_abs(a->vx);
         int face=a->vx<0?-1:1;
         if(down && speed<24){
@@ -278,10 +294,7 @@ static inline void gh_collapse_step_impl(GhCollapse *c,GhPhysics *p,int floor,in
         GhBlock *b=&c->block[i];
         if(b->phase!=GH_TUMBLE)continue;
         int ox=b->x,oy=b->y;
-        int sx=b->rx+b->vx,sy=b->ry+b->vy;
-        b->x=(int16_t)(ox+sx/16);b->rx=(int8_t)(sx%16);
-        b->y=(int16_t)(oy+sy/16);b->ry=(int8_t)(sy%16);
-        b->vy=(int8_t)gh_phys_clamp(b->vy+5,-96,104);
+        gh_collapse_advance(b);
         b->tilt=(int8_t)gh_phys_clamp(b->tilt+(b->vx<0?-1:1),-8,8);
         if(c->fixed && (ox!=b->x || oy!=b->y)){
             uint32_t prior=c->fixed;

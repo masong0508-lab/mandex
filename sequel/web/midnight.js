@@ -1,6 +1,7 @@
 function midnightSalvage(clearCampaign) {
   const byId=id=>document.getElementById(id);
   const section=byId("salvage"),main=document.querySelector("main");
+  const board=byId("job-board");
   const keys=new Set(),holds=new Map();
   let canvas,render,world,audio,noise,lastSound=0,drag=null,stick=null;
   let strafeStick=0,walkStick=0,elapsed=0,frames=0,interval=0,scale=1,dirty=true;
@@ -45,14 +46,18 @@ function midnightSalvage(clearCampaign) {
   function resetInput() {
     keys.clear();holds.clear();drag=stick=null;
     strafeStick=walkStick=elapsed=frames=interval=0;
+    write("salvage-fps","");
     byId("stick").firstElementChild.style.transform="";
     if(world)world.release(true);
   }
-  function rebuild() {
-    resetInput();world=salvageYard(sound);
+  function rebuild(express=world?.express || false) {
+    resetInput();world=salvageYard(sound,express);
+    write("job-ticket",express?"Wreck Run  /  Dawn Express":"Wreck Run  /  Midnight Salvage");
+    section.toggleAttribute("data-dawn",express);
     dirty=true;canvas.focus({preventScroll:true});
   }
   function exit() {
+    if(board.open)board.close();
     resetInput();clearCampaign();section.hidden=true;main.inert=false;
     if(audio)audio.suspend().catch(()=>{});
     byId("screen").focus({preventScroll:true});
@@ -79,7 +84,7 @@ function midnightSalvage(clearCampaign) {
     }
     try {
       if(!render)render=marketRenderer(canvas);
-      rebuild();
+      rebuild(false);
     }catch(e){fail(e);}
   }
   function look(dx,dy) {
@@ -94,7 +99,7 @@ function midnightSalvage(clearCampaign) {
       e.preventDefault();canvas.setPointerCapture(e.pointerId);
       canvas.focus({preventScroll:true});enableSound();
       if(e.button===2){holds.set(e.pointerId,"grab");world.grab();}
-      else if(!drag)drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+      if(!drag)drag={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
     };
     canvas.onpointermove=e=>{
       if(drag?.id!==e.pointerId)return;
@@ -105,11 +110,29 @@ function midnightSalvage(clearCampaign) {
       drag.x=e.clientX;drag.y=e.clientY;drag.moved=true;
     };
     canvas.onpointerup=e=>{
-      if(drag?.id===e.pointerId && !drag.moved)world.pulse();
+      if(drag?.id===e.pointerId && !drag.moved && e.button===0)world.pulse();
     };
   }
   byId("enter-yard").onclick=enter;
-  byId("rebuild").onclick=rebuild;
+  byId("rebuild").onclick=()=>rebuild();
+  function showJobs() {
+    resetInput();
+    for(const day of [false,true]){
+      const card=byId(day?"day-job":"night-job");
+      card.toggleAttribute("data-current",world.express===day);
+      card.querySelector("b").textContent=world.express===day?"Resume":"Start job  →";
+    }
+    board.showModal();
+  }
+  byId("jobs").onclick=showJobs;
+  byId("resume-job").onclick=()=>board.close();
+  for(const day of [false,true]){
+    byId(day?"day-job":"night-job").onclick=()=>{
+      board.close();
+      if(world.express!==day)rebuild(day);
+    };
+  }
+  board.onclose=()=>{if(active())canvas.focus({preventScroll:true});};
   byId("leave").onclick=byId("go-back").onclick=exit;
   const grip=()=>keys.has("KeyQ") || [...holds.values()].includes("grab");
   function endPointer(e) {
@@ -145,10 +168,10 @@ function midnightSalvage(clearCampaign) {
     pad.firstElementChild.style.transform="translate("+31*strafeStick+"px,"+-31*walkStick+"px)";
   };
   window.addEventListener("keydown",e=>{
-    if(!active() || e.ctrlKey || e.altKey || e.metaKey)return;
+    if(!active() || board.open || e.ctrlKey || e.altKey || e.metaKey)return;
     if(e.code==="Escape"){e.preventDefault();exit();return;}
     if(!render || e.target.closest?.("button") && e.code==="Space")return;
-    if(!/^(Key[WASDQFR]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
+    if(!/^(Key[WASDQFRJ]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
     e.preventDefault();
     if(e.repeat)return;
     enableSound();
@@ -156,6 +179,7 @@ function midnightSalvage(clearCampaign) {
     if(e.code==="KeyQ")world.grab();
     if(e.code==="KeyF")world.pulse();
     if(e.code==="KeyR")rebuild();
+    if(e.code==="KeyJ")showJobs();
   });
   window.addEventListener("keyup",e=>{
     if(!active())return;
@@ -169,18 +193,47 @@ function midnightSalvage(clearCampaign) {
     const node=byId(id);
     if(node.textContent!==text)node.textContent=text;
   }
+  // Project the receiving bay using the same field of view as the
+  // renderer. The marker stays legible through a held wagon or smoke.
+  function markBay(visible) {
+    const marker=byId("dock-marker");
+    if(!visible){marker.hidden=true;return;}
+    const {player:p,dock}=world;
+    const dx=dock.x-p.x,dy=dock.y-p.y,dz=dock.z-p.z;
+    const side=dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw);
+    const along=dx*Math.sin(p.yaw)+dz*Math.cos(p.yaw);
+    const up=dy*Math.cos(p.pitch)-along*Math.sin(p.pitch);
+    const depth=dy*Math.sin(p.pitch)+along*Math.cos(p.pitch);
+    const aspect=canvas.width/canvas.height,lens=Math.min(1.47,1.14*aspect);
+    const x=side*lens/(depth*aspect),y=up*lens/depth;
+    marker.hidden=depth<=0 || Math.abs(x)>.91 || Math.abs(y)>.8;
+    if(!marker.hidden){
+      marker.style.left=(50+x*50)+"%";
+      marker.style.top=(50-y*50)+"%";
+    }
+  }
   function hud() {
     const w=world, grip=w.held || w.winching;
     const touch=coarse.matches;
     const grab=touch?"Pull":"Q", blast=touch?"Pulse":"F";
     section.toggleAttribute("data-gripping",!!grip);
-    write("job",w.finished?"Street cleared":!w.trainDown?"Bring down the tram":"Topple Crown Tower");
-    write("order",w.finished?"Free play  ·  Rebuild for a new run":!w.trainDown?
-      "Hold "+grab+" on the gold car, then release.":"Hit the lower floors with "+blast+".");
+    const recovery=w.express && w.trainDown && !w.delivered;
+    const aiming=recovery && w.held===w.tram;
+    if(w.express){
+      write("job",w.delivered?"Delivery made":recovery?"Break into Bay 08":"Catch Express 08");
+      write("order",w.delivered?"Depot cleared  ·  Free play":!recovery?
+        "Hold "+grab+" on the moving teal car.":aiming?
+        (w.tram.z+w.tram.d/2>=w.dock.z?"Back up from the bay.":"Aim at the diamond and release."):
+        "Hold "+grab+" to recall the car.");
+    }else{
+      write("job",w.finished?"Street cleared":!w.trainDown?"Bring down the tram":"Topple Crown Tower");
+      write("order",w.finished?"Free play  ·  Rebuild for a new run":!w.trainDown?
+        "Hold "+grab+" on the gold car, then release.":"Hit the lower floors with "+blast+".");
+    }
+    markBay(aiming);
     byId("tally").children[0].classList.toggle("won",w.trainDown);
-    byId("tally").children[1].classList.toggle("won",w.towerDown);
-    // Point back toward the active objective if it leaves the field of view.
-    const goal=w.trainDown?w.tower:w.tram;
+    byId("tally").children[1].classList.toggle("won",w.express?w.delivered:w.towerDown);
+    const goal=w.trainDown?(w.express?w.dock:w.tower):w.tram;
     const bearing=Math.atan2(goal.x-w.player.x,goal.z-w.player.z)-w.player.yaw;
     const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing));
     const outside=Math.abs(turn)>.62;
@@ -188,12 +241,12 @@ function midnightSalvage(clearCampaign) {
         Math.round(Math.hypot(goal.x-w.player.x,goal.z-w.player.z))+" m");
     write("total",w.score.toLocaleString("en-US"));
     write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
-    const target=w.trace().target;
-    const name=target?({van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
-    write("target",w.held?"Release to throw":w.winching?"Pulling…":name?grab+" · "+name:"");
+    const target=grip?null:recovery?w.tram:w.trace().target;
+    const name=target?({express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    write("target",aiming?"":w.held?"Release to throw":w.winching?"Pulling…":name?grab+" · "+name:"");
   }
   function frame(ms) {
-    if(!render)return;
+    if(!render || board.open)return;
     const slow=keys.has("ShiftLeft") || keys.has("ShiftRight");
     elapsed=Math.min(100,elapsed+ms);
     const held=[...holds.values()];
@@ -206,10 +259,13 @@ function midnightSalvage(clearCampaign) {
         keys.has("Space")||held.includes("jump"),keys.has("KeyF")||held.includes("pulse"));
       steps++;
     }
+    // At 120/144 Hz many callbacks fall between simulation ticks.
+    // Their time still counts toward presentation rate and render scale.
+    interval+=ms;
     if(!steps && !dirty)return;
     dirty=false;
     try {render(world,scale,reduced.matches);hud();}catch(e){fail(e);return;}
-    interval+=ms;frames++;
+    if(ms>0)frames++;
     if(interval>=1250){
       const rate=frames*1000/interval;
       if(rate<50)scale=Math.max(.55,scale-.15);

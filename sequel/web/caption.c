@@ -41,6 +41,7 @@ int gh_wreck_controls(void) {
     if (s->area != GH_WRECK) return gh_wreck_entrance(s) ? 1 : 0;
     if (s->wreck.selecting) return 6;
     if (s->wreck.delivered) return 7;
+    if (s->wreck.tension >= GH_WINCH_PULL) return s->wreck.lob ? 9 : 8;
     if (s->mode == GH_CHARGE) return s->charge >= GH_MAX_CHARGE ? 4 : 3;
     if (s->mode == GH_AIR) return 5;
     return gh_wreck_pad(s) >= 0 ? 2 : 0;

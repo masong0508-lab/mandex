@@ -1,6 +1,6 @@
 // Midnight Salvage. Units are metres and seconds. Keep the simulation
 // independent of the graphics context and of the campaign's saved state.
-function salvageYard(sound) {
+function salvageYard(sound,express=false) {
   let seed=1807;
   function random() {
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
@@ -9,17 +9,20 @@ function salvageYard(sound) {
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
   const player={x:0,y:1.86,z:-14,yaw:0,pitch:.319,vy:0};
   const buildings=[], bodies=[], dust=[], chips=[];
-  const world={player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
+  const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
+  const world={express,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
   let chainLeft=0, cool=0, pull=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
     const b={x,y,z,w,h,d,color,skin,kind,roll:0,pitch:0,vx:0,vy:0,vz:0,spin:0,
-             state:"fixed",hits:0,age:0};
+             state:"fixed",hits:0,age:0,rail:false,offset:0,building:null};
     bodies.push(b);
     return b;
   }
   function block(x,z,width,height,side,color,skin) {
     const building={x,z,side,width,standing:height,rows:[],fall:null,dirty:false};
+    building.halfX=side?3.5:width*1.5;
+    building.halfZ=side?width*1.5:3.5;
     buildings.push(building);
     for(let j=0;j<height;j++){
       const row=[];
@@ -34,16 +37,37 @@ function salvageYard(sound) {
     }
     return building;
   }
-  const tower=block(0,31,7,12,0,0xfff5db,1);
+  const tower=block(0,31,7,express?8:12,0,0xfff5db,express?3:1);
   for(const side of [-1,1]){
     block(15*side,-11,5,side===1?6:5,side,0xffe0c5,2);
     block(15*side,12,5,side===1?4:8,side,0xffede1,side===1?3:2);
     block(15*side,30,5,side===1?8:6,side,0xdfedff,3);
   }
   // Two independent bridge piers. The deck can also be pulled directly.
+  const streetStart=bodies.length;
   const piers=[-5,5].map(x=>body(x,2.65,4,1.24,5.3,3.4,0xc05137,"pier"));
   const deck=body(0,5.65,4,12,.7,3.9,0x42506a,"deck",6);
-  const tram=body(0,7.65,4,9.4,3,3,0xffab18,"tram",4);
+  const tram=body(0,7.65,4,9.4,3,3,express?0x20cabc:0xffab18,express?"express":"tram",4);
+  const cars=[];
+  if(express){
+    // The train shuttles as one consist. A detached car keeps the
+    // velocity of the rail service at the instant it lost support.
+    for(let i=-3;i<=3;i++){
+      const car=i===0?tram:body(0,7.65,4,9.4,3,3,i%2?0xb54639:0x354968,"freight",6);
+      car.rail=true;car.offset=i*10.35;
+      cars.push(car);
+    }
+    moveTrain();
+  }
+  function moveTrain(){
+    const phase=world.time*.53-.26;
+    for(const car of cars){
+      if(car.state!=="fixed")continue;
+      car.x=car.offset+13*Math.sin(phase);
+      car.vx=6.89*Math.cos(phase);
+      if(deck.state!=="fixed" && Math.abs(car.x)<5.7)detach(car,car.vx,-1,-2.5);
+    }
+  }
   for(const [x,z,color] of [[-4,-7,0xff9643],[5,-1,0x34b5c6],[3.9,15,0xe95748],
       [-4.5,21,0xf5ce69],[6,25,0x939fc8],[-5,-17,0xc0473c],[5,-17,0x68bbac]]){
     body(x,.8,z,2.15,1.6,4.1,color,"van");
@@ -81,7 +105,8 @@ function salvageYard(sound) {
         b.w=Math.min(2.85,b.w); b.d=Math.min(2.85,b.d);
       }
     }
-    Object.assign(b,{state:"loose",vx,vy,vz,spin:random()*4-2,age:0});
+    if(b.rail && b===tram)world.trainDown=true;
+    b.state="loose";b.vx=vx;b.vy=vy;b.vz=vz;b.spin=random()*4-2;b.age=0;
   }
   function aim() {
     const {yaw,pitch}=player;
@@ -90,26 +115,36 @@ function salvageYard(sound) {
   function trace() {
     const v=aim(),p=player;
     let best=86,target=null;
+    // Slab test with explicit parallel-axis handling. Do not create
+    // three iterators or look up properties by string per candidate.
+    const alongX=Math.abs(v.x)>=.00001,alongY=Math.abs(v.y)>=.00001,alongZ=Math.abs(v.z)>=.00001;
     for(const b of bodies){
       if(b===world.held)continue;
       let near=0,far=best;
-      for(const [axis,size] of axes){
-        const delta=b[axis]-p[axis], half=b[size]/2;
-        if(Math.abs(v[axis])<.00001){
-          if(Math.abs(delta)>half){near=Infinity;break;}
-        }else{
-          const a=(delta-half)/v[axis], c=(delta+half)/v[axis];
-          near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
-          if(near>far)break;
-        }
-      }
+      const dz=b.z-p.z,rz=b.d*.5;
+      if(alongZ){
+        const a=(dz-rz)/v.z,c=(dz+rz)/v.z;
+        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
+        if(near>far)continue;
+      }else if(Math.abs(dz)>rz)continue;
+      const dx=b.x-p.x,rx=b.w*.5;
+      if(alongX){
+        const a=(dx-rx)/v.x,c=(dx+rx)/v.x;
+        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
+        if(near>far)continue;
+      }else if(Math.abs(dx)>rx)continue;
+      const dy=b.y-p.y,ry=b.h*.5;
+      if(alongY){
+        const a=(dy-ry)/v.y,c=(dy+ry)/v.y;
+        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
+      }else if(Math.abs(dy)>ry)continue;
       if(near<=far && near<best && far>0){best=near;target=b;}
     }
     return {target,v,x:p.x+best*v.x,y:p.y+best*v.y,z:p.z+best*v.z};
   }
-  const axes=[["z","d"],["x","w"],["y","h"]];
   function kick(b,hit,power) {
     const dx=b.x-hit.x, dy=b.y-hit.y, dz=b.z-hit.z;
+    if(Math.abs(dx)>power+b.w/2 || Math.abs(dy)>power+b.h/2 || Math.abs(dz)>power+b.d/2)return;
     const distance=Math.hypot(Math.max(0,Math.abs(dx)-b.w/2),
       Math.max(0,Math.abs(dy)-b.h/2),Math.max(0,Math.abs(dz)-b.d/2));
     if(distance>power || b===world.held)return;
@@ -120,7 +155,7 @@ function salvageYard(sound) {
       burst(hit.x+dx*.3,hit.y+dy*.3,hit.z,b.color,.36);
       return;
     }
-    detach(b,dx*impulse+hit.v.x*9,4+f*5+dy*impulse,dz*impulse+hit.v.z*9);
+    detach(b,(b.rail && b.state==="fixed"?b.vx:0)+dx*impulse+hit.v.x*9,4+f*5+dy*impulse,dz*impulse+hit.v.z*9);
   }
   function pulse() {
     if(cool>0 || world.held || world.winching)return;
@@ -134,7 +169,9 @@ function salvageYard(sound) {
   }
   function grab() {
     if(world.held || world.winching)return;
-    const b=trace().target;
+    // After a miss the magnetic tag stays paired until delivery. Even
+    // a car buried in rubble or behind the depot can be recovered.
+    const b=express && world.trainDown && !world.delivered?tram:trace().target;
     if(!b)return;
     world.winching=b;pull=0;
     sound("pull");
@@ -144,7 +181,7 @@ function salvageYard(sound) {
     if(b){
       const v=aim();
       const speed=cancel?0:34;
-      detach(b,v.x*speed,cancel?0:v.y*speed+4,v.z*speed);
+      detach(b,v.x*speed,cancel?0:v.y*speed+(express && b===tram?8:4),v.z*speed);
       if(!cancel){world.shake=.09;sound("pitch");}
     }
     world.held=world.winching=null;
@@ -213,27 +250,65 @@ function salvageYard(sound) {
       if(g===tower && f.base<=3)world.towerDown=true;
     }
   }
+  // Check only overlapping storeys for moving debris. Rows stay in
+  // construction order so simultaneous contacts have a stable winner.
+  function contact(b) {
+    const hx=b.w*.5,hy=b.h*.5,hz=b.d*.5;
+    for(const g of buildings){
+      if(Math.abs(g.z-b.z)>=g.halfZ+hz || Math.abs(g.x-b.x)>=g.halfX+hx)continue;
+      const end=Math.min(g.standing,Math.ceil((b.y+hy)/3));
+      for(let j=Math.max(0,Math.floor((b.y-hy)/3));j<end;j++){
+        for(const other of g.rows[j]){
+          if(other.state==="fixed" && Math.abs(other.z-b.z)*2<b.d+other.d &&
+             Math.abs(other.x-b.x)*2<b.w+other.w && Math.abs(other.y-b.y)*2<b.h+other.h)return other;
+        }
+      }
+    }
+    for(let i=streetStart;i<bodies.length;++i){
+      const other=bodies[i];
+      if(other.state==="fixed" && Math.abs(other.z-b.z)*2<b.d+other.d &&
+         Math.abs(other.x-b.x)*2<b.w+other.w && Math.abs(other.y-b.y)*2<b.h+other.h)return other;
+    }
+    return null;
+  }
+  function deliver(b,previousZ) {
+    // Test the leading face at the instant it crosses the illuminated
+    // opening. Holding a car inside the marker is not a delivery.
+    if(b.vz<=4 || previousZ+b.d*.5>=dock.z || b.z+b.d*.5<dock.z)return;
+    const back=(b.z+b.d*.5-dock.z)/b.vz;
+    if(Math.abs(b.x-back*b.vx-dock.x)>dock.halfWidth || b.y-back*b.vy>dock.height)return;
+    world.delivered=true;
+    award(1500);
+    for(let j=0;j<2;j++)for(const wall of tower.rows[j]){
+      if(wall.state==="fixed" && Math.abs(wall.x)<=6)detach(wall,wall.x*1.4,7+random()*4,-6-random()*9);
+    }
+    burst(dock.x,dock.y,dock.z,0x51fdef,3);
+    world.shake=.2;
+    sound("rumble");
+  }
   function integrate(b,dt) {
+    const previousZ=b.z;
     b.age+=dt;
     b.vy-=20*dt;
     b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;
     b.roll+=b.spin*dt;b.pitch+=b.vz*dt*.12;
-    const speed=Math.hypot(b.vx,b.vy,b.vz);
-    if(speed>12 && b.age>.065){
+    if(express && b===tram && !world.delivered)deliver(b,previousZ);
+    const speed2=b.vx*b.vx+b.vy*b.vy+b.vz*b.vz;
+    if(speed2>144 && b.age>.065){
       // Up to 0.65m per tick at throwing speed. The thinnest bridge
       // contact plus the smallest cargo is thicker than that travel.
-      for(const other of bodies){
-        if(other.state!=="fixed" || Math.abs(other.z-b.z)*2>=b.d+other.d ||
-           Math.abs(other.x-b.x)*2>=b.w+other.w || Math.abs(other.y-b.y)*2>=b.h+other.h)continue;
-        detach(other,b.vx*.64,3+b.vy*.35,b.vz*.64);
-        b.vx*=.43;b.vz*=.43;b.vy*=.43;
+      const other=contact(b);
+      if(other){
+        detach(other,(other.rail?other.vx:0)+b.vx*.64,3+b.vy*.35,b.vz*.64);
+        // The loaded express car can carry through several piers.
+        const retained=express && b===tram ? .94 : .43;
+        b.vx*=retained;b.vz*=retained;b.vy*=retained;
         world.shake=.07;sound("crack");
-        break;
       }
     }
     if(b.y<=b.h*.5 && b.vy<0){
       if(b.vy<-8)burst(b.x,.3,b.z,b.color,.8);
-      if(b===tram && !world.trainDown){world.trainDown=true;award(500);sound("rumble");}
+      if(!express && b===tram && !world.trainDown){world.trainDown=true;award(500);sound("rumble");}
       b.vx*=.62;b.vz*=.62;b.spin*=.6;
       b.y=b.h*.5;
       if(b.vy < -4){b.vy*=-.32;}
@@ -243,7 +318,8 @@ function salvageYard(sound) {
       }
     }
     // Keep the salvage retrievable even after a long throw.
-    b.x=clamp(b.x,-19,19);b.z=clamp(b.z,-24,40);
+    const edge=b.rail?45:19;
+    b.x=clamp(b.x,-edge,edge);b.z=clamp(b.z,-24,40);
   }
   function walk(dt,forward,strafe,jump) {
     const p=player, v=dt*9/Math.max(1,Math.hypot(forward,strafe));
@@ -253,7 +329,12 @@ function salvageYard(sound) {
     p.vy-=20*dt;p.y=Math.max(1.86,p.y+p.vy*dt);
     if(p.y===1.86)p.vy=0;
     let x=clamp(p.x+dx,-10.7,10.7),z=clamp(p.z+dz,-21,38);
-    for(const b of bodies){
+    // The player cannot reach the side facades from the street. Only
+    // Crown's bottom two floors and street props are within jump height.
+    if(!dx && !dz)return;
+    for(let i=0;i<bodies.length;++i){
+      if(i===tower.width*2)i=streetStart;
+      const b=bodies[i];
       if(b.state!=="fixed" || b.y-b.h*.5>p.y || b.y+b.h*.5<p.y-1.71)continue;
       const rx=b.w/2+.34,rz=b.d/2+.34;
       if(Math.abs(b.z-p.z)<rz && Math.abs(b.x-x)<rx)x=p.x;
@@ -271,7 +352,8 @@ function salvageYard(sound) {
     tether(dt);
     if(pulsing)pulse();
     if(deck.state==="fixed" && piers.every(p=>p.state!=="fixed"))detach(deck,0,-2,0);
-    if(tram.state==="fixed" && deck.state!=="fixed")detach(tram,0,0,-3);
+    if(express)moveTrain();
+    else if(tram.state==="fixed" && deck.state!=="fixed")detach(tram,0,0,-3);
     for(const g of buildings){
       if(g.dirty && !g.fall)checkLoads(g);
       if(g.fall)collapse(g,dt);
@@ -284,7 +366,7 @@ function salvageYard(sound) {
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=22*dt;p.life-=dt*.71;
       if(p.y<0){p.y=0;p.vy*=-.4;}
     }
-    if(world.trainDown && world.towerDown && !world.finished){world.finished=world.time;sound("win");}
+    if(world.trainDown && (express?world.delivered:world.towerDown) && !world.finished){world.finished=world.time;sound("win");}
   }
   return Object.assign(world,{step,trace,pulse,grab,release,tower,tram});
 }

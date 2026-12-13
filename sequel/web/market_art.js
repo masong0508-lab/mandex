@@ -7,16 +7,16 @@ function marketTiles(gl) {
   const texture=gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY,texture);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,9,gl.RGBA8,256,256,16);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,9,gl.RGBA8,256,256,21);
   const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h);};
   function save(layer) {
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,256,256,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
   }
-  function print(label,y,size,color) {
+  function print(label,y,size,color,width=232) {
     c.fillStyle=color;
     c.font="900 "+size+"px sans-serif";
     c.textAlign="center";
-    c.fillText(label,128,y,232);
+    c.fillText(label,128,y,width);
   }
   function glass(x,y,w,h,warm) {
     rect(x-5,y-7,w+10,h+14,"#0c1931");
@@ -74,6 +74,51 @@ function marketTiles(gl) {
     print(label,184,154,fg);
     c.shadowBlur=0;save(i+8);
   });
+  // The long sides of the Dawn Express wagons use a 3:1 aspect ratio.
+  for(let k=0;k<3;k++){
+    const brand=k===0;
+    const paper=brand?"#efffc8":"#ffdb99";
+    rect(0,0,256,256,["#008d8d","#bb4330","#334963"][k]);
+    for(let x=0;x<256;x+=10){
+      rect(x,0,2,256,"#162e4888");
+      rect(x+2,0,1,256,"#fff3bd55");
+    }
+    for(const y of [12,218]){
+      rect(0,y,256,20,"#19263e");rect(0,y+7,256,5,paper);
+    }
+    if(brand){
+      rect(18,52,220,144,"#05374b");
+      rect(18,52,220,6,paper);rect(18,190,220,6,paper);
+      print("E X P R E S S   08",158,94,paper,190);
+    }else{
+      rect(91,47,74,153,"#1b2e48");print("M",170,127,paper,62);
+    }
+    save(16+k);
+  }
+  rect(0,0,256,256,"#15334a");
+  rect(0,9,256,10,"#57ffdc");rect(0,236,256,10,"#57ffdc");
+  print("F E A S T   D E P O T",189,185,"#fcf59d");save(19);
+  // Tileable cloud density for the dawn sky. Build the octaves once
+  // so the sky only needs a single filtered texture lookup per pixel.
+  const cloud=c.createImageData(256,256),density=new Float32Array(256*256);
+  let seed=733;
+  for(let n=4,weight=.5;n<=128;n*=2,weight*=.54){
+    const field=Float32Array.from({length:n*n},()=>((seed=Math.imul(seed,48271)>>>0)/4294967296));
+    for(let y=0;y<256;y++){
+      const v=y*n/256,row=Math.floor(v),t=v-row,fy=t*t*(3-2*t);
+      const lo=row*n,hi=((row+1)%n)*n;
+      for(let x=0;x<256;x++){
+        const u=x*n/256,a=Math.floor(u),b=(a+1)%n,f=u-a,fx=f*f*(3-2*f);
+        const north=field[lo+a]*(1-fx)+field[lo+b]*fx;
+        const south=field[hi+a]*(1-fx)+field[hi+b]*fx;
+        density[y*256+x]+=weight*(north*(1-fy)+south*fy);
+      }
+    }
+  }
+  for(let i=0;i<density.length;i++){
+    cloud.data[i*4]=density[i]*242;cloud.data[i*4+3]=255;
+  }
+  c.putImageData(cloud,0,0);save(20);
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -131,13 +176,6 @@ function marketStreet(box) {
       for(let j=0;j<16;j++)box(tx+rand()*2.2-1.1,3.2+rand()*2.2,z+1+rand()*2,
         1.8,1.55,1.6,[0x285562,0x186162,0x39947b,0x537e64][j%4],0,rand()*.7,rand()*.7);
     }
-    // Streetcar waiting to be unloaded on each outer span.
-    for(let k=0;k<3;k++){
-      const x=side*(11.6+10.3*k);
-      box(x,7.65,4,9.8,2.65,2.85,0x9e7e8a,4);
-      box(x,9.04,4,9.96,.2,3,0x312f46);
-      for(let j=-1;j<=1;j+=2)box(x+j*3.6,6.34,4,1.6,.57,2.7,0x191f32);
-    }
   }
   for(const z of [-5,10,22]){
     for(let i=-10;i<=10;i++){
@@ -152,7 +190,44 @@ function marketStreet(box) {
   }
 }
 
+function nightSiding(box) {
+  for(const side of [-1,1]){
+    for(let k=0;k<3;k++){
+      const x=side*(11.6+10.3*k);
+      box(x,7.65,4,9.8,2.65,2.85,0x9e7e8a,4);
+      box(x,9.04,4,9.96,.2,3,0x312f46);
+      for(let j=-1;j<=1;j+=2)box(x+j*3.6,6.34,4,1.6,.57,2.7,0x191f32);
+    }
+  }
+}
+
+function receivingBay(world,box) {
+  const {x,y,z,halfWidth:r,height:h}=world.dock;
+  const light=world.delivered?0xffc15a:0x6cffe5;
+  for(const side of [-1,1]){
+    const px=x+side*r;
+    box(px,y,z,.69,h,.95,0x19394c);
+    box(px,y,z-.52,.27,h,.13,light);
+    box(px,.47,z,1.25,.94,1.45,0xff9f4d);
+    for(let i=0;i<4;i++){
+      const a=y-2.7+i*1.72;
+      box(px+side*.48,a,z,.65,.78,.35,0x1c2a43);
+      box(px+side*.48,a,z-.23,.46,.55,.13,0xffdf82);
+    }
+  }
+  box(x,h+.88,z,2*r+1.1,1.72,1.12,0xffffff,19);
+  if(world.delivered)return;
+  // Moving chevrons and a striped threshold mark the actual scoring plane.
+  for(let i=0;i<3;i++){
+    const n=world.time*2.5+i,dist=4.54-(n%3)*.98;
+    for(const side of [-1,1])for(const up of [-1,1])
+      box(x+side*dist,y+up*.42,z-.61,.21,1.17,.14,light,0,-side*up*.68);
+  }
+  for(let i=-7;i<=7;i++)box(i*.7,.038,z,.47,.04,1.18,i%2?0x173246:light);
+}
+
 function marketObjects(world,box) {
+  if(world.express)receivingBay(world,box);
   for(const b of world.bodies){
     const {x,y,z,w,h,d,color,roll,pitch}=b;
     const part=(u,v,l,a,e,f,t,skin=0)=>{
@@ -175,6 +250,22 @@ function marketObjects(world,box) {
       }
       part(0,-.33,-2.11,2.1,.14,.13,0xdab79f);
       part(0,-.03,-2.07,.77,.28,.12,0x2a1a30);
+    }else if(b.rail){
+      const marked=b===world.tram;
+      const lamp=marked?0x7bffda:0xffb75d;
+      part(0,.12,0,w,2.43,d,0xffffff,marked?16:b.color===0xb54639?17:18);
+      part(0,1.38,0,w+.12,.16,d+.11,0x35455b);
+      part(0,-1.14,0,w+.15,.24,d+.12,0x1b2037);
+      for(const j of [-1,1]){
+        part(j*4.5,.14,0,.16,2.55,d+.09,0x34465a);
+        part(j*3.24,-1.33,0,2.12,.49,2.8,0x191d33);
+        part(j*4.21,1.57,0,.41,.27,1.12,lamp);
+        if(marked){
+          part(j*4.36,.15,0,.15,2.5,d+.13,lamp);
+          part(0,1.27,j*1.55,8.8,.12,.08,lamp);
+          part(0,-1.01,j*1.55,8.8,.12,.08,lamp);
+        }
+      }
     }else if(b.kind==="tram"){
       part(0,0,0,w,2.72,d,0xffffff,4);
       part(0,1.39,0,w+.14,.18,d+.18,0x713747);
@@ -192,8 +283,8 @@ function marketObjects(world,box) {
         if(top || b.j===0){
           const sign=side?(g.z<0?side<0?9:10:g.z<20?side<0?11:12:15):8;
           const sy=top?1.61:.97;
-          if(!side || !top){
-            part(-side*3.68,sy,side?0:-3.71,side?.38:8.8,top?2:1.1,side?8.8:.38,0xffffff,sign);
+          if((!side || !top) && (side || !world.express || top)){
+            part(-side*3.68,sy,side?0:-3.71,side?.38:8.8,top?2:1.1,side?8.8:.38,0xffffff,!side && world.express?19:sign);
           }
         }
       }
