@@ -470,6 +470,9 @@ static void country_return_trip(void){
     y=(Yard){0};
     body_job(Y_NIGHT);
     const int home=y.count;
+    YardLot lots[Y_REMOTE_BUILDINGS];
+    int n=yard_lots(3,0,lots);
+    assert(n==12 && lots[0].floors==2 && lots[6].floors==1 && lots[8].floors==5);
     y.eye.x=9; y.eye.z=4; y.yaw=0;
     hold(1860,Y_RIGHT);
     assert(fabsf(y.eye.x-288)<.2f);
@@ -532,7 +535,8 @@ int main(void){
     bridge(1);bridge(-1);
     foundry(0);foundry(1);relay();
     begin(0);
-    run(120,0,17,-18);assert(y.yaw==0 && y.pitch==.319f);
+    run(120,0,11,-12);assert(y.yaw==0 && y.pitch==.319f);
+    run(6,0,17,-18);assert(y.yaw>0 && y.pitch>.319f);
     yard_update(&y,(YardPad){.connected=1,.keys=Y_A},0);
     hold(1,0);assert(y.eye.y>1.86f);
     run(440,Y_UP|Y_RIGHT|Y_PULSE,127,-33);
