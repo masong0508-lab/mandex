@@ -248,7 +248,7 @@ function marketRenderer(canvas) {
   let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn;
   function cityView(x,y,z,yaw,pitch,aspect,dawn,inView) {
     if(x===lastX && y===lastY && z===lastZ && yaw===lastYaw && pitch===lastPitch &&
-       aspect===lastAspect && dawn===lastDawn)return;
+       aspect===lastAspect && dawn===lastDawn)return false;
     lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;
     city.clear();wetCity.clear();
     for(let i=0;i<(dawn===4?plazaCount:dawn?dayCount:scenery.length);i++){
@@ -258,6 +258,7 @@ function marketRenderer(canvas) {
       if(mask&2)wetCity.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
     }
     city.upload();wetCity.upload();
+    return true;
   }
   // The articulated model uses the same shaded surfaces as PowerVR.
   // Reuse one packed XYZ + BGRX buffer across jobs and pose changes.
@@ -282,15 +283,18 @@ function marketRenderer(canvas) {
   gl.vertexAttribPointer(0,3,gl.FLOAT,false,16,0);
   gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,true,16,12);
   gl.bindVertexArray(null);
-  function drawMandex(world,aspect,reduced){
-    const n=game.gh_sling_draw(world.charge,world.diving,cuffColors[world.power]||0xd23842,reduced);
+  function drawMandex(world,aspect,reduced,fullBody){
+    const cuff=cuffColors[world.power]||0xd23842;
+    const n=fullBody?game.gh_sling_draw(world.charge,world.diving,cuff,reduced):
+      game.gh_hands_draw(Math.sin(Math.PI*world.fist/.28),cuff,reduced,aspect);
     const phone=aspect<1,short=canvas.clientHeight<=410;
     const size=Math.min(short?.016:.020,aspect*.020);
     gl.bindVertexArray(figure);
     gl.bindBuffer(gl.ARRAY_BUFFER,stream);
     gl.bufferSubData(gl.ARRAY_BUFFER,0,mesh,0,n*16);
     gl.useProgram(actor.p);
-    gl.uniform4f(actor.u.placement,phone?.55:.58,phone?-.38:short?-.24:-.40,-size/aspect,size);
+    if(!fullBody)gl.uniform4f(actor.u.placement,0,0,-.016/aspect,.016);
+    else gl.uniform4f(actor.u.placement,phone?.55:.58,phone?-.38:short?-.24:-.40,-size/aspect,size);
     gl.disable(gl.CULL_FACE);
     gl.drawArrays(gl.TRIANGLES,0,n);
     gl.enable(gl.CULL_FACE);
@@ -305,13 +309,13 @@ function marketRenderer(canvas) {
   gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,wet,0);
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
-  let rw=0,rh=0;
+  let rw=0,rh=0,mirrorAge=0,mirrorWorld=null;
   function resize(scale) {
     const w=canvas.clientWidth,h=canvas.clientHeight;
     const ratio=Math.min(window.devicePixelRatio||1,1.5,1550/w,1024/h)*scale;
     const cw=Math.max(1,Math.round(w*ratio)),ch=Math.max(1,Math.round(h*ratio));
     if(canvas.width===cw && canvas.height===ch && rw)return;
-    canvas.width=cw;canvas.height=ch;
+    canvas.width=cw;canvas.height=ch;mirrorWorld=null;
     rw=Math.max(1,cw>>2);rh=Math.max(1,ch>>2);
     gl.bindTexture(gl.TEXTURE_2D,wet);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,rw,rh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
@@ -322,7 +326,7 @@ function marketRenderer(canvas) {
     const player=world.player,jolt=reduced?0:world.shake;
     // Pull clear of the tram on impact. This camera never feeds back
     // into the launch arc, and any fresh input returns to the sight.
-    const t=reduced?0:world.cutaway;
+    const t=reduced || !world.impactView?0:world.cutaway;
     const cut=Math.max(0,Math.min(1,(3.1-t)*2.8,t*1.8));
     const blend=cut*cut*(3-2*cut);
     const p=blend?{x:player.x*(1-.55*blend),y:player.y+4.3*blend,z:player.z-16*blend}:player;
@@ -331,7 +335,7 @@ function marketRenderer(canvas) {
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const lens=Math.min(1.47,1.14*canvas.width/canvas.height);
     const aspect=canvas.width/canvas.height;
-    const reflect=sp*lens<cp;
+    let reflect=sp*lens<cp;
     // Test each moving part against both views before packing it. A
     // bounding sphere remains conservative through roll and pitch.
     const eyeY=p.y+jolt*.51,horizontal=lens/aspect;
@@ -369,7 +373,17 @@ function marketRenderer(canvas) {
       }
       return mask;
     }
-    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job,boxView);
+    const moved=cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job,boxView);
+    // Keep the reflected city list intact. On a slow device with a
+    // stationary camera, reuse just the wet pavement for up to two draws.
+    // Motion, resize and rebuild always get a fresh reflection.
+    if(reflect){
+      if(!moved && world===mirrorWorld && scale<.8 && mirrorAge<2){
+        reflect=false;mirrorAge++;
+      }else{
+        mirrorWorld=world;mirrorAge=0;
+      }
+    }
     main.clear();wetMain.clear();smoke.clear();
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors)=>{
       const mask=boxView(x,y,z,w,h,d,roll,pitch);
@@ -407,10 +421,10 @@ function marketRenderer(canvas) {
       if(u.dawn)gl.uniform1i(u.dawn,world.daylight?1:0);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
-    const fullBody=!world.tools && (world.charging || world.flying || (game.gh_sling_pose(0)>0 && world.fist<=0));
+    const fullBody=world.showModel && !world.tools && (world.charging || world.flying || (game.gh_sling_pose(0)>0 && world.fist<=0));
     fork.clear();
     if(world.tools)salvageFork(world,fork.box,reduced,aspect);
-    else if(!fullBody)mandexHands(world,fork.box,reduced,aspect);
+    else if(!fullBody)mandexTorso(world,fork.box,reduced,aspect);
     fork.upload();
     for(const mirror of [-1,1]){
       const reflecting=mirror<0;
@@ -443,7 +457,10 @@ function marketRenderer(canvas) {
         gl.uniform2f(solid.u.lens,1.42/aspect,1.42);
         gl.uniform3f(solid.u.flashPoint,0,0,.7);
         gl.uniform1f(solid.u.flash,world.flash*.05);
-        if(blend<.45){if(fullBody)drawMandex(world,aspect,reduced);else fork.draw();}
+        if(blend<.45){
+          fork.draw();
+          if(!world.tools)drawMandex(world,aspect,reduced,fullBody);
+        }
         gl.depthRange(.06,1);
       }
       use(solid,mirror);

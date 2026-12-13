@@ -429,7 +429,8 @@ function marketObjects(world,box) {
         }
         const rest=b.state==="rest";
         part(0,0,0,w,h,d,rest?0xc4b2a2:0xd2bdac,25);
-        if(rest)part((b.i%3-1)*.46,h*.48,0,w*.62,h*.83,d*.64,0xffead3,25);
+        // A distant pile needs one silhouette. Keep the broken lip close up.
+        if(rest && (x-world.player.x)**2+(z-world.player.z)**2<324)part((b.i%3-1)*.46,h*.48,0,w*.62,h*.83,d*.64,0xffead3,25);
       }else part(0,0,0,w,h,d,color,b.skin);
       if(b.kind==="pier"){
         part(0,2.21,0,2.13,.81,3.74,0xfc9053);
@@ -444,38 +445,11 @@ function marketObjects(world,box) {
 
 const cuffColors={Beans:0x84ad39,Towel:0x64fff0,Splat:0x91e448,Turbo:0xff612d,
   Quake:0xc161b2,Breaker:0x648cdf,Burp:0xffad38,"Air valve":0x38c6fa};
-// Camera-space hands for walking and punching. Sling and jump use the full rig.
-function mandexHands(world,box,reduced,aspect){
-  const ink=0x442338,skin=0xec9665,warm=0xffc08b,shadow=0xa94c44;
-  const sleeve=cuffColors[world.power] || 0xd23842;
+// The first-person torso is visible only when looking down.
+function mandexTorso(world,box,reduced,aspect){
+  const skin=0xec9665,shadow=0xa94c44;
   const scale=Math.min(1,aspect*.86);
   const offset=reduced?0:game.gh_sling_pose(3)*.007;
-  const bounce=reduced?0:game.gh_sling_pose(2)*.008;
-  const punch=reduced?0:Math.sin(Math.PI*world.fist/.28);
-  for(const s of [-1,1]){
-    const reach=s===1?punch:0;
-    const x=offset+s*(.212*aspect-.11*reach*scale),y=-.205+bounce+.09*reach;
-    const roll=s*.34;
-    const c=Math.cos(roll),t=Math.sin(roll);
-    function part(u,v,z,w,h,d,color){
-      box(x+(u*c-v*t)*scale,y+(u*t+v*c)*scale,.465+z+reach*.05,w*scale,h*scale,d,color,0,roll);
-    }
-    part(0,-.105,.006,.139,.242,.143,shadow);
-    part(0,-.085,-.012,.13,.205,.14,skin);
-    part(0,-.046,-.016,.158,.069,.17,ink);
-    part(0,-.046,-.02,.16,.052,.18,sleeve);
-    part(0,-.053,-.025,.162,.012,.18,0xffbd49);
-    part(0,.045,0,.182,.141,.146,ink);
-    part(0,.041,-.01,.175,.136,.149,skin);
-    for(let j=0;j<4;j++){
-      const u=(j-1.5)*.042,v=.101-(j===0 || j===3?.012:0);
-      part(u,v,-.01,.043,.067,.14,shadow);
-      part(u,v+.005,-.016,.038,.065,.143,warm);
-      part(u,v+.005,-.089,.025,.008,.003,skin);
-    }
-    part(-s*.078,.043,-.043,.057,.082,.111,shadow);
-    part(-s*.079,.05,-.047,.05,.075,.113,warm);
-  }
   if(world.player.pitch<-.18){
     const y=-.391-(world.player.pitch+.18)*.155+(reduced?0:game.gh_sling_pose(1)*.021);
     const size=.063*scale;

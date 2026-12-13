@@ -1,6 +1,6 @@
 /* Render the Dreamcast sling camera in one WebGL draw. All positions
    stay in model units until the vertex shader places the figure. */
-#include "sling_model.h"
+#include "sling_hands.h"
 #include <stdint.h>
 typedef struct { SlingPoint point; uint32_t color; } Vertex;
 static Vertex vertices[6*384];
@@ -30,5 +30,10 @@ Vertex *gh_sling_vertices(void){return vertices;}
 int gh_sling_draw(float charge,int diving,unsigned cuff,int reduced){
     count=0;
     sling_model(&pose,charge,diving,cuff,reduced);
+    return count;
+}
+int gh_hands_draw(float reach,unsigned cuff,int reduced,float aspect){
+    count=0;
+    sling_hands(&pose,reach,cuff,reduced,aspect);
     return count;
 }

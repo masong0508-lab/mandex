@@ -3,6 +3,36 @@ function midnightSalvage(clearCampaign) {
   const section=byId("salvage"),main=document.querySelector("main");
   const board=byId("job-board");
   let cleared=0,tools=false;
+  const optionIds=["corner-model","impact-view","yard-hints","yard-meter"];
+  const prefsKey="mandex.gh.yard.display.v1";
+  const saved=(()=>{try{return localStorage.getItem(prefsKey)||"";}catch{return "";}})();
+  let inheritMeter=!saved;
+  for(const [i,id] of optionIds.entries()){
+    const input=byId(id);
+    if(saved[i])input.checked=saved[i]==="1";
+    input.onchange=()=>{
+      inheritMeter=false;
+      try{localStorage.setItem(prefsKey,optionIds.map(name=>byId(name).checked?"1":"0").join(""));}catch{}
+      displayOptions();
+    };
+  }
+  function displayOptions(){
+    world.showModel=byId("corner-model").checked;
+    world.impactView=byId("impact-view").checked;
+    section.toggleAttribute("data-quiet",!byId("yard-hints").checked);
+    if(!byId("yard-meter").checked)write("salvage-fps","");
+    dirty=true;
+  }
+  const views=["jobs","options","guide"];
+  function menuPage(page){
+    for(const name of views){
+      byId("yard-"+name).hidden=page!==name;
+      byId("view-"+name).setAttribute("aria-pressed",String(page===name));
+    }
+    if(page==="jobs" && world)brief(world.job);
+    board.scrollTop=0;
+  }
+  for(const name of views)byId("view-"+name).onclick=()=>menuPage(name);
   const tips={"Body sling":"",Beans:"Tap again for a fart jet",Towel:"Glide with stronger air steering",
     Splat:"Wide goo splash on landing",Turbo:"Launch 35% faster",Quake:"Dive for a harder quake",
     Breaker:"Punch through the first wall",Burp:"Tap again to burp in flight","Air valve":"Inflate for a wider hit"};
@@ -74,6 +104,25 @@ function midnightSalvage(clearCampaign) {
     if(world)world.release(true);
   }
   const jobs=["night-job","day-job","foundry-job","docks-job","arcade-job","rush-job"].map(byId);
+  const tipsByJob=[
+    "Launch straight at the tram. Once it drops, aim low at Crown Tower.",
+    "Watch the teal car and time your launch as it crosses the depot.",
+    "Aim at each hanging bell. Listen for two different notes.",
+    "Hit the front slab of each row. Let the rest fall like dominoes.",
+    "Start low on either tower, then turn to face the other one.",
+    "Break the supports first. Stay to watch all three gold cars fall."
+  ];
+  function brief(job){
+    write("brief-job",jobs[job].querySelector("strong").textContent);
+    write("brief-tip",tipsByJob[job]);
+  }
+  const stamps=jobs.map((card,job)=>{
+    card.onfocus=()=>brief(job);
+    card.onpointerenter=e=>{if(e.pointerType==="mouse")brief(job);};
+    const stamp=document.createElement("i");
+    byId("punches").append(stamp);
+    return stamp;
+  });
   function applyKit(){
     world.tools=tools;
     byId("power3d").hidden=tools;
@@ -83,7 +132,8 @@ function midnightSalvage(clearCampaign) {
     dirty=true;
   }
   function rebuild(job=world?.job??0) {
-    resetInput();game.gh_sling_reset();world=salvageYard(sound,job);applyKit();
+    resetInput();game.gh_sling_reset();world=salvageYard(sound,job);applyKit();displayOptions();
+    byId("next-job").hidden=true;
     write("job-ticket","Wreck Run  /  "+jobs[job].querySelector("strong").textContent);
     section.toggleAttribute("data-dawn",world.daylight);
     const extra=byId("tally").children[2];
@@ -106,6 +156,7 @@ function midnightSalvage(clearCampaign) {
   }
   function enter() {
     if(active())return;
+    if(inheritMeter)byId("yard-meter").checked=byId("show-performance").checked;
     clearCampaign();main.inert=true;section.hidden=false;
     byId("salvage-error").hidden=true;byId("salvage-hud").hidden=false;
     if(!canvas){
@@ -122,6 +173,8 @@ function midnightSalvage(clearCampaign) {
     try {
       if(!render)render=marketRenderer(canvas);
       rebuild(0);
+      render(world,scale,reduced.matches);hud();
+      showJobs();
     }catch(e){fail(e);}
   }
   function look(dx,dy) {
@@ -155,11 +208,18 @@ function midnightSalvage(clearCampaign) {
   byId("rebuild").onclick=()=>rebuild();
   function showJobs() {
     resetInput();
+    menuPage("jobs");
+    byId("menu-resume").textContent=(world.time?"Resume":"Play")+" 0"+(world.job+1);
+    byId("menu-next").hidden=!world.finished;
+    byId("menu-rebuild").hidden=!world.time;
+    byId("job-count").textContent=jobs.filter((_,i)=>cleared&(1<<i)).length+" / "+jobs.length+" cleared";
     for(const [job,card] of jobs.entries()){
       card.toggleAttribute("data-current",world.job===job);
+      card.toggleAttribute("data-won",!!(cleared&(1<<job)));
       const status=cleared&(1<<job)?"✓  Cleared  ·  ":"";
-      card.querySelector("b").textContent=status+(world.job===job?"Resume":"Start job  →");
+      card.querySelector("b").textContent=status+(world.job===job?(world.time?"Resume":"Play  →"):"Start job  →");
     }
+    stamps.forEach((stamp,i)=>stamp.classList.toggle("won",!!(cleared&(1<<i))));
     const unlocked=cleared!==0;
     const kit=byId("switch-kit");
     kit.disabled=!unlocked || world.flying;
@@ -167,14 +227,35 @@ function midnightSalvage(clearCampaign) {
     write("kit-info",!unlocked?"Clear any job to unlock the winch and pulse.":world.flying?
       "Land before changing kit.":"Switching jobs restores your powers. Your campaign stays paused.");
     board.showModal();
+    brief(world.job);
+    jobs[world.job].focus({preventScroll:true});
+    if(world.job)jobs[world.job].scrollIntoView({block:"nearest"});
   }
+  board.addEventListener("keydown",e=>{
+    if(e.altKey || e.metaKey || e.ctrlKey)return;
+    const current=jobs.indexOf(e.target);
+    if(current<0 || !e.key.startsWith("Arrow"))return;
+    const columns=jobs.filter(job=>job.offsetTop===jobs[0].offsetTop).length;
+    const delta={ArrowRight:1,ArrowLeft:-1,ArrowDown:columns,ArrowUp:-columns};
+    const next=jobs[(current+delta[e.key]+jobs.length)%jobs.length];
+    e.preventDefault();
+    next.focus({preventScroll:true});
+    next.scrollIntoView({block:"nearest"});
+  });
   byId("jobs").onclick=showJobs;
   byId("switch-kit").onclick=()=>{
     if(!cleared || world.flying)return;
     tools=!tools;applyKit();board.close();
   };
   byId("power3d").onclick=()=>{enableSound();world.cycle();canvas.focus({preventScroll:true});};
-  byId("resume-job").onclick=()=>board.close();
+  byId("menu-leave").onclick=exit;
+  byId("menu-rebuild").onclick=()=>{board.close();rebuild();};
+  byId("next-job").onclick=byId("menu-next").onclick=()=>{
+    if(!world.finished)return;
+    if(board.open)board.close();
+    rebuild((world.job+1)%jobs.length);
+  };
+  byId("menu-resume").onclick=byId("resume-job").onclick=()=>board.close();
   for(const [job,card] of jobs.entries()){
     card.onclick=()=>{
       board.close();
@@ -276,6 +357,8 @@ function midnightSalvage(clearCampaign) {
     const goal=w.arcade?w.fronts[w.progress&1]:w.rush?(span?w.piers[0]:
       w.cars.find(car=>car.mark && !(w.progress&car.mark)) || w.tram):w.docks?(slab || w.tower):w.foundry?w.bells[w.rung&1]:w.trainDown?(w.express?w.dock:w.tower):w.tram;
     if(w.finished)cleared|=1<<w.job;
+    byId("next-job").hidden=!w.finished || w.time-w.finished<.55;
+    section.toggleAttribute("data-impact",w.impactView && !reduced.matches && w.cutaway>.25 && w.cutaway<2.95);
     section.toggleAttribute("data-charging",w.charging);
     if(tools)write("pull3d","Pull");
     else{
@@ -384,7 +467,7 @@ function midnightSalvage(clearCampaign) {
       // Reduce pixel cost before adjusting any simulation work.
       if(rate<56)scale=Math.max(.45,scale*Math.max(.68,Math.sqrt(rate/60)));
       if(rate>59)scale=Math.min(1,scale+.035);
-      write("salvage-fps",byId("show-performance").checked?Math.round(rate)+" FPS":"");
+      write("salvage-fps",byId("yard-meter").checked?Math.round(rate)+" FPS":"");
       frames=interval=0;
     }
   }

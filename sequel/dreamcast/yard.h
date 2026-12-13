@@ -10,6 +10,7 @@ enum { Y_BODY, Y_BEANS, Y_TOWEL, Y_SPLAT, Y_TURBO, Y_QUAKE, Y_BREAKER, Y_BURP, Y
 enum { Y_NIGHT, Y_DAWN, Y_FOUNDRY, Y_DOCKS, Y_ARCADE, Y_RUSH, Y_JOBS };
 enum { Y_CLICK, Y_HOP, Y_PULL, Y_CATCH, Y_THROW, Y_IMPACT, Y_BREAK, Y_RUMBLE,
        Y_LOW, Y_HIGH, Y_WIN, Y_RAIL, Y_JET, Y_BELCH, Y_GOO, Y_CUES };
+enum { Y_HIDE_MODEL=1, Y_NO_CAMERA=2, Y_HIDE_HINTS=4 };
 enum { Y_FIXED, Y_FALL, Y_LOOSE, Y_HELD, Y_REST };
 enum { Y_BUILDINGS=7, Y_BODIES=320, Y_CHIPS=128, Y_DUST=24, Y_LAMPS=10 };
 enum { Y_A=1, Y_B=2, Y_X=4, Y_Y=8, Y_START=16, Y_UP=32, Y_DOWN=64,
@@ -39,7 +40,7 @@ typedef struct {
     int board,cursor,active,job,bell,weight,rung;
     unsigned events;
     uint8_t pan[Y_CUES];
-    /* Start with a zero-initialized yard. Only the kit and job clears
+    /* Start with a zero-initialized yard. The options, kit and job clears
        survive rebuilding or re-entering the 3D jobs this session. */
     int unlocked,tools,power,flight,used,airAction,diving,flying;
     Vec velocity;
@@ -50,7 +51,8 @@ typedef struct {
     float cutaway,lamp[Y_LAMPS];
     Chip dust[Y_DUST];
     unsigned dustCount;
-    int taxi;
+    int taxi,option;
+    unsigned settings;
 } Yard;
 
 static inline Vec yard_lamp(int i){

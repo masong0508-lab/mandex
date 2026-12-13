@@ -6,16 +6,17 @@
 #include <stdio.h>
 #include <math.h>
 #include "../core/scene_text.h"
-#include "../core/sling_model.h"
+#include "../core/sling_hands.h"
 
 /* Exercise the geometry that is culled under the normal outfit too.
    The same surface list has to fit the browser's fixed vertex buffer. */
-static int panels,has_belt,has_shades;
+static int panels,has_belt,has_shades,hand_mesh;
 static inline void sling_quad(SlingPoint a,SlingPoint b,SlingPoint c,SlingPoint d,unsigned rgb){
     SlingPoint corners[]={a,b,c,d};
     for(int i=0;i<4;i++){
         SlingPoint q=corners[i];
-        assert(fabsf(q.x)<32 && fabsf(q.y)<32 && fabsf(q.z)<32);
+        if(hand_mesh)assert(fabsf(q.x)<190 && fabsf(q.y)<150 && fabsf(q.z)<24);
+        else assert(fabsf(q.x)<32 && fabsf(q.y)<32 && fabsf(q.z)<32);
     }
     /* In flight the front of the waistband turns away from the camera. */
     has_belt|=rgb==0xffafa4 || rgb==0xed4b78 || rgb==0xff87a0 || rgb==0xff7696;
@@ -23,6 +24,14 @@ static inline void sling_quad(SlingPoint a,SlingPoint b,SlingPoint c,SlingPoint 
     panels++;
 }
 static void wardrobe_test(void){
+    hand_mesh=1;
+    for(int j=0;j<3;j++)for(int i=0;i<=10;i++){
+        SlingPose pose={0};
+        panels=0;
+        sling_hands(&pose,i*.1f,0xd23842,0,j==0?.55f:j==1?1.333f:2.3f);
+        assert(panels>=140 && panels<=384);
+    }
+    hand_mesh=0;
     for(int row=0;row<6;row++)for(int i=0;i<9;i++){
         SlingPoint p=sling_fit(row,i,1,0),q=sling_fit(row,i,-1,0),t=sling_fit(row,i,1,1);
         assert(p.x==-q.x && p.y==q.y && p.z==q.z);
@@ -298,6 +307,24 @@ static void impacts(void){
     b->state=Y_LOOSE;b->p=(Vec){0,5,39.99f};b->v=(Vec){4,0,8};
     hold(1,0);assert(b->v.z<0 && b->v.x==4 && b->p.z==40);
 }
+static void board_options(void){
+    y=(Yard){0};
+    yard_enter(&y,(YardPad){.connected=1});
+    hold(1,Y_RIGHT);hold(1,0);assert(y.board==2);
+    hold(4,Y_A);hold(1,0);assert(y.settings==Y_HIDE_MODEL && !y.time);
+    hold(1,Y_DOWN);hold(1,Y_A);assert(y.settings==(Y_HIDE_MODEL|Y_NO_CAMERA));
+    hold(1,Y_RIGHT);hold(1,0);assert(y.board==3 && !y.time);
+    hold(1,Y_B);hold(1,0);assert(y.board==1 && y.active);
+    hold(1,Y_DOWN);hold(1,Y_A);hold(1,0);assert(y.job==Y_DAWN);
+    assert(y.settings==(Y_HIDE_MODEL|Y_NO_CAMERA));
+    hold(45,Y_X);hold(180,0);assert(y.done);
+    hold(1,Y_Y);hold(1,Y_FOCUS);hold(1,0);
+    assert(!y.board && y.job==Y_FOUNDRY && !y.done);
+    assert(y.settings&Y_HIDE_MODEL);
+    hold(1,Y_START);hold(1,Y_B);hold(1,0);
+    yard_enter(&y,(YardPad){.connected=1});
+    assert(y.settings&Y_HIDE_MODEL);
+}
 static void street_damage(void){
     y=(Yard){0};
     body_job(Y_ARCADE);
@@ -351,7 +378,7 @@ static void crossing_jobs(void){
     }
 }
 int main(void){
-    street_damage();crossing_jobs();y=(Yard){0};
+    board_options();street_damage();crossing_jobs();y=(Yard){0};
     wardrobe_test();impacts();powers();body_motion();docks();
     y=(Yard){0};body_jobs();
     begin(0);hold(59,Y_X);

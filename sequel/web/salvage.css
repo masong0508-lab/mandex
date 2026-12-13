@@ -97,6 +97,8 @@
   .tools {position:static;max-width:92px;}
 }
 #salvage[data-dawn] {--sun:#81fff0;}
+#salvage[data-docks] {--accent:#8cf5d3;--sun:#ffe495;}
+#salvage[data-foundry] {--accent:#ff9e7d;--sun:#ff9e7d;}
 #salvage #jobs {font:700 14px system-ui;padding:0 12px;color:var(--sun);}
 #dock-marker {
   position:absolute;transform:translate(-50%,-12px);text-transform:uppercase;letter-spacing:.09em;
@@ -106,57 +108,11 @@
   display:block;width:24px;height:24px;margin:0 auto 10px;transform:rotate(45deg);
   border:2px solid #74ffea;box-shadow:0 0 4px #081735,inset 0 0 4px #081735;
 }
-#job-board {
-  padding:18px;width:min(990px,96vw);max-height:94dvh;overflow:auto;color:#fcf4df;background:#11172a;
-  border:1px solid #d2cfda55;touch-action:pan-y;
-}
-#job-board::backdrop {background:#060e21bb;}
-#job-board h2 {font:800 24px system-ui;letter-spacing:-.04em;}
-#job-board h2 em {color:#ffcc76;font-style:normal;}
-.board-head {display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
-.job-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
-#salvage .job-cards button {
-  touch-action:pan-y;display:flex;flex-direction:column;align-items:stretch;gap:7px;overflow:hidden;text-align:left;
-  padding:0 13px 12px;font:normal 14px/1.35 system-ui;--accent:#ffca76;
-}
-#salvage .job-cards #docks-job,#salvage[data-docks] {--accent:#8cf5d3;--sun:#ffe495;}
-#salvage .job-cards #arcade-job,#salvage .job-cards #day-job {--accent:#81fff0;}
-#salvage .job-cards #foundry-job,#salvage[data-foundry] {--accent:#ff9e7d;--sun:#ff9e7d;}
 #salvage[data-foundry] #dock-marker:not([hidden]) {
   display:flex;flex-direction:column-reverse;align-items:center;
   transform:translate(-50%,calc(-100% + 12px));
 }
 #salvage[data-foundry] #dock-marker i {margin:7px 0 0;}
-#salvage .job-cards button[data-current] {border-color:var(--accent);}
-#salvage .job-cards button:hover {background:#242e45;}
-.job-cards svg {margin:0 -13px 4px;max-height:95px;background:#152134;}
-.job-cards small,.job-cards b {color:var(--accent);font:700 11px var(--mono);letter-spacing:.06em;text-transform:uppercase;}
-.job-cards strong {font:800 20px system-ui;letter-spacing:-.035em;}
-.job-cards b {margin-top:auto;padding-top:6px;}
-#job-board p {font-size:12px;color:#ccd1dc;margin:13px 0 0;}
-@media(min-width:611px) and (max-width:855px) and (min-height:500px) {
-  .job-cards {grid-template-columns:repeat(2,minmax(0,1fr));}
-  .job-cards svg {height:65px;align-self:center;}
-}
-@media(max-width:610px) {
-  #job-board {padding:12px;}
-  .job-cards {grid-template-columns:1fr;}
-  #salvage .job-cards button {
-    display:grid;grid-template-columns:28% 1fr;padding:10px;gap:3px 10px;font-size:12px;
-  }
-  .job-cards svg {grid-row:1/5;width:100%;margin:0;align-self:center;}
-  .job-cards strong {font-size:17px;}
-  .job-cards b {padding-top:2px;}
-  #salvage #jobs {position:absolute;top:100px;right:0;height:44px;}
-}
-@media(max-height:410px) {
-  #job-board {padding:9px;}
-  .board-head {margin-bottom:6px;}
-  #salvage .job-cards button {font-size:12px;gap:3px;padding-bottom:8px;}
-  .job-cards svg {height:54px;align-self:center;margin-bottom:3px;}
-  .job-cards strong {font-size:16px;}
-}
-
 #salvage #power3d {
   position:absolute;left:max(18px,env(safe-area-inset-left));bottom:max(68px,env(safe-area-inset-bottom));
   padding:9px 15px 12px;color:var(--sun);font:800 14px var(--mono);letter-spacing:.05em;
@@ -174,4 +130,138 @@
   .kit-row {margin-top:6px;font-size:11px;}
   #salvage #power3d {bottom:112px;}
   .job-cards svg {height:39px;}
+}
+
+/* Wreck Run ticket board. Navigation stays within reach while cards scroll. */
+#job-board {
+  padding:0;width:min(960px,96vw);max-height:95dvh;overflow:auto;touch-action:pan-y;
+  scroll-padding-block:62px;scrollbar-width:thin;scrollbar-color:#536586 #131828;
+  border:1px solid #536284;border-top:4px solid #ffce64;border-radius:12px;
+  background:radial-gradient(ellipse at 90% 0,#383351,transparent 68%),#141b31;
+  color:#fff5dc;box-shadow:0 22px 75px #060b18e6;
+}
+#job-board::backdrop {background:#070d20bb;}
+.board-head {
+  display:flex;align-items:center;gap:14px;padding:11px 20px 13px;
+  background:repeating-linear-gradient(113deg,transparent 0 9px,#ffeeef08 9px 11px),
+    linear-gradient(105deg,#1e2644 30%,#49305a 62%,#1b263e);
+}
+.speed-mark {width:57px;filter:drop-shadow(0 4px #8d3542);}
+#job-board h2 {
+  font:italic 1000 38px/.98 system-ui;letter-spacing:-.065em;text-transform:uppercase;
+  text-shadow:0 3px #b54844,0 6px #17132d;white-space:nowrap;
+}
+#job-board h2 small {display:block;font:800 10px var(--mono);letter-spacing:.21em;color:#ffcc76;text-shadow:none;margin:0 0 3px 5px;}
+#job-board h2 em {color:#ffcc61;}
+.job-progress {margin-left:auto;color:#8dfff1;font:700 12px var(--mono);letter-spacing:.08em;text-transform:uppercase;}
+#punches {display:flex;gap:4px;margin-top:7px;transform:skewX(-18deg);}
+#punches i {height:6px;background:#505676;flex:1;}
+#punches i.won {background:#78ffdf;box-shadow:0 0 9px #5fffe780;}
+#job-board nav,#job-board footer {position:sticky;display:flex;align-items:center;gap:7px;padding:8px 17px;background:#10172b;z-index:2;}
+#job-board nav {top:0;border-bottom:1px solid #849cc53d;}
+#job-board footer {bottom:0;border-top:1px solid #849cc53d;}
+#job-board nav button,#job-board footer button,#salvage #next-job {font:750 14px system-ui;min-height:40px;padding:8px 17px;}
+#job-board nav button {display:flex;align-items:center;justify-content:center;gap:8px;background:none;border:none;color:#b7c6de;border-radius:4px;}
+#job-board nav svg {width:19px;fill:none;stroke:currentColor;stroke-width:1.8;}
+#job-board nav button:hover {color:white;background:#283654;}
+#job-board nav button[aria-pressed=true] {background:linear-gradient(#214050,#1b2f44);color:#95fff1;box-shadow:inset 0 -3px #74eddb;}
+#job-board button:focus-visible {outline:3px solid #ffcc76;outline-offset:-3px;}
+#job-board #menu-leave {margin-right:auto;color:#beccdf;border:none;}
+#job-board #menu-resume,#salvage #next-job,#job-board #menu-next {
+  color:#241c2c;background:#ffcf68;border:none;border-bottom:3px solid #db7538;border-radius:5px;
+}
+#job-board #menu-resume {min-width:114px;}
+#job-board #menu-next:not([hidden])+#menu-resume {background:#20334c;color:white;border-bottom-color:#42627b;}
+#job-board #menu-resume:hover,#salvage #next-job:hover,#job-board #menu-next:hover {background:#ffe79d;color:#241c2c;}
+#yard-jobs,#yard-guide,#yard-options {padding:13px 18px;}
+#first-move {display:flex;gap:11px;align-items:baseline;font:500 13px/1.35 system-ui;color:#d2dff3;margin-bottom:12px;}
+#first-move b {color:#ffdd8d;font:800 12px var(--mono);text-transform:uppercase;}
+.job-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
+#salvage .job-cards button {
+  --accent:#ffca76;
+  touch-action:pan-y;position:relative;display:flex;flex-direction:column;align-items:stretch;gap:4px;
+  overflow:hidden;text-align:left;padding:0 13px 10px;font:500 13px/1.36 system-ui;
+  border:1px solid #515976;border-radius:8px;background:#0d1427;color:#d3ddee;
+  transition:transform .14s,border-color .14s,background .14s;
+}
+#salvage .job-cards #docks-job,#salvage .job-cards #arcade-job,#salvage .job-cards #day-job {--accent:#81fff0;}
+#salvage .job-cards #foundry-job {--accent:#ff9e7d;}
+#salvage .job-cards #rush-job {--accent:#ff9fb6;}
+#salvage .job-cards button[data-current] {border-color:var(--accent);}
+#salvage .job-cards button:is(:hover,:focus-visible) {
+  background:#23334f;border-color:var(--accent);box-shadow:0 5px 14px #070b1838;
+  outline:2px solid var(--accent);outline-offset:1px;transform:translateY(-2px);
+}
+.job-cards svg {margin:0 -13px 3px;width:calc(100% + 26px);height:clamp(68px,12vh,108px);background:#152134;border-bottom:3px solid var(--accent);}
+.job-cards small,.job-cards b {color:var(--accent);font:750 11px var(--mono);letter-spacing:.04em;text-transform:uppercase;}
+.job-cards small {position:absolute;top:9px;left:0;padding:5px 16px 5px 11px;background:#0f1733ed;clip-path:polygon(0 0,100% 0,calc(100% - 9px) 100%,0 100%);}
+.job-cards strong {font:850 21px/1.15 system-ui;letter-spacing:-.04em;color:#fff6df;}
+.job-cards b {margin-top:auto;padding-top:6px;}
+.job-cards [data-won] b {color:#83ffd8;}
+#yard-guide:not([hidden]) {display:grid;grid-template-columns:repeat(2,1fr);gap:10px;}
+#yard-guide div,#yard-options label {background:#10192e;border-left:4px solid #3f567c;padding:15px 17px;border-radius:5px;font:500 14px/1.48 system-ui;color:#cddced;}
+#yard-guide strong,#yard-options strong {display:block;font-size:17px;color:#ffda91;margin-bottom:4px;}
+#yard-guide {counter-reset:card;}
+#yard-guide strong:before {counter-increment:card;content:"0" counter(card) " / ";color:#7de6dd;font:750 13px var(--mono);}
+#yard-options label {display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;margin-bottom:8px;touch-action:pan-y;}
+#yard-options label:has(:checked) {border-color:#7de6dd;}
+#yard-options label:is(:focus-within,:hover) {background:#223a54;border-color:#ffce64;}
+#yard-options input {
+  appearance:none;cursor:pointer;flex:none;position:relative;width:78px;height:33px;border-radius:18px;
+  background:#53354b;color:#ffc3b1;border:1px solid #b16970;
+}
+#yard-options input:checked {background:#133f48;color:#8dffde;border-color:#58d6b6;}
+#yard-options input:before {position:absolute;content:"OFF";right:10px;top:8px;font:800 13px/1.15 var(--mono);}
+#yard-options input:checked:before {content:"ON";right:auto;left:13px;}
+#yard-options input:after {position:absolute;content:"";height:23px;width:23px;left:4px;top:4px;border-radius:50%;background:currentColor;}
+#yard-options input:checked:after {left:49px;}
+#salvage[data-quiet] #hints,#salvage[data-impact] :is(#sight,#target,#dock-marker,#power3d,#hints) {display:none;}
+#salvage #next-job {position:fixed;right:18px;top:91px;}
+@media (min-width:611px) and (max-width:815px) and (min-height:500px) {
+  .job-cards {grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media(max-width:760px),(max-height:520px) {
+  #salvage #next-job {right:10px;top:calc(max(8px,env(safe-area-inset-top)) + 97px);min-height:35px;font-size:12px;padding:6px 10px;}
+}
+@media(max-width:610px),(max-height:510px){
+  .board-head {padding:8px 10px;gap:8px;}
+  #job-board h2 {font-size:22px;}
+  #job-board h2 small {font-size:8px;letter-spacing:.1em;}
+  .speed-mark {width:28px;}
+  .job-progress {font-size:9px;letter-spacing:0;}
+  #job-board nav,#job-board footer {padding:5px 8px;gap:4px;}
+  #job-board nav button,#job-board footer button {font-size:12px;padding:6px;min-height:37px;gap:5px;min-width:0;}
+  #job-board nav button {flex:1;}
+  #job-board #menu-resume {min-width:0;}
+  #yard-jobs,#yard-guide,#yard-options {padding:9px;}
+  #first-move {display:none;}
+  #yard-options label {padding:10px 12px;font-size:13px;}
+  #yard-options strong {font-size:15px;}
+  #yard-options input {width:69px;}
+  #yard-options input:checked:after {left:40px;}
+  .job-cards strong {font-size:16px;}
+  .job-cards svg {height:63px;}
+  .job-cards {gap:9px;}
+  .job-cards small,.job-cards b {font-size:10px;}
+  #salvage .job-cards button {font-size:12px;}
+}
+@media(max-width:610px) {
+  .job-cards {grid-template-columns:minmax(0,1fr);}
+  #yard-guide:not([hidden]) {grid-template-columns:1fr;}
+  #salvage .job-cards button {display:grid;grid-template-columns:29% 1fr;padding:9px;gap:3px 10px;}
+  .job-cards svg {grid-row:1/5;width:100%;height:auto;aspect-ratio:1.25;margin:0;align-self:center;border-radius:4px;}
+  .job-cards small {position:static;padding:0;background:none;clip-path:none;}
+  .job-cards b {padding-top:2px;}
+  #salvage #jobs {position:absolute;top:100px;right:0;height:44px;}
+  #salvage #next-job {top:max(157px,calc(148px + env(safe-area-inset-top)));}
+}
+@media(max-width:370px) {
+  .speed-mark {display:none;}
+  #job-board nav svg {width:14px;}
+  #job-board footer button {font-size:11px;padding:5px;}
+  #job-board h2 {font-size:19px;}
+}
+@media(prefers-reduced-motion:reduce) {
+  #salvage .job-cards button {transition:none;}
+  #salvage .job-cards button:is(:hover,:focus-visible) {transform:none;}
 }

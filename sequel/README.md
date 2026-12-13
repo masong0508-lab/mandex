@@ -8,9 +8,19 @@ At the towel hook, Use lets Mandex undress or cover up. The optional After Hours
 
 ## Wreck Run 3D
 
-**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All six jobs run locally at 640×480 using PowerVR. Listen for the Beans boost, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
+Start from **Wreck Run 3D** to pick one of six jobs. Each ticket shows the target. The six marks at the top track your clears for the session. You can pause, resume, rebuild the street or return to your campaign. Rebuilding keeps the clears and restores every power.
 
-**Browser** — Choose **Wreck Run 3D** (the **3D** button on phones). Open **Jobs** or press **J** to choose a first-person job. Selecting the current job resumes it. Switching jobs rebuilds the street. Your side-view campaign stays paused. The street, artwork and sound effects are bundled in the offline HTML. It needs WebGL 2. The regular campaign and side-view Wreck Run remain playable without it.
+**Dreamcast** — Press **Start** in the campaign and choose **Wreck Run 3D**. Use **Up / Down** to preview each job and **A** to start. **Y** or **Start** reopens the board. Press **Left / Right** to switch between Jobs, Options and Controls. On Jobs, press **A** to resume or switch, **X** to rebuild or **B** to return to the campaign. After a clear, use the **left trigger** on Jobs to play the next one. All six jobs run locally at 640×480 using PowerVR. Use **L** on the campaign pause screen to toggle game audio.
+
+![Dreamcast job selection and illustrated briefing](docs/dc-board.png)
+
+**Browser** — Click **Wreck Run 3D** or tap **3D** on a phone. Choose a card to play it. You can also browse with the arrow keys and press **Enter** to start. During a job, press **J** or tap **Menu** to pause. After a clear, **Next job** goes straight to the next street. The offline HTML needs WebGL 2 for these six jobs. The campaign and side-view Wreck Run remain playable without it.
+
+![Six job tickets in the browser](docs/web-board.png)
+
+**Options** — Switch **Corner model** off to keep first-person hands during a launch. Turn off **Impact camera** to stay behind the sight when a tower falls. **Control hints** hides the button strip. The browser also has a **Frame rate** readout. Dreamcast keeps these choices until shutdown. The browser remembers them when local storage is available.
+
+[See the first-person hands](docs/web-hands.png)
 
 ### Launch Mandex
 
@@ -25,7 +35,7 @@ Hold the sling for up to 0.6 seconds, aim and release to send Mandex flying. Tap
 | Jump or trigger an air move | A | Space | Jump |
 | Cycle powers | Right trigger | E | Tap the power name |
 | Slow motion | Hold left trigger | Hold Shift | — |
-| Job board | Y or Start | J | Jobs |
+| Job board | Y or Start | J | Menu |
 | Rebuild | X on the board | R | ↻ |
 
 **Body Sling** has unlimited launches. Each extra power lasts for one launch per job. Rebuilding or changing jobs refills the set. Press Punch while charging or open the board to cancel and keep your power. With Beans or Burp, use the first air tap for the special move and tap again to dive.
@@ -73,7 +83,7 @@ The board marks each job you clear this session. Rebuilding a job keeps the mark
 
 ### Unlock the winch and pulse
 
-Clear **any one job** to unlock the optional kit for this session. After landing, press the **right trigger on the Dreamcast job board** and resume with **A**, or choose **Jobs → Equip winch** in the browser. Use the same menu to switch back to Mandex. Switching kits preserves the street and the powers you have left.
+Clear **any one job** to unlock the optional kit for this session. After landing, press the **right trigger on the Dreamcast job board** and resume with **A**, or choose **Menu → Jobs → Equip winch** in the browser. Use the same menu to switch back to Mandex. Switching kits preserves the street and the powers you have left.
 
 The sling control now pulls a piece and releases it to throw. Punch becomes a pulse. After a miss, hold the pull control from anywhere to recall Express 08 or the foundry weight. Aim for the bay or the bells and release. A pulse alone cannot ring a bell. Rebooting or reloading resets the unlock. The 3D jobs leave campaign saves and arcade checkpoints untouched.
 

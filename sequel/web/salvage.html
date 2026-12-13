@@ -1,4 +1,4 @@
-<section id="salvage" hidden aria-label="Midnight Salvage" role="dialog" aria-modal="true">
+<section id="salvage" hidden aria-label="Wreck Run 3D" role="dialog" aria-modal="true">
   <div id="yard"></div>
   <div id="salvage-hud">
     <div id="manifest">
@@ -9,7 +9,8 @@
     </div>
     <div id="salvage-tools">
       <div id="points"><b id="total">0</b><span id="streak"></span></div>
-      <button id="jobs" title="Switch jobs (J)">Jobs</button>
+      <button hidden id="next-job">Next job →</button>
+      <button id="jobs" title="Jobs, options and controls (J)">Menu</button>
       <button id="rebuild" title="Rebuild street (R)" aria-label="Rebuild street">↻</button>
       <button id="leave" title="Back to campaign" aria-label="Back to campaign">×</button>
     </div>
@@ -36,12 +37,22 @@
     <small id="salvage-fps"></small>
   </div>
   <dialog id="job-board" aria-labelledby="board-title">
-    <div class="board-head"><h2 id="board-title">Wreck Run <em>3D</em></h2>
+    <div class="board-head">
+      <svg aria-hidden="true" class="speed-mark" viewBox="0 0 65 52"><path d="M0 49 19 3h12L12 49zm18 0L37 3h12L30 49Z" fill="#ff7052"/><path d="M36 49 55 3h10L46 49Z" fill="#ffcf58"/></svg>
+      <h2 id="board-title"><small>Mandex  /  Night shift</small>Wreck Run <em>3D</em></h2>
+      <div class="job-progress"><span id="job-count"></span><div aria-hidden="true" id="punches"></div></div>
       <button id="resume-job" aria-label="Resume job">×</button>
     </div>
+    <nav aria-label="Wreck Run menu">
+      <button id="view-jobs" aria-controls="yard-jobs" aria-pressed="true"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 6h16v11H2zM7 6V3h6v3M2 11h16M9 10v3h2v-3"/></svg>Jobs</button>
+      <button id="view-options" aria-controls="yard-options" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 6h9m4 0h3M2 14h3m4 0h9"/><circle cx="13" cy="6" r="2"/><circle cx="7" cy="14" r="2"/></svg>Options</button>
+      <button id="view-guide" aria-controls="yard-guide" aria-pressed="false"><svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 8Q2 4 6 4h8q4 0 4 4l1 6q0 4-6-1H7q-6 5-6 1ZM4 9h5M6.5 6.5v5M13 10h1M15 8h1"/></svg>Controls</button>
+    </nav>
+    <div id="yard-jobs">
+    <div id="first-move"><b id="brief-job"></b><span id="brief-tip"></span></div>
     <div class="job-cards">
       <button id="night-job">
-        <svg viewBox="0 0 240 94" aria-hidden="true">
+        <svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 240 94" aria-hidden="true">
           <defs><linearGradient id="night-sky" x2="0" y2="1">
             <stop stop-color="#393769"/><stop offset="1" stop-color="#ff9562"/>
           </linearGradient></defs>
@@ -58,7 +69,7 @@
         <span>Drop the tram and bring down the tower.</span><b></b>
       </button>
       <button id="day-job">
-        <svg viewBox="0 0 240 94" aria-hidden="true">
+        <svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 240 94" aria-hidden="true">
           <defs><linearGradient id="day-sky" x2="0" y2="1">
             <stop stop-color="#369bb4"/><stop offset=".81" stop-color="#ffdb8d"/>
           </linearGradient></defs>
@@ -76,7 +87,7 @@
         <span>Knock the moving teal car through Bay 08.</span><b></b>
       </button>
       <button id="foundry-job">
-        <svg viewBox="0 0 240 94" aria-hidden="true">
+        <svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 240 94" aria-hidden="true">
           <defs><linearGradient id="forge-sky" x2="0" y2="1">
             <stop stop-color="#773969"/><stop offset=".8" stop-color="#ff9151"/>
           </linearGradient></defs>
@@ -98,7 +109,7 @@
         <span>Ring both bells to drop the galleries.</span><b></b>
       </button>
       <button id="docks-job">
-        <svg viewBox="0 0 240 94" aria-hidden="true">
+        <svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 240 94" aria-hidden="true">
           <defs><linearGradient id="dock-sky" x2="0" y2="1">
             <stop stop-color="#0f455a"/><stop offset="1" stop-color="#80d4bc"/>
           </linearGradient></defs>
@@ -118,7 +129,7 @@
         <span>Tip both rows to bring down the warehouse.</span><b></b>
       </button>
       <button id="arcade-job">
-        <svg viewBox="0 0 240 94" aria-hidden="true">
+        <svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 240 94" aria-hidden="true">
           <path fill="#77cee1" d="M0 0h240v94H0z"/>
           <circle cx="113" cy="40" r="24" fill="#fff1c9"/>
           <path fill="#5a90af" d="M0 46h29v20h77V52h21v21h82V37h31v57H0z"/>
@@ -135,7 +146,7 @@
         <span>Bring down both towers in either order.</span><b></b>
       </button>
       <button id="rush-job">
-        <svg viewBox="0 0 240 94" aria-hidden="true">
+        <svg preserveAspectRatio="xMidYMid slice" viewBox="0 0 240 94" aria-hidden="true">
           <path fill="#aa4b69" d="M0 0h240v94H0z"/>
           <circle cx="176" cy="43" r="32" fill="#ffbe68"/>
           <path fill="#4b3357" d="M0 13h30v26h22V8h27v63h53V25h23v20h44V13h32v20h9v61H0z"/>
@@ -155,6 +166,27 @@
       <button id="switch-kit" disabled>Winch locked</button>
       <span id="kit-info">Clear any job to unlock the winch and pulse.</span>
     </div>
+    </div>
+    <div id="yard-options" hidden>
+      <label><span><strong>Corner model</strong>Show Mandex during launch, or turn off to keep your fists in view.</span><input type="checkbox" id="corner-model" checked></label>
+      <label><span><strong>Impact camera</strong>Pull back for tower collapses. Move or look to interrupt.</span><input type="checkbox" id="impact-view" checked></label>
+      <label><span><strong>Control hints</strong>Show the keyboard and mouse guide during play.</span><input type="checkbox" id="yard-hints" checked></label>
+      <label><span><strong>Frame rate</strong>Display the measured frame rate during a job.</span><input type="checkbox" id="yard-meter"></label>
+    </div>
+    <div id="yard-guide" hidden>
+      <div><strong>Move and aim</strong>Use WASD or the left touch stick. Drag to look or use the arrow keys.</div>
+      <div><strong>Launch</strong>Hold Q, the right mouse button or Sling to charge. Release to fly. Steer in midair.</div>
+      <div><strong>Power and dive</strong>Press E or tap the power name to switch. Tap Sling during flight to dive or trigger an air move.</div>
+      <div><strong>Punch and jump</strong>Click or press F to punch or cancel a charge. Space jumps. Hold Shift for slow motion.</div>
+      <div><strong>Winch kit</strong>Clear one job to unlock the kit. Hold Q or Pull to catch an object and release to throw.</div>
+      <div><strong>Pause and rebuild</strong>Press J or tap Menu to pause. Press R to rebuild the street. Cleared jobs stay marked for the session.</div>
+    </div>
+    <footer>
+      <button id="menu-leave">‹ Campaign</button>
+      <button id="menu-rebuild">Rebuild</button>
+      <button id="menu-next" hidden>Next job →</button>
+      <button id="menu-resume">Resume</button>
+    </footer>
   </dialog>
   <p id="salvage-error" role="alert" hidden>Midnight Salvage needs WebGL 2. You can still use the winch in the regular Wreck Run. <button id="go-back">Return to the campaign</button></p>
 </section>

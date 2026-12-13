@@ -112,6 +112,7 @@ int main(void) {
         sound_tick(blank-lastAudio);lastAudio=blank;
         if(yard.active){
             int board=yard.board,cursor=yard.cursor,tools=yard.tools;
+            int option=yard.option;unsigned settings=yard.settings;
             unsigned now=blank,elapsed=now-previousBlank;
             previousBlank=now;
             if(board)phase=0;
@@ -120,9 +121,11 @@ int main(void) {
             phase%=refresh;
             yard_update(&yard,pad,ticks);
             sound_yard(&yard);
-            if(board!=yard.board || cursor!=yard.cursor || tools!=yard.tools || !yard.active)sound_play(Y_CLICK,128);
+            int changed=board!=yard.board || cursor!=yard.cursor || tools!=yard.tools ||
+                        option!=yard.option || settings!=yard.settings;
+            if(changed || !yard.active)sound_play(Y_CLICK,128);
             if(yard.active){
-                if(board==yard.board && cursor==yard.cursor && tools==yard.tools && !ticks)vid_waitvbl();
+                if(!changed && !ticks)vid_waitvbl();
                 else yard_draw(&yard);
                 continue;
             }

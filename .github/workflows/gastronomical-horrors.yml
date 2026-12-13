@@ -91,6 +91,7 @@ jobs:
           gcc -std=c99 -Wall -Wextra -Werror -DGH_TEST_CTR -Itest/stubs sequel/ds/test/handheld.c -o /tmp/gh-handheld-ctr
           /tmp/gh-handheld-ctr
           make -C sequel/dreamcast test
+          node sequel/test/yard_damage.js
       - name: Install the WebAssembly toolchain and browser
         run: |
           sudo apt-get update -qq

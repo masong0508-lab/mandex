@@ -533,27 +533,139 @@ static void label(int x,int y,const char *s,int size,unsigned color){
         vertex(x,b,8,u,v+7.f/256,color,0);vertex(r,b,8,u+5.f/256,v+7.f/256,color,1);
     }
 }
-static void board(const Yard *y){
-    static const char *const title[]={"01   MIDNIGHT SALVAGE","02   DAWN EXPRESS","03   FOUNDRY CHIMES","04   DOMINO DOCKS","05   GLASS ARCADE","06   RUSH HOUR"};
-    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","KNOCK EXPRESS 08 INTO THE BAY","RING BOTH BELLS","TIP BOTH ROWS INTO CROWN","BREAK BOTH TOWER BASES","DROP THREE GOLD CARS"};
-    panel(92,39,456,386,5,INK3,0x162340);
-    bar(92,39,456,5,GOLD3);
-    label(121,62,"WRECK RUN 3D",4,PAPER3);
-    label(427,61,"PAD MOVE",2,MINT3);
-    label(403,80,"STICK LOOK",2,MINT3);
-    for(int i=0;i<Y_JOBS;i++){
-        int row=100+i*36;
-        if(i==y->cursor){bar(109,row,422,35,0x254260);bar(109,row,5,35,MINT3);}
-        label(128,row+4,title[i],2,i==y->cursor?GOLD3:PAPER3);
-        label(128,row+20,hint[i],2,0xa8cdda);
-        if(y->cleared&(1<<i))label(462,row+4,"DONE",2,MINT3);
+/* The job ticket is a small pixel-art skyline. Only the paused board
+   submits it, so changing selection never needs a new texture. */
+static void ticket(int job,unsigned accent){
+    static const unsigned skies[]={0x38306a,0x2693ae,0x883867,0x197382,0x407bc2,0x743769};
+    const int x=326,y=116;
+    panel(x,y,246,111,6,skies[job],job==Y_ARCADE?0x8bede3:0xffac66);
+    for(int i=-4;i<=4;i++){
+        int r=24-i*i;
+        panel(x+172-r,y+31+i*5,2*r,5,6.1f,PAPER3,0xffde91);
     }
-    bar(109,317,422,2,0x52627a);
-    label(128,325,y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
-    label(128,346,y->tools?"B PULSE   L FOCUS   Y JOBS":"B PUNCH  A JUMP  X DIVE  R POWER",2,PAPER3);
-    label(128,369,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
-        y->tools?"R SWITCH TO MANDEX":"R EQUIP WINCH AND PULSE",2,GOLD3);
-    label(128,397,"A PLAY   X REBUILD   B CAMPAIGN",2,MINT3);
+    for(int i=0;i<12;i++){
+        int h=14+(i*31+job*11)%44;
+        panel(x+i*21,y+111-h,15,h,6.2f,0x674966,0x2c3151);
+    }
+    if(job==Y_NIGHT || job==Y_ARCADE){
+        for(int k=0;k<1+(job==Y_ARCADE);k++)for(int i=0;i<7;i++){
+            int cx=x+(k?145:40)+i*(k?1:3),cy=y+98-i*13;
+            panel(cx,cy,68,13,6.4f,0x18233c,0x24203a);
+            for(int j=0;j<4;j++)panel(cx+5+j*15,cy+2,12,8,6.6f,
+                k?MINT3:PAPER3,k?0x2dcab8:GOLD3);
+        }
+    }else if(job==Y_FOUNDRY){
+        for(int k=0;k<2;k++){
+            int cx=x+68+k*110,cy=y+30;
+            unsigned c=k?MINT3:GOLD3;
+            panel(cx-5,cy-20,10,92,6.3f,INK3,INK3);
+            panel(cx-6,cy+56,12,12,6.4f,c,c);
+            for(int i=0;i<7;i++){
+                int r=i==0?12:i==1?20:i<5?24:30+(i-5)*6;
+                panel(cx-r,cy+i*8,2*r,8,6.5f,c,c);
+            }
+            panel(cx-18,cy+16,6,16,6.6f,PAPER3,PAPER3);
+        }
+        panel(x,y+8,246,9,6.6f,INK3,INK3);
+    }else if(job==Y_DOCKS){
+        for(int i=0;i<6;i++){
+            int cx=x+14+i*38,cy=y+38+(i%3)*7;
+            unsigned c=i<3?GOLD3:MINT3;
+            panel(cx,cy,24,60,6.5f,c,shade(c));
+            panel(cx,cy+12,24,6,6.6f,INK3,INK3);
+        }
+    }else{
+        for(int i=0;i<2;i++)panel(x+28+i*168,y+72,16,39,6.4f,INK3,INK3);
+        panel(x,y+65,246,11,6.5f,INK3,INK3);
+        for(int i=0;i<3;i++){
+            int cx=x+4+i*81;
+            unsigned c=job==Y_RUSH?GOLD3:i==1?MINT3:0xfa7462;
+            panel(cx,y+31,74,32,6.6f,c,shade(c));
+            for(int j=0;j<4;j++)panel(cx+5+17*j,y+36,13,14,6.7f,INK3,0x413452);
+            panel(cx,y+56,74,3,6.7f,PAPER3,PAPER3);
+        }
+    }
+    panel(x,y+106,246,5,7,accent,accent);
+}
+static void board(const Yard *y){
+    static const char *const title[]={"MIDNIGHT SALVAGE","DAWN EXPRESS","FOUNDRY CHIMES","DOMINO DOCKS","GLASS ARCADE","RUSH HOUR"};
+    static const char *const hint[][3]={
+        {"DROP THE TRAM","THEN AIM LOW AT","CROWN TOWER"},
+        {"HIT THE TEAL CAR","SEND IT THROUGH","BAY 08"},
+        {"RING BOTH BELLS","TO BRING DOWN","THE GALLERIES"},
+        {"TIP BOTH ROWS","TO TOPPLE THE","WAREHOUSE"},
+        {"HIT BOTH TOWERS","AT STREET LEVEL","IN EITHER ORDER"},
+        {"BREAK THE SPAN","DROP ALL THREE","GOLD CARS"}
+    };
+    static const unsigned hue[]={GOLD3,MINT3,0xff9870,0x8af5bf,0x80dbff,0xff93b0};
+    int n=y->cursor;
+    panel(36,23,568,434,5,0x232441,0x10172b);
+    bar(36,23,568,4,GOLD3);
+    for(int i=0;i<3;i++)for(int j=0;j<5;j++)bar(59+11*i-j*2,40+5*j,7,5,i==2?GOLD3:0xfa7058);
+    label(102,42,"WRECK RUN",3,PAPER3);label(282,42,"3D",3,GOLD3);
+    int done=0;
+    for(int i=0;i<Y_JOBS;i++){
+        int won=y->cleared&(1<<i);
+        done+=!!won;
+        bar(410+i*28,60,24,5,won?MINT3:0x49516e);
+    }
+    char progress[]="0 / 6 CLEARED";progress[0]+=done;
+    label(410,39,progress,2,MINT3);
+    static const char *const tabs[]={"JOBS","OPTIONS","CONTROLS"};
+    label(60,82,"<",2,MINT3);label(568,82,">",2,MINT3);
+    for(int i=0;i<3;i++){
+        int x=84+159*i,selected=y->board==i+1;
+        bar(x,75,153,28,selected?0x2a4d62:0x23304a);
+        if(selected)panel(x,100,153,3,7,MINT3,MINT3);
+        label(x+22,82,tabs[i],2,selected?GOLD3:PAPER3);
+    }
+    if(y->board==2){
+        static const char *const names[]={"CORNER MODEL","IMPACT CAMERA","CONTROL HINTS"};
+        static const char *const help[]={"SHOW MANDEX DURING A LAUNCH","PULL BACK WHEN THE TOWER FALLS","SHOW THE BOTTOM BUTTON GUIDE"};
+        for(int i=0;i<3;i++){
+            int row=124+i*78,on=!(y->settings&(1u<<i));
+            bar(66,row,508,64,y->option==i?0x28475f:0x1e2840);
+            if(y->option==i){panel(66,row,5,64,7,GOLD3,GOLD3);label(78,row+13,">",2,GOLD3);}
+            label(98,row+13,names[i],2,PAPER3);
+            label(98,row+37,help[i],2,0xb5c5d6);
+            label(440,row+13,on?" ON":"OFF",2,on?MINT3:0xff9983);
+            panel(489,row+8,65,24,6.5f,on?0x159586:0x97445c,on?0x165860:0x633f54);
+            panel(493+(on?40:0),row+12,17,16,7,PAPER3,on?MINT3:0xff9983);
+        }
+        label(91,374,"SETTINGS LAST UNTIL POWER OFF",2,GOLD3);
+        bar(66,404,508,36,0x273d54);
+        label(100,415,"UP DOWN SELECT   A CHANGE   B BACK",2,MINT3);
+        return;
+    }
+    if(y->board==3){
+        static const char *const keys[]={"D-PAD","STICK","HOLD X","X IN AIR","A   /   B","R   /   L","Y OR START","WINCH KIT","HOLD X","B"};
+        static const char *const action[]={"MOVE","LOOK AND AIM","RELEASE TO LAUNCH","DIVE OR USE AIR POWER","JUMP   /   PUNCH","POWER  /   SLOW MOTION","PAUSE AND OPEN MENU","CLEAR A JOB TO UNLOCK","PULL AND RELEASE TO THROW","PULSE"};
+        for(int i=0;i<10;i++){
+            int row=116+27*i;
+            bar(66,row,508,25,i==7?0x314b65:i%2?0x202d43:0x1b233a);
+            label(88,row+6,keys[i],2,i==7?GOLD3:MINT3);
+            label(248,row+6,action[i],2,PAPER3);
+        }
+        label(89,415,"B BACK TO JOBS",2,GOLD3);return;
+    }
+    for(int i=0;i<Y_JOBS;i++){
+        int row=116+i*37,sel=i==n;
+        char number[]="01";number[1]+=i;
+        bar(63,row,251,33,sel?0x314b65:0x1d2840);
+        panel(63,row,sel?6:3,33,7,hue[i],hue[i]);
+        label(76,row+10,y->cleared&(1<<i)?"OK":number,2,hue[i]);
+        label(108,row+10,title[i],2,sel?GOLD3:PAPER3);
+    }
+    ticket(n,hue[n]);
+    label(338,239,y->cleared&(1<<n)?"JOB CLEARED":n==y->job && y->time>0?"IN PROGRESS":"YOUR JOB",2,hue[n]);
+    for(int i=0;i<3;i++)label(338,263+i*21,hint[n][i],2,PAPER3);
+    bar(63,342,509,2,0x52627a);
+    label(77,356,y->done?"L PLAY NEXT JOB":y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
+    label(77,379,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
+        y->tools?"R SWITCH TO MANDEX":"R EQUIP WINCH AND PULSE",2,0xffba83);
+    bar(63,406,510,36,0x243e54);
+    label(78,417,y->cursor==y->job && y->time>0?"A RESUME":"A PLAY",2,MINT3);
+    label(218,417,"X REBUILD    B CAMPAIGN",2,PAPER3);
 }
 static void sight(int x,int y,int length,int gap,unsigned color){
     bar(x-length,y-1,length-gap,3,color);bar(x+gap,y-1,length-gap,3,color);
@@ -584,7 +696,7 @@ static void serving_fork(const Yard *y,int attached){
     fork_bar(x+9,h+14,98,15,4.4f,0x632f40);
     fork_bar(x+39,h-3,40,12,4.45f,light);
 }
-#include "../core/sling_model.h"
+#include "../core/sling_hands.h"
 static float modelX,modelY,modelScale;
 static inline void model_vertex(SlingPoint p,unsigned color,int last){
     const float uv=.5f/256;
@@ -599,31 +711,15 @@ static void fists(const Yard *y){
                                            0xc161b2,0x648cdf,0xffad38,0x38c6fa};
     unsigned cuff=cuffs[power];
     const SlingPose *p=&y->pose;
-    if(y->flying || y->charging || (p->show>0 && y->fist<=0)){
+    if(!(y->settings&Y_HIDE_MODEL) && (y->flying || y->charging || (p->show>0 && y->fist<=0))){
         modelScale=4.35f;
         modelX=524+5*y->charge;modelY=329+5*y->charge;
         sling_model(p,y->charge,y->diving,cuff,0);
         return;
     }
-    for(int s=-1;s<=1;s+=2){
-        float reach=s>0 && y->fist>0?sinf(y->fist*11.22f):0;
-        int x=320+s*(int)(210-reach*125)+5*p->sway.x,h=355-reach*78-6*p->hip.x;
-        panel(x-45,h,90,184,4,INK3,INK3);
-        panel(x-39,h,78,184,4.1f,0xffbd85,0xa84f46);
-        panel(x-54,h+26,108,48,4.2f,INK3,INK3);
-        panel(x-50,h+30,100,40,4.3f,cuff,shade(cuff));
-        panel(x-50,h+52,100,8,4.4f,GOLD3,0xff9234);
-        panel(x-59,h-42,118,76,4.5f,INK3,INK3);
-        panel(x-53,h-38,106,67,4.6f,0xffbd85,0xd06c50);
-        for(int i=0;i<4;i++){
-            int u=x-55+i*27,v=h-57+((i==0 || i==3)?7:0);
-            panel(u-2,v-4,30,45,4.7f,INK3,0xad5448);
-            panel(u,v,25,40,4.8f,0xffce97,0xf09462);
-            panel(u+5,v+21,15,4,4.9f,0xd77452,0xd77452);
-        }
-        panel(x-s*49-20,h-23,40,52,4.91f,INK3,0x8f3945);
-        panel(x-s*49-16,h-19,32,43,4.92f,0xffcc90,0xe6845d);
-    }
+    modelX=320;modelY=240;modelScale=3.84f;
+    float reach=y->fist>0?sinf(y->fist*11.22f):0;
+    sling_hands(p,reach,cuff,0,4.f/3);
     if(y->pitch<-.18f){
         int top=478+(int)((y->pitch+.18f)*108-14*p->belly.x);
         int mid=320+(int)(p->sway.x*18);
@@ -709,6 +805,7 @@ static void hud(const Yard *y){
     }
     sight(320,240,13,4,INK3);sight(320,240,11,5,attached?MINT3:PAPER3);
     bar(319,239,3,3,accent);
+    if(y->settings&Y_HIDE_HINTS)return;
     if(!y->tools){
         static const char *const names[Y_POWERS]={"BODY SLING","BEANS","TOWEL","SPLAT","TURBO","QUAKE","BREAKER","BURP","AIR VALVE"};
         static const char *const tips[Y_POWERS]={"HOLD X TO LAUNCH","X IN AIR FOR JET","GLIDE FURTHER",
@@ -718,11 +815,11 @@ static void hud(const Yard *y){
             (!y->airAction && mode==Y_BEANS?"X FART JET":!y->airAction && mode==Y_BURP?"X BURP":"X BELLY SLAM"):
             y->charging?(y->charge>=1?"FULL   RELEASE X":
                 y->express && !y->trainDown?"CHARGE TO FULL":"RELEASE X TO FLY"):
-            y->done && !mode?"Y WINCH UNLOCKED":tips[mode];
-        panel(213,333,214,61,5,INK3,0x22283f);
-        label(229,343,names[mode],2,GOLD3);
-        label(223,368,prompt,2,PAPER3);
-        if(y->charge>0)bar(213,389,(int)(214*y->charge),5,MINT3);
+            y->done && !mode?"Y OPEN JOB MENU":tips[mode];
+        panel(213,357,214,61,5,INK3,0x22283f);
+        label(229,367,names[mode],2,GOLD3);
+        label(223,392,prompt,2,PAPER3);
+        if(y->charge>0)bar(213,413,(int)(214*y->charge),5,MINT3);
         bar(75,424,490,30,INK3);
         label(90,432,y->charging?"B CANCEL   R POWER   L SLOW   Y JOBS":
              y->flying?"PAD STEER   X AIR MOVE   L SLOW   Y JOBS":

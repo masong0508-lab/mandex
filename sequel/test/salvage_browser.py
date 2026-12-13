@@ -31,16 +31,38 @@ def play(page, stream):
 
     page.evaluate("advance(2)")
     before = page.evaluate("readState()")
+    page.locator("#show-performance").evaluate("el => el.checked = true")
     page.locator("#enter-yard").click()
+    assert page.locator("#job-board").is_visible()
+    assert page.locator("#night-job").evaluate("el => el === document.activeElement")
+    page.keyboard.press("ArrowRight")
+    assert page.locator("#day-job").evaluate("el => el === document.activeElement")
+    assert page.locator("#brief-job").text_content() == "Dawn Express"
+    page.keyboard.press("ArrowLeft")
+    assert page.locator("#night-job").evaluate("el => el === document.activeElement")
+    page.locator("#view-guide").click()
+    assert page.locator("#yard-guide").is_visible()
+    page.locator("#view-options").click()
+    corner = page.locator("#corner-model")
+    assert corner.is_checked()
+    assert page.locator("#yard-meter").is_checked()
+    page.locator("#yard-meter").uncheck()
+    corner.uncheck()
+    page.locator("#view-jobs").click()
+    page.locator("#night-job").click()
     page.evaluate("advance(1)")
     assert page.locator("#power-name").text_content() == "E · Body sling"
     page.keyboard.press("j")
     assert page.locator("#switch-kit").is_disabled()
+    page.locator("#view-options").click()
+    assert not corner.is_checked()
+    corner.check()
     page.locator("#resume-job").click()
     advance(3, "f")
     assert page.locator("#total").text_content() == "0"  # out of reach
     advance(45, "q")
     advance(160)
+    assert not page.locator("#salvage-fps").text_content()
     assert page.locator("#job").text_content() == "Topple Crown Tower"
     advance(16, "ArrowDown")
     advance(45, "q")
@@ -186,6 +208,11 @@ def play(page, stream):
     advance(410)
     assert page.locator("#job").text_content() == "All three down"
     assert page.locator("#tally .won").count() == 3
+    page.locator("#next-job").click()
+    advance(3)
+    assert page.locator("#job").text_content() == "Bring down the tram"
+    page.keyboard.press("j")
+    page.locator("#rush-job").click()
     page.keyboard.press("r")
     advance(3)
     assert page.locator("#tally .won").count() == 0
@@ -202,6 +229,12 @@ def play(page, stream):
 
 def touch(page):
     page.locator("#enter-yard").tap(force=True)
+    assert page.locator(".job-cards button").evaluate_all(
+        "cards => cards.length===6 && cards.every(c=>c.scrollWidth<=c.clientWidth+1)")
+    page.locator("#view-options").tap()
+    page.locator("#corner-model").tap()
+    page.locator("#view-jobs").tap()
+    page.locator("#night-job").tap()
     page.evaluate("advance(2)")
     assert page.locator("#pull3d").text_content() == "Sling"
     page.locator("#power3d").tap(force=True)

@@ -157,7 +157,8 @@ static void rail(Yard *y){
 }
 static void reset(Yard *y,int job){
     int earned=y->cleared,tools=earned && y->tools;
-    memset(y,0,sizeof *y);
+    unsigned settings=y->settings;
+    memset(y,0,sizeof *y);y->settings=settings;
     y->cleared=earned;y->unlocked=!!earned;y->tools=tools;
     int express=job==Y_DAWN;
     y->job=job;y->active=1;y->express=express;y->seed=1807;
@@ -690,7 +691,7 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     Vec start=*p;
     if(y->cutaway>0){
         y->cutaway-=dt;
-        if(y->cutaway<0 || y->tools || keys || stick(pad.x) || stick(pad.y))y->cutaway=0;
+        if((y->settings&Y_NO_CAMERA) || y->cutaway<0 || y->tools || keys || stick(pad.x) || stick(pad.y))y->cutaway=0;
     }
     y->fist-=dt;y->impact-=dt;
     if(!y->tools)body_controls(y,keys,pressed,dt);
@@ -752,6 +753,7 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     for(int i=0;i<Y_BUILDINGS;i++)structure(y,&y->building[i],dt);
     for(int i=0;i<y->count;i++)if(y->body[i].state==Y_LOOSE)integrate(y,&y->body[i],dt);
     moving_contacts(y);
+    if(y->settings&Y_NO_CAMERA)y->cutaway=0;
     for(int i=0;i<Y_LAMPS;i++){
         float a=y->lamp[i];
         if(a>0 && a<1.54f)y->lamp[i]=limit(a+(1.1f+2*a)*dt,0,1.54f);
@@ -785,6 +787,26 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
     unsigned pressed=pad.keys&~y->previous;
     y->previous=pad.keys;y->blocked&=pad.keys;
     if(y->board){
+        if(pressed&(Y_LEFT|Y_RIGHT)){
+            y->board=1+(y->board+(pressed&Y_RIGHT?0:1))%3;
+            return;
+        }
+        if(y->board!=1){
+            if(pressed&(Y_B|Y_Y|Y_START)){y->board=1;return;}
+            if(y->board==2){
+                if(pressed&(Y_UP|Y_DOWN))y->option=(y->option+(pressed&Y_DOWN?1:2))%3;
+                if(pressed&Y_A){
+                    y->settings^=1u<<y->option;
+                    if(y->settings&Y_NO_CAMERA)y->cutaway=0;
+                }
+            }
+            return;
+        }
+        if(y->done && (pressed&Y_FOCUS)){
+            reset(y,(y->job+1)%Y_JOBS);
+            y->previous=y->blocked=pad.keys;
+            return;
+        }
         if(pressed&(Y_DOWN|Y_UP))y->cursor=(y->cursor+(pressed&Y_DOWN?1:Y_JOBS-1))%Y_JOBS;
         if((pressed&Y_PULSE) && y->unlocked && !y->flying)y->tools=!y->tools;
         if(pressed&Y_B)y->active=0;
