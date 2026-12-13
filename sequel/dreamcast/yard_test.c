@@ -77,6 +77,8 @@ void pvr_txr_load(const void *src,pvr_ptr_t dst,uint32 bytes){
             if(s<210)raised++;
         }
         assert(raised>500 && flat>500);
+        /* y=4 sits on the upper cornice step (twiddled index 16). */
+        assert((((const uint16_t*)src)[16]>>8)<255);
         return;
     }
     assert(!uploads++ && dst==vram && src && bytes==sizeof vram);

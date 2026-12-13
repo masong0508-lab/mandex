@@ -85,8 +85,10 @@ function marketRenderer(canvas) {
       if(layer!=0.)base*=texture(tiles,vec3(uv,layer),-.85).rgb;
       float range=distance(eye,pos);
       vec3 n=normal;
+      // Adjacent fragments may straddle the distance cutoff.
+      vec2 gx=dFdx(uv),gy=dFdy(uv);
       if(relief>0. && layer>0. && range<relief){
-        vec2 slope=(texture(normals,vec3(uv,layer)).rg*255.-128.)/127.;
+        vec2 slope=(textureGrad(normals,vec3(uv,layer),gx,gy).rg*255.-128.)/127.;
         slope*=1.-smoothstep(relief*.65,relief,range);
         n=normal*sqrt(max(0.,1.-dot(slope,slope)))+tangent*slope.x+bitangent*slope.y;
       }

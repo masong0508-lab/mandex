@@ -36,7 +36,7 @@ static unsigned spread6(unsigned v){
 static int surface_height(int mat,int x,int y){
     x&=63;y&=63;
     if(mat==0){
-        if(y<8 || y>=54)return y<5 || y<58?6:2;
+        if(y<8 || y>=54)return y<5 || (y>=54 && y<58)?6:2;
         if(x>=5 && x<59 && y>=12){
             int u=(x-8)%25,v=(y-15)%18;
             return u<0 || v<0 || u>=22 || v==17?6:1;
