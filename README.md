@@ -520,6 +520,8 @@ Pull back with the stick and press **A** or **B** to launch. Press again in flig
 
 ### Other controls
 
+In any port, trigger **Beans** on the way up from a nearly vertical launch to boost diagonally in the direction Mandex faces. Small sideways drift won't steer the boost away from the ledge. On a wider arc, Beans follows your flight path.
+
 On DS and 3DS, drag and release the stylus to fling and tap in flight to belly-flop. Chapter 2 walk levels (Walk-Up Wreckage, Collection Day, Batter Up): once he lands on his feet, DS/3DS d-pad
 walks, A / up jumps, B / Y punches, X / down belly-slams, L gives up (3DS also has touch buttons); Dreamcast d-pad or stick walks, A jumps, B punches, X slams,
 L trigger gives up.  Landlords fighting back can be switched off: DS options screen, 3DS Y on the title, Dreamcast Y on the title (X on the pause screen).

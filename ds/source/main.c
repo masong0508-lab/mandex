@@ -1524,7 +1524,9 @@ static uint32_t scenery_revision;
 static void sync_scenery(void){
   static u8 grid[sizeof world.grid] __attribute__((aligned(4)));
   if(ds_changed(grid,world.grid,sizeof grid)){
-    memcpy(grid,world.grid,sizeof grid);
+    const size_t whole=sizeof grid & ~(size_t)63;
+    ds_copy_pixels(grid,world.grid,whole);
+    memcpy(grid+whole,world.grid+whole,sizeof grid-whole);
     standing_cells=mx_cells_left(&world);
 #if MX_DS_SCENERY_CACHE
     scenery_revision++;

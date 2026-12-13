@@ -138,6 +138,36 @@ def play(page, stream):
     assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
     assert before == page.evaluate("readState()")
     print("Foundry Chimes passed both throws, recall, completion and campaign isolation.")
+    page.keyboard.press("j")
+    page.locator("#switch-kit").click()
+    page.keyboard.press("j")
+    page.locator("#docks-job").click()
+    page.keyboard.press("e")
+    page.keyboard.down("q")
+    advance(12)
+    page.keyboard.press("f")
+    page.keyboard.up("q")
+    advance(12)
+    assert page.locator("#power-name").text_content() == "E · Beans"
+    assert page.locator("#total").text_content() == "0"
+    page.keyboard.press("r")
+    advance(11, "ArrowLeft")
+    advance(45, "q")
+    advance(265)
+    assert page.locator("#job").text_content() == "Tip the teal row"
+    assert page.locator("#tally .won").count() == 1
+    advance(29, "ArrowRight")
+    advance(45, "q")
+    advance(425)
+    assert page.locator("#job").text_content() == "Warehouse down"
+    assert page.locator("#tally .won").count() == 2
+    assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
+    assert before == page.evaluate("readState()")
+    page.keyboard.press("j")
+    assert "Cleared" in page.locator("#docks-job b").text_content()
+    assert "Cleared" in page.locator("#night-job b").text_content()
+    page.locator("#resume-job").click()
+    print("Domino Docks passed charge cancellation, both cascades and warehouse collapse.")
     page.keyboard.press("Escape")
     assert not page.locator("#salvage").is_visible()
     assert page.evaluate("matchesFramebuffer()")

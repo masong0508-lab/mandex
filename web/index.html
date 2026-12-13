@@ -1465,6 +1465,11 @@ function wobBatch(dt,count){
     }else wobSnapshot=null;
   }
   for(let m=1;m<MAT.length;m++)FD[m]=Math.max(0,1-MAT[m].damp*dt);
+  // Once both endpoints are within one cell of rest the two-cell
+  // extension clamp is redundant. Include the fixed floor anchors.
+  let small=false,floor=0;
+  if(count>1)for(let i=grid.length-COLS;i<grid.length;i++)
+    if(grid[i])floor=Math.max(floor,Math.abs(ox[i]),Math.abs(oy[i]));
   for(let pass=0;pass<count;pass++){
     for(let y=0;y<ROWS-1;y++){
       const lean=LEANK*(ROWS-1-y);
@@ -1473,10 +1478,17 @@ function wobBatch(dt,count){
         const bk=brk[i],Km=WOB_K[m],xi=ox[i],yi=oy[i];let ax=0,ay=0;
         // Preserve force summation order and exact floating-point operations.
         const mr=links&15,ml=(links>>>4)&15,md=(links>>>8)&15,mu=links>>>12;
-        if(mr&&!(bk&1)){const j=i+1,K=Km[mr];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
-        if(ml&&!(bk&2)){const j=i-1,K=Km[ml];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
-        if(md&&!(bk&4)){const j=i+COLS,K=Km[md];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
-        if(mu&&!(bk&8)){const j=i-COLS,K=Km[mu];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+        if(small){
+          if(mr&&!(bk&1)){const j=i+1,K=Km[mr];ax+=K*(ox[j]-xi);ay+=K*(oy[j]-yi)}
+          if(ml&&!(bk&2)){const j=i-1,K=Km[ml];ax+=K*(ox[j]-xi);ay+=K*(oy[j]-yi)}
+          if(md&&!(bk&4)){const j=i+COLS,K=Km[md];ax+=K*(ox[j]-xi);ay+=K*(oy[j]-yi)}
+          if(mu&&!(bk&8)){const j=i-COLS,K=Km[mu];ax+=K*(ox[j]-xi);ay+=K*(oy[j]-yi)}
+        }else{
+          if(mr&&!(bk&1)){const j=i+1,K=Km[mr];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+          if(ml&&!(bk&2)){const j=i-1,K=Km[ml];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+          if(md&&!(bk&4)){const j=i+COLS,K=Km[md];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+          if(mu&&!(bk&8)){const j=i-COLS,K=Km[mu];ax+=K*clamp(ox[j]-xi,-2,2);ay+=K*clamp(oy[j]-yi,-2,2)}
+        }
         const a=INVD[m],f=FD[m];
         ovx[i]=clamp((ovx[i]+(ax*a+(lean-HOMEK)*xi)*dt)*f,-WOB_VMAX,WOB_VMAX);
         ovy[i]=clamp((ovy[i]+(ay*a-HOMEK*yi)*dt)*f,-WOB_VMAX,WOB_VMAX);
@@ -1486,6 +1498,7 @@ function wobBatch(dt,count){
     for(let k=0;k<occupied;k++){const i=WOB_ACTIVE[k];
       ox[i]=clamp(ox[i]+ovx[i]*dt,-WOB_OMAX,WOB_OMAX);oy[i]=clamp(oy[i]+ovy[i]*dt,-WOB_OMAX,WOB_OMAX);
       const sv=Math.abs(ovx[i])+Math.abs(ovy[i]),so=Math.abs(ox[i])+Math.abs(oy[i]);if(sv>maxv)maxv=sv;if(so>maxo)maxo=so}
+    small=maxo<=1&&floor<=1;
     let fracturePossible=maxo*2>WOB_MIN_JOINT-1e-9;
     if(!fracturePossible)for(let i=grid.length-COLS;i<grid.length;i++){
       if(grid[i]&&maxo+Math.abs(ox[i])+Math.abs(oy[i])>WOB_MIN_JOINT-1e-9){fracturePossible=true;break}
@@ -2693,7 +2706,7 @@ function burpPop(){const m=man;m.burped=true;m.burpT=0;const cx=Math.floor(m.x/V
   for(let i=0;i<20;i++){const sa=rnd()*6.28,sp=140+rnd()*200;P({k:6,x:m.x,y:m.y,vx:Math.cos(sa)*sp,vy:Math.sin(sa)*sp,l:.4+rnd()*.3,l0:.7,s:3+rnd()*3,c:i%3?'#dff3ff':'#c28b5a'})}}
 function dive(){
   if(man.mode==='fly'&&man.pwr==='burp'&&!man.burped){burpBlast();return}
-  if(man.mode==='fly'&&man.pwr==='beans'&&!man.beaned){const m=man;m.beaned=true;const sp=Math.hypot(m.vx,m.vy),recover=sp<16||m.vy>Math.abs(m.vx);if(recover){m.vx+=(m.vx<0||(m.vx===0&&m.face<0)?-320:320);m.vy-=360}else{m.vx+=m.vx/sp*520;m.vy+=m.vy/sp*520-80}SFX.fart();shake=Math.max(shake,5);popText(m.x,m.y-34,recover?'RECOVERY JET!':'PFFFRRRT!','#b6e04a',30);
+  if(man.mode==='fly'&&man.pwr==='beans'&&!man.beaned){const m=man;m.beaned=true;const sp=Math.hypot(m.vx,m.vy),recover=sp<16||m.vy>Math.abs(m.vx);if(recover){m.vx+=(m.vx<0||(m.vx===0&&m.face<0)?-320:320);m.vy-=360}else if(m.vy<0&&Math.abs(m.vx)<16){m.vx+=m.face<0?-312:312;m.vy-=496}else{m.vx+=m.vx/sp*520;m.vy+=m.vy/sp*520-80}SFX.fart();shake=Math.max(shake,5);popText(m.x,m.y-34,recover?'RECOVERY JET!':'PFFFRRRT!','#b6e04a',30);
     for(let i=0;i<26;i++)P({k:6,x:m.x-m.vx*.03,y:m.y-m.vy*.03,vx:-m.vx*.35+(rnd()-.5)*160,vy:-m.vy*.35+(rnd()-.5)*160,l:.9+rnd()*.6,l0:1.5,s:6+rnd()*7,c:'#a6d63c'});ring(m.x,m.y,46,'#b6e04a');return}
   if(man.mode==='fly'&&!man.dive){man.dive=true;man.spin=Number.isFinite(man.ang)?man.ang:0;man.diveAge=0;man.rearT=.4;man.vx*=.4;man.vy=Math.max(man.vy,0)+780;SFX.pop();shake=Math.max(shake,3);ring(man.x,man.y,50,'#fff')}}
 

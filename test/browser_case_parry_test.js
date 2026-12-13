@@ -165,6 +165,10 @@ for(const dive of [false,true]){
 // Exercise the production Beans flight activation.
 const diveCode=section('function dive(){','//  TARGETS: grumpy landlords');
 for(const face of [-1,1]){
+  const vertical={mode:'fly',pwr:'beans',face,x:320,y:200,vx:-8*face,vy:-240};
+  const context={man:vertical,shake:0,SFX:{fart(){}},P(){},ring(){},rnd:()=>.5,popText(){}};
+  new Function('e','with(e){'+diveCode+'\ndive();}')(context);
+  check(vertical.beaned&&vertical.vx===304*face&&vertical.vy===-736,'vertical ledge boost');
   for(const falling of [false,true]){
     const m={mode:'fly',pwr:'beans',face,x:320,y:200,vx:falling?face*40:0,vy:falling?400:0};
     const messages=[],env={man:m,shake:0,SFX:{fart(){},pop(){}},P(){},ring(){},rnd:()=>.5,popText:(x,y,t)=>messages.push(t)};

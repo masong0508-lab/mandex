@@ -241,7 +241,19 @@ function marketObjects(world,box) {
       const vy=sn*u+cs*v;
       box(x+cs*u-sn*v,y+vy*cy-l*sy,z+vy*sy+l*cy,a,e,f,t,skin,roll,pitch);
     };
-    if(b.kind==="bell"){
+    if(b.kind==="slab"){
+      // Steel base stays planted. The illuminated bands rotate with
+      // the face, changing to white after the contact has propagated.
+      box(x,.42,b.offset,3.78,.84,1.2,0x213143);
+      part(0,0,0,w,h,d,color);
+      for(const sign of [-1,1]){
+        part(0,sign*3.31,0,w+.05,.26,1.02,0x213143);
+        part(sign*1.51,0,0,.13,h+.02,1.01,0x513b43);
+        part(0,sign*1.65,0,.64,.64,1.04,0x263349);
+        part(0,sign*1.65,0,.33,.33,1.07,0xfff2bd);
+      }
+      part(0,0,0,w+.05,.55,1.06,b.hits?0xffffff:0xffecae);
+    }else if(b.kind==="bell"){
       const rim=world.rung&(b===world.bells[0]?1:2)?0xfffed2:0x563544;
       const tier=(height,width,thickness,tint)=>part(0,height,0,width,thickness,width,tint);
       // The hanger rotates about a fixed six-metre suspension point.
@@ -352,17 +364,18 @@ function marketObjects(world,box) {
 
 const cuffColors={Beans:0x84ad39,Towel:0x64fff0,Splat:0x91e448,Turbo:0xff612d,
   Quake:0xc161b2,Breaker:0x648cdf,Burp:0xffad38,"Air valve":0x38c6fa};
-// Camera-space fists. The near knuckles turn inward under sling tension
-// and extend on release. Keep the centre of the sight clear in portrait.
+// Camera-space hands for walking and punching. Sling and jump use the full rig.
 function mandexHands(world,box,reduced,aspect){
   const ink=0x442338,skin=0xec9665,warm=0xffc08b,shadow=0xa94c44;
   const sleeve=cuffColors[world.power] || 0xd23842;
-  const scale=Math.min(1,aspect*.86),charge=world.charge;
+  const scale=Math.min(1,aspect*.86);
+  const offset=reduced?0:game.gh_sling_pose(3)*.007;
+  const bounce=reduced?0:game.gh_sling_pose(2)*.008;
   const punch=reduced?0:Math.sin(Math.PI*world.fist/.28);
   for(const s of [-1,1]){
-    const reach=(s===1?punch:0)+(world.flying?.48:0);
-    const x=s*(.212*aspect-.11*reach*scale),y=-.205+.046*charge+.09*reach;
-    const roll=s*(.34+charge*.3);
+    const reach=s===1?punch:0;
+    const x=offset+s*(.212*aspect-.11*reach*scale),y=-.205+bounce+.09*reach;
+    const roll=s*.34;
     const c=Math.cos(roll),t=Math.sin(roll);
     function part(u,v,z,w,h,d,color){
       box(x+(u*c-v*t)*scale,y+(u*t+v*c)*scale,.465+z+reach*.05,w*scale,h*scale,d,color,0,roll);
@@ -383,10 +396,12 @@ function mandexHands(world,box,reduced,aspect){
     part(-s*.078,.043,-.043,.057,.082,.111,shadow);
     part(-s*.079,.05,-.047,.05,.075,.113,warm);
   }
-  if(world.diving || (world.power==="Air valve" && (charge || world.flying))){
-    const size=world.diving?.115:.07*Math.max(charge,world.flying?1:0);
-    for(let j=-3;j<=3;j++)box(j*size*.53,-.325-j*j*.006,.46,size*.61,size*2,.18,skin);
-    box(0,-.272,.36,size*.13,size*.08,.01,shadow);
+  if(world.player.pitch<-.18){
+    const y=-.391-(world.player.pitch+.18)*.155+(reduced?0:game.gh_sling_pose(1)*.021);
+    const size=.063*scale;
+    for(let j=-3;j<=3;j++)box(offset+j*size*.9,y-j*j*.005,.38,size,.2,.05,skin);
+    box(offset,y+.043,.35,.017,.009,.008,shadow);
+    box(offset,y-.018,.35,.31*scale,.03,.01,0xf43651);
   }
 }
 

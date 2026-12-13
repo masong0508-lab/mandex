@@ -8,7 +8,7 @@ At the towel hook, Use lets Mandex undress or cover up. The optional After Hours
 
 ## Wreck Run 3D
 
-**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All three jobs run locally at 640×480 using PowerVR. Listen for the Beans boost, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
+**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All four jobs run locally at 640×480 using PowerVR. Listen for the Beans boost, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
 
 **Browser** — Choose **Wreck Run 3D** (the **3D** button on phones). Open **Jobs** or press **J** to choose a first-person job. Selecting the current job resumes it. Switching jobs rebuilds the street. Your side-view campaign stays paused. The street, artwork and sound effects are bundled in the offline HTML. It needs WebGL 2. The regular campaign and side-view Wreck Run remain playable without it.
 
@@ -21,13 +21,18 @@ Hold the sling for up to 0.6 seconds, aim and release to send Mandex flying. Tap
 | Walk and look | D-pad and stick | WASD and drag or arrows | Left stick and drag |
 | Sling | X | Q or right mouse button | Sling |
 | Punch | B | F or left click | Punch |
+| Cancel while charging | B | F or left click | Cancel |
 | Jump or trigger an air move | A | Space | Jump |
 | Cycle powers | Right trigger | E | Tap the power name |
 | Slow motion | Hold left trigger | Hold Shift | — |
 | Job board | Y or Start | J | Jobs |
 | Rebuild | X on the board | R | ↻ |
 
-**Body Sling** has unlimited launches. Each extra power lasts for one launch per job. Rebuilding or changing jobs refills the set. Opening the board cancels a charge without spending the power. With Beans or Burp, use the first air tap for the special move and tap again to dive.
+**Body Sling** has unlimited launches. Each extra power lasts for one launch per job. Rebuilding or changing jobs refills the set. Press Punch while charging or open the board to cancel and keep your power. With Beans or Burp, use the first air tap for the special move and tap again to dive.
+
+The sling camera shows Mandex winding up, flying and recovering after impact. His belly and hips move on separate springs, the pink towel trails his shoulders, and Air Valve inflates his belly. Look down on foot to see him settle after a jump. The pose is cosmetic and leaves your aim and hit range unchanged. The browser respects the reduced-motion setting.
+
+Steer in midair with the D-pad, WASD or the touch stick. Forward follows the camera. Towel gives you the most room to turn, while Air Valve makes smaller corrections. Release the direction controls to stay on your launch arc.
 
 | Power | What to try |
 | --- | --- |
@@ -51,6 +56,12 @@ Start charging as soon as the job opens. Keep the initial aim and release at ful
 ### Foundry Chimes
 
 Aim slightly left and launch into the red weight to drive it toward the gold bell. Turn toward teal, lower the sight a little and launch yourself into the second bell. Both bells also accept hits from debris you set in motion. Each rings once and drops a gallery. You can hit them in either order.
+
+### Domino Docks
+
+Aim at the first gold slab on the left and release at full charge. Watch the hinged slabs knock each other down. The last one smashes through the warehouse supports. Turn toward the first teal slab and repeat to bring the warehouse down. Either row can go first. For a one-launch clear, try Splat on the first gold slab.
+
+The board marks each job you clear this session. Rebuilding a job keeps the mark.
 
 ### Unlock the winch and pulse
 

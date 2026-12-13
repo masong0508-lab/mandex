@@ -25,10 +25,10 @@ test: build/adapter_test build/yard_test
 	./build/adapter_test
 	./build/yard_test
 
-build/yard_test: yard_test.c yard.c yard.h yard_pvr.c ../../test/stubs/kos.h | build
+build/yard_test: yard_test.c yard.c yard.h ../core/sling_pose.h ../core/sling_model.h yard_pvr.c ../../test/stubs/kos.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I../../test/stubs -DPVR_LIST_OP_POLY=0 -DPVR_FILTER_NONE=0 yard_test.c yard.c yard_pvr.c -lm -o $@
 
-build/adapter_test: adapter_test.c main.c yard.c yard.h sound.h sound.c pixels.h menu.h ../core/input_latch.h ../core/market.h ../core/scene_text.h ../../dreamcast/dc_axis.h ../../test/stubs/kos.h | build
+build/adapter_test: adapter_test.c main.c yard.c yard.h ../core/sling_pose.h sound.h sound.c pixels.h menu.h ../core/input_latch.h ../core/market.h ../core/scene_text.h ../../dreamcast/dc_axis.h ../../test/stubs/kos.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -I../../test/stubs $< yard.c sound.c -lm -o $@
 
 clean:

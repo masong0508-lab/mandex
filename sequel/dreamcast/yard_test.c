@@ -60,6 +60,8 @@ static void run(int n,unsigned keys,int x,int vertical){
         yard_update(&y,(YardPad){1,x,vertical,keys},1);
         cues|=y.events;
         assert(y.count<=Y_BODIES);
+        assert(fabsf(y.pose.belly.x)<=1.5f && fabsf(y.pose.hip.x)<=1.5f);
+        assert(fabsf(y.pose.sway.x)<=1.5f && fabsf(y.pose.towel.x)<=1.5f);
         if(y.active)yard_draw(&y);
     }
 }
@@ -88,7 +90,7 @@ static void bridge(int side){
 }
 static void foundry(int reverse){
     yard_enter(&y,(YardPad){.connected=1});
-    hold(1,Y_UP);hold(1,Y_A);hold(1,0);
+    hold(1,Y_DOWN);hold(1,0);hold(1,Y_DOWN);hold(1,Y_A);hold(1,0);
     assert(y.job==Y_FOUNDRY && y.target==y.weight && !y.rung);
     cues=0;
     hold(45,Y_X);assert(y.held==y.weight);
@@ -126,7 +128,7 @@ static void relay(void){
 }
 static void body_job(int job){
     yard_enter(&y,(YardPad){.connected=1});
-    hold(1,job==Y_DAWN?Y_DOWN:job==Y_FOUNDRY?Y_UP:0);
+    for(int i=0;i<job;i++){hold(1,Y_DOWN);hold(1,0);}
     hold(1,Y_A);hold(2,0);
     assert(y.job==job && !y.tools && !y.used && !y.flying);
 }
@@ -151,6 +153,51 @@ static void body_jobs(void){
     hold(1,Y_START);hold(1,Y_PULSE);hold(1,0);
     assert(y.tools && y.unlocked);
 }
+static void body_motion(void){
+    body_job(Y_NIGHT);
+    assert(!y.pose.show && !y.pose.belly.x && !y.pose.hip.x);
+    hold(1,Y_A);
+    assert(y.pose.belly.x<y.pose.hip.x && y.pose.hip.x<0);
+    hold(1,Y_START);
+    float b=y.pose.belly.x,h=y.pose.hip.x;
+    hold(12,0);assert(y.board && y.pose.belly.x==b && y.pose.hip.x==h);
+    hold(1,Y_A);hold(56,0);
+    assert(y.eye.y==1.86f && y.pose.show>0 && fabsf(y.pose.belly.x)>.02f);
+    hold(180,0);
+    assert(y.pose.show<=0 && fabsf(y.pose.hip.x)<.001f && fabsf(y.pose.belly.x)<.001f);
+    hold(45,Y_X);hold(1,0);
+    assert(y.pose.lean>0 && y.pose.belly.x<-.2f && y.pose.towel.x<0);
+    /* A falling pose with no pre-existing motion has no spring load. */
+    SlingPose p={.vy=2,.airborne=1};
+    sling_step(&p,1.f/60,0,1.9f,0,0,1,6,1,0,1,0,0);
+    assert(fabsf(p.hip.v)<.0001f && fabsf(p.belly.v)<.0001f);
+}
+static void docks(void){
+    for(int dir=-1;dir<=1;dir+=2){
+        body_job(Y_DOCKS);
+        int start=y.bridge+(dir>0?5:0);
+        run(6,0,dir*127,0);hold(45,Y_X);hold(26,0);
+        assert(y.body[start].spin>0 && y.body[start+1].state==Y_FIXED);
+        hold(240,0);
+        assert(y.lanes==(dir<0?1:2) && !y.towerDown && !y.done);
+        for(int k=0;k<5;k++)assert(y.body[start+k].hits==1);
+        run(15,0,-dir*127,0);hold(45,Y_X);hold(445,0);
+        assert(y.lanes==3 && y.done && y.towerDown);
+    }
+    /* Splat can catch both lanes with one splash. */
+    body_job(Y_DOCKS);
+    assert(y.cleared==(1<<Y_DOCKS) && !y.lanes && !y.done);
+    for(int i=0;i<3;i++){hold(1,Y_PULSE);hold(1,0);}
+    assert(y.power==Y_SPLAT);
+    run(6,0,-127,0);hold(45,Y_X);hold(520,0);
+    assert(y.done && y.lanes==3 && y.towerDown && y.used==(1<<Y_SPLAT));
+    /* A fast piece of cargo can trip the first catch, too. */
+    body_job(Y_DOCKS);
+    Piece *box=y.body+y.count-1;
+    box->p=(Vec){-3.5f,3,-3.1f};box->v=(Vec){0,0,22};box->state=Y_LOOSE;box->age=.2f;
+    hold(1,0);assert(y.body[y.bridge].spin>0 && box->v.z<0);
+    hold(360,0);assert(y.lanes==1 && !y.done);
+}
 static void powers(void){
     for(int i=1;i<Y_POWERS;i++){
         body_job(Y_NIGHT);
@@ -171,6 +218,13 @@ static void powers(void){
             hold(1,Y_PULSE);hold(1,0);assert(y.power!=i);
         }
     }
+    body_job(Y_NIGHT);
+    hold(1,Y_PULSE);hold(1,0);hold(1,Y_PULSE);hold(1,0);
+    assert(y.power==Y_TOWEL);
+    hold(26,Y_X);hold(1,Y_X|Y_B);hold(2,0);
+    assert(!y.charge && !y.charging && !y.flying && !y.used && y.power==Y_TOWEL && y.pose.show<=0);
+    hold(45,Y_X);hold(12,Y_RIGHT);
+    assert(y.eye.x>.5f && y.velocity.x>5 && y.flying);
     body_job(Y_NIGHT);
     hold(1,Y_B);assert(y.fist>0 && !y.score); /* tram is out of arm's reach */
     hold(1,0);hold(20,Y_X);hold(1,Y_START);hold(1,Y_A);hold(1,0);
@@ -200,7 +254,8 @@ static void impacts(void){
     hold(1,0);assert(b->v.z<0 && b->v.x==4 && b->p.z==40);
 }
 int main(void){
-    impacts();powers();body_jobs();
+    impacts();powers();body_motion();docks();
+    y=(Yard){0};body_jobs();
     begin(0);hold(59,Y_X);
     assert(y.held==y.tram);
     hold(114,0);assert(y.trainDown && !y.done);
@@ -232,5 +287,5 @@ int main(void){
     run(440,Y_UP|Y_RIGHT|Y_PULSE,127,-33);
     run(500,Y_LEFT|Y_PULSE|Y_FOCUS,-115,76);
     assert(uploads==1);
-    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=3 kits=2 powers=8 recall=2 relay=1\n",frames,peak);
+    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=4 kits=2 powers=8 recall=2 relay=1\n",frames,peak);
 }

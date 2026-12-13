@@ -222,6 +222,11 @@ int main(void){
     setup();w.man.mode=MAN_FLY;w.man.pwr=PW_BEANS;
     w.man.vx=RI(5*face);w.man.vy=RI(50);mx_dive(&w);
     CHECK(w.man.vx==RI(45*face)&&w.man.vy==RI(5),"steep descent recovery");
+    setup();w.man.mode=MAN_FLY;w.man.pwr=PW_BEANS;w.man.face=face;
+    w.man.vx=-RI(face);w.man.vy=-RI(30);mx_dive(&w);
+    CHECK(w.man.vx==RI(38*face)&&w.man.vy==-RI(92),"vertical jet clears a ledge");
+    mx_dive(&w);
+    CHECK(w.man.dive&&events(EV_FART)==1,"ledge boost spends a single jet");
   }
   setup();w.man.mode=MAN_FLY;w.man.pwr=PW_BEANS;w.man.vx=RI(20);w.man.vy=0;
   mx_dive(&w);

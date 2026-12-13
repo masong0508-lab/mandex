@@ -640,6 +640,11 @@ static void wob_lean_prepare(void){
 }
 #endif
 static int wob_nact;
+/* Duplicating the force loop hurts instruction locality on ARM9.
+   Keep the smaller loop on that CPU. */
+#ifndef __NDS__
+static int wob_small;
+#endif
 /* Every joint stiffness is an integer. In Q12, clamped extension is
    already scaled, so K*extension is exact without a 64-bit multiply
    and shift. Even four maximum pulls fit in signed 32 bits
@@ -676,6 +681,14 @@ static uint8_t occ_nb[MX_ROWS * MX_COLS];
 #endif
 static void wob_list(MxWorld *w){
   int no = 0;
+#ifndef __NDS__
+  /* Below half a cell per endpoint, a 45 cells/s speed limit leaves
+     another half cell per endpoint for the first two 180 Hz steps.
+     Use a margin for rounding. Indexed spans include all displaced
+     cells. The anchor row is outside the scan, so check it separately
+     only when there is a connection to the floor. */
+  int small=1;
+#endif
 #if !MX_WOB_HOT_PROPAGATE && !defined(MX_REFERENCE_WOB_ROW_SCAN)
   /* Occupied indices are appended in row order. A 118-byte stack table
      lets the active-list pass recover coordinates without per-cell division. */
@@ -727,6 +740,9 @@ static void wob_list(MxWorld *w){
       for(int x=x0;x<x0+4;x++){
         if(!row[x])continue;
         int i=y*MX_COLS+x;
+#ifndef __NDS__
+        small &= (rabs(w->ox[i])<=R(.48)) & (rabs(w->oy[i])<=R(.48));
+#endif
 #if MX_WOB_HOT_PROPAGATE
         /* Mark ACTIVE neighbors from hot voxels. The candidate neighbor's
            own unbroken joint bit is checked, exactly as the original code.
@@ -829,7 +845,54 @@ static void wob_list(MxWorld *w){
     if(w->wob_shift > 6) w->wob_shift = 6;
     if(n > 2 * w->wob_budget) n = 2 * w->wob_budget;     /* one frame's hard ceiling */
   } else w->wob_shift = 0;
+#ifndef __NDS__
+  if(small && n && wob_cy[n-1]==MX_ROWS-2){
+    for(int i=MX_COLS*(MX_ROWS-1);i<MX_COLS*MX_ROWS;i++)
+      if(w->grid[i] && (w->ox[i] || w->oy[i])){small=0;break;}
+  }
+  wob_small=small;
+#endif
   wob_nact = n;
+}
+static inline real wob_extension(real delta,int small){
+  return small?delta:rclamp(delta,-RI(2),RI(2));
+}
+static inline __attribute__((always_inline)) void wob_forces(MxWorld *w,real dt,const real *fd,int small){
+  /* pass 1: forces -> velocities (reads only positions, so the order does not matter) */
+  for(int n = 0; n < wob_nact; n++){
+    int i = wob_act[n], m = w->grid[i], nb = wob_nb[n];
+    real lean = wob_lean[wob_cy[n]];
+    real ax = 0, ay = 0, oxi = w->ox[i], oyi = w->oy[i];
+    const real *Km = KK[m];
+#ifndef MX_WOB_UNROLL_NB
+#define MX_WOB_UNROLL_NB 1
+#endif
+#if MX_WOB_UNROLL_NB
+    /* Preserve the exact +x,-x,+y,-y force summation order, while avoiding
+       four loop trips / bit shifts / jump-table loads per active voxel.
+       No change to forces, substep counts or joint breaking thresholds. */
+#define MX_WOB_PULL(J) do{int j=(J);real K=Km[w->grid[j]]; \
+      ax+=K*wob_extension(w->ox[j]-oxi,small); \
+      ay+=K*wob_extension(w->oy[j]-oyi,small);}while(0)
+    if(nb&1)MX_WOB_PULL(i+1);
+    if(nb&2)MX_WOB_PULL(i-1);
+    if(nb&4)MX_WOB_PULL(i+MX_COLS);
+    if(nb&8)MX_WOB_PULL(i-MX_COLS);
+#undef MX_WOB_PULL
+#else
+    static const int JD[4] = { 1, -1, MX_COLS, -MX_COLS };
+    for(int d = 0; d < 4; d++){
+      if(!(nb & (1 << d))) continue;
+      int j = i + JD[d]; real K = Km[w->grid[j]];
+      ax += K*wob_extension(w->ox[j]-oxi,small); ay += K*wob_extension(w->oy[j]-oyi,small);
+    }
+#endif
+    real a = invd[m];
+    real vx = w->ovx[i] + rmul(rmul(ax, a) + rmul(lean, oxi), dt);
+    real vy = w->ovy[i] + rmul(rmul(ay, a) - rmul(HOMEK, oyi), dt);
+    w->ovx[i] = rclamp(rmul(vx, fd[m]), -WOB_VMAX, WOB_VMAX);
+    w->ovy[i] = rclamp(rmul(vy, fd[m]), -WOB_VMAX, WOB_VMAX);
+  }
 }
 static MX_HOT void wobble_step(MxWorld *w, real dt
 #if MX_WOB_CACHE_DAMP
@@ -846,41 +909,12 @@ static MX_HOT void wobble_step(MxWorld *w, real dt
   for(int m=0;m<MX_NMAT;m++){fd[m]=RI(1)-rmul(MATS[m].damp,dt);if(fd[m]<0)fd[m]=0;}
 #endif
   if(KK[1][1] == 0) for(int a = 1; a < MX_NMAT; a++) for(int b = 1; b < MX_NMAT; b++) KK[a][b] = MATS[a].K < MATS[b].K ? MATS[a].K : MATS[b].K;
-  /* pass 1: forces -> velocities (reads only positions, so the order does not matter) */
-  for(int n = 0; n < wob_nact; n++){
-    int i = wob_act[n], m = w->grid[i], nb = wob_nb[n];
-    real lean = wob_lean[wob_cy[n]];
-    real ax = 0, ay = 0, oxi = w->ox[i], oyi = w->oy[i];
-    const real *Km = KK[m];
-#ifndef MX_WOB_UNROLL_NB
-#define MX_WOB_UNROLL_NB 1
+#ifndef __NDS__
+  if(MX_WOB_STEPS<=3 && wob_small && dt>=0 && dt<=R(.0056))
+    wob_forces(w,dt,fd,1);
+  else
 #endif
-#if MX_WOB_UNROLL_NB
-    /* Preserve the exact +x,-x,+y,-y force summation order, while avoiding
-       four loop trips / bit shifts / jump-table loads per active voxel.
-       No change to forces, substep counts or joint breaking thresholds. */
-#define MX_WOB_PULL(J) do{int j=(J);real K=Km[w->grid[j]]; \
-      ax+=K*rclamp(w->ox[j]-oxi,-RI(2),RI(2)); \
-      ay+=K*rclamp(w->oy[j]-oyi,-RI(2),RI(2));}while(0)
-    if(nb&1)MX_WOB_PULL(i+1);
-    if(nb&2)MX_WOB_PULL(i-1);
-    if(nb&4)MX_WOB_PULL(i+MX_COLS);
-    if(nb&8)MX_WOB_PULL(i-MX_COLS);
-#undef MX_WOB_PULL
-#else
-    static const int JD[4] = { 1, -1, MX_COLS, -MX_COLS };
-    for(int d = 0; d < 4; d++){
-      if(!(nb & (1 << d))) continue;
-      int j = i + JD[d]; real K = Km[w->grid[j]];
-      ax += K*rclamp(w->ox[j] - oxi, -RI(2), RI(2)); ay += K*rclamp(w->oy[j] - oyi, -RI(2), RI(2));
-    }
-#endif
-    real a = invd[m];
-    real vx = w->ovx[i] + rmul(rmul(ax, a) + rmul(lean, oxi), dt);
-    real vy = w->ovy[i] + rmul(rmul(ay, a) - rmul(HOMEK, oyi), dt);
-    w->ovx[i] = rclamp(rmul(vx, fd[m]), -WOB_VMAX, WOB_VMAX);
-    w->ovy[i] = rclamp(rmul(vy, fd[m]), -WOB_VMAX, WOB_VMAX);
-  }
+    wob_forces(w,dt,fd,0);
   /* pass 2: velocities -> positions */
   for(int n = 0; n < wob_nact; n++){
     int i = wob_act[n];
@@ -2287,6 +2321,11 @@ void mx_dive(MxWorld *w){
     if(sp<R(2)||m->vy>rabs(m->vx)){
       m->vx+=RI((m->vx<0||(m->vx==0&&m->face<0))?-40:40);
       m->vy-=RI(45);
+    }else if(m->vy<0 && rabs(m->vx)<RI(2)){
+      /* Split the same 65-unit jet into a 3:4 diagonal. A near-vertical
+         shot can clear a ledge without fighting tiny lateral drift. */
+      m->vx+=m->face<0?-RI(39):RI(39);
+      m->vy-=RI(62);
     }else{ m->vx += rmul(rdiv(m->vx, sp), RI(65)); m->vy += rmul(rdiv(m->vy, sp), RI(65)) - RI(10); }
     ev(w, EV_FART, m->x, m->y, 0, 0, 0);
     if(w->shake < R(5)) w->shake = R(5);
@@ -3741,12 +3780,20 @@ int mx_cells_left(const MxWorld *w){
   /* Count four occupied byte lanes without carry between lanes.
      Works for every byte value on either endianness. memcpy keeps
      the word load alignment-safe. */
-  for(;i+4<=MX_ROWS*MX_COLS;i+=4){
-    uint32_t q;
-    memcpy(&q,w->grid+i,4);
-    const uint32_t nonzero=(((q&0x7f7f7f7fu)+0x7f7f7f7fu)|q);
-    const uint32_t lanes=(nonzero>>7)&0x01010101u;
-    n+=(int)((lanes*0x01010101u)>>24);
+  /* Up to 240 occupied cells fit in each byte. Reduce once per
+     eight grid rows instead of multiplying once per grid word. */
+  for(;i+4<=MX_ROWS*MX_COLS;){
+    int stop=i+4*240;
+    if(stop>MX_ROWS*MX_COLS)stop=MX_ROWS*MX_COLS & ~3;
+    uint32_t lanes=0;
+    for(;i<stop;i+=4){
+      uint32_t q;
+      memcpy(&q,w->grid+i,4);
+      uint32_t nonzero=((q&0x7f7f7f7fu)+0x7f7f7f7fu)|q;
+      lanes+=(nonzero>>7)&0x01010101u;
+    }
+    lanes=(lanes&0x00ff00ffu)+((lanes>>8)&0x00ff00ffu);
+    n+=(int)((lanes&0xffffu)+(lanes>>16));
   }
 #endif
   for(;i<MX_ROWS*MX_COLS;i++)n+=w->grid[i]!=0;

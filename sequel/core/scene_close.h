@@ -110,13 +110,36 @@ static void shade_segment(Color *pixels,int width,int height,
 static void skin_segment(int x,int y,int ex,int ey,int r0,int r1,const Color *ramp) {
     shade_segment(surface,GH_WIDTH,GH_HEIGHT,x,y,ex,ey,r0,r1,ramp);
 }
+static const Color dance_skin[]={
+    C(0x422d32),C(0x422d32),C(0x8b5039),C(0xaf6847),C(0xca8055),
+    C(0xecaa70),C(0xb97256),C(0xf3ba82),C(0x815353),C(0x944f49)
+};
 static void close_leg(int x,int y,int kx,int ky,int fx,int fy,int wide,
                       const Color *p,int far) {
     Color ramp[17];
     for(int i=0;i<=16;++i)
         ramp[i]=skin_mix(p[LOW],far?p[SKIN]:skin_mix(p[SKIN],p[LIGHT],6),i);
     int calf_x=(2*kx+fx)/3,calf_y=(2*ky+fy)/3;
+#ifdef GH_REFERENCE_RASTER_CLIP
     skin_segment(x,y,kx,ky,wide/2+1,wide/2-1,ramp);
+#else
+    /* Each thigh translates rigidly in this shot. Cache only the two
+       fixed hip-to-knee vectors. Knees to feet still flex every frame. */
+    enum { W=49,H=24 };
+    static Color thigh[2][W*H];
+    static unsigned char ready[2];
+    int dx=far?30:-23,dy=far?4:5,ox=far?9:32;
+    if(kx-x==dx && ky-y==dy && wide==(far?15:17) && p==dance_skin){
+        if(!ready[far]){
+            shade_segment(thigh[far],W,H,ox,9,ox+dx,9+dy,wide/2+1,wide/2-1,ramp);
+            ready[far]=1;
+        }
+        for(int j=0;j<H;j++)for(int i=0;i<W;i++){
+            Color ink=thigh[far][j*W+i];
+            if(ink)plot(x-ox+i,y-9+j,ink);
+        }
+    }else skin_segment(x,y,kx,ky,wide/2+1,wide/2-1,ramp);
+#endif
     skin_segment(kx,ky,calf_x,calf_y,wide/2-1,wide/2-2,ramp);
     skin_segment(calf_x,calf_y,fx,fy,wide/2-2,3,ramp);
     skin_segment(fx,fy,fx-7,fy+2,3,2,ramp);
@@ -198,10 +221,6 @@ typedef struct { int left, right, top_left, top_right; } TowelGrip;
 /* The same painted models at half size. The knees and feet keep their
    stage anchors as the rib cage turns. At the towel hook only Mandex's
    clothing changes. The fabric is teal throughout this set of cels. */
-static const Color dance_skin[]={
-    C(0x422d32),C(0x422d32),C(0x8b5039),C(0xaf6847),C(0xca8055),
-    C(0xecaa70),C(0xb97256),C(0xf3ba82),C(0x815353),C(0x944f49)
-};
 /* The crossed-leg entrance and the reverse twist use the same bare
    Mandex cels as the close-up. Only the lower back is needed in the twist. */
 static void seated_mandex(int model,int x,int hip,const CloseBeat *beat) {
@@ -278,6 +297,18 @@ static void seat_figure(int model,int left,int flip,int reaching,int fingers,con
             start=21+(y-41)/3;
             if(start>25)start=25;
         }
+        /* Trim transparent margins once for each immutable cel row.
+           Intersect with the live forearm and finger clips before mirroring. */
+        static unsigned char lo[2][SEAT_H],hi[2][SEAT_H];
+        if(!hi[model][y]){
+            const char *row=seated_cast[model][y];
+            int first=0,last=SEAT_W;
+            while(first<last && row[first]<='@')first++;
+            while(last>first && row[last-1]<='@')last--;
+            lo[model][y]=first;hi[model][y]=last;
+        }
+        if(start<lo[model][y])start=lo[model][y];
+        if(end>hi[model][y])end=hi[model][y];
         int dx=left+shift.x;
         if(!fingers && next==top+1 &&
            (unsigned)top<GH_HEIGHT && dx>=0 && dx<=GH_WIDTH-SEAT_W){

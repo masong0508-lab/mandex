@@ -124,7 +124,7 @@ function marketRenderer(canvas) {
     }`,camera+`
     uniform sampler2D wet;
     uniform highp sampler2DArray clouds;
-    uniform bool dawn,foundry;
+    uniform bool dawn,foundry,docks;
     in vec2 clip;
     out vec4 pixel;
     float noise(vec2 p){
@@ -137,7 +137,10 @@ function marketRenderer(canvas) {
       float h=max(ray.y*mirror,0.);
       vec3 sky=mix(vec3(1.,.57,.41),vec3(.38,.29,.57),smoothstep(-.04,.45,h));
       sky=mix(sky,vec3(.035,.10,.24),smoothstep(.22,.95,h));
-      if(foundry){
+      if(docks){
+        sky=mix(vec3(.94,.73,.44),vec3(.16,.62,.62),smoothstep(.01,.38,h));
+        sky=mix(sky,vec3(.04,.16,.29),smoothstep(.25,.94,h));
+      }else if(foundry){
         sky=mix(vec3(1.,.67,.21),vec3(.89,.29,.28),smoothstep(.02,.35,h));
         sky=mix(sky,vec3(.21,.12,.36),smoothstep(.23,.86,h));
       }else if(dawn){
@@ -150,7 +153,7 @@ function marketRenderer(canvas) {
       sky+=vec3(1.,.54,.25)*(.032/(sun+.01)+.54*(1.-smoothstep(.048,.05,sun)));
       if(ray.y>=0. || mirror<0.){
         vec2 star=ray.xz/(.12+h)*200.;
-        if(!dawn)sky+=step(.9988,noise(floor(star)))*smoothstep(.25,.85,h);
+        if(!dawn && !docks)sky+=step(.9988,noise(floor(star)))*smoothstep(.25,.85,h);
         pixel=vec4(sky,1.);return;
       }
       vec2 p=eye.xz-ray.xz*eye.y/ray.y;
@@ -165,6 +168,11 @@ function marketRenderer(canvas) {
       if(abs(x-3.35)<.06 && mod(p.y,5.)<2.35)road=vec3(.78,.72,.68);
       if(abs(x-6.92)<.08)road=vec3(.87,.75,.61);
       if(abs(abs(p.y-4.)-6.)<1.36 && x<6.7 && mod(p.x,1.16)<.67)road=vec3(.78,.71,.69);
+      if(docks && x>1.74 && x<5.26 && p.y>-6. && p.y<27.){
+        float chevron=mod(p.y+abs(x-3.5)*.48,6.);
+        if(chevron<.28 || abs(x-3.5)>1.6)
+          road=p.x<0.?vec3(1.,.62,.15):vec3(.16,.89,.79);
+      }
       float fresnel=.16+.41*pow(1.+ray.y,3.);
       vec3 c=mix(road,reflection,fresnel*(.7+grain*.43));
       pixel=vec4(mix(c,sky,smoothstep(36.,116.,length(p-eye.xz))),1.);
@@ -242,11 +250,47 @@ function marketRenderer(canvas) {
     city.clear();wetCity.clear();
     for(let i=0;i<(dawn?dayCount:scenery.length);i++){
       const b=scenery[i];
-      const mask=inView(b.x,b.y,b.z,b.r);
+      const mask=inView(b.x,b.y,b.z,b.w,b.h,b.d,b.roll,b.pitch,b.r);
       if(mask&1)city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
       if(mask&2)wetCity.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
     }
     city.upload();wetCity.upload();
+  }
+  // The articulated model uses the same shaded surfaces as PowerVR.
+  // Reuse one packed XYZ + BGRX buffer across jobs and pose changes.
+  const actor=program(`
+    layout(location=0) in vec3 point;
+    layout(location=1) in vec4 bgr;
+    uniform vec4 placement;
+    out vec3 shade;
+    void main(){
+      gl_Position=vec4(placement.xy+placement.zw*point.xy,-point.z*.027,1.);
+      shade=bgr.bgr;
+    }`,`
+    in vec3 shade;
+    out vec4 color;
+    void main(){color=vec4(shade,1.);}`);
+  const figure=gl.createVertexArray(),stream=gl.createBuffer();
+  const mesh=new Uint8Array(game.memory.buffer,game.gh_sling_vertices(),384*6*16);
+  gl.bindVertexArray(figure);
+  gl.bindBuffer(gl.ARRAY_BUFFER,stream);
+  gl.bufferData(gl.ARRAY_BUFFER,mesh.byteLength,gl.STREAM_DRAW);
+  gl.enableVertexAttribArray(0);gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(0,3,gl.FLOAT,false,16,0);
+  gl.vertexAttribPointer(1,4,gl.UNSIGNED_BYTE,true,16,12);
+  gl.bindVertexArray(null);
+  function drawMandex(world,aspect,reduced){
+    const n=game.gh_sling_draw(world.charge,world.diving,cuffColors[world.power]||0xd23842,reduced);
+    const phone=aspect<1,short=canvas.clientHeight<=410;
+    const size=Math.min(short?.016:.020,aspect*.020);
+    gl.bindVertexArray(figure);
+    gl.bindBuffer(gl.ARRAY_BUFFER,stream);
+    gl.bufferSubData(gl.ARRAY_BUFFER,0,mesh,0,n*16);
+    gl.useProgram(actor.p);
+    gl.uniform4f(actor.u.placement,phone?.55:.58,phone?-.38:short?-.24:-.40,-size/aspect,size);
+    gl.disable(gl.CULL_FACE);
+    gl.drawArrays(gl.TRIANGLES,0,n);
+    gl.enable(gl.CULL_FACE);
   }
   const fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer(),wet=gl.createTexture();
   gl.activeTexture(gl.TEXTURE1);
@@ -291,10 +335,35 @@ function marketRenderer(canvas) {
       const dx=x-p.x,dz=z-p.z,side=Math.abs(dx*cy-dz*sy)*horizontal,fwd=dx*sy+dz*cy;
       return (visible(side,fwd,y-eyeY,r)?1:0) | (reflect && visible(side,fwd,-y-eyeY,r)?2:0);
     }
-    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.express || world.foundry,inView);
+    // Support of an upright box projected onto each frustum plane.
+    // This keeps narrow towers out of the reflection when only their
+    // old bounding sphere would graze the camera. Rotation uses spheres.
+    const ax=Math.abs(sy),az=Math.abs(cy);
+    const rightX=Math.abs(cy*horizontal-sy*cp),rightZ=Math.abs(sy*horizontal+cy*cp);
+    const leftX=Math.abs(cy*horizontal+sy*cp),leftZ=Math.abs(sy*horizontal-cy*cp);
+    const topY=Math.abs(cp*lens-sp),topZ=Math.abs(sp*lens+cp);
+    const lowY=Math.abs(cp*lens+sp),lowZ=Math.abs(sp*lens-cp);
+    function boxView(x,y,z,w,h,d,roll,tilt,r){
+      if(roll || tilt)return inView(x,y,z,r || Math.sqrt(w*w+h*h+d*d)*.5+.01);
+      const dx=x-p.x,dz=z-p.z,side=(dx*cy-dz*sy)*horizontal,fwd=dx*sy+dz*cy;
+      w*=.5;h*=.5;d*=.5;
+      const along=ax*w+az*d;
+      const edge=Math.max(-cp*along-Math.abs(sp)*h,
+        side-rightX*w-rightZ*d-Math.abs(sp)*h,
+        -side-leftX*w-leftZ*d-Math.abs(sp)*h)-.01;
+      const above=topY*h+topZ*along+.01,below=lowY*h+lowZ*along+.01;
+      let dy=y-eyeY,depth=fwd*cp+dy*sp,up=(dy*cp-fwd*sp)*lens;
+      let mask=depth>=edge && up<=depth+above && -up<=depth+below?1:0;
+      if(reflect){
+        dy=-y-eyeY;depth=fwd*cp+dy*sp;up=(dy*cp-fwd*sp)*lens;
+        if(depth>=edge && up<=depth+above && -up<=depth+below)mask|=2;
+      }
+      return mask;
+    }
+    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.express || world.foundry || world.docks,boxView);
     main.clear();wetMain.clear();smoke.clear();
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors)=>{
-      const mask=inView(x,y,z,Math.sqrt(w*w+h*h+d*d)*.5+.01);
+      const mask=boxView(x,y,z,w,h,d,roll,pitch);
       if(mask&1)main.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
       if(mask&2)wetMain.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
     });
@@ -322,6 +391,11 @@ function marketRenderer(canvas) {
       if(u.dawn)gl.uniform1i(u.dawn,world.express?1:0);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
+    const fullBody=!world.tools && (world.charging || world.flying || (game.gh_sling_pose(0)>0 && world.fist<=0));
+    fork.clear();
+    if(world.tools)salvageFork(world,fork.box,reduced,aspect);
+    else if(!fullBody)mandexHands(world,fork.box,reduced,aspect);
+    fork.upload();
     for(const mirror of [-1,1]){
       const reflecting=mirror<0;
       if(reflecting && !reflect)continue;
@@ -336,12 +410,30 @@ function marketRenderer(canvas) {
       }
       gl.clear(gl.DEPTH_BUFFER_BIT);
       gl.enable(gl.DEPTH_TEST);
+      gl.enable(gl.CULL_FACE);
+      gl.frontFace(reflecting?gl.CW:gl.CCW);
+      if(!reflecting){
+        // Reserve the closest depth interval for the hands. Drawing
+        // them first hides expensive street and dust pixels, and saves
+        // a second full-size depth clear. Reflections never see them.
+        gl.depthRange(0,.06);
+        gl.useProgram(solid.p);
+        gl.uniform1f(solid.u.mirror,1);
+        gl.uniform1i(solid.u.dawn,world.express?1:0);
+        gl.uniform3f(solid.u.eye,0,0,0);
+        gl.uniform3f(solid.u.right,1,0,0);
+        gl.uniform3f(solid.u.up,0,1,0);
+        gl.uniform3f(solid.u.look,0,0,1);
+        gl.uniform2f(solid.u.lens,1.42/aspect,1.42);
+        gl.uniform3f(solid.u.flashPoint,0,0,.7);
+        gl.uniform1f(solid.u.flash,world.flash*.05);
+        if(fullBody)drawMandex(world,aspect,reduced);else fork.draw();
+        gl.depthRange(.06,1);
+      }
       use(solid,mirror);
       const point=world.line||p;
       gl.uniform3f(solid.u.flashPoint,point.x,point.y,point.z);
       gl.uniform1f(solid.u.flash,world.flash);
-      gl.enable(gl.CULL_FACE);
-      gl.frontFace(reflecting?gl.CW:gl.CCW);
       if(reflecting){wetMain.draw();wetCity.draw();}
       else{main.draw();city.draw();}
       gl.disable(gl.CULL_FACE);
@@ -352,6 +444,7 @@ function marketRenderer(canvas) {
       gl.depthMask(false);
       use(ground,mirror);
       gl.uniform1i(ground.u.foundry,world.foundry?1:0);
+      gl.uniform1i(ground.u.docks,world.docks?1:0);
       gl.bindVertexArray(null);
       gl.bindTexture(gl.TEXTURE_2D,reflecting?null:wet);
       gl.uniform1i(ground.u.wet,1);
@@ -368,19 +461,7 @@ function marketRenderer(canvas) {
     gl.disable(gl.BLEND);
     gl.depthMask(true);
 
-    fork.clear();
-    if(world.tools)salvageFork(world,fork.box,reduced,aspect);
-    else mandexHands(world,fork.box,reduced,aspect);
-    fork.upload();
-    gl.clear(gl.DEPTH_BUFFER_BIT);
-    gl.uniform3f(solid.u.eye,0,0,0);
-    gl.uniform3f(solid.u.right,1,0,0);
-    gl.uniform3f(solid.u.up,0,1,0);
-    gl.uniform3f(solid.u.look,0,0,1);
-    gl.uniform2f(solid.u.lens,1.42/aspect,1.42);
-    gl.uniform3f(solid.u.flashPoint,0,0,.7);
-    gl.uniform1f(solid.u.flash,world.flash*.05);
-    fork.draw();
+    gl.depthRange(0,1);
   }
   return draw;
 }

@@ -1,18 +1,18 @@
 // Midnight Salvage. Units are metres and seconds. Keep the simulation
 // independent of the graphics context and of the campaign's saved state.
 function salvageYard(sound,job=0) {
-  const express=job===1 || job===true,foundry=job===2;
+  const express=job===1 || job===true,foundry=job===2,docks=job===3;
   let seed=1807;
   function random() {
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     return seed/4294967296;
   }
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
-  const player={x:0,y:1.86,z:-14,yaw:0,pitch:foundry?.2:.319,vy:0};
+  const player={x:0,y:1.86,z:-14,yaw:0,pitch:docks?.12:foundry?.2:.319,vy:0};
   const buildings=[], bodies=[], dust=[], chips=[];
   const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
   const world={tools:false,power:"Body sling",charge:0,charging:false,flying:false,diving:false,fist:0,impact:0,
-    job:Number(job),express,foundry,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
+    job:Number(job),express,foundry,docks,lanes:0,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
   let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
@@ -47,9 +47,9 @@ function salvageYard(sound,job=0) {
   }
   // Two independent bridge piers. The deck can also be pulled directly.
   const streetStart=bodies.length;
-  const piers=foundry?[]:[-5,5].map(x=>body(x,2.65,4,1.24,5.3,3.4,0xc05137,"pier"));
-  const deck=foundry?null:body(0,5.65,4,12,.7,3.9,0x42506a,"deck",6);
-  const tram=foundry?null:body(0,7.65,4,9.4,3,3,express?0x20cabc:0xffab18,express?"express":"tram",4);
+  const piers=foundry||docks?[]:[-5,5].map(x=>body(x,2.65,4,1.24,5.3,3.4,0xc05137,"pier"));
+  const deck=foundry||docks?null:body(0,5.65,4,12,.7,3.9,0x42506a,"deck",6);
+  const tram=foundry||docks?null:body(0,7.65,4,9.4,3,3,express?0x20cabc:0xffab18,express?"express":"tram",4);
   const weight=foundry?body(0,4.1,-3,2.1,2.1,2.1,0xf95546,"weight"):null;
   const bells=[];
   if(foundry){
@@ -58,6 +58,12 @@ function salvageYard(sound,job=0) {
       const b=body(side*5,4.8,z,3.1,3.24,3.1,side<0?0xffac45:0x3dccda,"bell");
       b.offset=z;bells.push(b);
     }
+  }
+  const slabs=[];
+  if(docks)for(const side of [-1,1])for(let i=0;i<5;i++){
+    const z=-2+6*i;
+    const slab=body(side*3.5,4.28,z,3.3,7.6,.96,side<0?0xff9d34:0x23d6cb,"slab");
+    slab.offset=z;slabs.push(slab);
   }
   const cars=[];
   if(express){
@@ -81,6 +87,7 @@ function salvageYard(sound,job=0) {
   }
   for(const [x,z,color] of [[-4,-7,0xff9643],[5,-1,0x34b5c6],[3.9,15,0xe95748],
       [-4.5,21,0xf5ce69],[6,25,0x939fc8],[-5,-17,0xc0473c],[5,-17,0x68bbac]]){
+    if(docks && z>-10 && z<24)continue;
     body(x,.8,z,2.15,1.6,4.1,color,"van");
   }
   for(const side of [-1,1]){
@@ -135,7 +142,44 @@ function salvageYard(sound,job=0) {
         size:.055+random()*.26,color:i<2?0xffbe5d:color,life:1};
     }
   }
+  function tip(b,speed,height){
+    if(b.state!=="fixed" || speed<4)return;
+    b.state="falling";b.spin=clamp(speed*clamp(height,1,b.h)*.016,.5,3.6);
+    award(150);burst(b.x,b.y,b.z,b.color,.85);sound("crack");
+  }
+  // Tip rear to front so a newly triggered hinge waits for the next tick.
+  // The front corner of each slab must reach its neighbour or the wall.
+  function cascade(dt){
+    for(let i=slabs.length-1;i>=0;i--){
+      const b=slabs[i];
+      if(!b.spin)continue;
+      b.spin+=(30/b.h*Math.sin(b.pitch)-.22*b.spin)*dt;
+      b.pitch=Math.min(Math.PI/2,b.pitch+b.spin*dt);
+      const c=Math.cos(b.pitch),s=Math.sin(b.pitch),last=i%5===4;
+      b.y=(b.d+b.h*c)/2;b.z=b.offset+b.h*s/2;
+      const front=b.offset+b.h*s+b.d*c/2;
+      if(!b.hits && front>=(last?tower.z-tower.halfZ:slabs[i+1].offset-b.d/2)){
+        b.hits=1;
+        const height=b.h*c,impact=height*b.spin;
+        if(!last)tip(slabs[i+1],impact,height);
+        else{
+          const side=i<5?-1:1;
+          world.lanes|=side<0?1:2;
+          for(let j=0;j<2;j++)for(let k=0;k<3;k++){
+            const room=tower.rows[j][3+side*k];
+            if(room.state==="fixed")detach(room,room.x,6+j*3,impact*.72);
+          }
+          award(750);world.shake=.2;sound("rumble");
+        }
+        b.spin*=.52;
+      }
+      if(b.pitch>=1.57){
+        b.spin=0;burst(b.x,b.y,b.z,b.color,.85);sound("crack");
+      }
+    }
+  }
   function detach(b,vx,vy,vz) {
+    if(b.kind==="slab"){tip(b,Math.abs(vz),b.y);return;}
     if(b.state==="fixed" || b.state==="falling"){
       award(b===tram?350:b.kind==="van"?100:50);
       burst(b.x,b.y,b.z,b.color,.8);
@@ -159,7 +203,7 @@ function salvageYard(sound,job=0) {
     // three iterators or look up properties by string per candidate.
     const alongX=Math.abs(v.x)>=.00001,alongY=Math.abs(v.y)>=.00001,alongZ=Math.abs(v.z)>=.00001;
     for(const b of bodies){
-      if(b===world.held)continue;
+      if(b===world.held || (b.kind==="slab" && b.state!=="fixed"))continue;
       let near=0,far=best;
       const dz=b.z-p.z,rz=b.d*.5;
       if(alongZ){
@@ -225,6 +269,7 @@ function salvageYard(sound,job=0) {
       }
       if(b!==direct && b.building && strength*force<9 && !b.hits++)continue;
       const f=force*strength;
+      if(b.kind==="slab"){tip(b,b===direct?f:f*.7,p.y);continue;}
       if(b===direct)detach(b,nx*f,b===tram?1.8:4+f*.12,nz*f);
       else{
         const spread=f/Math.max(1,Math.hypot(x,z));
@@ -258,16 +303,25 @@ function salvageYard(sound,job=0) {
     velocity.y=v.y*speed+3+4*world.charge;
     sound("pitch");
   }
-  function fly(dt){
+  function fly(dt,forward,strafe){
     airtime+=dt;
-    velocity.y-=(flight===TOWEL && airtime<1.8 && !world.diving?6:20)*dt;
+    if(!world.diving && (forward || strafe)){
+      const steer=(flight===TOWEL?28:flight===VALVE?8:16)*dt/Math.max(1,Math.hypot(forward,strafe));
+      const sy=Math.sin(player.yaw),cy=Math.cos(player.yaw);
+      velocity.x+=(sy*forward+cy*strafe)*steer;
+      velocity.z+=(cy*forward-sy*strafe)*steer;
+      const speed=Math.hypot(velocity.x,velocity.z);
+      if(speed>56){velocity.x*=56/speed;velocity.z*=56/speed;}
+    }
+    player.gravity=flight===TOWEL && airtime<1.8 && !world.diving?6:20;
+    velocity.y-=player.gravity*dt;
     player.x=clamp(player.x+velocity.x*dt,-10.7,10.7);
     player.y+=velocity.y*dt;
     player.z=clamp(player.z+velocity.z*dt,-21,38);
     const reach=flight===VALVE?1.65:.9;
     let hit=null;
     for(const b of bodies){
-      if(b.state==="loose" || Math.abs(b.z-player.z)>b.d*.5+reach ||
+      if(b.state==="loose" || (b.kind==="slab" && b.state!=="fixed") || Math.abs(b.z-player.z)>b.d*.5+reach ||
          Math.abs(b.x-player.x)>b.w*.5+reach || Math.abs(b.y-player.y+.4)>b.h*.5+reach)continue;
       if((b.x-player.x)*velocity.x+(b.y-player.y+.4)*velocity.y+(b.z-player.z)*velocity.z>0){
         hit=b;break;
@@ -286,13 +340,14 @@ function salvageYard(sound,job=0) {
     if(flight===BREAKER && hit?.building && !airAction && player.y>1.86){
       airAction=true;velocity.x*=.8;velocity.z*=.8;return;
     }
-    world.impact=hit?.building ? .38 : 0;player.vy=world.impact?3:0;
-    world.flying=world.diving=false;world.power=powers[0];flight=0;
+    world.impact=hit?.kind==="slab" ? .52 : hit?.building ? .38 : 0;player.vy=hit?.building?3:0;
+    world.flying=world.diving=false;world.power=powers[selected];flight=0;
   }
 
   function pulse() {
     if(!world.tools){
-      if(world.flying || world.charging || cool>0)return;
+      if(world.charging){release(true);cool=.18;return;}
+      if(world.flying || cool>0)return;
       world.fist=cool=.28;
       const hit=trace();
       if(hit.target && Math.hypot(hit.x-player.x,hit.y-player.y,hit.z-player.z)<=3.4)
@@ -323,7 +378,7 @@ function salvageYard(sound,job=0) {
     // a car buried in rubble or behind the depot can be recovered.
     const b=foundry && !world.finished && weight.state!=="fixed"?weight:
       express && world.trainDown && !world.delivered?tram:trace().target;
-    if(!b || b.kind==="bell")return;
+    if(!b || b.kind==="bell" || b.kind==="slab")return;
     world.winching=b;pull=0;
     sound("pull");
   }
@@ -536,7 +591,9 @@ function salvageYard(sound,job=0) {
       // Up to 0.65m per tick at throwing speed. The thinnest bridge
       // contact plus the smallest cargo is thicker than that travel.
       const other=contact(b);
-      if(other?.kind==="bell")chime(b,other);
+      if(other?.kind==="slab"){
+        tip(other,Math.abs(b.vz),b.y);b.vz*=-.35;
+      }else if(other?.kind==="bell")chime(b,other);
       else if(other){
         const sleeping=other.state==="rest",carry=sleeping?.56:.64;
         // The street absorbs downward momentum. A woken prop needs
@@ -609,12 +666,16 @@ function salvageYard(sound,job=0) {
     if(world.charging)world.charge=Math.min(1,world.charge+dt/.6);
     if(world.flying){
       if(jump && !lastJump)dive();
-      fly(dt);
-    }else walk(dt,forward,strafe,jump && !world.charging);
+      fly(dt,forward,strafe);
+    }else{
+      player.gravity=20;
+      walk(dt,forward,strafe,jump && !world.charging);
+    }
+    player.speedY=world.flying?velocity.y:player.vy;
     lastJump=jump;
     tether(dt);
     if(pulsing)pulse();
-    if(foundry)swing(dt);else bridge(dt);
+    if(docks)cascade(dt);else if(foundry)swing(dt);else bridge(dt);
     for(const g of buildings){
       if(g.dirty && !g.fall)checkLoads(g);
       if(g.fall)collapse(g,dt);
@@ -628,8 +689,8 @@ function salvageYard(sound,job=0) {
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=22*dt;p.life-=dt*.71;
       if(p.y<0){p.y=0;p.vy*=-.4;}
     }
-    const complete=foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
+    const complete=docks?world.lanes===3 && world.towerDown:foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
     if(complete && !world.finished){world.finished=world.time;sound("win");}
   }
-  return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells});
+  return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells,slabs});
 }

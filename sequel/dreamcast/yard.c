@@ -52,7 +52,16 @@ static void burst(Yard *y,Vec p,uint32_t color){
         c->v.x=random01(y)*17-8.5f;c->v.y=random01(y)*12;c->v.z=random01(y)*17-8.5f;
     }
 }
+/* A dock slab is pinned to a one-way hinge. Convert the impulse at
+   the contact height to angular speed. Grazes below the catch do not
+   trip the ratchet, and the same slab cannot award twice. */
+static void tip(Yard *y,Piece *b,float speed,float height){
+    if(b->state!=Y_FIXED || speed<4)return;
+    b->state=Y_FALL;b->spin=limit(speed*limit(height,1,7.6f)*.016f,.5f,3.6f);
+    score(y,150);cue(y,Y_BREAK,b->p.x,b->p.z);burst(y,b->p,b->color);
+}
 static void detach(Yard *y,Piece *b,Vec v){
+    if(b->kind==Y_SLAB){tip(y,b,fabsf(v.z),b->p.y);return;}
     if(b->state==Y_FIXED || b->state==Y_FALL){
         cue(y,Y_BREAK,b->p.x,b->p.z);
         score(y,b->kind==Y_TRAM?350:b->kind==Y_VAN?100:50);
@@ -64,6 +73,43 @@ static void detach(Yard *y,Piece *b,Vec v){
     }
     if(y->express && b->kind==Y_TRAM)y->trainDown=1;
     b->thrown=0;b->state=Y_LOOSE;b->v=v;b->spin=random01(y)*4-2;b->age=0;
+}
+/* Gravity on a rod about one end gives 3g sin(theta)/(2L).
+   The leading corner fires once as it crosses the next face. Visit
+   back to front so a newly struck slab starts on the following tick. */
+static void cascade(Yard *y,float dt){
+    for(int i=9;i>=0;i--){
+        Piece *b=&y->body[y->bridge+i];
+        if(b->state!=Y_FALL || !b->spin)continue;
+        float length=2*b->r.y;
+        b->spin+=(30/length*sinf(b->tilt)-.22f*b->spin)*dt;
+        b->tilt=limit(b->tilt+b->spin*dt,0,1.5707963f);
+        float s=sinf(b->tilt),c=cosf(b->tilt);
+        b->p.y=b->r.z+b->r.y*c;b->p.z=b->offset+b->r.y*s;
+        int last=i%5==4;
+        float front=b->offset+length*s+b->r.z*c;
+        if(!b->hits && front>=(last?27.5f:b[1].offset-b[1].r.z)){
+            b->hits=1;
+            float height=length*c,impact=height*b->spin;
+            if(!last)tip(y,b+1,impact,height);
+            else{
+                /* Two lanes shear overlapping bays out of the load path.
+                   Let the normal support solver decide when it falls. */
+                int side=i/5;
+                y->lanes|=1<<side;
+                for(int j=0;j<2;j++)for(int k=0;k<3;k++){
+                    Piece *o=y->body+7*j+3+(side?1:-1)*k;
+                    if(o->state==Y_FIXED)detach(y,o,(Vec){o->p.x,6+j*3,impact*.72f});
+                }
+                score(y,750);cue(y,Y_RUMBLE,b->p.x,27);
+            }
+            b->spin*=.52f;
+        }
+        if(b->tilt>=1.57f){
+            b->spin=0;cue(y,Y_IMPACT,b->p.x,b->p.z);
+            burst(y,b->p,b->color);
+        }
+    }
 }
 static void rail(Yard *y){
     Piece *deck=&y->body[y->bridge+2];
@@ -98,17 +144,25 @@ static void rail(Yard *y){
     }
 }
 static void reset(Yard *y,int job){
-    int earned=y->unlocked,tools=earned && y->tools;
+    int earned=y->cleared,tools=earned && y->tools;
     memset(y,0,sizeof *y);
-    y->unlocked=earned;y->tools=tools;
+    y->cleared=earned;y->unlocked=!!earned;y->tools=tools;
     int express=job==Y_DAWN;
     y->job=job;y->active=1;y->express=express;y->seed=1807;
-    y->eye=(Vec){0,1.86f,-14};y->pitch=job==Y_FOUNDRY?.2f:.319f;y->held=y->hook=-1;
+    y->eye=(Vec){0,1.86f,-14};y->pitch=job==Y_DOCKS?.12f:job==Y_FOUNDRY?.2f:.319f;y->held=y->hook=-1;
     build(y,0,0,31,express?8:12);
     build(y,1,-15,-11,5);build(y,2,-15,12,8);build(y,3,-15,30,6);
     build(y,4,15,-11,6);build(y,5,15,12,4);build(y,6,15,30,8);
     y->bridge=y->count;
-    if(job==Y_FOUNDRY){
+    if(job==Y_DOCKS){
+        y->tram=-1;
+        for(int side=-1;side<=1;side+=2)for(int j=0;j<5;j++){
+            float z=-2+6*j;
+            int k=add(y,Y_SLAB,(Vec){side*3.5f,4.28f,z},(Vec){1.65f,3.8f,.48f},
+                      side<0?0xff9d34:0x23d6cb);
+            y->body[k].offset=z;
+        }
+    }else if(job==Y_FOUNDRY){
         y->tram=-1;
         y->weight=add(y,Y_WEIGHT,(Vec){0,4.1f,-3},(Vec){1.05f,1.05f,1.05f},0xf95546);
         y->bell=y->count;
@@ -129,12 +183,12 @@ static void reset(Yard *y,int job){
     }
     static const int vans[][3]={{-4,-7,0xff9643},{5,-1,0x34b5c6},{4,15,0xe95748},
         {-5,21,0xf5ce69},{6,25,0x939fc8},{-5,-17,0xc0473c},{5,-17,0x68bbac}};
-    for(int i=0;i<7;i++)add(y,Y_VAN,(Vec){vans[i][0],.8f,vans[i][1]},
+    for(int i=job==Y_DOCKS?4:0;i<7;i++)add(y,Y_VAN,(Vec){vans[i][0],.8f,vans[i][1]},
                             (Vec){1.075f,.8f,2.05f},vans[i][2]);
     for(int s=-1;s<=1;s+=2)for(int j=0;j<3;j++)for(int i=0;i<3;i++)
         add(y,Y_CRATE,(Vec){s*(8.3f+i*.97f),.5f,j==0?-8:j==1?8:21},
             (Vec){.475f,.5f,.48f},i==1?0x50ac9d:0xe08338);
-    y->target=job==Y_FOUNDRY?y->weight:y->tram;y->aim=(Vec){0,sinf(y->pitch),cosf(y->pitch)};
+    y->target=job==Y_DOCKS?y->bridge:job==Y_FOUNDRY?y->weight:y->tram;y->aim=(Vec){0,sinf(y->pitch),cosf(y->pitch)};
 }
 
 static int slab(float mid,float radius,float inverse,float *lo,float *hi){
@@ -153,6 +207,7 @@ static float trace(Yard *y){
     for(int i=0;i<y->count;i++){
         Piece *b=&y->body[i];
         float lo=0,hi=best;
+        if(b->kind==Y_SLAB && b->state!=Y_FIXED)continue;
         if(i!=y->held && slab(b->p.z-p.z,b->r.z,iz,&lo,&hi) &&
            slab(b->p.x-p.x,b->r.x,ix,&lo,&hi) && slab(b->p.y-p.y,b->r.y,iy,&lo,&hi)
            && hi>0 && lo<best){y->target=i;best=lo;}
@@ -188,6 +243,7 @@ static void winch(Yard *y,float dt,unsigned keys,unsigned pressed){
             if(!y->done && y->body[y->weight].state!=Y_FIXED)y->hook=y->weight;
             else if(y->hook>=0 && y->body[y->hook].kind==Y_BELL)y->hook=-1;
         }
+        if(y->hook>=0 && y->body[y->hook].kind==Y_SLAB)y->hook=-1;
         if(y->hook>=0)center(y,Y_PULL);
         y->pull=0;
     }
@@ -402,7 +458,10 @@ static void integrate(Yard *y,Piece *b,float dt){
     Vec v=b->v;
     if(b->age>.065f && v.x*v.x+v.y*v.y+v.z*v.z>144){
         Piece *o=contact(y,b);
-        if(o && o->kind==Y_BELL)chime(y,b,o);
+        if(o && o->kind==Y_SLAB){
+            tip(y,o,fabsf(v.z),b->p.y);
+            b->v.z*=-.35f;
+        }else if(o && o->kind==Y_BELL)chime(y,b,o);
         else if(o){
             int sleeping=o->state==Y_REST;
             float carry=sleeping?.56f:.64f;
@@ -456,7 +515,7 @@ static Piece *body_contact(Yard *y){
     float r=y->flight==Y_VALVE?1.65f:.9f;
     for(int i=0;i<y->count;i++){
         Piece *b=y->body+i;
-        if(b->state==Y_LOOSE || fabsf(b->p.z-p.z)>b->r.z+r ||
+        if(b->state==Y_LOOSE || (b->kind==Y_SLAB && b->state!=Y_FIXED) || fabsf(b->p.z-p.z)>b->r.z+r ||
            fabsf(b->p.x-p.x)>b->r.x+r || fabsf(b->p.y-p.y)>b->r.y+r)continue;
         Vec d={b->p.x-p.x,b->p.y-p.y,b->p.z-p.z};
         if(d.x*y->velocity.x+d.y*y->velocity.y+d.z*y->velocity.z>0)return b;
@@ -485,6 +544,10 @@ static void smash(Yard *y,Vec p,Piece *direct,int power,float radius,float force
         float f=force*strength;
         float spread=b==direct?0:f/limit(sqrtf(x*x+z*z),1,60);
         Vec v={heading.x*f*.25f+x*spread,3+f*.28f,heading.z*f*.25f+z*spread};
+        if(b->kind==Y_SLAB){
+            tip(y,b,b==direct?f:f*.7f,p.y);
+            continue;
+        }
         if(b==direct)v=(Vec){heading.x*f,b->kind==Y_TRAM?1.8f:4+f*.12f,heading.z*f};
         detach(y,b,v);b->thrown=1;
     }
@@ -501,7 +564,9 @@ static void body_controls(Yard *y,unsigned keys,unsigned pressed,float dt){
         else{y->flying=1;y->diving=1;y->flight=Y_BODY;y->velocity=(Vec){0,-30,0};}
     }
     if(y->charging){
-        if(keys&Y_X)y->charge=limit(y->charge+dt/.6f,0,1);
+        if(pressed&Y_B){
+            y->charging=0;y->charge=0;y->cool=.18f;center(y,Y_CLICK);
+        }else if(keys&Y_X)y->charge=limit(y->charge+dt/.6f,0,1);
         else{
             int power=y->power;
             if(power)y->used|=1<<power;
@@ -525,9 +590,19 @@ static void body_controls(Yard *y,unsigned keys,unsigned pressed,float dt){
         }
     }
 }
-static void fly(Yard *y,float dt){
+static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
     int power=y->flight;
     y->airtime+=dt;
+    if(!y->diving && (f || strafe)){
+        /* Camera-relative steering. Keep the original ballistic arc
+           with neutral input and cap the horizontal speed of a jet. */
+        float steer=(power==Y_TOWEL?28:power==Y_VALVE?8:16)*dt;
+        if(f && strafe)steer*=.7071068f;
+        Vec *v=&y->velocity;
+        v->x+=(sy*f+cy*strafe)*steer;v->z+=(cy*f-sy*strafe)*steer;
+        float v2=v->x*v->x+v->z*v->z;
+        if(v2>3136){float k=56/sqrtf(v2);v->x*=k;v->z*=k;}
+    }
     y->velocity.y-=(power==Y_TOWEL && y->airtime<1.8f && !y->diving?6:20)*dt;
     Vec *p=&y->eye;
     advance(p,y->velocity,dt);
@@ -550,7 +625,7 @@ static void fly(Yard *y,float dt){
     /* A wall kicks Mandex back out of the falling facade. Use the
        impact heading, independent of where the player looks next. */
     int rebound=hit && hit->kind==Y_ROOM;
-    y->impact=rebound?.38f:0;y->vy=rebound?3:0;
+    y->impact=hit && hit->kind==Y_SLAB?.52f:rebound?.38f:0;y->vy=rebound?3:0;
     y->flying=y->diving=y->flight=0;
 }
 
@@ -570,9 +645,11 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     y->aim=(Vec){sy*cp,sinf(y->pitch),cy*cp};
     int f=!!(keys&Y_UP)-!!(keys&Y_DOWN),s=!!(keys&Y_RIGHT)-!!(keys&Y_LEFT);
     Vec *p=&y->eye;
+    Vec start=*p;
     y->fist-=dt;y->impact-=dt;
     if(!y->tools)body_controls(y,keys,pressed,dt);
-    if(y->flying)fly(y,dt);
+    int gliding=y->flying && y->flight==Y_TOWEL && y->airtime+dt<1.8f && !y->diving;
+    if(y->flying)fly(y,dt,f,s,sy,cy);
     else{
         if(!y->charging && (pressed&Y_A) && p->y<=1.86f){y->vy=8.5f;center(y,Y_HOP);}
         y->vy-=20*dt;p->y+=y->vy*dt;
@@ -593,6 +670,10 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             p->x=x;p->z=z;
         }
     }
+    float rate=1/dt;
+    sling_step(&y->pose,dt,(p->x-start.x)*rate,y->flying?y->velocity.y:y->vy,(p->z-start.z)*rate,
+        sy,cy,gliding?6:20,p->y>1.86f,y->charging,y->flying,y->diving,
+        y->flying?(y->flight==Y_VALVE):y->power==Y_VALVE?y->charge:0);
     if(y->tools){
         float range=trace(y);
         winch(y,dt,keys,pressed);
@@ -605,7 +686,8 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             smash(y,punch,y->body+y->target,Y_BODY,1.5f,25);
         }else center(y,Y_THROW);
     }
-    if(y->job==Y_FOUNDRY)swing(y,dt);
+    if(y->job==Y_DOCKS)cascade(y,dt);
+    else if(y->job==Y_FOUNDRY)swing(y,dt);
     else{
         if(y->body[y->bridge].state!=Y_FIXED || y->body[y->bridge+1].state!=Y_FIXED)y->lean+=dt;
         rail(y);
@@ -621,8 +703,8 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
         advance(&c->p,c->v,dt);c->v.y-=22*dt;c->life-=dt;
         if(c->p.y<0){c->p.y=0;c->v.y*=-.4f;}
     }
-    int complete=y->job==Y_FOUNDRY?y->rung==3:y->trainDown && (y->express?y->delivered:y->towerDown);
-    if(complete && !y->done){y->done=1;y->unlocked=1;center(y,Y_WIN);}
+    int complete=y->job==Y_DOCKS?(y->lanes==3 && y->towerDown):y->job==Y_FOUNDRY?y->rung==3:y->trainDown && (y->express?y->delivered:y->towerDown);
+    if(complete && !y->done){y->done=1;y->cleared|=1<<y->job;y->unlocked=1;center(y,Y_WIN);}
 }
 
 void yard_enter(Yard *y,YardPad pad){

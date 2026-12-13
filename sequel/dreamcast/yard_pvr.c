@@ -5,13 +5,13 @@
 #include "yard.h"
 #include "../core/scene_text.h"
 
-enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE };
+enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN };
 enum { INK3=0x10192c, GOLD3=0xffca61, MINT3=0x64fff0, PAPER3=0xfff6de };
 typedef struct { int x,y,w,h; } Tile;
 static const Tile tile[]={
     {0,0,1,1},{64,0,64,64},{128,0,64,64},{192,0,64,64},
     {0,64,64,64},{64,64,64,64},{128,64,64,64},{192,64,64,64},
-    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9}
+    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9},{0,24,16,4}
 };
 typedef struct { float l,r,t,b; } UV;
 static UV coords[sizeof tile/sizeof *tile];
@@ -33,6 +33,11 @@ static void make_atlas(void){
     paint(0,12,64,12,INK3);paint(0,28,64,12,INK3);
     gh_text(atlas,5,15,"C R O W N",rgb(GOLD3),1);
     gh_text(atlas,4,31,"FEAST BAY",rgb(MINT3),1);
+    paint(0,24,16,4,INK3);
+    paint(0,24,16,3,0xa77c76);
+    paint(2,24,12,3,0xffdbbb);
+    paint(5,24,5,3,0xffffff);
+    paint(3,25,10,1,0xfff4eb);
     paint(0,42,64,12,INK3);
     gh_text(atlas,11,45,"FOUNDRY",rgb(GOLD3),1);
     paint(2,2,60,9,0x554b70);
@@ -309,6 +314,27 @@ static void street(const Yard *y){
             if(b->hits)color=shade(color);
             break;
         case Y_BELL:foundry_bell(b,y->rung&(1<<(i-y->bell)));continue;
+        case Y_SLAB:{
+            /* Hinge and safety stripes follow the same axis as the slab. */
+            box(b->p,b->r,0,b->tilt,WHITE,b->hits?shade(color):color);
+            float c=cosf(b->tilt),s=sinf(b->tilt);
+            for(int j=-1;j<=1;j++){
+                Vec mid={b->p.x,b->p.y+j*3.31f*c,b->p.z+j*3.31f*s};
+                box(mid,(Vec){1.68f,j?.13f:.28f,.5f},0,b->tilt,WHITE,j?INK3:0xfff1b5);
+            }
+            /* Pips ride on the broad face, offset from the paint to
+               avoid z-fighting as the slab swings down. */
+            Vec up={0,c,s},normal={0,-s,c};
+            float depth=dot(sub(eye,b->p),normal)>0?.5f:-.5f;
+            for(int j=-1;j<=1;j+=2){
+                Vec mark=sum(sum(b->p,scale(up,j*1.72f)),scale(normal,depth));
+                face(rotate(sub(mark,eye)),scale(axisX,.32f),rotate(scale(up,.32f)),WHITE,INK3);
+                mark=sum(mark,scale(normal,.02f*depth));
+                face(rotate(sub(mark,eye)),scale(axisX,.16f),rotate(scale(up,.16f)),WHITE,PAPER3);
+            }
+            block(b->p.x,.42f,b->offset,3.78f,.84f,1.2f,INK3);
+            continue;
+        }
         case Y_WEIGHT:
             if(b->state==Y_FIXED){
                 block(0,7.1f,-3,.12f,4,.14f,INK3);
@@ -363,13 +389,17 @@ static void street(const Yard *y){
         }
     }
     if(y->express && !y->delivered)block(0,7.8f,26,11.4f,.28f,.3f,MINT3);
+    /* Tangent ribbons join at the ends of the parabolic wire.
+       A shaded camera-facing lantern replaces two tiny opaque boxes. */
     for(int j=0;j<2;j++){
         float z=-3+19*j;
+        Vec wire=fabsf(eye.z-z)>fabsf(eye.y-9)?axisY:axisZ;
         for(int i=-5;i<=5;i++){
             float h=9+i*i*.055f;
-            block(i*2,h,z,2.05f,.075f,.08f,INK3);
-            block(i*2,h-.42f,z,.39f,.63f,.43f,i%2?0xff8950:0xffdb69);
-            block(i*2,h-.79f,z,.24f,.13f,.27f,INK3);
+            Vec mid=rotate(sub((Vec){i*2,h,z},eye));
+            face(mid,sum(axisX,scale(axisY,i*.055f)),scale(wire,.048f),WHITE,INK3);
+            face(sub(mid,scale(axisY,.43f)),(Vec){.225f,0,0},(Vec){0,.42f,0},
+                 LANTERN,i%2?0xff8950:0xffdb69);
         }
     }
     for(int i=0;i<Y_CHIPS;i++){
@@ -414,18 +444,19 @@ static void label(int x,int y,const char *s,int size,unsigned color){
     }
 }
 static void board(const Yard *y){
-    static const char *const title[]={"01   MIDNIGHT SALVAGE","02   DAWN EXPRESS","03   FOUNDRY CHIMES"};
-    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","KNOCK EXPRESS 08 INTO THE BAY","RING BOTH BELLS"};
+    static const char *const title[]={"01   MIDNIGHT SALVAGE","02   DAWN EXPRESS","03   FOUNDRY CHIMES","04   DOMINO DOCKS"};
+    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","KNOCK EXPRESS 08 INTO THE BAY","RING BOTH BELLS","TIP BOTH ROWS INTO CROWN"};
     panel(92,39,456,386,5,INK3,0x162340);
     bar(92,39,456,5,GOLD3);
     label(121,62,"WRECK RUN 3D",4,PAPER3);
     label(427,61,"PAD MOVE",2,MINT3);
     label(403,80,"STICK LOOK",2,MINT3);
     for(int i=0;i<Y_JOBS;i++){
-        int row=109+i*57;
-        if(i==y->cursor){bar(109,row,422,54,0x254260);bar(109,row,5,54,MINT3);}
-        label(128,row+8,title[i],2,i==y->cursor?GOLD3:PAPER3);
-        label(128,row+31,hint[i],2,0xa8cdda);
+        int row=101+i*45;
+        if(i==y->cursor){bar(109,row,422,43,0x254260);bar(109,row,5,43,MINT3);}
+        label(128,row+4,title[i],2,i==y->cursor?GOLD3:PAPER3);
+        label(128,row+24,hint[i],2,0xa8cdda);
+        if(y->cleared&(1<<i))label(462,row+4,"DONE",2,MINT3);
     }
     bar(109,283,422,2,0x52627a);
     label(128,295,y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
@@ -463,14 +494,30 @@ static void serving_fork(const Yard *y,int attached){
     fork_bar(x+9,h+14,98,15,4.4f,0x632f40);
     fork_bar(x+39,h-3,40,12,4.45f,light);
 }
+#include "../core/sling_model.h"
+static float modelX,modelY,modelScale;
+static inline void model_vertex(SlingPoint p,unsigned color,int last){
+    const float uv=.5f/256;
+    vertex(modelX-modelScale*p.x,modelY-modelScale*p.y,4.1f+p.z*.03f,uv,uv,color,last);
+}
+static inline void sling_quad(SlingPoint a,SlingPoint b,SlingPoint c,SlingPoint d,unsigned color){
+    model_vertex(a,color,0);model_vertex(b,color,0);model_vertex(c,color,0);model_vertex(d,color,1);
+}
 static void fists(const Yard *y){
     int power=y->flying?y->flight:y->power;
     static const unsigned cuffs[Y_POWERS]={0xd23842,0x84ad39,MINT3,0x91e448,0xff612d,
                                            0xc161b2,0x648cdf,0xffad38,0x38c6fa};
     unsigned cuff=cuffs[power];
+    const SlingPose *p=&y->pose;
+    if(y->flying || y->charging || (p->show>0 && y->fist<=0)){
+        modelScale=4.35f;
+        modelX=524+5*y->charge;modelY=329+5*y->charge;
+        sling_model(p,y->charge,y->diving,cuff,0);
+        return;
+    }
     for(int s=-1;s<=1;s+=2){
-        float reach=(s>0 && y->fist>0?sinf(y->fist*11.22f):0)+(y->flying?.48f:0);
-        int x=320+s*(int)(210-reach*125),h=355-(int)(reach*78+y->charge*35);
+        float reach=s>0 && y->fist>0?sinf(y->fist*11.22f):0;
+        int x=320+s*(int)(210-reach*125)+5*p->sway.x,h=355-reach*78-6*p->hip.x;
         panel(x-45,h,90,184,4,INK3,INK3);
         panel(x-39,h,78,184,4.1f,0xffbd85,0xa84f46);
         panel(x-54,h+26,108,48,4.2f,INK3,INK3);
@@ -487,24 +534,31 @@ static void fists(const Yard *y){
         panel(x-s*49-20,h-23,40,52,4.91f,INK3,0x8f3945);
         panel(x-s*49-16,h-19,32,43,4.92f,0xffcc90,0xe6845d);
     }
-    if(y->diving || (power==Y_VALVE && (y->charging || y->flying))){
-        for(int i=-4;i<=4;i++)panel(303+34*i,352+i*i*4,34,135,4,0xffbc86,0xc96551);
-        panel(312,396,16,7,4.1f,0x964142,0xca604e);
+    if(y->pitch<-.18f){
+        int top=478+(int)((y->pitch+.18f)*108-14*p->belly.x);
+        int mid=320+(int)(p->sway.x*18);
+        for(int i=-4;i<=4;i++)panel(mid-17+34*i,top+i*i*4,34,140,4,0xffcc98,0xc96551);
+        panel(mid-8,top+45,16,7,4.1f,0x964142,0xca604e);
+        panel(mid-104,top+96,208,23,4.1f,0xff759b,0xe42b48);
     }
 }
 static void hud(const Yard *y){
     int foundry=y->job==Y_FOUNDRY;
-    unsigned accent=y->express?MINT3:foundry?0xff9377:GOLD3;
-    const char *goal=y->done?"JOB COMPLETE":foundry?
+    int docks=y->job==Y_DOCKS;
+    unsigned accent=docks?0x80f3db:y->express?MINT3:foundry?0xff9377:GOLD3;
+    const char *goal=y->done?"JOB COMPLETE":docks?
+        (y->lanes==3?"BRING DOWN CROWN":y->lanes==1?"TIP THE TEAL ROW":y->lanes==2?"TIP THE GOLD ROW":"TIP BOTH ROWS"):foundry?
         (y->rung==1?"RING THE TEAL BELL":y->rung==2?"RING THE GOLD BELL":"RING BOTH BELLS"):
         !y->trainDown?
         (y->express?"HIT EXPRESS 08":"DROP THE NIGHT TRAM"):
         (y->express?"DELIVER TO FEAST DEPOT":"TOPPLE CROWN TOWER");
     panel(28,24,306,61,5,INK3,0x1d283c);bar(28,24,4,61,accent);
-    label(44,35,foundry?"03 / FOUNDRY CHIMES":y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
+    label(44,35,docks?"04 / DOMINO DOCKS":foundry?"03 / FOUNDRY CHIMES":y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
     label(44,60,goal,2,PAPER3);
     if(!y->done){
-        Vec target=foundry?y->body[y->bell+(y->rung&1)].p:!y->trainDown?y->body[y->tram].p:(Vec){0,y->express?3.9f:1.5f,26};
+        int next=y->bridge;
+        if(docks)while(next<y->bridge+10 && y->body[next].state!=Y_FIXED)next++;
+        Vec target=docks?(next==y->bridge+10?(Vec){0,3,27}:y->body[next].p):foundry?y->body[y->bell+(y->rung&1)].p:!y->trainDown?y->body[y->tram].p:(Vec){0,y->express?3.9f:1.5f,26};
         Vec p=rotate(sub(target,eye));
         if(p.z<=0 || fabsf(p.x)*lens>p.z*290)
             label(p.x<0?28:590,225,p.x<0?"<":">",4,accent);
@@ -514,6 +568,15 @@ static void hud(const Yard *y){
     int score=y->score;
     for(int i=6;i>=0;i--){digits[i]+=(score%10);score/=10;}
     digits[10]+=y->chain;label(460,36,digits,2,accent);
+    if(docks)for(int i=0;i<10;i++){
+        const Piece *b=y->body+y->bridge+i;
+        unsigned color=i<5?GOLD3:MINT3;
+        bar(44+i*27+(i>=5?8:0),80,24,4,b->state==Y_FIXED?0x49627c:color);
+        if(i%5 && b[-1].state==Y_FIXED)continue;
+        if(b->state!=Y_FIXED)continue;
+        Vec p=rotate(sub(b->p,eye));
+        if(p.z>nearZ)sight(320+lens*p.x/p.z,240-lens*p.y/p.z,16,10,color);
+    }
     if(foundry)for(int i=0;i<2;i++){
         int on=y->rung&(1<<i);
         bar(44+i*143,80,136,4,on?MINT3:0x49627c);
@@ -550,7 +613,9 @@ static void hud(const Yard *y){
         label(223,368,prompt,2,PAPER3);
         if(y->charge>0)bar(213,389,(int)(214*y->charge),5,MINT3);
         bar(75,424,490,30,INK3);
-        label(90,432,"A JUMP  B PUNCH  R POWER  L SLOW  Y JOBS",2,PAPER3);
+        label(90,432,y->charging?"B CANCEL   R POWER   L SLOW   Y JOBS":
+             y->flying?"PAD STEER   X AIR MOVE   L SLOW   Y JOBS":
+             "A JUMP  B PUNCH  R POWER  L SLOW  Y JOBS",2,PAPER3);
         return;
     }
     const char *hint=y->held>=0?"RELEASE X TO THROW":y->hook>=0?"WINCHING":
@@ -558,7 +623,8 @@ static void hud(const Yard *y){
         foundry && !y->done && y->body[y->weight].state!=Y_FIXED?"HOLD X TO RECALL":
         foundry && y->target==y->weight?"HOLD X FOR WEIGHT":
         foundry && y->target>=0 && y->body[y->target].kind==Y_BELL?"HIT WITH A THROW":
-        !foundry && y->target==y->tram?"HOLD X TO CATCH":y->target>=0?"X PULL  B PULSE":"";
+        docks && y->target>=0 && y->body[y->target].kind==Y_SLAB?"B TIP SLAB":
+        !docks && !foundry && y->target==y->tram?"HOLD X TO CATCH":y->target>=0?"X PULL  B PULSE":"";
     if(*hint){
         int len=0;
         while(hint[len])len++;
@@ -580,8 +646,8 @@ void yard_draw(const Yard *y){
     sy=sinf(y->yaw);cy=cosf(y->yaw);sp=sinf(y->pitch);cp=cosf(y->pitch);eye=y->eye;
     view_axes();
     int foundry=y->job==Y_FOUNDRY;
-    panel(0,0,640,480,.001f,y->express?0x4b94cf:foundry?0x502c65:0x151938,
-          y->express?0xffdea3:foundry?0xff8650:0xb86184);
+    panel(0,0,640,480,.001f,y->job==Y_DOCKS?0x0a3650:y->express?0x4b94cf:foundry?0x502c65:0x151938,
+          y->job==Y_DOCKS?0x52bcae:y->express?0xffdea3:foundry?0xff8650:0xb86184);
     Vec sun=rotate((Vec){-.52f,.59f,1});
     if(sun.z>.4f){
         float x=320+lens*sun.x/sun.z,h=240-lens*sun.y/sun.z;
@@ -591,7 +657,7 @@ void yard_draw(const Yard *y){
             panel(x-w,h+i*3,2*w,3,.003f,light,light);
         }
     }
-    if(!y->express && !foundry)for(int i=0;i<57;i++){
+    if(y->job==Y_NIGHT)for(int i=0;i<57;i++){
         int x=(i*281)%640,h=(i*i*49)%300;
         panel(x,h,2,2,.002f,0xfadabc,PAPER3);
     }
