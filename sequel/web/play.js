@@ -118,7 +118,9 @@
     if(town || lastTown>0)saveTown();
     if (ptr !== lastCaption || prompt !== lastPrompt || board !== lastBoard || area !== lastArea || town!==lastTown || total!==lastTownTotal) {
       const cue = town ? `District jobs: ${total} of ${areaCount} delivered.` : area ? `Wreck Run, area ${area} of ${areaCount}.` : "";
-      caption.textContent = [cue, readText(ptr), readText(prompt)].filter(Boolean).join(" ");
+      const gate=storyGate();
+      const dispatch=gate>=0 && salvage.storyAvailable()?"Use · Enter the next 3D story district.":readText(prompt);
+      caption.textContent = [cue, readText(ptr), dispatch].filter(Boolean).join(" ");
       lastCaption = ptr;
       lastPrompt = prompt;
     }
@@ -166,7 +168,23 @@
   // Repopulate a restored canvas even when the selected record is unchanged.
   screen.addEventListener("contextrestored",()=>draw(true));
 
-  const salvage=midnightSalvage(clear);
+  const storyState=new DataView(game.memory.buffer);
+  function storyGate(){
+    if(typeof game.gh_story_yard_dispatch==="function")return game.gh_story_yard_dispatch();
+    const p=game.gh_state(),field=n=>storyState.getInt32(p+4*n,true);
+    const chapter=field(35),area=game.gh_area(),prompt=readText(game.gh_prompt());
+    if(chapter<2 || chapter>7 || !field(9) || field(1)!==159 || field(36))return -1;
+    if(!prompt.startsWith("USE  Continue"))return -1;
+    if(area===2 && field(34))return chapter-2;
+    if(area===3 && field(44) && field(40)===chapter)return chapter-2;
+    return -1;
+  }
+  function advanceStory(job){
+    if(storyGate()!==job)return;
+    game.gh_step(0);game.gh_step(16);game.gh_step(0);
+    sampled=0;draw(true);
+  }
+  const salvage=midnightSalvage(clear,advanceStory);
   const restartDialog = document.querySelector("#restart-dialog");
   const pauseDialog = document.querySelector("#pause-dialog");
   const keys = { ArrowLeft: 1, KeyA: 1, ArrowRight: 2, KeyD: 2, Space: 4, KeyX: 8, KeyE: 16 };
@@ -352,11 +370,13 @@
       const steps=Math.min(maxSteps,Math.floor((elapsed+1e-7)/step));
       for(let i=0;i<steps;i++){
         const buttons = sampleButtons();
+        const gate=(buttons&16) && !(buttons&(4|8|32))?storyGate():-1;
+        if(gate>=0 && salvage.enterStory(gate)){elapsed=0;break;}
         game.gh_step(buttons);
         if (buttons === 32) {restoreRun();restoreTown();}
       }
       elapsed=Math.max(0,elapsed-steps*step);
-      const painted=steps>0&&draw();
+      const painted=steps>0&&!salvage.active()&&draw();
       if(raw>250)resetMeterWindow();
       else if(raw>0){
         meterTime+=raw;meterSteps+=steps;meterDraws+=painted?1:0;
