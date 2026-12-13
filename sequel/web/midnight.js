@@ -27,7 +27,22 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       displayOptions();
     };
   }
+  const populationKeys={pedestrians:"yard-pedestrians",enemies:"yard-enemies",detail:"yard-person-detail",ragdoll:"yard-ragdolls"};
+  const crowdKey="mandex.gh.population.v1";
+  let crowdPrefs={};
+  try{crowdPrefs=JSON.parse(localStorage.getItem(crowdKey)||"{}")||{};}catch{}
+  for(const [key,id] of Object.entries(populationKeys)){
+    const input=byId(id);
+    if(Number.isInteger(crowdPrefs[key])&&Array.from(input.options).some(o=>+o.value===crowdPrefs[key]))input.value=String(crowdPrefs[key]);
+    input.onchange=()=>{
+      crowdPrefs=Object.fromEntries(Object.entries(populationKeys).map(([k,i])=>[k,+byId(i).value]));
+      try{localStorage.setItem(crowdKey,JSON.stringify(crowdPrefs));}catch{}
+      displayOptions();
+    };
+  }
   function displayOptions(){
+    if(!world)return;
+    world.population.configure(Object.fromEntries(Object.entries(populationKeys).map(([k,i])=>[k,+byId(i).value])));
     world.showModel=byId("corner-model").checked;
     world.bump=byId("yard-bump").checked;
     world.impactView=byId("impact-view").checked;
@@ -271,6 +286,12 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     tools=!tools;applyKit();board.close();
   };
   byId("power3d").onclick=()=>{enableSound();world.cycle();canvas.focus({preventScroll:true});};
+  function useBuilding(dir){
+    if(world&&world.useProperty(dir)){enableSound();dirty=true;hud();}
+    canvas?.focus({preventScroll:true});
+  }
+  byId("property-up").onclick=()=>useBuilding(1);
+  byId("property-down").onclick=()=>useBuilding(-1);
   byId("menu-leave").onclick=exit;
   byId("menu-rebuild").onclick=()=>{board.close();rebuild();};
   byId("next-job").onclick=byId("menu-next").onclick=()=>{
@@ -329,7 +350,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     if(!active() || board.open || e.ctrlKey || e.altKey || e.metaKey)return;
     if(e.code==="Escape"){e.preventDefault();exit();return;}
     if(!render || e.target.closest?.("button") && e.code==="Space")return;
-    if(!/^(Key[WASDQEFRJ]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
+    if(!/^(Key[WASDQEFRJTC]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
     e.preventDefault();
     if(e.repeat)return;
     enableSound();
@@ -338,6 +359,8 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     if(e.code==="Space")jumpQueue=Math.min(2,jumpQueue+1);
     if(e.code==="KeyQ" && !already)world.grab();
     if(e.code==="KeyE")world.cycle();
+    if(e.code==="KeyT")useBuilding(1);
+    if(e.code==="KeyC")useBuilding(-1);
     if(e.code==="KeyF")world.pulse();
     if(e.code==="KeyR")rebuild();
     if(e.code==="KeyJ")showJobs();
@@ -454,9 +477,15 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
         Math.round(Math.hypot(goal.x-w.player.x,goal.z-w.player.z))+" m");
     write("total",w.score.toLocaleString("en-US"));
     write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
+    const property=w.propertyPrompt();
+    const up=byId("property-up"),down=byId("property-down");
+    up.hidden=!(property?.enter||property?.up);down.hidden=!(property?.exit||property?.down);
+    write("property-up",property?.enter?"Enter · T":"Floor up · T");
+    write("property-down",property?.exit?"Exit · C":"Floor down · C");
+    byId("property-actions").hidden=up.hidden&&down.hidden;
     const sight=grip || w.flying?null:w.trace().target;
     const structure=sight?.material && sight.state==="fixed";
-    write("structure",structure?
+    write("structure",property?.enter?property.name:property&&w.interior?property.name+" · Floor "+(property.floor+1):w.guardWarning>0?"Guard nearby · Energy "+Math.round(w.stamina):structure?
       "F"+(sight.j+1)+" · "+sight.material.name+(sight.beam?" support beam":" wall")+
       (sight.hits?" · "+Math.ceil(sight.strain*100)+"% damaged":""):
       sight?.kind==="pier"?"Steel · rail support":w.country.label);
