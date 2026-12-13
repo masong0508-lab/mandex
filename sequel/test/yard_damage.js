@@ -268,3 +268,26 @@ const pose60=crowdPose(60);
 assert.deepEqual(crowdPose(30),pose60);
 assert.deepEqual(crowdPose(120),pose60);
 console.log("Articulated impact poses match at 30, 60 and 120 Hz.");
+
+
+// A later impact must move an already downed body; immediate duplicates
+// are suppressed and repeated impulses cannot grow without bound.
+for(const quality of [0,2]){
+  const scene=yard(()=>{},0),pop=scene.population;
+  pop.configure({pedestrians:1,enemies:0,ragdoll:quality});
+  scene.step(1/60,0,0,false,false);
+  const person=pop.people[0];
+  Object.assign(scene.player,{x:person.x,z:person.z+2,y:1.86});
+  const strike=(dir)=>pop.hit({x:person.x,y:person.y+.9,z:person.z},.1,20,dir,0);
+  assert(strike(1)>0);
+  assert.equal(strike(-1),0);
+  for(let i=0;i<15;i++)pop.step(1/60);
+  const before=quality?person.rig[0].x-person.rig[0].px:person.vx;
+  assert(strike(-1)>0);
+  const after=quality?person.rig[0].x-person.rig[0].px:person.vx;
+  assert(after<before);
+  assert.equal(strike(-1),0);
+  for(let i=0;i<60;i++)pop.step(1/60);
+  assert(Number.isFinite(person.x+person.y+person.z));
+}
+console.log("Repeated impacts, duplicate suppression and bounded impulses passed.");
