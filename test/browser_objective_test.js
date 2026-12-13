@@ -30,6 +30,8 @@ assert.strictEqual(probe(three,0,'none',-999,'lose').phase,'failed');
 // Execute the real browser edge clamp in isolation; the production helper
 // reuses a single record and never has to allocate a marker every frame.
 const edge=new Function(impl+'\nreturn objectiveScreenEdge;')();
+assert.strictEqual(edge(-1,-40,360,640,138,56).dir,3,'just left, far above');
+assert.strictEqual(edge(361,700,360,640,138,56).dir,4,'just right, far below');
 let cue=edge(100,240,360,640,138,56);
 assert.strictEqual(cue.dir,0,'visible character below portrait HUD gets no edge cue');
 cue=edge(-30,240,360,640,138,56);

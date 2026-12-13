@@ -35,7 +35,10 @@ static inline MxObjectiveEdge mx_objective_edge_inset(int sx,int sy,int width,
      width<2*mx||top+bottom+mt+mb>=height)return e;
   int floor=height-bottom;
   if(sx>=0 && sx<width && sy>=top && sy<floor)return e;
-  if(sx<0)e.dir=MX_EDGE_LEFT;
+  /* Ignore a slight side overshoot when the goal is well above/below. */
+  if(sx>=-mx && sx<width+mx && sy<top-mt)e.dir=MX_EDGE_UP;
+  else if(sx>=-mx && sx<width+mx && sy>=floor+mb)e.dir=MX_EDGE_DOWN;
+  else if(sx<0)e.dir=MX_EDGE_LEFT;
   else if(sx>=width)e.dir=MX_EDGE_RIGHT;
   else if(sy<top)e.dir=MX_EDGE_UP;
   else e.dir=MX_EDGE_DOWN;

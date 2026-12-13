@@ -51,6 +51,8 @@ int main(void){
   CHECK(e.dir==MX_EDGE_UP && e.y==73,"above the camera/header");
   e=mx_objective_edge(180,330,256,192,64,12);
   CHECK(e.dir==MX_EDGE_DOWN && e.y==170,"below playfield/controls");
+  CHECK(mx_objective_edge(-1,-80,256,192,64,12).dir==MX_EDGE_UP,"just left, far above");
+  CHECK(mx_objective_edge(257,330,256,192,64,12).dir==MX_EDGE_DOWN,"just right, far below");
   e=mx_objective_edge(-42,340,256,192,64,12);
   CHECK(e.dir==MX_EDGE_LEFT && e.y==170,"diagonal target clamps safely");
   e=mx_objective_edge(100,100,30,192,64,12);

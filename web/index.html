@@ -956,7 +956,10 @@ function objectiveScreenEdge(sx,sy,w,h,top,bottom){
   // Full 82x28 marker plus the existing safety margins must fit.
   if(w<84||h<48||top+bottom+30>=h)return o;
   if(sx>=0&&sx<w&&sy>=top&&sy<floor)return o;
-  o.dir=sx<0?1:sx>=w?2:sy<top?3:4;
+  // Match native corner guidance within half a marker of either side.
+  const nearSide=sx>=-42&&sx<w+42;
+  o.dir=nearSide&&sy<top-15?3:nearSide&&sy>=floor+15?4:
+    sx<0?1:sx>=w?2:sy<top?3:4;
   o.x=Math.max(42,Math.min(w-42,sx));
   o.y=Math.max(top+15,Math.min(floor-15,sy));
   return o;
