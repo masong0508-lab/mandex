@@ -134,7 +134,7 @@ static void wreck_begin(int n,int through){
         if(n==1001)style=(int[]){3,1,4,5}[i];
         last=style;
         w->pad[i]=station;
-        w->kind[i]=gh_wreck_kind(n,i);
+        w->kind[i]=state.town.active?gh_wreck_property_kind(n,i,w->count):gh_wreck_kind(n,i);
         if(state.town.active && w->kind[i]!=GH_FABLED){
             int family=state.town.route%5;
             style=gh_town_style(state.town.route,n,i);
