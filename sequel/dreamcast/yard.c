@@ -38,7 +38,9 @@ static void build(Yard *y,int id,float x,float z,int floors){
     int arcade=y->job==Y_ARCADE && id<2;
     int side=id && !arcade,width=arcade?3:side?5:7;
     Facade *g=&y->building[id];
-    *g=(Facade){.x=x,.z=z,.first=y->count,.width=width,.standing=floors,.side=side};
+    *g=(Facade){.x=x,.z=z,.first=y->count,.width=width,.standing=floors,.side=side,
+        .plan=arcade?YP_ARCADE:!id?(y->express?YP_WAREHOUSE:YP_TOWER):id%3==2?YP_OFFICES:YP_SHOP,
+        .front=side?(x<0?1:-1):-1};
     for(int j=0;j<floors;j++)for(int i=0;i<width;i++){
         float u=3*(i-width/2);
         Vec p={x+(side?0:u),1.5f+j*3,z+(side?u:0)};
@@ -88,6 +90,38 @@ static void tip(Yard *y,Piece *b,float speed,float height){
     b->state=Y_FALL;b->spin=limit(speed*limit(height,1,7.6f)*.016f,.5f,3.6f);
     score(y,150);cue(y,Y_BREAK,b->p.x,b->p.z);burst(y,b->p,b->color);
 }
+/* A detached slab or wall stays a visible rigid body. Long members are
+   divided once so the spatial grid never receives an oversized shape.
+   These fragments use their own deterministic pool, not the mission RNG. */
+static void emit_member(Yard *y,const Piece *b,const YardMember *m,Vec velocity){
+    Vec lever={m->p.x-b->p.x,m->p.y-b->p.y,m->p.z-b->p.z};
+    float dx=m->p.x-y->eye.x,dz=m->p.z-y->eye.z;
+    if(dx*dx+dz*dz>96*96)return;
+    int axis=m->r.x>m->r.z?0:2;
+    float extent=axis==0?m->r.x:m->r.z;
+    int count=extent>2.5f?3:extent>1.5f?2:1;
+    for(int i=0;i<count;i++){
+        Vec p=m->p,r=m->r;
+        float offset=extent*((2.f*i+1)/count-1);
+        if(axis==0){p.x+=offset;r.x/=count;}
+        else {p.z+=offset;r.z/=count;}
+        Vec v=velocity;
+        v.x+=lever.x*.7f;v.z+=lever.z*.7f;
+        yf_spawn(&y->fragments,p,r,v,m->material,m->color,lever);
+    }
+}
+static void release_structure(Yard *y,Piece *b,Vec velocity){
+    const Facade *g=&y->building[b->group];
+    int index=(int)(b-y->body);
+    /* Plates, columns and beams are enough to convey a structural fall
+       at the Dreamcast budget. Preserve the independent glazing release. */
+    static const unsigned char slots[]={0,1,2,3,4,5,6,9,10,13,14,15};
+    for(unsigned i=0;i<sizeof slots/sizeof *slots;i++){
+        YardMember m;
+        if(yard_member(g,b,index,slots[i],&m))emit_member(y,b,&m,velocity);
+    }
+    b->broken=0xffffu;
+}
 static void detach(Yard *y,Piece *b,Vec v){
     if(b->kind==Y_SLAB){tip(y,b,fabsf(v.z),b->p.y);return;}
     if(b->state==Y_FIXED || b->state==Y_FALL){
@@ -95,6 +129,7 @@ static void detach(Yard *y,Piece *b,Vec v){
         score(y,b->kind==Y_TRAM?350:b->kind==Y_VAN?100:50);
         burst(y,b->p,b->kind==Y_ROOM?profile[b->material].chip:b->color);
         if(b->group>=0){
+            release_structure(y,b,v);
             y->building[b->group].dirty=1;
             b->r.x=b->r.z=1.425f;
         }
@@ -355,7 +390,7 @@ static float member_distance(Vec p,const YardMember *m){
     float x=outside(m->p.x-p.x,m->r.x),y=outside(m->p.y-p.y,m->r.y),z=outside(m->p.z-p.z,m->r.z);
     return x*x+y*y+z*z;
 }
-static int damage_member(Yard *y,Piece *b,int slot,const YardMember *m,float load){
+static int damage_member(Yard *y,Piece *b,int slot,const YardMember *m,float load,Vec velocity){
     static const float toughness[]={1.5f,.85f,.18f,3.2f,1.18f};
     int delta=(int)(load*(255.f/toughness[m->material]));
     if(delta<1)return 0;
@@ -364,6 +399,7 @@ static int damage_member(Yard *y,Piece *b,int slot,const YardMember *m,float loa
     if(slot>=1 && slot<=4)y->building[b->group].dirty=1;
     if(value<255)return 0;
     b->broken|=(uint16_t)(1u<<slot);
+    emit_member(y,b,m,velocity);
     burst(y,m->p,m->color);
     score(y,slot>=1&&slot<=4?50:10);
     cue(y,Y_BREAK,m->p.x,m->p.z);
@@ -383,7 +419,7 @@ static int remote_strike(Yard *y,Piece *b,Vec p,float radius,float load,Vec v){
         float d=member_distance(p,&m);
         if(d<best){hit=slot;best=d;selected=m;}
     }
-    if(hit>=0)damage_member(y,b,hit,&selected,load*(1-sqrtf(best)/radius));
+    if(hit>=0)damage_member(y,b,hit,&selected,load*(1-sqrtf(best)/radius),v);
     if((b->broken&Y_COLUMN_MASK)==Y_COLUMN_MASK)detach(y,b,v);
     return 1;
 }
@@ -1030,6 +1066,7 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
         if(b->state==Y_LOOSE)integrate(y,b,dt);
     }
     moving_contacts(y);
+    yf_step(&y->fragments,y->eye,dt);
     if(y->settings&Y_NO_CAMERA)y->cutaway=0;
     for(int i=0;i<Y_LAMPS;i++){
         float a=y->lamp[i];
