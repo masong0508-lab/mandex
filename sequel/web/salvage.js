@@ -572,7 +572,8 @@ function salvageYard(sound,job=0) {
         moment+=capacity*(b.i-(g.width-1)/2);
       }else span=Math.max(span,++gap);
       // Damaged bays carry less weight. A centred failure drops vertically.
-      if((span<4 || j+1===g.standing) && support>g.width*.41 && Math.abs(moment)<support*g.width*.25)continue;
+      // A loaded floor cannot bridge three consecutive missing bays.
+      if((span<3 || j+1===g.standing) && support>g.width*.41 && Math.abs(moment)<support*g.width*.25)continue;
       if(g===tower && !job && !world.tools && player.z>16 && !world.cutaway)world.cutaway=3.1;
       g.standing=j;
       const lean=support?clamp(-moment/(support*g.width*.25),-1,1):0;
