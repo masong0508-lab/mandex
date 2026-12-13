@@ -9,6 +9,39 @@ static void walk(int x){
     for(int n=0;n<600&&gh_phys_abs(s->x-x)>3;++n)gh_step(s->x<x?GH_RIGHT:GH_LEFT);
     gh_step(0);assert(gh_phys_abs(s->x-x)<=3);
 }
+static int bonus_rigs,original_rigs,bonus_launches;
+static int bonus_batches[5];
+static void check_rigs(void){
+    const GhWreck *w=&s->wreck;
+    int actual=0,slot=gh_wreck_property_sling(w->number,w->count);
+    for(int i=0;i<w->count;++i){
+        if(w->kind[i]!=GH_FABLED)continue;
+        ++actual;
+        assert(i==slot||(!i&&gh_wreck_rare(w->number)));
+        assert(w->span[i].center-w->pad[i]>=142);
+    }
+    assert(actual==(slot>=0||gh_wreck_rare(w->number)));
+    if(slot>=0){++bonus_rigs;++bonus_batches[(w->number-1)/250];}
+    else if(actual)++original_rigs;
+    /* Play the extra launcher in the first 250 addresses using public
+       input only; no skip, teleport, direct damage or award hooks. */
+    if(slot>=0 && w->number<=250){
+        for(int tick=0;tick<1400&&gh_wreck_pad(s)!=slot;++tick){
+            assert(s->area==GH_WRECK);
+            gh_step((s->x>w->pad[slot]?GH_LEFT:GH_RIGHT)|GH_PUNCH);
+        }
+        assert(gh_wreck_pad(s)==slot);
+        gh_step(0);
+        int before=w->span[slot].broken;
+        assert(!before);
+        for(int tick=0;tick<GH_MAX_CHARGE+2;++tick)gh_step(GH_USE);
+        assert(s->mode==GH_CHARGE&&w->loaded==slot&&s->charge==GH_MAX_CHARGE);
+        gh_step(0);
+        for(int tick=0;tick<120&&!s->grounded;++tick)gh_step(0);
+        assert(s->area==GH_WRECK&&s->grounded&&w->span[slot].broken>before);
+        ++bonus_launches;
+    }
+}
 static void clear_property(void){
     assert(s->area==GH_WRECK&&s->town.active);
     for(int i=0;i<1600&&s->area==GH_WRECK;++i){
@@ -44,6 +77,7 @@ int main(void){
             walk(gh_town_door_x(route));tap(GH_USE);
             assert(s->area==GH_WRECK&&s->town.route==route&&s->wreck.number==gh_town_first(route));
             if(!i&&!gh_wreck_rare(s->wreck.number))assert(s->wreck.span[0].style>=6);
+            check_rigs();
             clear_property();++properties;
             assert(gh_town_progress(route)==1&&gh_town_total()==properties);
             assert(s->x==gh_town_door_x(route)&&!gh_wreck_progress());
@@ -64,6 +98,7 @@ int main(void){
             for(int a=1;a<gh_town_count(r);++a){
                 tap(GH_USE);
                 assert(s->area==GH_WRECK&&s->wreck.number==gh_town_first(r)+a);
+                check_rigs();
                 clear_property();++properties;
                 assert(gh_town_progress(r)==a+1);
             }
@@ -71,6 +106,9 @@ int main(void){
         if(d<9){walk(GH_TOWN_EAST);tap(GH_USE);}
     }
     assert(properties==1001&&gh_town_total()==1001&&!gh_wreck_progress());
+    assert(bonus_rigs==193&&original_rigs==34&&bonus_launches==48);
+    assert(bonus_batches[0]==48&&bonus_batches[1]==48&&bonus_batches[2]==49&&bonus_batches[3]==48&&bonus_batches[4]==0);
+    printf("GH_PROPERTY_SLINGS_PASS original=%d additional=%d total=%d launches=%d\n",original_rigs,bonus_rigs,original_rigs+bonus_rigs,bonus_launches);
     gh_init();
     for(int i=0;i<50;++i)gh_town_restore(i,20);
     assert(gh_town_total()==1000);
