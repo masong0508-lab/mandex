@@ -74,3 +74,69 @@ for(let job=0;job<6;job++){
   move(0,1,100);assert(p.x>11 && p.x<11.5);
 }
 console.log('Cumulative damage, outer debris, side walls and perimeter routes passed.');
+
+// Remove a middle storey and verify an independent drop above intact floors.
+for(const hz of [30,60,120]){
+  const scene=probe(()=>{},0),rows=scene.tower.rows;
+  const capacity=scene.bodies.length;
+  for(const b of rows[5])scene.kick(b,{x:b.x,y:b.y,z:b.z,v:{x:0,z:1}},1);
+  for(let n=0;n<Math.round(hz*.2);n++)scene.step(1/hz,0,0,false,false);
+  const lower=rows[6][3],upper=rows[7][3];
+  assert(lower.oy-lower.y>upper.oy-upper.y && upper.y<upper.oy);
+  assert(Math.abs(lower.oy-lower.y-10*(.2-.048)**2)<1e-6);
+  assert.equal(Math.abs(lower.roll),0);
+  for(let n=0;n<hz*4;n++)scene.step(1/hz,0,0,false,false);
+  assert.equal(scene.tower.fall,null);
+  assert.equal(scene.tower.standing,5);
+  assert(!scene.towerDown);
+  assert(rows[4].every(b=>b.state==='fixed' && b.y===b.oy));
+  assert(rows.slice(6).flat().every(b=>b.state!=='falling' && b.state!=='fixed'));
+  assert.equal(scene.bodies.length,capacity);
+  const resting=scene.tower.rows.flat().filter(b=>b.state==="rest" && b.support);
+  assert(resting.length>0);
+  for(const b of rows[0])scene.kick(b,{x:b.x,y:b.y,z:b.z,v:{x:0,z:1}},1);
+  scene.step(1/hz,0,0,false,false);
+  assert(resting.every(b=>b.state==="loose" && !b.support));
+}
+const materials=probe(()=>{},0);
+const samples=['concrete','brick','glazed frame','steel','stone'].map(name=>{
+  const b=materials.bodies.find(o=>o.material?.name===name);
+  materials.kick(b,{x:b.x+b.w/2+3.5,y:b.y,z:b.z,v:{x:1,z:0}},4);
+  return b;
+});
+assert(samples[0].strain<samples[1].strain && samples[1].strain<samples[2].strain);
+console.log('Material resistance and independent upper floors passed at 30, 60 and 120 Hz.');
+assert(samples[3].strain<samples[4].strain && samples[4].strain<samples[0].strain);
+
+// Travel east through the rail crossing, collapse an outlying building,
+// unload it and return. The central mission must remain independent.
+const trip=probe(()=>{},4);
+const original=trip.bodies.length;
+Object.assign(trip.player,{x:24,z:4,yaw:0});
+function travel(n,s){
+  for(let i=0;i<n;i++)trip.step(1/60,0,s,false,false);
+  assert.equal(trip.country.tiles.size,25);
+  assert(trip.bodies.length<=original+384);
+}
+travel(1760,1);
+assert(Math.abs(trip.player.x-288)<.01);
+assert(trip.country.label.endsWith("Town"));
+const remote=trip.bodies.find(b=>b.building?.remote).building;
+assert(remote.rows[0][0].beam && remote.rows[0][0].material.name==="steel");
+for(const b of remote.rows[0])trip.kick(b,{x:b.x,y:b.y,z:b.z,v:{x:0,z:1}},1);
+travel(240,0);
+assert.equal(remote.standing,0);
+assert.equal(trip.progress,0);
+assert(remote.rows.flat().every(b=>b.x>200));
+travel(1760,-1);
+assert.equal(trip.bodies.length,original);
+travel(1760,1);
+assert(trip.bodies.includes(remote.rows[0][0]));
+assert.equal(remote.standing,0);
+const places=new Set();
+for(const i of [1,2,5]){
+  trip.player.x=288*i;travel(1,0);
+  places.add(trip.country.label.split(' ').pop());
+}
+assert.deepEqual(places,new Set(["City","Village","Town"]));
+console.log("Outer settlements, bounded active physics and return-trip damage passed.");

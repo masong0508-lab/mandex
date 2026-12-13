@@ -301,16 +301,11 @@ function marketTiles(gl) {
 function marketStreet(box) {
   let seed=732;
   const rand=()=>((seed=Math.imul(seed,48271)>>>0)/4294967296);
-  for(let i=0;i<105;i++){
-    const t=i*2.4,r=68+rand()*32,x=Math.cos(t)*r,z=Math.sin(t)*r+11;
-    const h=12+rand()*54,w=5+rand()*8;
-    // A single shell, with one window tile per original storey.
-    const floors=Math.ceil(h/5);
-    box(x,floors*2.5,z,w,floors*5,w,0x67618b,i%3+1,0,0,floors);
-    if(i%4===0){
-      box(x,h+5,z,.22,12,.22,0x282339);
-      box(x,h+11,z,.43,.55,.43,0xff3c43);
-    }
+  // Low boundary rails leave the main routes into open country clear.
+  for(const side of [-1,1]){
+    for(const z of [-36.6,47.6])box(0,.36,z,38,.72,.4,0x887875);
+    box(side*28.6,.36,-18,.4,.72,36,0x887875);
+    box(side*28.6,.36,27.5,.4,.72,39,0x887875);
   }
   for(const side of [-1,1]){
     const edge=side*7.5;
@@ -509,22 +504,27 @@ function marketObjects(world,box) {
     }else if(b.building && (b.state==="fixed" || b.state==="falling")){
       const g=b.building,side=g.side;
       const tone=!b.hits?b.color:b.hits<1366?0xd7c4ae:b.hits<2731?0xa38c84:0x645866;
-      const skin=b.hits>=2731?24:b.j && world.daylight?
+      const skin=b.hits>=2731?24:b.material.name==="stone"?22:b.j && world.daylight?
         (!side || g.z>20?23:side<0?22:b.skin):b.skin;
       // Only fuse contiguous upright rooms with the same finish.
       // The physics grid, individual roof caps and signs stay independent.
       if(b.state==="fixed" && b.j>0 && !b.hits){
         const below=g.rows[b.j-1][b.i];
-        if(below.state!=="fixed" || below.hits || below.skin!==b.skin){
+        if(below.state!=="fixed" || below.hits || below.skin!==b.skin || below.material!==b.material){
           let floors=1;
           while(b.j+floors<g.rows.length){
             const next=g.rows[b.j+floors][b.i];
-            if(next.state!=="fixed" || next.hits || next.skin!==b.skin)break;
+            if(next.state!=="fixed" || next.hits || next.skin!==b.skin || next.material!==b.material)break;
             floors++;
           }
           box(x,y+(floors-1)*h*.5,z,w,h*floors,d,tone,skin,0,0,floors);
         }
       }else part(0,0,0,w,h,d,tone,skin);
+      if(b.beam){
+        const finish=b.hits?0xbd633d:0x536b81;
+        part(-side*3.55,0,side?0:-3.55,.28,3,.28,finish);
+        part(-side*3.55,1.33,side?0:-3.55,side?.32:3,.28,side?3:.32,finish);
+      }
       if(b.i===(g.width-1)/2){
         const top=b.j===g.rows.length-1;
         if(top || b.j===0){

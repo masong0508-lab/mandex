@@ -425,6 +425,12 @@ function midnightSalvage(clearCampaign) {
         Math.round(Math.hypot(goal.x-w.player.x,goal.z-w.player.z))+" m");
     write("total",w.score.toLocaleString("en-US"));
     write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
+    const sight=grip || w.flying?null:w.trace().target;
+    const structure=sight?.material && sight.state==="fixed";
+    write("structure",structure?
+      "F"+(sight.j+1)+" · "+sight.material.name+(sight.beam?" support beam":" wall")+
+      (sight.hits?" · "+Math.ceil(sight.strain*100)+"% damaged":""):
+      sight?.kind==="pier"?"Steel · rail support":w.country.label);
     if(!tools){
       const action=touch?"Sling":"Q";
       write("target",w.charging?Math.round(100*w.charge)+"%  ·  Release":w.diving?"Belly slam":
@@ -433,8 +439,8 @@ function midnightSalvage(clearCampaign) {
       write("pull3d",w.flying?(w.airMove || "Dive"):"Sling");
       return;
     }
-    const target=grip?null:recall?w.weight:recovery?w.tram:w.trace().target;
-    const name=target?.mark?"Gold car":target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    const target=grip?null:recall?w.weight:recovery?w.tram:sight;
+    const name=target?.mark?"Gold car":target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:target.beam?"Beam":"Bay",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
     write("target",aiming || (w.foundry && w.held && !w.finished)?"":w.held?"Release to throw":target?.kind==="slab"?blast+" · Tip slab":w.winching?"Pulling…":name?grab+" · "+name:"");
   }
   function frame(ms) {

@@ -17,6 +17,86 @@ function salvageYard(sound,job=0) {
   const world={tools:false,power:"Body sling",charge:0,charging:false,flying:false,diving:false,fist:0,impact:0,
     job:Number(job),express,foundry,docks,arcade,rush,daylight:express||arcade,progress:0,cutaway:0,lamps,lampZ,lanes:0,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
+  // One small cache around the player. Hash integer cells independently so
+  // travelling in a different order never changes a road or building.
+  const country=world.country={tiles:new Map(),cx:NaN,cz:NaN,label:""};
+  function district(i,j){
+    let state=(Math.imul(i,73856093)^Math.imul(j,19349663)^1807)>>>0;
+    function rand(){return (state=(Math.imul(state,1664525)+1013904223)>>>0)/4294967296}
+    const x=i*96,z=j*96+4;
+    const town=(i || j) && i%3===0 && j%3===0;
+    const tier=town?(Math.abs(i/3)+2*Math.abs(j/3)+Math.floor(rand()*3))%3:0;
+    const tile={x,z,boxes:[],solids:[],lots:[],name:town?
+      ["Copper","Juniper","Amber","Silver"][state%4]+[" Village"," Town"," City"][tier]:""};
+    function add(x,y,z,w,h,d,color,skin=0,floors=1,solid=false){
+      const b={x,y,z,w,h,d,color,skin,floors,state:"fixed"};
+      tile.boxes.push(b);
+      if(solid)tile.solids.push(b);
+    }
+    if(!i && !j)return tile;
+    if(town){
+      const streets=[[-13,1],[-35,-12,4],[-36,-12,2,37]][tier];
+      for(const dx of streets)for(const dz of (tier===0?[-18,18]:[-34,-14,14,34])){
+        const floors=1+2*tier+Math.floor(rand()*(tier+2));
+        const skin=1+Math.floor(rand()*3);
+        tile.lots.push({x:x+dx,z:z+dz,floors,skin});
+        add(x+dx,.08,z+dz,13,.16,10,0x938383);
+      }
+    }else{
+      for(let n=0;n<14;n++){
+        const dx=rand()*86-43,dz=rand()*86-43;
+        if(Math.abs(dx-23)<8 || Math.abs(x+dx+23)<8 || Math.abs(dz)<8)continue;
+        const h=3+rand()*6;
+        add(x+dx,h*.25,z+dz,.65,h*.5,.65,0x634434,0,1,true);
+        add(x+dx,h*.7,z+dz,3,h*.6,3,rand()<.5?0x356c57:0x54834f);
+        add(x+dx,h,z+dz,1.9,h*.38,1.9,0x467c52);
+      }
+    }
+    return tile;
+  }
+  // A 3x3 neighbourhood contains at most one settlement. Park only
+  // changed buildings, preserving the exact debris and floor clocks.
+  const changed=new Map();
+  function switchTown(tile){
+    if(country.active===tile)return;
+    if(country.active){
+      if(world.held?.building?.remote || world.winching?.building?.remote)release(true);
+      for(const g of buildings.slice(homeBlocks)){
+        if(g.rows.some(row=>row.some(b=>b.strain || b.state!=="fixed")))changed.set(g.key,g);
+      }
+      buildings.length=homeBlocks;
+      bodies.length=homeBodies;
+    }
+    country.active=tile;
+    if(!tile)return;
+    for(const lot of tile.lots){
+      const key=lot.x+","+lot.z,old=changed.get(key);
+      if(old){
+        buildings.push(old);
+        for(const row of old.rows)bodies.push(...row);
+      }else{
+        const g=block(lot.x,lot.z,3,lot.floors,0,0xffecda,lot.skin);
+        g.key=key;g.remote={x:tile.x,z:tile.z};
+      }
+    }
+  }
+  function stream(){
+    const cx=Math.round(player.x/96),cz=Math.round((player.z-4)/96);
+    if(country.cx===cx && country.cz===cz)return;
+    country.cx=cx;country.cz=cz;
+    const tiles=new Map();
+    let active;
+    for(let i=cx-2;i<=cx+2;i++)for(let j=cz-2;j<=cz+2;j++){
+      const key=i+","+j;
+      const tile=country.tiles.get(key)||district(i,j);
+      tiles.set(key,tile);
+      if(tile.name && Math.abs(cx-i)<=1 && Math.abs(cz-j)<=1)active=tile;
+    }
+    switchTown(active);
+    country.tiles=tiles;
+    country.local=tiles.get(cx+","+cz);
+    country.label=country.local.name || (cx || cz?"Open country":"");
+  }
   let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
     const b={x,y,z,w,h,d,color,skin,kind,roll:0,pitch:0,vx:0,vy:0,vz:0,spin:0,
@@ -24,6 +104,13 @@ function salvageYard(sound,job=0) {
     bodies.push(b);
     return b;
   }
+  // Relative gameplay units. The storefront sits on a concrete transfer
+  // floor, with a matching band every fourth level above it.
+  const concrete={name:"concrete",mass:4,resistance:1,delay:.067,bounce:.12,chip:0xc6beb0};
+  const brick={name:"brick",mass:3,resistance:.84,delay:.048,bounce:.19,chip:0xb97151};
+  const glass={name:"glazed frame",mass:2,resistance:.66,delay:.032,bounce:.23,chip:0xb8ebff};
+  const steel={name:"steel",mass:5,resistance:1.45,delay:.074,bounce:.17,chip:0xffb653};
+  const stone={name:"stone",mass:4.5,resistance:1.18,delay:.061,bounce:.09,chip:0xd8c6a1};
   function block(x,z,width,height,side,color,skin) {
     const building={x,z,side,width,standing:height,rows:[],fall:null,dirty:false};
     building.halfX=side?3.5:width*1.5;
@@ -31,11 +118,14 @@ function salvageYard(sound,job=0) {
     buildings.push(building);
     for(let j=0;j<height;j++){
       const row=[];
+      const fill=j%4===0?concrete:skin===3?glass:j===1?stone:brick;
       for(let i=0;i<width;i++){
         const u=(i-(width-1)*.5)*3;
         const b=body(x+(side?0:u),1.5+3*j,z+(side?u:0),side?7:3,3,side?3:7,
           color,"room",j===0?5:skin);
-        Object.assign(b,{building,i,j,ox:b.x,oy:b.y,oz:b.z});
+        const beam=j%4===0 && (i===0 || i===width-1);
+        const material=beam?steel:fill;
+        Object.assign(b,{building,beam,material,strain:0,i,j,ox:b.x,oy:b.y,oz:b.z});
         row.push(b);
       }
       building.rows.push(row);
@@ -117,6 +207,8 @@ function salvageYard(sound,job=0) {
         i===1?0x50ac9d:0xe08338,"crate",7);
     }
   }
+  const homeBodies=bodies.length,homeBlocks=buildings.length;
+  stream();
   function bridge(dt) {
     if(deck.state==="fixed"){
       const left=piers[0].state==="fixed",right=piers[1].state==="fixed";
@@ -210,7 +302,7 @@ function salvageYard(sound,job=0) {
     if(b.kind==="slab"){tip(b,Math.abs(vz),b.y);return;}
     if(b.state==="fixed" || b.state==="falling"){
       award(b===tram?350:b.kind==="van"?100:50);
-      burst(b.x,b.y,b.z,b.building?0xb8ebff:b.color,.8);
+      burst(b.x,b.y,b.z,b.material?.chip??b.color,.8);
       if(b.building){
         b.building.dirty=true;
         // Each bay sheds its shell, leaving the masonry core as physical rubble.
@@ -258,7 +350,8 @@ function salvageYard(sound,job=0) {
   // Keep fractional strain between contacts. Quantize only the finish.
   function chipped(b,load){
     if(!b.building || b.state!=="fixed")return false;
-    b.strain=Math.min(1,(b.strain||0)+load);
+    b.strain=Math.min(1,b.strain+load/b.material.resistance);
+    b.building.dirty=true;
     b.hits=Math.floor(4096*b.strain);
     return b.strain<1;
   }
@@ -351,9 +444,17 @@ function salvageYard(sound,job=0) {
     }
     player.gravity=flight===TOWEL && airtime<1.8 && !world.diving?6:20;
     velocity.y-=player.gravity*dt;
-    player.x=clamp(player.x+velocity.x*dt,-limit,limit);
+    const oldX=player.x,oldZ=player.z;
+    player.x+=velocity.x*dt;
     player.y+=velocity.y*dt;
-    player.z=clamp(player.z+velocity.z*dt,south,north);
+    player.z+=velocity.z*dt;
+    for(const b of country.local.solids){
+      if(Math.abs(b.x-player.x)<b.w*.5+.34 && Math.abs(b.z-player.z)<b.d*.5+.34 &&
+         player.y-1.71<b.h){
+        player.x=oldX;player.z=oldZ;velocity.x=velocity.z=0;
+        break;
+      }
+    }
     const reach=flight===VALVE?1.65:.9;
     let hit=null;
     for(const b of bodies){
@@ -457,21 +558,31 @@ function salvageYard(sound,job=0) {
   }
   function checkLoads(g) {
     // A second impact can sever the base during an upper-level fall.
-    // Defer that check until the rotating group has separated, and
+    // Defer that check until the last falling floor has cleared, and
     // never reconsider storeys that have already been released.
     g.dirty=false;
     for(let j=0;j<g.standing;j++){
       const row=g.rows[j];
-      let n=0,moment=0;
-      for(const b of row)if(b.state==="fixed"){n++;moment+=b.i-(g.width-1)/2;}
-      // A narrow footprint or a one-sided cantilever can no longer
-      // carry the upper storeys. Preserve the sign of the missing load.
-      if(n>g.width*.41 && Math.abs(moment)<n*g.width*.25)continue;
+      let support=0,moment=0;
+      for(const b of row)if(b.state==="fixed"){
+        const capacity=(b.beam?1.35:1)*(1-.55*b.strain);
+        support+=capacity;
+        moment+=capacity*(b.i-(g.width-1)/2);
+      }
+      // Damaged bays carry less weight. A centred failure drops vertically.
+      if(support>g.width*.41 && Math.abs(moment)<support*g.width*.25)continue;
       if(g===tower && !job && !world.tools && player.z>16 && !world.cutaway)world.cutaway=3.1;
       g.standing=j;
-      g.fall={base:j*3,dir:moment<0?1:-1,age:0};
-      for(const above of g.rows.slice(j))for(const b of above)
-        if(b.state==="fixed")b.state="falling";
+      const lean=support?clamp(-moment/(support*g.width*.25),-1,1):0;
+      g.fall={base:j*3,first:j,lean,age:0};
+      let delay=0;
+      for(let k=j;k<g.rows.length;k++){
+        const floor=g.rows[k];
+        floor.start=delay;
+        floor.broken=false;
+        delay+=floor.some(b=>b.beam && b.state==="falling")?steel.delay:floor[1].material.delay;
+        for(const b of floor)if(b.state==="fixed")b.state="falling";
+      }
       sound("rumble");
       break;
     }
@@ -479,20 +590,32 @@ function salvageYard(sound,job=0) {
   function collapse(g,dt) {
     const f=g.fall;
     f.age+=dt;
-    const angle=f.dir*f.age*f.age*.12,drop=4.7*f.age*f.age;
-    const c=Math.cos(angle),s=Math.sin(angle);
-    let remaining=0;
-    for(const row of g.rows)for(const b of row)if(b.state==="falling"){
-      const u=g.side?b.oz-g.z:b.ox-g.x, h=b.oy-f.base;
-      b.y=f.base+h*c-u*s-drop;
-      if(g.side){b.z=g.z+u*c+h*s;b.pitch=angle;}
-      else {b.x=g.x+u*c+h*s;b.roll=-angle;b.z=g.z-.11*drop;}
-      if(b.y<=f.base+1.52 || f.age>2.25){
-        b.y=Math.max(f.base+1.5,b.y);
-        detach(b,f.dir*(random()*6+1),2+random()*4,-random()*9);
-        world.shake=.14;
-        if(b.i===1)sound("crack");
-      }else remaining++;
+    let remaining=false;
+    // Each floor follows its own clock. Solve gravity analytically with the
+    // same 20 m/s² as loose rubble. No per-bay solver or new debris bodies.
+    for(let j=f.first;j<g.rows.length;j++){
+      const row=g.rows[j],t=f.age-row.start;
+      if(t<=0){remaining=true;break;}
+      const drop=10*t*t,angle=f.lean*Math.min(.36,.14*t*t);
+      const c=Math.cos(angle),s=Math.sin(angle);
+      for(const b of row)if(b.state==="falling"){
+        const u=g.side?b.oz-g.z:b.ox-g.x;
+        b.y=b.oy-drop-u*s;
+        const shift=u*c+f.lean*drop*.09;
+        if(g.side){b.z=g.z+shift;b.pitch=angle;}
+        else {b.x=g.x+shift;b.roll=-angle;}
+        if(b.y>f.base+1.5){remaining=true;continue;}
+        b.y=f.base+1.5;
+        const speed=Math.min(24,20*t),spread=2+speed*.23;
+        const along=f.lean*speed*.16+(random()-.5)*spread;
+        const outward=(.35+random())*spread;
+        detach(b,g.side?-g.side*outward:along,speed*b.material.bounce,g.side?along:-outward);
+        if(!row.broken){
+          row.broken=true;
+          world.shake=.14;
+          sound("crack");
+        }
+      }
     }
     if(!remaining){
       g.fall=null;
@@ -517,7 +640,7 @@ function salvageYard(sound,job=0) {
     // Only consider resting street objects, never the whole rubble
     // pile. A receding contact cannot wake a piece or earn new points.
     let sleeper=null;
-    for(let i=streetStart;i<bodies.length;++i){
+    for(let i=streetStart;i<homeBodies;++i){
       const other=bodies[i];
       if(other.state!=="fixed" && (sleeper || other.state!=="rest"))continue;
       if(Math.abs(other.z-b.z)*2>=b.d+other.d || Math.abs(other.x-b.x)*2>=b.w+other.w ||
@@ -588,7 +711,8 @@ function salvageYard(sound,job=0) {
     else{ny=dy<0?-1:1;depth=py;}
     const closing=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny+(a.vz-b.vz)*nz;
     if(closing<=0)return;
-    const share=mass[b.kind]/(mass[a.kind]+mass[b.kind]);
+    const ma=a.material?.mass??mass[a.kind],mb=b.material?.mass??mass[b.kind];
+    const share=mb/(ma+mb);
     const impulse=closing*(closing>2?1.22:1),va=impulse*share,vb=impulse-va;
     a.vx-=nx*va;a.vy-=ny*va;a.vz-=nz*va;
     b.vx+=nx*vb;b.vy+=ny*vb;b.vz+=nz*vb;
@@ -605,14 +729,17 @@ function salvageYard(sound,job=0) {
   }
   // Seven metres covers a full room. Pad both ends for neighbour scans.
   const bands=Math.floor((north-south+6)/7)+1;
-  const head=new Int16Array(bands+2),next=new Int16Array(bodies.length);
+  // Remote blocks have their own 128 m debris window and at most
+  // sixteen 3-bay buildings with eight floors each.
+  const head=new Int16Array(bands+23),next=new Int16Array(homeBodies+16*3*8);
   let impactSound=false;
   function movingContacts(){
     head.fill(0);impactSound=false;
     for(let i=0;i<bodies.length;i++){
       const a=bodies[i];
       if(a.state!=="loose" || a.age<=.065)continue;
-      const lane=clamp(1+Math.floor((a.z-south+3)/7),1,bands);
+      const lane=i<homeBodies?clamp(1+Math.floor((a.z-south+3)/7),1,bands):
+        bands+3+clamp(Math.floor((a.z-country.active.z+64)/7),0,18);
       for(let j=lane-1;j<=lane+1;j++)
         for(let k=head[j];k;k=next[k-1])collide(a,bodies[k-1]);
       next[i]=head[lane];head[lane]=i+1;
@@ -625,8 +752,20 @@ function salvageYard(sound,job=0) {
     b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;
     b.roll+=b.spin*dt;b.pitch+=b.vz*dt*.12;
     if(express && b===tram && !world.delivered)deliver(b,previousZ);
+    // Fragments landing on their own surviving storeys must not sink
+    // through them and trigger a spurious second collapse at street level.
+    let roof=null;
+    const g=b.building;
+    if(g && g.standing && b.vy<=0 && b.y-b.h*.5<=3*g.standing &&
+       b.y-b.h*.5-b.vy*dt>=3*g.standing-.25){
+      for(const bay of g.rows[g.standing-1]){
+        if(bay.state==="fixed" && Math.abs(bay.x-b.x)<=(bay.w+b.w)*.5 &&
+           Math.abs(bay.z-b.z)<=(bay.d+b.d)*.5){roof=bay;break;}
+      }
+    }
+    const floor=roof?3*g.standing:0;
     const speed2=b.vx*b.vx+b.vy*b.vy+b.vz*b.vz;
-    if(speed2>144 && b.age>.065){
+    if(!roof && speed2>144 && b.age>.065){
       // Up to 0.65m per tick at throwing speed. The thinnest bridge
       // contact plus the smallest cargo is thicker than that travel.
       const other=contact(b);
@@ -647,14 +786,14 @@ function salvageYard(sound,job=0) {
         world.shake=.07;sound("crack");
       }
     }
-    if(b.y<=b.h*.5 && b.vy<0){
-      if(b.vy<-8)burst(b.x,.3,b.z,b.color,.8);
+    if(b.y<=floor+b.h*.5 && b.vy<0){
+      if(b.vy<-8)burst(b.x,floor+.3,b.z,b.color,.8);
       if(b.mark && !(world.progress&b.mark)){
         world.progress|=b.mark;award(500);sound("rumble");
       }else if(!railJob && b===tram && !world.trainDown){world.trainDown=true;award(500);sound("rumble");}
-      b.y=b.h*.5;
+      b.y=floor+b.h*.5;
       if(b.vy < -4){
-        const bounce=b.kind==="crate"?.42:b.kind==="room"?.2:.32;
+        const bounce=b.kind==="crate"?.42:(b.material?.bounce??.32);
         b.vy*=-bounce;b.vx*=.62;b.vz*=.62;b.spin*=.6;
       }else{
         b.vy=0;
@@ -668,12 +807,18 @@ function salvageYard(sound,job=0) {
           if(b.building){
             const k=b.j*b.building.width+b.i;
             b.pitch=((k*7)%13-6)*.056;b.roll=((k*11)%9-4)*.05;
-            b.h=.35+random()*.8;b.y=b.h*.5+.94*(Math.abs(b.pitch)+Math.abs(b.roll));
+            b.support=roof;
+            b.h=.35+random()*.8;b.y=floor+b.h*.5+.94*(Math.abs(b.pitch)+Math.abs(b.roll));
           }
         }
       }
     }
     // Reflect only the outward component at the edge of the yard.
+    if(g?.remote){
+      b.x=clamp(b.x,g.remote.x-64,g.remote.x+64);
+      b.z=clamp(b.z,g.remote.z-64,g.remote.z+64);
+      return;
+    }
     const edge=b.rail?45:limit+9;
     if((b.x<-edge && b.vx<0) || (b.x>edge && b.vx>0))b.vx*=-.36;
     if((b.z<south-3 && b.vz<0) || (b.z>north+3 && b.vz>0))b.vz*=-.36;
@@ -687,7 +832,12 @@ function salvageYard(sound,job=0) {
     if(jump && p.y<=1.86)p.vy=8.5;
     p.vy-=20*dt;p.y=Math.max(1.86,p.y+p.vy*dt);
     if(p.y===1.86)p.vy=0;
-    let x=clamp(p.x+dx,-limit,limit),z=clamp(p.z+dz,south,north);
+    let x=p.x+dx,z=p.z+dz;
+    // Open the two boulevards and the rail crossing through the curbs.
+    if(Math.abs(p.x)<=limit && p.z>=south && p.z<=north){
+      if(Math.abs(p.z-4)>4)x=clamp(x,-limit,limit);
+      if(Math.abs(Math.abs(p.x)-23)>4)z=clamp(z,south,north);
+    }
     if(!dx && !dz)return;
     function slide(b){
       if(b.state!=="fixed" || b.y-b.h*.5>p.y || b.y+b.h*.5<p.y-1.71)return;
@@ -700,7 +850,8 @@ function salvageYard(sound,job=0) {
       for(let j=Math.max(0,Math.floor((p.y-1.71)/3));j<g.standing && j*3<=p.y;j++)
         for(const b of g.rows[j])slide(b);
     }
-    for(let i=streetStart;i<bodies.length;i++)slide(bodies[i]);
+    for(let i=streetStart;i<homeBodies;i++)slide(bodies[i]);
+    for(const b of country.local.solids)slide(b);
     p.x=x;p.z=z;
   }
   function step(dt,forward,strafe,jump,pulsing) {
@@ -728,6 +879,7 @@ function salvageYard(sound,job=0) {
     }
     player.speedY=world.flying?velocity.y:player.vy;
     lastJump=jump;
+    stream();
     tether(dt);
     if(pulsing)pulse();
     for(const bus of shuttles){
@@ -750,7 +902,12 @@ function salvageYard(sound,job=0) {
       if(g.dirty && !g.fall)checkLoads(g);
       if(g.fall)collapse(g,dt);
     }
-    for(const b of bodies)if(b.state==="loose")integrate(b,dt);
+    for(const b of bodies){
+      if(b.state==="rest" && b.support && b.support.state!=="fixed"){
+        b.state="loose";b.support=null;b.age=0;
+      }
+      if(b.state==="loose")integrate(b,dt);
+    }
     movingContacts();
     for(const p of dust)if(p.life>0){
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt*.57;p.size+=dt*2;

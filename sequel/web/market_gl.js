@@ -201,6 +201,16 @@ function marketRenderer(canvas) {
         if(chevron<.28 || abs(x-3.5)>1.6)
           road=p.x<0.?vec3(1.,.62,.15):vec3(.16,.89,.79);
       }
+      if(x>38. || abs(p.y-4.)>44.){
+        vec2 cell=abs(mod(p-vec2(23.,4.)+48.,96.)-48.);
+        // Join the western boulevard to the same countryside grid.
+        float lane=min(min(cell.x,cell.y),abs(p.x+23.));
+        float lot=max(abs(mod(p.x+144.,288.)-144.),abs(mod(p.y-4.+144.,288.)-144.));
+        float field=noise(floor(p/24.));
+        vec3 grass=mix(vec3(.08,.22,.15),vec3(.48,.49,.19),field)*(.8+grain*.25);
+        road=lane>4. && lot>44.?grass*(dawn?1.:.55):vec3(.16,.17,.21)+grain*.04;
+        if(abs(lane-3.8)<.09 || (lane<.09 && mod(p.x+p.y,5.)<2.))road=vec3(.94,.76,.39);
+      }
       float pool=texture(clouds,vec3(p*vec2(.074,.17),20.)).r;
       float fresnel=(.13+.55*pow(1.+ray.y,3.))*(.58+.72*smoothstep(.3,.58,pool));
       road*=1.+dot(slope,vec2(-.47,.28));
@@ -281,7 +291,7 @@ function marketRenderer(canvas) {
   const dayCount=scenery.length;
   nightSiding(remember);
   let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn;
-  function cityView(x,y,z,yaw,pitch,aspect,dawn,inView) {
+  function cityView(x,y,z,yaw,pitch,aspect,dawn,inView,country) {
     if(x===lastX && y===lastY && z===lastZ && yaw===lastYaw && pitch===lastPitch &&
        aspect===lastAspect && dawn===lastDawn)return false;
     lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;
@@ -291,6 +301,14 @@ function marketRenderer(canvas) {
       const mask=inView(b.x,b.y,b.z,b.w,b.h,b.d,b.roll,b.pitch,b.r);
       if(mask&1)city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
       if(mask&2)wetCity.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
+    }
+    for(const tile of country.tiles.values()){
+      if(Math.abs(tile.x-x)>172 || Math.abs(tile.z-z)>172)continue;
+      for(const b of tile.boxes){
+        const mask=inView(b.x,b.y,b.z,b.w,b.h,b.d,0,0);
+        if(mask&1)city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin);
+        if(mask&2)wetCity.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin);
+      }
     }
     city.upload();wetCity.upload();
     return true;
@@ -392,6 +410,7 @@ function marketRenderer(canvas) {
     const topY=Math.abs(cp*lens-sp),topZ=Math.abs(sp*lens+cp);
     const lowY=Math.abs(cp*lens+sp),lowZ=Math.abs(sp*lens-cp);
     function boxView(x,y,z,w,h,d,roll,tilt,r){
+      if(Math.abs(x-p.x)>220 || Math.abs(z-p.z)>220)return 0;
       if(roll || tilt)return inView(x,y,z,r || Math.sqrt(w*w+h*h+d*d)*.5+.01);
       const dx=x-p.x,dz=z-p.z,side=(dx*cy-dz*sy)*horizontal,fwd=dx*sy+dz*cy;
       w*=.5;h*=.5;d*=.5;
@@ -408,7 +427,7 @@ function marketRenderer(canvas) {
       }
       return mask;
     }
-    const moved=cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job,boxView);
+    const moved=cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job,boxView,world.country);
     // Keep the reflected city list intact. On a slow device with a
     // stationary camera, reuse just the wet pavement for up to two draws.
     // Motion, resize and rebuild always get a fresh reflection.

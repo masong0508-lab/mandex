@@ -265,3 +265,8 @@
   #salvage .job-cards button {transition:none;}
   #salvage .job-cards button:is(:hover,:focus-visible) {transform:none;}
 }
+
+#structure {position:absolute;left:50%;top:calc(50% - 42px);transform:translate(-50%,-50%);
+  color:#ffe4a7;background:#101b2dea;padding:5px 9px;border-left:3px solid #ffc35b;
+  font:600 clamp(9px,1.3vw,12px) system-ui;white-space:nowrap;pointer-events:none;}
+#structure:empty,#salvage[data-impact] #structure,#salvage[data-quiet] #structure {display:none;}
