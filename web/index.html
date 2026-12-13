@@ -202,6 +202,56 @@ function paintCelCell(x,m,v,d){
   if(d){x.strokeStyle=m===4?'#f1e7db':'#452c3a';x.lineWidth=.62;x.beginPath();x.moveTo(1.5,.4);x.lineTo(2.7,2.7);x.lineTo(2,4);x.lineTo(5,5.3);x.lineTo(6.2,7.7);if(d===2){x.moveTo(2,4);x.lineTo(.2,6);x.moveTo(5,5.3);x.lineTo(7.8,2.5)}x.stroke();if(d===2&&m!==4){x.fillStyle='rgba(48,25,48,.22)';x.fillRect(0,0,8,8)}}
   x.restore();
 }
+// Bake into the far city before the nearer roofs. No collision or frame work.
+function paintLandmarks(c,cel,night){
+  const stone=night?'#503d60':cel?'#90718a':'#819fc4';
+  const shade=night?'#382f52':cel?'#765e79':'#708fb7';
+  const rim=night?'#d69287':cel?'#ffc290':'#cde0e8';
+  const lamp=night?'#ffd283':cel?'#ffdaab':'#ffedc5';
+  function block(x,y,w,h,color){c.fillStyle=color;c.fillRect(x,y,w,h)}
+  c.save();
+  for(let i=0;i<WW;i+=240){
+    const x=i+48+hsh(i,31)%96,y=GY-130-hsh(i,41)%55;
+    c.save();c.translate(x,y);
+    const kind=(i/240)%4;
+    if(kind===0){ // Rail station clock and stepped copper crown
+      block(-19,0,38,190,stone);block(10,0,9,190,shade);
+      for(let j=0;j<5;j++)block(-21+j*4,-5-j*5,42-j*8,5,j%2?stone:shade);
+      block(0,-40,1,17,shade);block(1,-40,10,5,rim);
+      c.fillStyle=lamp;c.beginPath();c.arc(0,18,11,0,Math.PI*2);c.fill();
+      block(-1,10,2,9,shade);block(0,17,6,2,shade);
+      block(-22,33,44,3,rim);
+    }else if(kind===1){ // Rooftop water tank
+      for(const s of [-1,1]){
+        block(s*12,29,3,39,shade);
+        c.save();c.translate(1,48);c.rotate(s*.65);block(-1,-21,2,42,shade);c.restore();
+      }
+      block(-17,0,34,34,stone);
+      for(let j=-16;j<17;j+=4)block(j,0,1,34,shade);
+      for(const j of [4,26])block(-18,j,36,3,shade);
+      c.fillStyle=shade;c.beginPath();c.moveTo(-21,0);c.lineTo(0,-12);c.lineTo(21,0);c.fill();
+      block(-40,66,80,125,stone);
+    }else if(kind===2){ // Broadcast mast and setbacks
+      block(-1,-44,2,46,shade);block(-2,-46,4,4,lamp);
+      for(let j=0;j<4;j++){
+        block(-10-j*6,j*11,20+j*12,190-j*11,stone);
+        block(-10-j*6,j*11,20+j*12,2,rim);
+      }
+    }else{ // Twin chimney mill
+      for(const j of [-23,13]){
+        block(j,0,11,64,shade);
+        for(let k=0;k<3;k++)block(j,5+k*12,11,5,rim);
+        block(j-2,0,15,4,stone);
+      }
+      block(-38,52,76,138,stone);block(-40,51,80,3,rim);
+    }
+    const span=[14,35,24,32][kind];
+    for(let v=[41,73,40,60][kind];v<150;v+=10)
+      for(let u=-span;u<span;u+=7)block(u,v,4,6,hsh(x+u,v)%5?shade:lamp);
+    c.restore();
+  }
+  c.restore();
+}
 function buildCelBackground(){
   bgA=mkCanvas(WW,WH);bgB=mkCanvas(WW,WH);
   const a=bgA.getContext('2d'),b=bgB.getContext('2d');
@@ -214,6 +264,7 @@ function buildCelBackground(){
   // Wispy brush-shaped clouds, rather than repeating round silhouettes.
   for(let i=0;i<WW/38;i++){const x=hsh(i,81)%WW,y=12+hsh(i,82)%(Math.max(20,GY*.58)|0),w=35+hsh(i,83)%160;a.fillStyle=i%3?'rgba(255,221,177,.10)':'rgba(109,74,106,.10)';a.beginPath();a.moveTo(x-w,y+7);a.bezierCurveTo(x-w*.4,y-14,x+w*.32,y-12,x+w,y);a.quadraticCurveTo(x+w*.1,y+11,x-w,y+7);a.fill()}
   for(let layer=0;layer<2;layer++){const base=GY-32-layer*32;const gg=b.createLinearGradient(0,base-120,0,GY);gg.addColorStop(0,layer?'#82748b':'#aa8495');gg.addColorStop(1,layer?'#a98c91':'#e4b69b');b.fillStyle=gg;b.beginPath();b.moveTo(0,GY);for(let x=0;x<=WW+24;x+=24){b.lineTo(x,base-26-Math.sin(x*.009+layer*3)*28-Math.sin(x*.023)*12)}b.lineTo(WW,GY);b.fill()}
+  paintLandmarks(b,true,night);
   // Distant city with mansard roofs, spires, window arches and warm rims.
   for(let x=0,k=0;x<WW;x+=30+(hsh(k,85)%16),k++){let w=21+hsh(k,86)%17,h=35+hsh(k,87)%92,y=GY-h;
     b.fillStyle=k%2?'#75677f':'#8b7484';b.fillRect(x,y,w,h);b.fillStyle='#ba9291';b.fillRect(x,y,1,h);
@@ -261,6 +312,7 @@ function buildBG(){
   x.fillStyle='#fff';x.globalAlpha=.55;for(let i=0;i<=WW;i+=24){const hgt=120+Math.sin(i*.007+1)*55+Math.sin(i*.021)*18;if(hgt>150){x.beginPath();x.moveTo(i-12,GY-hgt+14);x.lineTo(i,GY-hgt-2);x.lineTo(i+12,GY-hgt+14);x.fill()}}x.globalAlpha=1;
   {const mg=x.createLinearGradient(0,GY-120,0,GY);mg.addColorStop(0,'#6f93c4');mg.addColorStop(1,'#a9c6e4');x.fillStyle=mg}x.beginPath();x.moveTo(0,GY);for(let i=0;i<=WW;i+=20)x.lineTo(i,GY-70-Math.sin(i*.011+3)*38-Math.sin(i*.04)*8);x.lineTo(WW,GY);x.fill();
   haze(x,GY-170,GY-40,'rgba(235,242,255,.0)','rgba(235,242,255,.55)');
+  paintLandmarks(x,false,false);
   // distant city
   // Far skyline: windows are baked into the parallax canvas at level load,
   // not painted every frame. Alternating lit rooms give the blocks scale.

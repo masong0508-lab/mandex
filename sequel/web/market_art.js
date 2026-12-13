@@ -79,15 +79,21 @@ function uploadNormals(gl){
 // Layers are individually mipmapped so lighted signs don't bleed into brick.
 function marketTiles(gl) {
   const canvas=document.createElement("canvas");
-  canvas.width=canvas.height=256;
+  // 36 MiB including mips at 512, 9 MiB at 256. Keep unknown and
+  // touch devices on the smaller allocation. Rasterize in design units.
+  const hd=navigator.deviceMemory>=8 && matchMedia("(pointer:fine)").matches &&
+    Math.max(innerWidth,innerHeight)*devicePixelRatio>=1440;
+  const size=hd?512:256;
+  canvas.width=canvas.height=size;
   const c=canvas.getContext("2d");
+  c.scale(size/256,size/256);
   const texture=gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY,texture);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,9,gl.RGBA8,256,256,27);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,hd?10:9,gl.RGBA8,size,size,27);
   const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h);};
   function save(layer) {
-    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,256,256,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
+    gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,size,size,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
   }
   function print(label,y,size,color,width=232) {
     c.fillStyle=color;
@@ -103,6 +109,18 @@ function marketTiles(gl) {
     gradient.addColorStop(1,warm?"#e98250":"#946787");
     rect(x,y,w,h,gradient);
     for(let i=0;i<3;i++)rect(x,y+i*5,w,2,"#20243766");
+    if(warm){
+      // Pendant lamp and curtains behind the sash.
+      rect(x+w*.28,y,w*.018,h*.23,"#481e32");
+      rect(x+w*.18,y+h*.22,w*.22,4,"#fff2ae");
+      for(let j=0;j<4;j++)rect(x+j*w*.04,y,w*.025,h,"#97293566");
+    }else{
+      for(let j=0;j<5;j++){
+        const rise=h*(.12+(j*17%7)*.04);
+        rect(x+j*w/5,y+h-rise,w/5,rise,"#19224088");
+        rect(x+j*w/5+2,y+h-rise+3,2,2,"#ffd08e");
+      }
+    }
     rect(x+w*.5-2,y,4,h,"#1c2138");
     rect(x,y+h*.34,w,5,"#21243a");
     rect(x-6,y+h+6,w+12,4,"#ffcc9b");
@@ -111,7 +129,14 @@ function marketTiles(gl) {
   for(let k=1;k<=3;k++){
     rect(0,0,256,256,["","#5b4551","#773e4a","#27344d"][k]);
     for(let y=0;y<256;y+=16)for(let x=-((y/16)%2)*16;x<256;x+=32)
+    {
       rect(x,y,30,14,["","#cf9576","#ac5450","#425678"][k]);
+      const wear=((x+32)*13+y*7+(x+32)*y/512+k*19)%23;
+      rect(x,y,30,1,"#ffffda50");
+      rect(x+wear,y,6,1.5,"#24172955");
+      rect(x+2,y+4,wear,0.5,"#fff0ba33");
+      rect(x+29,y,1,14,"#311b3044");
+    }
     rect(0,0,256,14,"#191d38");rect(0,13,256,4,"#e6ae88");
     rect(0,229,256,27,"#28293e");rect(0,228,256,5,"#d48360");
     rect(0,0,12,256,"#1a1c3544");
@@ -147,7 +172,7 @@ function marketTiles(gl) {
   signs.forEach(([label,bg,fg],i)=>{
     rect(0,0,256,256,bg);
     rect(4,8,248,5,fg);rect(4,243,248,5,fg);
-    c.shadowColor=fg;c.shadowBlur=9;
+    c.shadowColor=fg;c.shadowBlur=9*size/256;
     print(label,184,154,fg);
     c.shadowBlur=0;save(i+8);
   });
@@ -170,6 +195,10 @@ function marketTiles(gl) {
     }else{
       rect(91,47,74,153,"#1b2e48");print("M",170,127,paper,62);
     }
+    for(const y of [5,245])for(let x=6;x<256;x+=16){
+      rect(x,y,4,5,"#111d34");
+      rect(x,y,3,2,paper);
+    }
     save(16+k);
   }
   rect(0,0,256,256,"#15334a");
@@ -177,18 +206,24 @@ function marketTiles(gl) {
   print("F E A S T   D E P O T",189,185,"#fcf59d");save(19);
   // Tileable cloud density for the dawn sky. Build the octaves once
   // so the sky only needs a single filtered texture lookup per pixel.
-  const cloud=c.createImageData(256,256),density=new Float32Array(256*256);
+  const cloud=c.createImageData(size,size),density=new Float32Array(size*size);
+  // The same sampling grid applies to every row and column of an octave.
+  const cell=new Uint16Array(size),blend=new Float64Array(size);
   let seed=733;
-  for(let n=4,weight=.5;n<=128;n*=2,weight*=.54){
+  for(let n=4,weight=.5;n<=size/2;n*=2,weight*=.54){
     const field=Float32Array.from({length:n*n},()=>((seed=Math.imul(seed,48271)>>>0)/4294967296));
-    for(let y=0;y<256;y++){
-      const v=y*n/256,row=Math.floor(v),t=v-row,fy=t*t*(3-2*t);
+    for(let i=0;i<size;i++){
+      const v=i*n/size,t=v-Math.floor(v);
+      cell[i]=Math.floor(v);blend[i]=t*t*(3-2*t);
+    }
+    for(let y=0;y<size;y++){
+      const row=cell[y],fy=blend[y];
       const lo=row*n,hi=((row+1)%n)*n;
-      for(let x=0;x<256;x++){
-        const u=x*n/256,a=Math.floor(u),b=(a+1)%n,f=u-a,fx=f*f*(3-2*f);
+      for(let x=0;x<size;x++){
+        const a=cell[x],b=(a+1)&(n-1),fx=blend[x];
         const north=field[lo+a]*(1-fx)+field[lo+b]*fx;
         const south=field[hi+a]*(1-fx)+field[hi+b]*fx;
-        density[y*256+x]+=weight*(north*(1-fy)+south*fy);
+        density[y*size+x]+=weight*(north*(1-fy)+south*fy);
       }
     }
   }
@@ -221,6 +256,10 @@ function marketTiles(gl) {
         for(let j=0;j<4;j++){
           const h=28+(j*37+i*19)%58;
           rect(left+j*w/4,224-h,w/4+1,h,"#18233b66");
+          for(let row=5;row<h;row+=9)
+            for(let col=2;col<w/4-2;col+=5)
+              rect(left+j*w/4+col,224-h+row,2,3,
+                (row+col+j)%7?"#0c244044":"#ffda8eaa");
         }
         rect(left,30,3,191,"#e2f1ff66");
         for(let j=0;j<(i===1?7:3);j++)rect(left,32+j*8,w,4,"#dfc49e77");
