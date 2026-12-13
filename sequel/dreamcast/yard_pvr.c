@@ -459,8 +459,19 @@ static void country_draw(const Yard *y,int daylight){
             if(ix!=y->townX || iz!=y->townZ)continue;
             YardLot lots[Y_REMOTE_BUILDINGS];
             int n=yard_lots(ix,iz,lots);
-            for(int i=0;i<n;i++)
-                country_ground(lots[i].x,lots[i].z,5.4f,4.3f,-.015f,daylight?0xbcb4a3:0x70736f,WHITE);
+            for(int i=0;i<n;i++){
+                YardPlan plan=yard_plan(lots[i].plan);
+                float w=plan.width*1.5f,d=plan.depth*.5f;
+                country_ground(lots[i].x,lots[i].z,w+1.1f,d+1.5f,-.015f,daylight?0xbcb4a3:0x70736f,WHITE);
+                float front=lots[i].front,z=lots[i].z+front*(d+1);
+                if(plan.kind==YP_HOUSE){
+                    country_ground(lots[i].x,z,w+.4f,.75f,.005f,0x59754b,WHITE);
+                    country_ground(lots[i].x,z,.6f,1.3f,.01f,0xb8b0a0,WHITE);
+                }else if(fabsf(lots[i].x-eye.x)<60 && fabsf(z-eye.z)<60){
+                    for(int stripe=-1;stripe<=1;stripe++)
+                        country_ground(lots[i].x+stripe*2.6f,z,.038f,1.f,.005f,0xd9d6bd,WHITE);
+                }
+            }
         }else{
             for(int i=0;i<14;i++){
                 float tx=(float)(yard_cell_rand(&seed)*86-43),tz=(float)(yard_cell_rand(&seed)*86-43);
@@ -474,6 +485,38 @@ static void country_draw(const Yard *y,int daylight){
                 block(xx,h*.75f,zz,h*.64f,h*.52f,h*.64f,color);
             }
         }
+    }
+}
+/* The live native facade and hit tests share member dimensions.
+   Distant, undamaged floors use their original single-bay LOD only. */
+static void remote_building(const Yard *y,const Piece *b,int index){
+    const Facade *g=&y->building[b->group];
+    float dx=b->p.x-eye.x,dz=b->p.z-eye.z,dist=dx*dx+dz*dz;
+    if(dist>180.f*180.f)return;
+    if(b->state!=Y_FIXED && b->state!=Y_FALL){
+        box(b->p,b->r,b->roll,b->tilt,STONE,b->color);
+        return;
+    }
+    if(b->state==Y_FIXED && !b->broken && dist>62.f*62.f){
+        solid(b->p,b->r,0,0,WINDOW,b->color,covered(y,b));
+        return;
+    }
+    /* Cull once for the complete storey before member submission. */
+    Vec mid=rotate(sub(b->p,eye));
+    float radius=b->r.x+b->r.y+b->r.z+.4f;
+    if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
+       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
+    float c=b->roll?cosf(b->roll):1,s=b->roll?sinf(b->roll):0;
+    for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+        YardMember m;
+        if(!yard_member(g,b,index,slot,&m))continue;
+        Vec offset=sub(m.p,b->p);
+        m.p.x=b->p.x+offset.x*c-offset.y*s;
+        m.p.y=b->p.y+offset.x*s+offset.y*c;
+        int mat=m.material==YM_GLASS?GLASS:m.material==YM_CONCRETE?STONE:WHITE;
+        unsigned color=m.color;
+        if(b->memberDamage[slot]>128)color=shade(color);
+        solid(m.p,m.r,b->roll,b->tilt,mat,color,0);
     }
 }
 static void street(const Yard *y){
@@ -504,8 +547,8 @@ static void street(const Yard *y){
     for(int i=0;i<y->count;i++){
         const Piece *b=&y->body[i];
         if(b->group>=Y_HOME_BUILDINGS){
-            float dx=b->p.x-eye.x,dz=b->p.z-eye.z;
-            if(dx*dx+dz*dz>180*180)continue;
+            remote_building(y,b,i);
+            continue;
         }
         int mat=WHITE;
         unsigned color=b->color;
