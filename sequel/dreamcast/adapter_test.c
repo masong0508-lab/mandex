@@ -7,8 +7,10 @@
 #include "../core/market.h"
 #include "pixels.h"
 #include "menu.h"
+#include "sound.h"
 
 enum { DM_640x480 = 1, PM_RGB565 = 2, PVR_LIST_OP_POLY = 0, PVR_FILTER_NONE = 0 };
+int stub_snd_plays;
 static uint16_t source[GH_WIDTH*GH_HEIGHT];
 static uint16_t *uploaded,*last_texture;
 static int vertices,frame=-1,steps,draws,vblanks,presented,initialized;
@@ -106,8 +108,15 @@ static const struct { int connected,stick,stick_y;unsigned keys;int expected,pai
     {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL},
     {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL},
     {1,0,0,0,0,GAME,GH_DC_PIXEL},
-    {1,0,0,CONT_B,GH_PUNCH,GAME,GH_DC_PIXEL}
+    {1,0,0,CONT_B,GH_PUNCH,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_START,FROZEN,MENU,0},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,0,FROZEN,MENU,0}, /* L mutes */
+    {1,0,0,0,FROZEN,SKIP,0}, /* held */
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,0,FROZEN,MENU,0} /* L restores sound */
 };
+enum { MUTE_FRAME=sizeof input/sizeof input[0]-4 };
 static unsigned total_steps,total_draws,total_skips,total_paused;
 static const uint16_t colors[]={0x801f,0x83e0,0xfc00,0xffff};
 
@@ -117,10 +126,21 @@ maple_device_t *maple_enum_type(int index,int function){
         assert(steps==(input[frame].expected!=FROZEN));
         assert(draws==(input[frame].paint!=SKIP));
         assert(presented==draws&&vblanks==1);
+        if(frame>=MUTE_FRAME && frame<MUTE_FRAME+3){
+            int before=stub_snd_plays;
+            sound_play(Y_LOW,32);
+            assert(!sound_enabled() && stub_snd_plays==before);
+        }
         total_steps+=steps;total_draws+=draws;
         total_skips+=!draws;total_paused+=!steps;
     }
     if(++frame==(int)(sizeof input/sizeof input[0])){
+        assert(stub_snd_plays>0 && sound_enabled());
+        int before=stub_snd_plays;
+        sound_play(Y_LOW,32);sound_play(Y_LOW,32);sound_play(Y_HIGH,224);
+        assert(stub_snd_plays==before+2);
+        sound_tick(26);sound_play(Y_LOW,32);
+        assert(stub_snd_plays==before+3);
         printf("GH_DC_ADAPTER_PASS polls=%d ticks=%u draws=%u skipped=%u frozen=%u\n",
                frame,total_steps,total_draws,total_skips,total_paused);
         exit(0);
@@ -131,6 +151,7 @@ maple_device_t *maple_enum_type(int index,int function){
 void *maple_dev_status(maple_device_t *device){
     assert(device==&controller);
     pad.buttons=input[frame].keys;pad.joyx=input[frame].stick;pad.joyy=input[frame].stick_y;
+    pad.ltrig=(frame==MUTE_FRAME || frame==MUTE_FRAME+1 || frame==MUTE_FRAME+3)?255:0;
     return &pad;
 }
 static uint16_t dc_reference(unsigned v){

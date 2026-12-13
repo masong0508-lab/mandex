@@ -19,7 +19,7 @@ enum { GH_DC_RESUME, GH_DC_GUIDE, GH_DC_RETRY, GH_DC_YARD, GH_DC_DISPLAY, GH_DC_
 enum { GH_DC_PIXEL, GH_DC_TV_SAFE, GH_DC_FULL, GH_DC_SCALES };
 typedef struct {
     unsigned previous,blocked;
-    unsigned open,confirm,dirty,row,guide,scale;
+    unsigned open,confirm,dirty,row,guide,scale,trigger,muted;
 } GhDcMenu;
 static inline unsigned gh_dc_menu_close(GhDcMenu *m,unsigned raw,unsigned action){
     m->open=m->confirm=m->guide=0;m->dirty=1;
@@ -117,7 +117,7 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
             if(active)gh_text(dst,217,y+4,">",gold,1);
         }
         gh_text(dst,25,151,"PAD/STICK SELECT  A CONFIRM",mint,1);
-        gh_text(dst,25,161,"B RESUME / X RESTART",paper,1);
+        gh_text(dst,25,161,m->muted?"B BACK  X RESTART  L SOUND OFF":"B BACK  X RESTART  L SOUND ON",paper,1);
     }
 }
 #undef GH_DC_RGB

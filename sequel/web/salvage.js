@@ -1,21 +1,22 @@
 // Midnight Salvage. Units are metres and seconds. Keep the simulation
 // independent of the graphics context and of the campaign's saved state.
-function salvageYard(sound,express=false) {
+function salvageYard(sound,job=0) {
+  const express=job===1 || job===true,foundry=job===2;
   let seed=1807;
   function random() {
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     return seed/4294967296;
   }
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
-  const player={x:0,y:1.86,z:-14,yaw:0,pitch:.319,vy:0};
+  const player={x:0,y:1.86,z:-14,yaw:0,pitch:foundry?.2:.319,vy:0};
   const buildings=[], bodies=[], dust=[], chips=[];
   const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
-  const world={express,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
+  const world={job:Number(job),express,foundry,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
   let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
     const b={x,y,z,w,h,d,color,skin,kind,roll:0,pitch:0,vx:0,vy:0,vz:0,spin:0,
-             state:"fixed",hits:0,age:0,rail:false,offset:0,building:null};
+             state:"fixed",hits:0,thrown:false,age:0,rail:false,offset:0,building:null};
     bodies.push(b);
     return b;
   }
@@ -45,9 +46,18 @@ function salvageYard(sound,express=false) {
   }
   // Two independent bridge piers. The deck can also be pulled directly.
   const streetStart=bodies.length;
-  const piers=[-5,5].map(x=>body(x,2.65,4,1.24,5.3,3.4,0xc05137,"pier"));
-  const deck=body(0,5.65,4,12,.7,3.9,0x42506a,"deck",6);
-  const tram=body(0,7.65,4,9.4,3,3,express?0x20cabc:0xffab18,express?"express":"tram",4);
+  const piers=foundry?[]:[-5,5].map(x=>body(x,2.65,4,1.24,5.3,3.4,0xc05137,"pier"));
+  const deck=foundry?null:body(0,5.65,4,12,.7,3.9,0x42506a,"deck",6);
+  const tram=foundry?null:body(0,7.65,4,9.4,3,3,express?0x20cabc:0xffab18,express?"express":"tram",4);
+  const weight=foundry?body(0,4.1,-3,2.1,2.1,2.1,0xf95546,"weight"):null;
+  const bells=[];
+  if(foundry){
+    for(const side of [-1,1]){
+      const z=side<0?10:21;
+      const b=body(side*5,4.8,z,3.1,3.24,3.1,side<0?0xffac45:0x3dccda,"bell");
+      b.offset=z;bells.push(b);
+    }
+  }
   const cars=[];
   if(express){
     // The train shuttles as one consist. A detached car keeps the
@@ -135,7 +145,7 @@ function salvageYard(sound,express=false) {
       }
     }
     if(b.rail && b===tram)world.trainDown=true;
-    b.state="loose";b.vx=vx;b.vy=vy;b.vz=vz;b.spin=random()*4-2;b.age=0;
+    b.thrown=false;b.state="loose";b.vx=vx;b.vy=vy;b.vz=vz;b.spin=random()*4-2;b.age=0;
   }
   function aim() {
     const {yaw,pitch}=player;
@@ -172,6 +182,7 @@ function salvageYard(sound,express=false) {
     return {target,v,x:p.x+best*v.x,y:p.y+best*v.y,z:p.z+best*v.z};
   }
   function kick(b,hit,power) {
+    if(b.kind==="bell")return;
     const dx=b.x-hit.x, dy=b.y-hit.y, dz=b.z-hit.z;
     if(Math.abs(dx)>power+b.w/2 || Math.abs(dy)>power+b.h/2 || Math.abs(dz)>power+b.d/2)return;
     const distance=Math.hypot(Math.max(0,Math.abs(dx)-b.w/2),
@@ -200,8 +211,9 @@ function salvageYard(sound,express=false) {
     if(world.held || world.winching)return;
     // After a miss the magnetic tag stays paired until delivery. Even
     // a car buried in rubble or behind the depot can be recovered.
-    const b=express && world.trainDown && !world.delivered?tram:trace().target;
-    if(!b)return;
+    const b=foundry && !world.finished && weight.state!=="fixed"?weight:
+      express && world.trainDown && !world.delivered?tram:trace().target;
+    if(!b || b.kind==="bell")return;
     world.winching=b;pull=0;
     sound("pull");
   }
@@ -210,8 +222,8 @@ function salvageYard(sound,express=false) {
     if(b){
       const v=aim();
       const speed=cancel?0:34;
-      detach(b,v.x*speed,cancel?0:v.y*speed+(express && b===tram?8:4),v.z*speed);
-      if(!cancel){world.shake=.09;sound("pitch");}
+      detach(b,v.x*speed,cancel?0:v.y*speed+((express && b===tram) || b===weight?8:4),v.z*speed);
+      if(!cancel){b.thrown=true;world.shake=.09;sound("pitch");}
     }
     world.held=world.winching=null;
   }
@@ -232,7 +244,7 @@ function salvageYard(sound,express=false) {
       // Offset the carried body below the sight line to leave the target visible.
       b.x+=(player.x+v.x*range-b.x)*dt*9;
       b.z+=(player.z+v.z*range-b.z)*dt*9;
-      b.y+=(Math.max(.25+b.h/2,player.y+v.y*range-1.35)-b.y)*dt*9;
+      b.y+=(Math.max(.25+b.h/2,player.y+v.y*range-(b===weight?1.68:1.35))-b.y)*dt*9;
       b.roll*=.85;b.pitch*=.85;
     }
   }
@@ -293,12 +305,45 @@ function salvageYard(sound,express=false) {
         }
       }
     }
+    // Only consider resting street objects, never the whole rubble
+    // pile. A receding contact cannot wake a piece or earn new points.
+    let sleeper=null;
     for(let i=streetStart;i<bodies.length;++i){
       const other=bodies[i];
-      if(other.state==="fixed" && Math.abs(other.z-b.z)*2<b.d+other.d &&
-         Math.abs(other.x-b.x)*2<b.w+other.w && Math.abs(other.y-b.y)*2<b.h+other.h)return other;
+      if(other.state!=="fixed" && (sleeper || other.state!=="rest"))continue;
+      if(Math.abs(other.z-b.z)*2>=b.d+other.d || Math.abs(other.x-b.x)*2>=b.w+other.w ||
+         Math.abs(other.y-b.y)*2>=b.h+other.h)continue;
+      if(other.state==="fixed")return other;
+      if((other.x-b.x)*b.vx+(other.z-b.z)*b.vz>2)sleeper=other;
     }
-    return null;
+    return sleeper;
+  }
+  function swing(dt) {
+    for(const b of bells){
+      if(!b.spin && !b.pitch)continue;
+      b.spin-=(20/6*Math.sin(b.pitch)+.72*b.spin)*dt;
+      b.pitch+=dt*b.spin;
+      if(Math.abs(b.spin)+Math.abs(b.pitch)<.003)b.spin=b.pitch=0;
+      b.y=10.8-6*Math.cos(b.pitch);
+      b.z=b.offset-6*Math.sin(b.pitch);
+    }
+  }
+  function chime(b,bell) {
+    const i=bell===bells[0]?0:1;
+    const speed=b.vz+6*bell.spin*Math.cos(bell.pitch);
+    bell.spin=clamp(bell.spin-.046*speed,-1.9,1.9);
+    if(b.thrown && Math.abs(speed)>8){
+      sound(i?"high":"low");
+      burst(bell.x,bell.y,bell.z,bell.color,1.3);
+      if(!(world.rung&(1<<i))){
+        world.rung|=1<<i;award(900);
+        // Each bell unlatches the bottom course of its own gallery.
+        for(const o of buildings[i?5:2].rows[0])
+          if(o.state==="fixed")detach(o,i?-6:6,5,-3);
+        world.shake=.18;
+      }
+    }
+    b.vx*=.55;b.vy*=.6;b.vz*=-.34;b.age=0;b.thrown=false;
   }
   function deliver(b,previousZ) {
     // Test the leading face at the instant it crosses the illuminated
@@ -327,10 +372,17 @@ function salvageYard(sound,express=false) {
       // Up to 0.65m per tick at throwing speed. The thinnest bridge
       // contact plus the smallest cargo is thicker than that travel.
       const other=contact(b);
-      if(other){
-        detach(other,(other.rail?other.vx:0)+b.vx*.64,3+b.vy*.35,b.vz*.64);
+      if(other?.kind==="bell")chime(b,other);
+      else if(other){
+        const sleeping=other.state==="rest",carry=sleeping?.56:.64;
+        // The street absorbs downward momentum. A woken prop needs
+        // clearance or the same descending car can hit it every tick.
+        const lift=3+(sleeping?Math.max(0,b.vy):b.vy)*.35;
+        detach(other,(!sleeping && other.rail?other.vx:0)+b.vx*carry,lift,b.vz*carry);
+        other.thrown=b.thrown;
+        if(sleeping)burst(other.x,other.y,other.z,other.color,.6);
         // The loaded express car can carry through several piers.
-        const retained=express && b===tram ? .94 : .43;
+        const retained=express && b===tram ? .94 : sleeping?.57:.43;
         b.vx*=retained;b.vz*=retained;b.vy*=retained;
         world.shake=.07;sound("crack");
       }
@@ -380,7 +432,7 @@ function salvageYard(sound,express=false) {
     walk(dt,forward,strafe,jump);
     tether(dt);
     if(pulsing)pulse();
-    bridge(dt);
+    if(foundry)swing(dt);else bridge(dt);
     for(const g of buildings){
       if(g.dirty && !g.fall)checkLoads(g);
       if(g.fall)collapse(g,dt);
@@ -393,7 +445,8 @@ function salvageYard(sound,express=false) {
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=22*dt;p.life-=dt*.71;
       if(p.y<0){p.y=0;p.vy*=-.4;}
     }
-    if(world.trainDown && (express?world.delivered:world.towerDown) && !world.finished){world.finished=world.time;sound("win");}
+    const complete=foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
+    if(complete && !world.finished){world.finished=world.time;sound("win");}
   }
-  return Object.assign(world,{step,trace,pulse,grab,release,tower,tram});
+  return Object.assign(world,{step,trace,pulse,grab,release,tower,tram,weight,bells});
 }

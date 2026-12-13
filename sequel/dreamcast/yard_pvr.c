@@ -5,13 +5,13 @@
 #include "yard.h"
 #include "../core/scene_text.h"
 
-enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT };
+enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE };
 enum { INK3=0x10192c, GOLD3=0xffca61, MINT3=0x64fff0, PAPER3=0xfff6de };
 typedef struct { int x,y,w,h; } Tile;
 static const Tile tile[]={
     {0,0,1,1},{64,0,64,64},{128,0,64,64},{192,0,64,64},
     {0,64,64,64},{64,64,64,64},{128,64,64,64},{192,64,64,64},
-    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12}
+    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9}
 };
 static _Alignas(32) uint16_t atlas[256*256];
 static pvr_poly_hdr_t header;
@@ -26,6 +26,15 @@ static void make_atlas(void){
     paint(0,12,64,12,INK3);paint(0,28,64,12,INK3);
     gh_text(atlas,5,15,"C R O W N",rgb(GOLD3),1);
     gh_text(atlas,4,31,"FEAST BAY",rgb(MINT3),1);
+    paint(0,42,64,12,INK3);
+    gh_text(atlas,11,45,"FOUNDRY",rgb(GOLD3),1);
+    paint(2,2,60,9,0x554b70);
+    for(int j=0;j<4;j++)for(int i=0;i<10;i++)
+        paint(3+i*6,3+j*2,3,1,((i*5+j*7)%9)<3?0xffbc84:0x71678d);
+    for(int i=0;i<64;i++){
+        paint(i,55,1,9,(i%12)?0x89626b:0x4a344c);
+        paint(i,59,1,1,0x4a344c);paint(i,55,1,1,0xe1a674);
+    }
     for(int i=1;i<4;i++){
         int x=64*i;
         paint(x,0,64,64,0x96596a);
@@ -164,7 +173,7 @@ static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
 static unsigned shade(unsigned color){
     return ((color&0xfefefe)>>1)+((color&0xfcfcfc)>>2);
 }
-static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
+static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int hidden){
     Vec d=sub(p,eye),mid=rotate(d);
     float radius=r.x+r.y+r.z;
     if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*.92f+radius*1.37f ||
@@ -176,28 +185,74 @@ static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
     }
     float dx=dot(d,x),dy=dot(d,y),dz=dot(d,z);
     x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
-    if(fabsf(dz)>r.z)
+    if(!(hidden&4) && fabsf(dz)>r.z)
         face(dz>0?sub(mid,z):sum(mid,z),dz>0?x:scale(x,-1),y,mat,color);
-    if(fabsf(dx)>r.x){
+    if(!(hidden&1) && fabsf(dx)>r.x){
         int side=mat==TRAM || mat==EXPRESS || mat==VAN?DARK:mat;
         face(dx>0?sub(mid,x):sum(mid,x),dx>0?scale(z,-1):z,y,side,shade(color));
     }
-    if(fabsf(dy)>r.y){
+    if(!(hidden&2) && fabsf(dy)>r.y){
         unsigned roof=mat==WHITE?color:shade(color);
         face(dy>0?sub(mid,y):sum(mid,y),x,z,WHITE,dy>0?shade(roof):roof);
     }
 }
+static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
+    solid(p,r,roll,tilt,mat,color,0);
+}
+/* Rooms share their inner walls. Only omit the camera-facing side if
+   its adjacent room is still attached and flush with the same grid. */
+static int covered(const Yard *y,const Piece *b){
+    const Facade *g=&y->building[b->group];
+    int i=(int)(b-y->body),width=g->width,col=(i-g->first)%width;
+    int side=(g->side?eye.z>b->p.z:eye.x>b->p.x)?1:-1;
+    int hidden=0;
+    if((unsigned)(col+side)<(unsigned)width && b[side].state==Y_FIXED)
+        hidden=g->side?4:1;
+    int step=eye.y>b->p.y?width:-width;
+    if(i+step>=g->first && i+step<g->end && b[step].state==Y_FIXED)hidden|=2;
+    return hidden;
+}
 static void block(float x,float y,float z,float w,float h,float d,unsigned color){
     box((Vec){x,y,z},(Vec){w*.5f,h*.5f,d*.5f},0,0,WHITE,color);
 }
+static void bell_part(const Piece *b,float offset,float w,float h,unsigned tint){
+    Vec p=b->p;p.y+=cosf(b->tilt)*offset;p.z+=sinf(b->tilt)*offset;
+    box(p,(Vec){w*.5f,h*.5f,w*.5f},0,b->tilt,WHITE,tint);
+}
+static void foundry_bell(const Piece *b,int rung){
+    unsigned light=rung?0x94ffcc:0xfff1aa;
+    block(b->p.x,11,b->offset,5,.5f,.68f,INK3);
+    block(b->p.x,10.8f,b->offset-.35f,5,.08f,.08f,b->color);
+    for(int s=-1;s<=1;s+=2)block(b->p.x+s*2.35f,5.5f,b->offset,.24f,11,.32f,0x693c46);
+    bell_part(b,3.86f,.17f,4.28f,INK3);
+    bell_part(b,1.63f,.72f,.65f,light);
+    bell_part(b,1.16f,1.54f,.55f,0xa15839);
+    bell_part(b,.56f,2.05f,.83f,b->color);
+    bell_part(b,.14f,2.16f,.14f,light);
+    bell_part(b,-.35f,2.37f,.87f,b->color);
+    bell_part(b,-.86f,2.67f,.28f,shade(b->color));
+    bell_part(b,-1.14f,3.1f,.36f,light);
+    bell_part(b,-1.49f,.76f,.5f,0xb35a44);
+}
 static void street(const Yard *y){
+    /* Silhouettes beyond the breakable blocks keep a skyline after a
+       collapse. All layers use the player's actual perspective. */
+    for(int i=-6;i<=6;i++)for(int s=-1;s<=1;s+=2){
+        float h=15+((i+9)*23+s*9)%39;
+        box((Vec){i*10,h*.5f,10+s*(49+(i&3)*2)},(Vec){4.9f,h*.5f,4},0,0,SKYLINE,
+            y->express?0xcbe8ff:y->job==Y_FOUNDRY?0xff967e:0xae94e7);
+    }
+    for(int i=-3;i<=3;i++)for(int s=-1;s<=1;s+=2){
+        float h=18+((i+6)*17+s*4)%25;
+        box((Vec){s*43,h*.5f,10+i*12},(Vec){5,h*.5f,5.98f},0,0,SKYLINE,0xb894cb);
+    }
     for(int j=-3;j<5;j++)face(rotate(sub((Vec){0,0,j*12},eye)),rotate((Vec){13,0,0}),
                              rotate((Vec){0,0,6}),ROAD,y->express?0xffedde:0xcfcfff);
     if(y->building[0].standing==(y->express?8:12)){
         float roof=y->express?24:36;
         block(0,roof+.7f,27.5f,9.4f,1.8f,.5f,INK3);
         face(rotate(sub((Vec){0,roof+.7f,27.2f},eye)),rotate((Vec){4.5f,0,0}),
-             rotate((Vec){0,.84f,0}),y->express?DEPOT:CROWN,0xffffff);
+             rotate((Vec){0,.84f,0}),y->express?DEPOT:y->job==Y_FOUNDRY?FOUNDRY:CROWN,0xffffff);
         block(0,roof+1.65f,27.4f,9.45f,.12f,.7f,y->express?MINT3:GOLD3);
     }
     for(int i=0;i<y->count;i++){
@@ -206,19 +261,40 @@ static void street(const Yard *y){
         unsigned color=b->color;
         switch(b->kind){
         case Y_ROOM:
-            mat=b->state==Y_REST?WHITE:b->p.y<2 && b->state==Y_FIXED?STORE:
+            mat=b->state==Y_REST?STONE:b->p.y<2 && b->state==Y_FIXED?STORE:
                 (i*13+i/7)%5<2?DARK:WINDOW;
             if(b->hits)color=shade(color);
             break;
+        case Y_BELL:foundry_bell(b,y->rung&(1<<(i-y->bell)));continue;
+        case Y_WEIGHT:
+            if(b->state==Y_FIXED){
+                block(0,7.1f,-3,.12f,4,.14f,INK3);
+                block(0,9.1f,-3,24,.3f,.5f,0x74343c);
+            }
+            box(b->p,b->r,b->roll,b->tilt,CARGO,0xff7751);
+            box(b->p,(Vec){1.08f,.12f,1.08f},b->roll,b->tilt,WHITE,0xffdd65);
+            continue;
         case Y_TRAM:mat=y->express?EXPRESS:TRAM;color=0xffffff;break;
         case Y_VAN:mat=VAN;break;
         case Y_PIER:mat=PIER;break;
         case Y_CRATE:mat=CARGO;break;
         case Y_FREIGHT:mat=FREIGHT;break;
         }
-        box(b->p,b->r,b->roll,b->tilt,mat,color);
-        if(b->kind==Y_VAN && b->state==Y_FIXED)
+        int hidden=b->kind==Y_ROOM && b->state==Y_FIXED?covered(y,b):0;
+        solid(b->p,b->r,b->roll,b->tilt,mat,color,hidden);
+        if(b->kind==Y_VAN && b->state==Y_FIXED){
             block(b->p.x,.025f,b->p.z,2.45f,.04f,4.55f,INK3);
+            for(int k=-1;k<=1;k+=2){
+                block(b->p.x,.32f,b->p.z+1.29f*k,2.32f,.6f,.63f,INK3);
+                block(b->p.x+.71f*k,.55f,b->p.z-2.08f,.37f,.21f,.12f,0xfff7ad);
+            }
+        }
+        if((b->kind==Y_FREIGHT || b->kind==Y_TRAM) && b->state==Y_FIXED && !b->roll){
+            for(int k=-1;k<=1;k+=2){
+                block(b->p.x+3.26f*k,6.23f,4,1.89f,.5f,3.16f,INK3);
+                block(b->p.x+4.48f*k,8.9f,2.43f,.19f,.26f,.19f,0xfffacd);
+            }
+        }
         if(b->kind==Y_PIER && b->state==Y_FIXED){
             block(b->p.x,4.94f,4,2.14f,.72f,3.82f,0xff9255);
             block(b->p.x,.57f,4,1.76f,1.14f,3.78f,0x5b4760);
@@ -282,17 +358,19 @@ static void label(int x,int y,const char *s,int size,unsigned color){
     }
 }
 static void board(const Yard *y){
-    int row=144+64*y->cursor;
-    panel(92,66,456,348,5,INK3,0x162340);
-    bar(92,66,456,5,GOLD3);
-    label(121,93,"WRECK RUN 3D",4,PAPER3);
-    label(451,106,"JOBS",2,MINT3);
-    bar(109,row,422,57,0x254260);bar(109,row,5,57,MINT3);
-    label(128,151,"01   MIDNIGHT SALVAGE",2,y->cursor?PAPER3:GOLD3);
-    label(128,177,"DROP THE TRAM AND TOPPLE CROWN",2,0xa8cdda);
-    label(128,215,"02   DAWN EXPRESS",2,y->cursor?GOLD3:PAPER3);
-    label(128,241,"CATCH AND DELIVER EXPRESS 08",2,0xa8cdda);
-    bar(109,278,422,2,0x52627a);
+    static const char *const title[]={"01   MIDNIGHT SALVAGE","02   DAWN EXPRESS","03   FOUNDRY CHIMES"};
+    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","CATCH AND DELIVER EXPRESS 08","THROW THE WEIGHT AT BOTH BELLS"};
+    panel(92,39,456,386,5,INK3,0x162340);
+    bar(92,39,456,5,GOLD3);
+    label(121,62,"WRECK RUN 3D",4,PAPER3);
+    label(451,75,"JOBS",2,MINT3);
+    for(int i=0;i<Y_JOBS;i++){
+        int row=109+i*57;
+        if(i==y->cursor){bar(109,row,422,54,0x254260);bar(109,row,5,54,MINT3);}
+        label(128,row+8,title[i],2,i==y->cursor?GOLD3:PAPER3);
+        label(128,row+31,hint[i],2,0xa8cdda);
+    }
+    bar(109,283,422,2,0x52627a);
     label(128,297,"PAD MOVE   STICK LOOK   A JUMP",2,PAPER3);
     label(128,323,"HOLD X PULL   RELEASE TO THROW",2,PAPER3);
     label(128,349,"B PULSE    L FOCUS    Y JOBS",2,PAPER3);
@@ -328,15 +406,18 @@ static void serving_fork(const Yard *y,int attached){
     fork_bar(x+39,h-3,40,12,4.45f,light);
 }
 static void hud(const Yard *y){
-    unsigned accent=y->express?MINT3:GOLD3;
-    const char *goal=y->done?"JOB COMPLETE":!y->trainDown?
+    int foundry=y->job==Y_FOUNDRY;
+    unsigned accent=y->express?MINT3:foundry?0xff9377:GOLD3;
+    const char *goal=y->done?"JOB COMPLETE":foundry?
+        (y->rung==1?"RING THE TEAL BELL":y->rung==2?"RING THE GOLD BELL":"RING BOTH BELLS"):
+        !y->trainDown?
         (y->express?"CATCH EXPRESS 08":"DROP THE NIGHT TRAM"):
         (y->express?"DELIVER TO FEAST DEPOT":"TOPPLE CROWN TOWER");
     panel(28,24,306,61,5,INK3,0x1d283c);bar(28,24,4,61,accent);
-    label(44,35,y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
+    label(44,35,foundry?"03 / FOUNDRY CHIMES":y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
     label(44,60,goal,2,PAPER3);
     if(!y->done){
-        Vec target=!y->trainDown?y->body[y->tram].p:(Vec){0,y->express?3.9f:1.5f,26};
+        Vec target=foundry?y->body[y->bell+(y->rung&1)].p:!y->trainDown?y->body[y->tram].p:(Vec){0,y->express?3.9f:1.5f,26};
         Vec p=rotate(sub(target,eye));
         if(p.z<=0 || fabsf(p.x)*lens>p.z*290)
             label(p.x<0?28:590,225,p.x<0?"<":">",4,accent);
@@ -346,6 +427,13 @@ static void hud(const Yard *y){
     int score=y->score;
     for(int i=6;i>=0;i--){digits[i]+=(score%10);score/=10;}
     digits[10]+=y->chain;label(460,36,digits,2,accent);
+    if(foundry)for(int i=0;i<2;i++){
+        int on=y->rung&(1<<i);
+        bar(44+i*143,80,136,4,on?MINT3:0x49627c);
+        if(on || y->held<0)continue;
+        Vec p=rotate(sub(y->body[y->bell+i].p,eye));
+        if(p.z>nearZ)sight(320+lens*p.x/p.z,240-lens*p.y/p.z,18,12,i?MINT3:GOLD3);
+    }
     int attached=y->held>=0 || y->hook>=0;
     serving_fork(y,attached);
     if(attached || y->flash>0){
@@ -362,12 +450,16 @@ static void hud(const Yard *y){
     bar(319,239,3,3,accent);
     const char *hint=y->held>=0?"RELEASE X TO THROW":y->hook>=0?"WINCHING":
         y->express && y->trainDown && !y->done?"HOLD X TO RECALL":
-        y->target==y->tram?"HOLD X TO CATCH":y->target>=0?"X PULL  B PULSE":"";
+        foundry && !y->done && y->body[y->weight].state!=Y_FIXED?"HOLD X TO RECALL":
+        foundry && y->target==y->weight?"HOLD X FOR WEIGHT":
+        foundry && y->target>=0 && y->body[y->target].kind==Y_BELL?"HIT WITH A THROW":
+        !foundry && y->target==y->tram?"HOLD X TO CATCH":y->target>=0?"X PULL  B PULSE":"";
     if(*hint){
         int len=0;
         while(hint[len])len++;
-        bar(312-len*6,270,len*12+16,26,INK3);label(321-len*6,276,hint,2,accent);
-        if(y->hook>=0)bar(264,296,(int)(y->pull*325),4,MINT3);
+        int top=foundry?339:270;
+        bar(312-len*6,top,len*12+16,26,INK3);label(321-len*6,top+6,hint,2,accent);
+        if(y->hook>=0)bar(264,top+26,(int)(y->pull*325),4,MINT3);
     }
     bar(75,424,490,30,INK3);
     label(90,432,"PAD MOVE   STICK LOOK   L FOCUS   Y JOBS",2,PAPER3);
@@ -381,8 +473,19 @@ void yard_draw(const Yard *y){
     pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(&header,sizeof header);
     sy=sinf(y->yaw);cy=cosf(y->yaw);sp=sinf(y->pitch);cp=cosf(y->pitch);eye=y->eye;
-    panel(0,0,640,480,.001f,y->express?0x4b94cf:0x151938,y->express?0xffdea3:0xb86184);
-    if(!y->express)for(int i=0;i<57;i++){
+    int foundry=y->job==Y_FOUNDRY;
+    panel(0,0,640,480,.001f,y->express?0x4b94cf:foundry?0x502c65:0x151938,
+          y->express?0xffdea3:foundry?0xff8650:0xb86184);
+    Vec sun=rotate((Vec){-.52f,.59f,1});
+    if(sun.z>.4f){
+        float x=320+lens*sun.x/sun.z,h=240-lens*sun.y/sun.z;
+        unsigned light=foundry?0xffcc74:y->express?0xffede2:0xffdda5;
+        for(int i=-9;i<=9;i++){
+            float w=sqrtf(96-i*i)*3;
+            panel(x-w,h+i*3,2*w,3,.003f,light,light);
+        }
+    }
+    if(!y->express && !foundry)for(int i=0;i<57;i++){
         int x=(i*281)%640,h=(i*i*49)%300;
         panel(x,h,2,2,.002f,0xfadabc,PAPER3);
     }

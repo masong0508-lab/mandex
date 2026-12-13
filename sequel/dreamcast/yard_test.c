@@ -9,6 +9,7 @@
 
 static Yard y;
 static int frames,uploads,vertices,strip,peak,headers;
+static unsigned cues;
 static uint16_t vram[256*256];
 
 void gh_text(uint16_t *dst,int x,int y0,const char *label,uint16_t c,int scale){
@@ -57,6 +58,7 @@ void pvr_scene_finish(void){
 static void run(int n,unsigned keys,int x,int vertical){
     while(n--){
         yard_update(&y,(YardPad){1,x,vertical,keys},1);
+        cues|=y.events;
         assert(y.count<=Y_BODIES);
         if(y.active)yard_draw(&y);
     }
@@ -84,6 +86,44 @@ static void bridge(int side){
     assert(deck->state!=Y_FIXED && y.trainDown);
     assert(y.body[y.bridge+(side<0)].state==Y_FIXED);
 }
+static void foundry(int reverse){
+    yard_enter(&y,(YardPad){.connected=1});
+    hold(1,Y_UP);hold(1,Y_A);hold(1,0);
+    assert(y.job==Y_FOUNDRY && y.target==y.weight && !y.rung);
+    cues=0;
+    hold(45,Y_X);assert(y.held==y.weight);
+    if(reverse){
+        hold(100,0); /* A straight throw passes between the bells. */
+        assert(!y.rung && !y.done);
+        hold(55,Y_X);assert(y.held==y.weight);
+    }
+    run(reverse?3:4,Y_X,reverse?127:-127,0);
+    run(4,Y_X,0,127);hold(24,Y_X);hold(65,0);
+    assert(!y.done && y.rung==(reverse?2:1));
+    assert(y.building[reverse?5:2].standing==0);
+    Piece *bell=y.body+y.bell+reverse;
+    float dy=10.8f-bell->p.y,dz=bell->offset-bell->p.z;
+    assert(fabsf(dz)>.1f && fabsf(dy*dy+dz*dz-36)<.001f);
+    hold(50,Y_X);assert(y.held==y.weight);
+    run(7,Y_X,reverse?-127:127,0);hold(28,Y_X);hold(100,0);
+    assert(y.done && y.rung==3 && !y.building[2].standing && !y.building[5].standing);
+    assert((cues&(1<<Y_LOW)) && (cues&(1<<Y_HIGH)) && (cues&(1<<Y_WIN)));
+    hold(1,Y_START);hold(1,Y_X);hold(1,0);
+    assert(!y.rung && !y.score && !y.done && y.job==Y_FOUNDRY);
+    run(4,0,-127,127);assert(y.target==y.bell);
+    hold(12,Y_X);hold(20,Y_B);
+    assert(y.held<0 && !y.rung && y.body[y.bell].state==Y_FIXED);
+}
+static void relay(void){
+    begin(0);
+    Piece *incoming=&y.body[y.count-2],*rest=&y.body[y.count-1];
+    incoming->state=Y_LOOSE;incoming->age=.25f;incoming->thrown=1;
+    incoming->p=(Vec){0,1,-7};incoming->v=(Vec){0,-14,30};
+    rest->state=Y_REST;rest->p=(Vec){0,.5f,-5.9f};
+    hold(1,0);
+    assert(rest->state==Y_LOOSE && rest->v.z>15 && rest->v.y>2 && rest->thrown);
+    assert(incoming->v.z<20 && !y.score && (y.events&(1<<Y_IMPACT)));
+}
 int main(void){
     begin(0);hold(59,Y_X);
     assert(y.held==y.tram);
@@ -108,6 +148,7 @@ int main(void){
     assert(y.held<0 && !y.board && !y.body[y.tram].v.z);
     hold(1,Y_START);hold(1,Y_B);assert(!y.active);
     bridge(1);bridge(-1);
+    foundry(0);foundry(1);relay();
     begin(0);
     run(120,0,17,-18);assert(y.yaw==0 && y.pitch==.319f);
     yard_update(&y,(YardPad){.connected=1,.keys=Y_A},0);
@@ -115,5 +156,5 @@ int main(void){
     run(440,Y_UP|Y_RIGHT|Y_PULSE,127,-33);
     run(500,Y_LEFT|Y_PULSE|Y_FOCUS,-115,76);
     assert(uploads==1);
-    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=2 recall=1\n",frames,peak);
+    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=3 recall=2 relay=1\n",frames,peak);
 }

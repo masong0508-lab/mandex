@@ -92,6 +92,30 @@ def play(page, stream):
     assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
     assert before == page.evaluate("readState()")
     print("Dawn Express passed moving pickup, aimed throw, depot delivery and campaign isolation.")
+    page.keyboard.press("j")
+    page.locator("#foundry-job").click()
+    advance(12)
+    assert page.locator("#target").text_content() == "Q · Weight"
+    page.keyboard.down("q")
+    advance(42)
+    advance(8, "ArrowLeft")
+    advance(4, "ArrowDown")
+    advance(25)
+    page.keyboard.up("q")
+    advance(65)
+    assert page.locator("#job").text_content() == "Ring the teal bell"
+    assert page.locator("#tally .won").count() == 1
+    page.keyboard.down("q")
+    advance(50)
+    advance(14, "ArrowRight")
+    advance(25)
+    page.keyboard.up("q")
+    advance(104)
+    assert page.locator("#job").text_content() == "Both bells rung"
+    assert page.locator("#tally .won").count() == 2
+    assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
+    assert before == page.evaluate("readState()")
+    print("Foundry Chimes passed both throws, recall, completion and campaign isolation.")
     page.keyboard.press("Escape")
     assert not page.locator("#salvage").is_visible()
     assert page.evaluate("matchesFramebuffer()")
@@ -151,6 +175,18 @@ def touch(page):
     page.evaluate("advance(2)")
     assert page.locator("#tally .won").count() == 2
     print("Dawn Express passed missed delivery, recall, two-finger aim and resume.")
+    page.locator("#jobs").tap(force=True)
+    page.locator("#foundry-job").tap(force=True)
+    page.evaluate("advance(2)")
+    assert page.locator("#target").text_content() == "Pull · Weight"
+    touch_event("touchStart", point)
+    page.evaluate("advance(10, 100)")
+    touch_event("touchEnd")
+    page.evaluate("advance(14, 100)")
+    assert "recall" in page.locator("#order").text_content()
+    page.locator("#rebuild").tap(force=True)
+    page.evaluate("advance(2)")
+    assert page.locator("#job").text_content() == "Ring both bells"
     page.locator("#leave").tap(force=True)
     assert page.evaluate("matchesFramebuffer()")
     session.detach()

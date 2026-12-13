@@ -107,19 +107,25 @@
   border:2px solid #74ffea;box-shadow:0 0 4px #081735,inset 0 0 4px #081735;
 }
 #job-board {
-  padding:20px;width:min(570px,96vw);color:#fcf4df;background:#11172a;
+  padding:20px;width:min(840px,96vw);color:#fcf4df;background:#11172a;
   border:1px solid #d2cfda55;touch-action:pan-y;
 }
 #job-board::backdrop {background:#060e21bb;}
 #job-board h2 {font:800 24px system-ui;letter-spacing:-.04em;}
 #job-board h2 em {color:#ffcc76;font-style:normal;}
 .board-head {display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;}
-.job-cards {display:grid;grid-template-columns:1fr 1fr;gap:12px;}
+.job-cards {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;}
 #salvage .job-cards button {
   display:flex;flex-direction:column;align-items:stretch;gap:7px;overflow:hidden;text-align:left;
   padding:0 13px 12px;font:normal 14px/1.35 system-ui;--accent:#ffca76;
 }
-#salvage .job-cards button:last-child {--accent:#81fff0;}
+#salvage .job-cards #day-job {--accent:#81fff0;}
+#salvage .job-cards #foundry-job,#salvage[data-foundry] {--accent:#ff9e7d;--sun:#ff9e7d;}
+#salvage[data-foundry] #dock-marker:not([hidden]) {
+  display:flex;flex-direction:column-reverse;align-items:center;
+  transform:translate(-50%,calc(-100% + 12px));
+}
+#salvage[data-foundry] #dock-marker i {margin:7px 0 0;}
 #salvage .job-cards button[data-current] {border-color:var(--accent);}
 #salvage .job-cards button:hover {background:#242e45;}
 .job-cards svg {margin:0 -13px 6px;}
@@ -127,11 +133,15 @@
 .job-cards strong {font:800 20px system-ui;letter-spacing:-.035em;}
 .job-cards b {margin-top:auto;padding-top:6px;}
 #job-board p {font-size:12px;color:#ccd1dc;margin:13px 0 0;}
-@media(max-width:490px) {
+@media(max-width:610px) {
   #job-board {padding:12px;}
   .job-cards {grid-template-columns:1fr;}
-  #salvage .job-cards button {gap:4px;}
-  .job-cards svg {height:68px;width:calc(100% + 26px);background:#1b2841;}
+  #salvage .job-cards button {
+    display:grid;grid-template-columns:28% 1fr;padding:10px;gap:3px 10px;font-size:12px;
+  }
+  .job-cards svg {grid-row:1/5;width:100%;margin:0;align-self:center;}
+  .job-cards strong {font-size:17px;}
+  .job-cards b {padding-top:2px;}
   #salvage #jobs {position:absolute;top:100px;right:0;height:44px;}
 }
 @media(max-height:410px) {

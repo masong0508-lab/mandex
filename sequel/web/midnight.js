@@ -13,14 +13,22 @@ function midnightSalvage(clearCampaign) {
     const now=audio.currentTime;
     if(name==="crack" && now-lastSound<.07)return;
     lastSound=now;
-    const tone=name==="win" || name==="pull";
-    const length=name==="rumble"?1.05:tone?.41:.24;
+    const bell=name==="low" || name==="high";
+    const tone=bell || name==="win" || name==="pull";
+    const length=bell?1.6:name==="rumble"?1.05:tone?.41:.24;
     const gain=audio.createGain();
     gain.gain.setValueAtTime(.0001,now);
     gain.gain.exponentialRampToValueAtTime(tone?.085:.42,now+.008);
     gain.gain.exponentialRampToValueAtTime(.0001,now+length);
     gain.connect(audio.destination);
-    if(tone){
+    if(bell){
+      for(const ratio of [1,2.39,3.11]){
+        const osc=audio.createOscillator(),partial=audio.createGain();
+        osc.frequency.value=(name==="low"?294:440)*ratio;
+        partial.gain.value=1/ratio;
+        osc.connect(partial);partial.connect(gain);osc.start(now);osc.stop(now+length);
+      }
+    }else if(tone){
       const osc=audio.createOscillator();
       osc.frequency.value=name==="win"?440:145;
       osc.frequency.exponentialRampToValueAtTime(osc.frequency.value*2,now+length);
@@ -50,10 +58,12 @@ function midnightSalvage(clearCampaign) {
     byId("stick").firstElementChild.style.transform="";
     if(world)world.release(true);
   }
-  function rebuild(express=world?.express || false) {
-    resetInput();world=salvageYard(sound,express);
-    write("job-ticket",express?"Wreck Run  /  Dawn Express":"Wreck Run  /  Midnight Salvage");
-    section.toggleAttribute("data-dawn",express);
+  const jobs=["night-job","day-job","foundry-job"].map(byId);
+  function rebuild(job=world?.job??0) {
+    resetInput();world=salvageYard(sound,job);
+    write("job-ticket","Wreck Run  /  "+jobs[job].querySelector("strong").textContent);
+    section.toggleAttribute("data-dawn",world.express);
+    section.toggleAttribute("data-foundry",world.foundry);
     dirty=true;canvas.focus({preventScroll:true});
   }
   function exit() {
@@ -84,7 +94,7 @@ function midnightSalvage(clearCampaign) {
     }
     try {
       if(!render)render=marketRenderer(canvas);
-      rebuild(false);
+      rebuild(0);
     }catch(e){fail(e);}
   }
   function look(dx,dy) {
@@ -117,19 +127,18 @@ function midnightSalvage(clearCampaign) {
   byId("rebuild").onclick=()=>rebuild();
   function showJobs() {
     resetInput();
-    for(const day of [false,true]){
-      const card=byId(day?"day-job":"night-job");
-      card.toggleAttribute("data-current",world.express===day);
-      card.querySelector("b").textContent=world.express===day?"Resume":"Start job  →";
+    for(const [job,card] of jobs.entries()){
+      card.toggleAttribute("data-current",world.job===job);
+      card.querySelector("b").textContent=world.job===job?"Resume":"Start job  →";
     }
     board.showModal();
   }
   byId("jobs").onclick=showJobs;
   byId("resume-job").onclick=()=>board.close();
-  for(const day of [false,true]){
-    byId(day?"day-job":"night-job").onclick=()=>{
+  for(const [job,card] of jobs.entries()){
+    card.onclick=()=>{
       board.close();
-      if(world.express!==day)rebuild(day);
+      if(world.job!==job)rebuild(job);
     };
   }
   board.onclose=()=>{if(active())canvas.focus({preventScroll:true});};
@@ -193,12 +202,13 @@ function midnightSalvage(clearCampaign) {
     const node=byId(id);
     if(node.textContent!==text)node.textContent=text;
   }
-  // Project the receiving bay using the same field of view as the
+  // Project the objective using the same field of view as the
   // renderer. The marker stays legible through a held wagon or smoke.
-  function markBay(visible) {
+  function markGoal(dock,label) {
     const marker=byId("dock-marker");
-    if(!visible){marker.hidden=true;return;}
-    const {player:p,dock}=world;
+    if(!dock){marker.hidden=true;return;}
+    if(marker.lastChild.nodeValue!==label)marker.lastChild.nodeValue=label;
+    const p=world.player;
     const dx=dock.x-p.x,dy=dock.y-p.y,dz=dock.z-p.z;
     const side=dx*Math.cos(p.yaw)-dz*Math.sin(p.yaw);
     const along=dx*Math.sin(p.yaw)+dz*Math.cos(p.yaw);
@@ -219,7 +229,13 @@ function midnightSalvage(clearCampaign) {
     section.toggleAttribute("data-gripping",!!grip);
     const recovery=w.express && w.trainDown && !w.delivered;
     const aiming=recovery && w.held===w.tram;
-    if(w.express){
+    const recall=w.foundry && !w.finished && w.weight.state!=="fixed";
+    const goal=w.foundry?w.bells[w.rung&1]:w.trainDown?(w.express?w.dock:w.tower):w.tram;
+    if(w.foundry){
+      write("job",w.finished?"Both bells rung":w.rung===1?"Ring the teal bell":w.rung===2?"Ring the gold bell":"Ring both bells");
+      write("order",w.finished?"Foundry cleared  ·  Free play":grip?"Aim at a bell and release.":
+        "Hold "+grab+(recall?" to recall the weight.":" on the red weight."));
+    }else if(w.express){
       write("job",w.delivered?"Delivery made":recovery?"Break into Bay 08":"Catch Express 08");
       write("order",w.delivered?"Depot cleared  ·  Free play":!recovery?
         "Hold "+grab+" on the moving teal car.":aiming?
@@ -230,10 +246,9 @@ function midnightSalvage(clearCampaign) {
       write("order",w.finished?"Free play  ·  Rebuild for a new run":!w.trainDown?
         "Hold "+grab+" on the gold car, then release.":"Hit the lower floors with "+blast+".");
     }
-    markBay(aiming);
-    byId("tally").children[0].classList.toggle("won",w.trainDown);
-    byId("tally").children[1].classList.toggle("won",w.express?w.delivered:w.towerDown);
-    const goal=w.trainDown?(w.express?w.dock:w.tower):w.tram;
+    markGoal(aiming || (w.foundry && grip && !w.finished)?goal:null,w.foundry?(w.rung&1?"Teal":"Gold"):"Bay 08");
+    byId("tally").children[0].classList.toggle("won",w.foundry?!!(w.rung&1):w.trainDown);
+    byId("tally").children[1].classList.toggle("won",w.foundry?!!(w.rung&2):w.express?w.delivered:w.towerDown);
     const bearing=Math.atan2(goal.x-w.player.x,goal.z-w.player.z)-w.player.yaw;
     const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing));
     const outside=Math.abs(turn)>.62;
@@ -241,9 +256,9 @@ function midnightSalvage(clearCampaign) {
         Math.round(Math.hypot(goal.x-w.player.x,goal.z-w.player.z))+" m");
     write("total",w.score.toLocaleString("en-US"));
     write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
-    const target=grip?null:recovery?w.tram:w.trace().target;
-    const name=target?({express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
-    write("target",aiming?"":w.held?"Release to throw":w.winching?"Pulling…":name?grab+" · "+name:"");
+    const target=grip?null:recall?w.weight:recovery?w.tram:w.trace().target;
+    const name=target?({weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    write("target",aiming || (w.foundry && w.held && !w.finished)?"":w.held?"Release to throw":w.winching?"Pulling…":name?grab+" · "+name:"");
   }
   function frame(ms) {
     if(!render || board.open)return;

@@ -14,23 +14,27 @@ static int portrait_falloff(int value,int center,int radius) {
 
 /* Offsets in sixteenths of a pixel. The hips carry the weight. The palm
    turns first, the elbow follows, and the collar and chin answer the gesture. */
-static PortraitOffset portrait_offset(int model,int x,int y,const PortraitMotion *m) {
-    int upper=16-ease(0,16,y-40,109);
-    int rib=portrait_falloff(y,83,65);
-    int head=portrait_falloff(y,30,46);
-    int toward=model==PORTRAIT_GUEST?-1:1;
-    PortraitOffset d={toward*(m->rock*upper+m->nod*head/2),-m->breath*rib+m->nod*head/2};
-    if(model==PORTRAIT_BACK) return d;
-
+typedef struct { uint8_t upper,rib,head,palm,elbow,mouth; } PortraitWeights;
+static PortraitWeights portrait_weights(int model,int x,int y){
     int guest=model==PORTRAIT_GUEST;
-    int palm=portrait_falloff(x,guest?19:52,guest?43:28)*
-             portrait_falloff(y,guest?84:50,guest?36:37)/16;
-    int elbow=portrait_falloff(x,guest?43:23,34)*portrait_falloff(y,105,47)/16;
-    d.x+=(guest?-1:1)*m->hand*palm/2;
-    d.y-=m->hand*palm+m->hand*elbow/3;
-    int mouth=portrait_falloff(x,guest?87:78,25)*portrait_falloff(y,49,17)/16;
-    d.y+=m->voice*mouth;
-    return d;
+    PortraitWeights w={16-ease(0,16,y-40,109),portrait_falloff(y,83,65),
+        portrait_falloff(y,30,46),0,0,0};
+    if(model!=PORTRAIT_BACK){
+        w.palm=portrait_falloff(x,guest?19:52,guest?43:28)*
+               portrait_falloff(y,guest?84:50,guest?36:37)/16;
+        w.elbow=portrait_falloff(x,guest?43:23,34)*portrait_falloff(y,105,47)/16;
+        w.mouth=portrait_falloff(x,guest?87:78,25)*portrait_falloff(y,49,17)/16;
+    }
+    return w;
+}
+static inline PortraitOffset portrait_pose(int model,PortraitWeights w,const PortraitMotion *m){
+    int toward=model==PORTRAIT_GUEST?-1:1;
+    int chin=m->nod*w.head/2;
+    return (PortraitOffset){toward*(m->rock*w.upper+chin)+toward*m->hand*w.palm/2,
+        -m->breath*w.rib+chin-m->hand*w.palm-m->hand*w.elbow/3+m->voice*w.mouth};
+}
+static PortraitOffset portrait_offset(int model,int x,int y,const PortraitMotion *m){
+    return portrait_pose(model,portrait_weights(model,x,y),m);
 }
 
 #ifndef GH_REFERENCE_RASTER_CLIP
@@ -66,7 +70,15 @@ static void portrait_span(int model,int y,int x,Color *out,int count){
     for(int n=0;n<row->count-1;n++){
         int lo=row->lo[n]>x?row->lo[n]:x;
         int hi=row->hi[n]<x+count?row->hi[n]:x+count;
-        for(int i=lo;i<hi;i++)out[i-x]=pal[src[i]-'@'];
+        /* The interval is entirely opaque. Keep four independent
+           palette loads in flight on the handheld CPUs. */
+        int i=lo;
+        for(;i+3<hi;i+=4){
+            Color a=pal[src[i]-'@'],b=pal[src[i+1]-'@'];
+            Color c=pal[src[i+2]-'@'],d=pal[src[i+3]-'@'];
+            out[i-x]=a;out[i-x+1]=b;out[i-x+2]=c;out[i-x+3]=d;
+        }
+        for(;i<hi;i++)out[i-x]=pal[src[i]-'@'];
     }
 }
 
@@ -139,10 +151,22 @@ static PortraitMotion conversation_actor_impl(int model,int left,int top,int tic
 #endif
     enum { COLUMNS=GH_PORTRAIT_W/16, ROWS=GH_PORTRAIT_H/16 };
     PortraitOffset grid[ROWS+1][COLUMNS+1];
+#ifdef GH_REFERENCE_RASTER_CLIP
     for(int j=0;j<=ROWS;++j)for(int i=0;i<=COLUMNS;++i)
         grid[j][i]=portrait_offset(model,i*16,j*16,&m);
+#else
+    /* These influences depend on the painting, never on the pose.
+       Cache only two 132-node meshes. The reverse view exits above. */
+    static PortraitWeights weights[2][ROWS+1][COLUMNS+1];
+    static unsigned ready;
+    if(!(ready&(1u<<model))){
+        for(int j=0;j<=ROWS;++j)for(int i=0;i<=COLUMNS;++i)
+            weights[model][j][i]=portrait_weights(model,i*16,j*16);
+        ready|=1u<<model;
+    }
+    for(int j=0;j<=ROWS;++j)for(int i=0;i<=COLUMNS;++i)
+        grid[j][i]=portrait_pose(model,weights[model][j][i],&m);
 
-#ifndef GH_REFERENCE_RASTER_CLIP
     /* Group flat portions of the motion mesh once per 16-row band.
        An equal offset at both ends of each grid edge guarantees equal
        interpolation all the way across, including fractional motion. */
@@ -184,12 +208,20 @@ static PortraitMotion conversation_actor_impl(int model,int left,int top,int tic
 #ifndef GH_REFERENCE_RASTER_CLIP
             if(end[i]>i && (unsigned)src_y<GH_PORTRAIT_H &&
                !(model==PORTRAIT_GUEST && m.lids && src_y>=30 && src_y<=34)){
-                int lo=src_x<0?-src_x:0,hi=(end[i]-i)*16;
+                /* Neighbouring edges can have different fractional
+                   offsets yet still sample the same translated row.
+                   Linear interpolation cannot leave that rounding bin. */
+                int last=end[i];
+                while(last<COLUMNS && (mask&(1u<<last)) &&
+                      ((edge[last+1].x+128)>>8)==shift_x &&
+                      ((edge[last+1].y+128)>>8)==shift_y)
+                    last=end[last]>last?end[last]:last+1;
+                int lo=src_x<0?-src_x:0,hi=(last-i)*16;
                 if(screen_x+lo<0)lo=-screen_x;
                 if(src_x+hi>GH_PORTRAIT_W)hi=GH_PORTRAIT_W-src_x;
                 if(screen_x+hi>GH_WIDTH)hi=GH_WIDTH-screen_x;
                 if(hi>lo)portrait_span(model,src_y,src_x+lo,row+(screen_x+lo),hi-lo);
-                i=end[i]-1;
+                i=last-1;
                 continue;
             }
 #endif

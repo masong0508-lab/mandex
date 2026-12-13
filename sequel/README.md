@@ -8,7 +8,7 @@ At the towel hook, Use lets Mandex undress or cover up. The optional After Hours
 
 ## Wreck Run 3D
 
-**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. Both jobs run locally at 640×480 using PowerVR. This edition uses simplified street artwork and has no 3D sound effects.
+**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All three jobs run locally at 640×480 using PowerVR. Listen for the winch catching, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
 
 **Browser** — Choose **Wreck Run 3D** (the **3D** button on phones). Open **Jobs** or press **J** to choose a first-person job. Selecting the current job resumes it. Switching jobs rebuilds the street. Your side-view campaign stays paused. The street, artwork and sound effects are bundled in the offline HTML. It needs WebGL 2. The regular campaign and side-view Wreck Run remain playable without it.
 
@@ -21,6 +21,13 @@ At the towel hook, Use lets Mandex undress or cover up. The optional After Hours
 
 1. **Catch Express 08.** The seven-car freight train runs back and forth over the viaduct. Hold **Q** or **Pull** when the teal car crosses the sight. You can also take out the track and catch the car in the street. Wagons that lose their track carry their sideways momentum into the fall.
 2. **Deliver to Feast Depot.** Stand back from the bay. Line up the sight with the diamond, then release. The marked car has to cross the opening heading into the depot. A successful delivery earns a 1,500-point bonus before the chain multiplier and brings the loading hall down. If you miss, hold **Q** or **Pull** from anywhere to recall the tagged car. After delivery the winch returns to ordinary free play.
+
+### Foundry Chimes
+
+1. **Ring either bell.** Hold **X** on Dreamcast or **Q** / **Pull** in the browser to catch the red weight. Aim a little lower than the starting sight, left for gold or right for teal. Release to throw. A hard hit sets the bell swinging and drops the supports under its gallery.
+2. **Recall and throw again.** Hold the same button from anywhere, even after a miss. Each bell counts once. Ring both to return to free play. A pulse alone won't ring a bell.
+
+In all three jobs, fast debris can knock a fallen van or cargo crate back into motion. A piece struck by your throw can even carry the hit into a bell.
 
 ### First-person controls
 

@@ -4,7 +4,10 @@
 
 /* Metres, seconds, positive Z down the street. Stable indices let the
    winch and the bridge refer to the same piece throughout a collapse. */
-enum { Y_ROOM, Y_PIER, Y_DECK, Y_TRAM, Y_FREIGHT, Y_VAN, Y_CRATE };
+enum { Y_ROOM, Y_PIER, Y_DECK, Y_TRAM, Y_FREIGHT, Y_VAN, Y_CRATE, Y_BELL, Y_WEIGHT };
+enum { Y_NIGHT, Y_DAWN, Y_FOUNDRY, Y_JOBS };
+enum { Y_CLICK, Y_HOP, Y_PULL, Y_CATCH, Y_THROW, Y_IMPACT, Y_BREAK, Y_RUMBLE,
+       Y_LOW, Y_HIGH, Y_WIN, Y_RAIL, Y_CUES };
 enum { Y_FIXED, Y_FALL, Y_LOOSE, Y_HELD, Y_REST };
 enum { Y_BUILDINGS=7, Y_BODIES=320, Y_CHIPS=128 };
 enum { Y_A=1, Y_B=2, Y_X=4, Y_Y=8, Y_START=16, Y_UP=32, Y_DOWN=64,
@@ -15,7 +18,7 @@ typedef struct {
     Vec p,v,r; /* centre, velocity and half extents */
     float roll,tilt,spin,age,offset;
     uint32_t color;
-    int kind,state,group,hits;
+    int kind,state,group,hits,thrown;
 } Piece;
 typedef struct {
     int first,end,width,standing,dirty,side,direction;
@@ -31,7 +34,9 @@ typedef struct {
     float yaw,pitch,vy,time,pull,cool,combo,flash,lean;
     int held,hook,target,chain,score,express,trainDown,towerDown,delivered,done;
     unsigned seed,previous,blocked,pressed;
-    int board,cursor,active;
+    int board,cursor,active,job,bell,weight,rung;
+    unsigned events;
+    uint8_t pan[Y_CUES];
 } Yard;
 
 void yard_enter(Yard *y,YardPad pad);

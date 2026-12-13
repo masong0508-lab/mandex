@@ -4,6 +4,7 @@
 #include "pixels.h"
 #include "menu.h"
 #include "yard.h"
+#include "sound.h"
 #include "../../core/mx_frame_clock.h"
 #include "../../dreamcast/dc_axis.h"
 
@@ -92,12 +93,13 @@ int main(void) {
         pvr_poly_compile(&headers[i], &context);
     }
     gh_init();
+    sound_init();
     MxFrameClock clock={0};
     GhInputLatch input={0};
     GhPresentCache presentation={0};
     GhDcMenu menu={0};
     static Yard yard;
-    unsigned previousBlank=0,phase=0;
+    unsigned previousBlank=0,phase=0,lastAudio=0;
     const unsigned refresh=vid_mode->flags&VID_PAL?50:60;
     for (unsigned i = 0; ;) {
         /* Sample after the tile accelerator is available. The native
@@ -106,15 +108,19 @@ int main(void) {
         if(yard.active)pvr_wait_ready();
         YardPad pad={0};
         unsigned actions=read_controls(&input,&pad);
+        unsigned blank=pvr_get_vbl_count();
+        sound_tick(blank-lastAudio);lastAudio=blank;
         if(yard.active){
             int board=yard.board,cursor=yard.cursor;
-            unsigned now=pvr_get_vbl_count(),elapsed=now-previousBlank;
+            unsigned now=blank,elapsed=now-previousBlank;
             previousBlank=now;
             if(board)phase=0;
             else phase+=(elapsed>4?4:elapsed)*60;
             unsigned ticks=phase/refresh;
             phase%=refresh;
             yard_update(&yard,pad,ticks);
+            sound_yard(&yard);
+            if(board!=yard.board || cursor!=yard.cursor || !yard.active)sound_play(Y_CLICK,128);
             if(yard.active){
                 if(board==yard.board && cursor==yard.cursor && !ticks)vid_waitvbl();
                 else yard_draw(&yard);
@@ -122,7 +128,15 @@ int main(void) {
             }
             menu.previous=actions;
             actions=gh_dc_menu_close(&menu,actions,0);
-        }else actions=gh_dc_menu_input(&menu,actions);
+        }else{
+            unsigned opened=menu.open;
+            actions=gh_dc_menu_input(&menu,actions);
+            if(opened!=menu.open || (menu.open && menu.dirty))sound_play(Y_CLICK,128);
+            if(menu.open && (actions==GH_DC_MENU) && (pad.keys&Y_FOCUS) && !menu.trigger){
+                sound_toggle();menu.dirty=1;sound_play(Y_CLICK,128);
+            }
+            menu.trigger=!!(pad.keys&Y_FOCUS);menu.muted=!sound_enabled();
+        }
         if(actions==GH_DC_LAUNCH){
             input=(GhInputLatch){0};presentation.shown=0;
             mx_clock_reset(&clock);
@@ -152,7 +166,16 @@ int main(void) {
            the same pause, input and presentation path as the console. */
         unsigned steps=1;
         #endif
+        const GhState *game=gh_state();
+        int grounded=game->grounded,punch=game->punch_ticks,parts=game->wreck.parts;
+        int area=game->area;
         gh_advance_input(&input,actions,steps);
+        if(steps && area==game->area && !(actions&GH_RESTART)){
+            if(grounded && !game->grounded && game->vy<0)sound_play(Y_HOP,128);
+            if(!punch && game->punch_ticks)sound_play(Y_IMPACT,128);
+            if(area==GH_WRECK && game->wreck.parts>parts)
+                sound_play(game->wreck.parts-parts>3?Y_RUMBLE:Y_BREAK,128);
+        }
         if(!gh_present_needed(&presentation,gh_state(),steps)){
             vid_waitvbl();
             continue; /* Keep the last scene and do not advance texture ownership. */

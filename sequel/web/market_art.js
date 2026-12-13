@@ -7,7 +7,7 @@ function marketTiles(gl) {
   const texture=gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY,texture);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,9,gl.RGBA8,256,256,21);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,9,gl.RGBA8,256,256,22);
   const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h);};
   function save(layer) {
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,256,256,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
@@ -119,6 +119,9 @@ function marketTiles(gl) {
     cloud.data[i*4]=density[i]*242;cloud.data[i*4+3]=255;
   }
   c.putImageData(cloud,0,0);save(20);
+  rect(0,0,256,256,"#53253c");
+  rect(0,12,256,8,"#ffac54");rect(0,236,256,8,"#ffac54");
+  print("F O U N D R Y",180,151,"#ffdf86");save(21);
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -230,12 +233,42 @@ function marketObjects(world,box) {
   if(world.express)receivingBay(world,box);
   for(const b of world.bodies){
     const {x,y,z,w,h,d,color,roll,pitch}=b;
+    // Every fitting on the vehicle or swinging bell shares one rotation.
+    const cs=roll?Math.cos(roll):1,sn=roll?Math.sin(roll):0;
+    const cy=pitch?Math.cos(pitch):1,sy=pitch?Math.sin(pitch):0;
     const part=(u,v,l,a,e,f,t,skin=0)=>{
-      const cs=Math.cos(roll),sn=Math.sin(roll),cy=Math.cos(pitch),sy=Math.sin(pitch);
       const vy=sn*u+cs*v;
       box(x+cs*u-sn*v,y+vy*cy-l*sy,z+vy*sy+l*cy,a,e,f,t,skin,roll,pitch);
     };
-    if(b.kind==="van"){
+    if(b.kind==="bell"){
+      const rim=world.rung&(b===world.bells[0]?1:2)?0xfffed2:0x563544;
+      const tier=(height,width,thickness,tint)=>part(0,height,0,width,thickness,width,tint);
+      // The hanger rotates about a fixed six-metre suspension point.
+      box(x,10.8,b.offset,5.4,.55,.62,0x673749);
+      for(const side of [-1,1]){
+        box(x+side*2.35,5.4,b.offset,.35,10.8,.4,0x433346);
+        box(x+side*2.35,.42,b.offset,.82,.84,1.2,0xd8553a);
+      }
+      tier(3.86,.17,4.28,0x543445);
+      tier(1.63,.72,.55,rim);
+      tier(1.16,1.54,.55,color);
+      tier(.56,2.05,.83,color);
+      tier(.14,2.16,.14,0xfff3ab);
+      tier(-.35,2.37,.87,color);
+      tier(-.86,2.67,.28,rim);
+      tier(-1.14,3.1,.36,color);
+      tier(-1.49,.76,.62,rim);
+    }else if(b.kind==="weight"){
+      if(b.state==="fixed"){
+        box(0,7.1,-3,.14,4,.14,0x493145);
+        box(0,9.1,-3,24,.4,.55,0x793748);
+      }
+      part(0,0,0,w,h,d,color);
+      for(const side of [-1,1]){
+        part(0,side*.68,0,2.17,.21,2.17,0xffca5a);
+        part(side*.65,0,0,.14,2.14,2.14,0x67273c);
+      }
+    }else if(b.kind==="van"){
       part(0,-.11,0,w,.81,d,color);
       part(0,.42,.15,w*.91,.64,d*.69,0x24304a);
       part(0,.76,.15,w*.94,.12,d*.71,color);
@@ -284,7 +317,8 @@ function marketObjects(world,box) {
           const sign=side?(g.z<0?side<0?9:10:g.z<20?side<0?11:12:15):8;
           const sy=top?1.61:.97;
           if((!side || !top) && (side || !world.express || top)){
-            part(-side*3.68,sy,side?0:-3.71,side?.38:8.8,top?2:1.1,side?8.8:.38,0xffffff,!side && world.express?19:sign);
+            const face=side?sign:world.foundry?21:world.express?19:sign;
+            part(-side*3.68,sy,side?0:-3.71,side?.38:8.8,top?2:1.1,side?8.8:.38,0xffffff,face);
           }
         }
       }
