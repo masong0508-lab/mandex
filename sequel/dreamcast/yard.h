@@ -96,6 +96,7 @@ typedef struct {
     unsigned dustCount;
     int taxi,option;
     unsigned settings;
+    int story;
     int homeCount,buildingCount,cellX,cellZ,townX,townZ;
     unsigned townClock;
     YardTownCache townCache[Y_TOWN_CACHE];
@@ -106,6 +107,7 @@ static inline Vec yard_lamp(int i){
     return (Vec){i<5?-7.9f:7.9f,0,row[i%5]};
 }
 void yard_enter(Yard *y,YardPad pad);
+void yard_enter_story(Yard *y,int job,YardPad pad);
 void yard_update(Yard *y,YardPad pad,unsigned steps);
 void yard_draw(const Yard *y);
 #endif
