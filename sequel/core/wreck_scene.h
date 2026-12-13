@@ -133,7 +133,7 @@ static void wreck_trolley(const GhState *s){
 static void wreck_guide(const GhState *s){
     const GhWreck *w=&s->wreck;
     int x=s->x,y=s->y,vx,vy,phase=0,kind=w->kind[w->loaded];
-    gh_wreck_launch(kind,s->charge,&vx,&vy);
+    gh_wreck_course_launch(w,w->loaded,s->charge,&vx,&vy);
     /* Show the unsteered arc up to first contact. The player can cut
        it short at any point by diving or steering into a side wall. */
     for(int t=1;t<=50;++t){
