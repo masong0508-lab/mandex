@@ -40,6 +40,18 @@ static void check_taps(void){
     assert(count==12 && seen[8]==GH_RESTART && !seen[9] && !seen[10] && !seen[11]);
 }
 
+static void check_rapid_taps(void){
+    GhInputLatch l={0}; count=0;
+    gh_advance_input(&l,GH_JUMP,1);
+    gh_advance_input(&l,0,0);
+    gh_advance_input(&l,GH_JUMP,0);
+    gh_advance_input(&l,0,2);
+    assert(count==3 && seen[0]==GH_JUMP && !seen[1] && seen[2]==GH_JUMP);
+    l=(GhInputLatch){0}; count=0;
+    gh_advance_input(&l,GH_USE,0);gh_advance_input(&l,0,0);
+    gh_advance_input(&l,GH_USE,0);gh_advance_input(&l,0,3);
+    assert(count==3 && seen[0]==GH_USE && !seen[1] && seen[2]==GH_USE);
+}
 static void check_inputs(void)
 {
     assert(physical_actions(KEY_A | KEY_B | KEY_X, KEY_A) ==
@@ -187,6 +199,7 @@ int main(void)
     check_presentation_cache();
     check_ds_clock();
     check_taps();
+    check_rapid_taps();
     check_inputs();
     check_screen();
     check_3ds_clock();
