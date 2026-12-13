@@ -22,6 +22,7 @@
     <div id="sight"></div>
     <div id="structure"></div>
     <div id="target"></div>
+    <div id="property-actions" hidden aria-label="Building access"><button id="property-up" hidden>Enter · T</button><button id="property-down" hidden>Exit · C</button></div>
     <button id="power3d" title="Cycle powers (E)" aria-label="Cycle power">
       <span id="power-name">Body sling</span> <span aria-hidden="true">›</span>
       <i id="power-meter"></i>
@@ -174,6 +175,11 @@
       <label><span><strong>Control hints</strong>Show the keyboard and mouse guide during play.</span><input type="checkbox" id="yard-hints" checked></label>
       <label><span><strong>Bump mapping</strong>Light raised brickwork, steel ridges and wet pavement.</span><input type="checkbox" id="yard-bump" checked></label>
       <label><span><strong>Frame rate</strong>Display the measured frame rate during a job.</span><input type="checkbox" id="yard-meter"></label>
+      <h3 class="yard-option-heading">Street life</h3>
+      <label><span><strong>Pedestrians</strong>Independent street population.</span><select id="yard-pedestrians"><option value="0">Off</option><option value="1" selected>Light</option><option value="2">Normal</option><option value="3">Busy</option></select></label>
+      <label><span><strong>Enemies</strong>Guards in settlements and cleared districts.</span><select id="yard-enemies"><option value="0">Off</option><option value="1" selected>Light</option><option value="2">Normal</option><option value="3">Heavy</option></select></label>
+      <label><span><strong>Character detail</strong>Rendering only; keeps the same population.</span><select id="yard-person-detail"><option value="0">Low</option><option value="1" selected>Medium</option><option value="2">High</option></select></label>
+      <label><span><strong>Ragdoll physics</strong>Simple knockdowns or articulated bodies.</span><select id="yard-ragdolls"><option value="0">Simple</option><option value="1" selected>Light</option><option value="2">Full</option></select></label>
     </div>
     <div id="yard-guide" hidden>
       <div><strong>Move and aim</strong>Use WASD or the left touch stick. Drag to look or use the arrow keys.</div>
@@ -181,6 +187,7 @@
       <div><strong>Power and dive</strong>Press E or tap the power name to switch. Tap Sling during flight to dive or trigger an air move.</div>
       <div><strong>Punch and jump</strong>Click or press F to punch or cancel a charge. Space jumps. Hold Shift for slow motion.</div>
       <div><strong>Winch kit</strong>Clear one job to unlock the kit. Hold Q or Pull to catch an object and release to throw.</div>
+      <div><strong>Building access</strong>Approach a doorway and press T or Enter building. At the central lift, T moves up and C moves down. On the ground floor, C exits at the door. Damaged floors can collapse.</div>
       <div><strong>Pause and rebuild</strong>Press J or tap Menu to pause. Press R to rebuild the street. Cleared jobs stay marked for the session.</div>
     </div>
     <footer>
