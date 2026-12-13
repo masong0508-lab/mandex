@@ -204,7 +204,7 @@ static void make_atlas(void){
 }
 
 static _Alignas(32) pvr_vertex_t batch[512];
-static int used;
+static int used,sceneVertices;
 static float sy,cy,sp,cp;
 static Vec eye;
 static const float lens=348,nearZ=.32f;
@@ -213,7 +213,7 @@ static void flush(void){
     used=0;
 }
 static inline void vertex(float x,float y,float z,float u,float v,unsigned color,int last){
-    pvr_vertex_t *out=batch+used++;
+    pvr_vertex_t *out=batch+used++;sceneVertices++;
     out->flags=last?PVR_CMD_VERTEX_EOL:PVR_CMD_VERTEX;
     out->x=x;out->y=y;out->z=z;out->u=u;out->v=v;
     out->argb=0xff000000|color;out->oargb=0;
@@ -489,15 +489,17 @@ static void country_draw(const Yard *y,int daylight){
 }
 /* The live native facade and hit tests share member dimensions.
    Distant, undamaged floors use their original single-bay LOD only. */
-static void remote_building(const Yard *y,const Piece *b,int index){
+static void structural_building(const Yard *y,const Piece *b,int index){
     const Facade *g=&y->building[b->group];
     float dx=b->p.x-eye.x,dz=b->p.z-eye.z,dist=dx*dx+dz*dz;
     if(dist>180.f*180.f)return;
     if(b->state!=Y_FIXED && b->state!=Y_FALL){
-        box(b->p,b->r,b->roll,b->tilt,STONE,b->color);
+        /* The old mission proxy is not an additional solid cube. Only
+           test-injected debris that did not release members needs a fallback. */
+        if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,STONE,b->color);
         return;
     }
-    if(b->state==Y_FIXED && !b->broken && dist>62.f*62.f){
+    if(b->state==Y_FIXED && !b->broken && (dist>52.f*52.f || sceneVertices>5500)){
         solid(b->p,b->r,0,0,WINDOW,b->color,covered(y,b));
         return;
     }
@@ -507,12 +509,16 @@ static void remote_building(const Yard *y,const Piece *b,int index){
     if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
        fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
     float c=b->roll?cosf(b->roll):1,s=b->roll?sinf(b->roll):0;
+    float a=b->tilt?cosf(b->tilt):1,t=b->tilt?sinf(b->tilt):0;
     for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+        /* Distant broken frames retain their floor and support silhouette. */
+        if((dist>36.f*36.f || sceneVertices>6300) && slot>=5 && slot!=9 && slot!=10 && slot!=15)continue;
         YardMember m;
         if(!yard_member(g,b,index,slot,&m))continue;
         Vec offset=sub(m.p,b->p);
-        m.p.x=b->p.x+offset.x*c-offset.y*s;
-        m.p.y=b->p.y+offset.x*s+offset.y*c;
+        m.p.x=b->p.x+offset.x*c-offset.y*s*a+offset.z*s*t;
+        m.p.y=b->p.y+offset.x*s+offset.y*c*a-offset.z*c*t;
+        m.p.z=b->p.z+offset.y*t+offset.z*a;
         int mat=m.material==YM_GLASS?GLASS:m.material==YM_CONCRETE?STONE:WHITE;
         unsigned color=m.color;
         if(b->memberDamage[slot]>128)color=shade(color);
@@ -544,10 +550,20 @@ static void street(const Yard *y){
              rotate((Vec){0,.84f,0}),y->express?DEPOT:y->job==Y_FOUNDRY?FOUNDRY:CROWN,0xffffff);
         block(0,roof+1.65f,27.4f,9.45f,.12f,.7f,y->express?MINT3:GOLD3);
     }
+    /* Render nearby debris first so active collapse fragments do not
+       disappear behind the farther architectural LOD budget. */
+    for(int i=y->fragments.count-1,drawn=0;i>=0 && drawn<110 && sceneVertices<6500;i--){
+        const YFragment *f=&y->fragments.body[i];
+        float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
+        if(dx*dx+dz*dz>52*52)continue;
+        int before=sceneVertices;
+        box(f->p,f->r,f->roll,f->tilt,f->material==YM_GLASS?GLASS:f->material==YM_STEEL?WHITE:STONE,f->color);
+        drawn+=sceneVertices>before;
+    }
     for(int i=0;i<y->count;i++){
         const Piece *b=&y->body[i];
-        if(b->group>=Y_HOME_BUILDINGS){
-            remote_building(y,b,i);
+        if(b->kind==Y_ROOM && b->group>=0){
+            structural_building(y,b,i);
             continue;
         }
         int mat=WHITE;
@@ -1044,6 +1060,7 @@ void yard_draw(const Yard *y){
         if(!texture)return;
         make_atlas();
     }
+    sceneVertices=0;
     pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(&header,sizeof header);
     float t=y->cutaway;
