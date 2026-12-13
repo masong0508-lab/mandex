@@ -249,3 +249,22 @@ pop.configure({pedestrians:0,enemies:0});
 metro.step(1/60,0,0,false,false);
 assert.equal(pop.people.length,0);
 console.log("Metropolitan roster, 192 articulated bodies, live budget changes, and resident identity passed.");
+
+
+// Ragdoll impulses and damping must not depend on adapter tick rates.
+function crowdPose(hz){
+  const scene=yard(()=>{},0);
+  const pop=scene.population;
+  pop.configure({pedestrians:1,enemies:0,ragdoll:2,ragdollCapacity:3});
+  scene.step(1/60,0,0,false,false);
+  const person=pop.people[0];
+  Object.assign(scene.player,{x:person.x,z:person.z+2,y:1.86});
+  pop.hit({x:person.x,y:person.y+.9,z:person.z},.1,25,1,0);
+  assert(person.rig);
+  for(let t=0;t<hz/2;t++)pop.step(1/hz);
+  return person.rig.map(p=>[p.x,p.y,p.z]);
+}
+const pose60=crowdPose(60);
+assert.deepEqual(crowdPose(30),pose60);
+assert.deepEqual(crowdPose(120),pose60);
+console.log("Articulated impact poses match at 30, 60 and 120 Hz.");
