@@ -225,7 +225,7 @@ static int game_pad_step(void){
     game_pad.joyy=-104;
     break;
   case 59:
-    EXPECT(title_lv==MX_TOTAL_LEVELS-4 && world.ntubes==3);
+    EXPECT(title_lv==MX_TOTAL_LEVELS-4 && world.ntubes==0);
     break;
   case 60:
     game_pad.joyx=94;
@@ -246,7 +246,9 @@ static int game_pad_step(void){
     game_pad.buttons=CONT_A;game_pad.joyx=95;
     break;
   case 90:
-    EXPECT(!on_title && world.level==MX_TOTAL_LEVELS-2 && world.ntubes==3);
+    EXPECT(!on_title && world.level==MX_TOTAL_LEVELS-2 && world.ntubes==0);
+    mx_load(&world,MX_CONTRACT_START+478);
+    EXPECT(world.ntubes==3);
     puts("DC_GAMEPAD_PASS radial aim, hold, trim, launch, pause, walk, disconnect, triggers, sensitivity, valve and analog menus");
     exit(0);
   default:abort();
