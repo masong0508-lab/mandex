@@ -77,7 +77,7 @@ function marketRenderer(canvas) {
       float lit=max(0.,dot(normal,normalize(vec3(-.65,.65,-.37))));
       vec3 color=base*(vec3(.52,.57,.74)+lit*vec3(.65,.48,.31));
       if(dawn)color+=base*(vec3(.23,.25,.23)+vec3(.16,.09,.04)*max(0.,normal.x));
-      if(layer>=8. || base.r>.88 && base.g>.38)color=max(color,base*1.08);
+      if((layer>=8. && layer<22.) || layer==26. || base.r>.88 && base.g>.38)color=max(color,base*1.08);
       vec3 light=flashPoint-pos;
       color+=vec3(1.,.57,.25)*(flash*10./(1.+dot(light,light)));
       float fog=smoothstep(12.,105.,distance(eye,pos));
@@ -147,7 +147,7 @@ function marketRenderer(canvas) {
         sky=mix(vec3(1.,.74,.44),vec3(.39,.76,.88),smoothstep(.08,.62,h));
         sky=mix(sky,vec3(.13,.39,.67),smoothstep(.46,1.,h));
         float cloud=texture(clouds,vec3(.24*ray.xz/(h+.15),20.)).r;
-        sky=mix(sky,vec3(1.,.94,.82),smoothstep(.49,.78,cloud)*.88);
+        sky=mix(sky,vec3(1.,.94,.82),smoothstep(.34,.64,cloud)*.92);
       }
       float sun=distance(ray*vec3(1.,mirror,1.),normalize(vec3(-.28,.23,1.)));
       sky+=vec3(1.,.54,.25)*(.032/(sun+.01)+.54*(1.-smoothstep(.048,.05,sun)));
@@ -173,7 +173,8 @@ function marketRenderer(canvas) {
         if(chevron<.28 || abs(x-3.5)>1.6)
           road=p.x<0.?vec3(1.,.62,.15):vec3(.16,.89,.79);
       }
-      float fresnel=.16+.41*pow(1.+ray.y,3.);
+      float pool=texture(clouds,vec3(p*vec2(.074,.17),20.)).r;
+      float fresnel=(.13+.55*pow(1.+ray.y,3.))*(.58+.72*smoothstep(.3,.58,pool));
       vec3 c=mix(road,reflection,fresnel*(.7+grain*.43));
       pixel=vec4(mix(c,sky,smoothstep(36.,116.,length(p-eye.xz))),1.);
     }`);
@@ -240,6 +241,8 @@ function marketRenderer(canvas) {
     scenery.push({x,y,z,w,h,d,color,skin,roll,pitch,floors,r:Math.hypot(w,h,d)*.5+.01});
   }
   marketStreet(remember);
+  const plazaCount=scenery.length;
+  marketTrack(remember);
   const dayCount=scenery.length;
   nightSiding(remember);
   let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn;
@@ -248,7 +251,7 @@ function marketRenderer(canvas) {
        aspect===lastAspect && dawn===lastDawn)return;
     lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;
     city.clear();wetCity.clear();
-    for(let i=0;i<(dawn?dayCount:scenery.length);i++){
+    for(let i=0;i<(dawn===4?plazaCount:dawn?dayCount:scenery.length);i++){
       const b=scenery[i];
       const mask=inView(b.x,b.y,b.z,b.w,b.h,b.d,b.roll,b.pitch,b.r);
       if(mask&1)city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
@@ -316,9 +319,15 @@ function marketRenderer(canvas) {
   }
   function draw(world,scale,reduced) {
     resize(scale);
-    const p=world.player,jolt=reduced?0:world.shake;
-    const yaw=p.yaw+.06*jolt*Math.sin(world.time*96);
-    const pitch=p.pitch+.11*jolt*Math.sin(world.time*76)+world.flash*(reduced?0:.012);
+    const player=world.player,jolt=reduced?0:world.shake;
+    // Pull clear of the tram on impact. This camera never feeds back
+    // into the launch arc, and any fresh input returns to the sight.
+    const t=reduced?0:world.cutaway;
+    const cut=Math.max(0,Math.min(1,(3.1-t)*2.8,t*1.8));
+    const blend=cut*cut*(3-2*cut);
+    const p=blend?{x:player.x*(1-.55*blend),y:player.y+4.3*blend,z:player.z-16*blend}:player;
+    const yaw=player.yaw*(1-blend)+.06*jolt*Math.sin(world.time*96);
+    const pitch=player.pitch*(1-blend)+.24*blend+.11*jolt*Math.sin(world.time*76)+world.flash*(reduced?0:.012);
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const lens=Math.min(1.47,1.14*canvas.width/canvas.height);
     const aspect=canvas.width/canvas.height;
@@ -360,7 +369,7 @@ function marketRenderer(canvas) {
       }
       return mask;
     }
-    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job!==0,boxView);
+    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job,boxView);
     main.clear();wetMain.clear();smoke.clear();
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors)=>{
       const mask=boxView(x,y,z,w,h,d,roll,pitch);
@@ -374,10 +383,17 @@ function marketRenderer(canvas) {
       chips.box(a.x,a.y,a.z,a.vx,a.vy,a.vz,a.color,a.color===0xffbe5d?a.life:-a.life,a.size);
     }
     chips.upload();
+    // Limit transparent overdraw in screen space. Dense near-field
+    // dust must never obscure the entire view or eat a dozen fills.
+    let coverage=0;
     for(const a of world.dust)if(a.life>0){
       const size=a.size*(1-(1-a.life)**5);
-      if(!(inView(a.x,a.y,a.z,size*.71)&1))continue;
-      smoke.box(a.x,a.y,a.z,size,size,0,a.life>.86?0xffcc8c:0xb39597,-1);
+      const depth=((a.x-p.x)*sy+(a.z-p.z)*cy)*cp+(a.y-eyeY)*sp;
+      if(depth<size*.82 || !(inView(a.x,a.y,a.z,size*.71)&1))continue;
+      const area=size*size/(depth*depth);
+      if(coverage+area>4)continue;
+      coverage+=area;
+      smoke.box(a.x,a.y,a.z,size,size,0,a.life>.86?0xffcc8c:world.daylight?0xb3a898:0xa68884,-1);
     }
     smoke.upload();
     function use(shader,mirror) {
@@ -427,7 +443,7 @@ function marketRenderer(canvas) {
         gl.uniform2f(solid.u.lens,1.42/aspect,1.42);
         gl.uniform3f(solid.u.flashPoint,0,0,.7);
         gl.uniform1f(solid.u.flash,world.flash*.05);
-        if(fullBody)drawMandex(world,aspect,reduced);else fork.draw();
+        if(blend<.45){if(fullBody)drawMandex(world,aspect,reduced);else fork.draw();}
         gl.depthRange(.06,1);
       }
       use(solid,mirror);

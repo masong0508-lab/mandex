@@ -11,9 +11,10 @@ function salvageYard(sound,job=0) {
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
   const player={x:0,y:1.86,z:-14,yaw:arcade?-.196:rush?-.272:0,pitch:arcade?.058:rush?-.04:docks?.12:foundry?.2:.319,vy:0};
   const buildings=[], bodies=[], dust=[], chips=[];
+  const lamps=new Float32Array(10),lampZ=[-19,-6,9,24,37];
   const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
   const world={tools:false,power:"Body sling",charge:0,charging:false,flying:false,diving:false,fist:0,impact:0,
-    job:Number(job),express,foundry,docks,arcade,rush,daylight:express||arcade,progress:0,lanes:0,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
+    job:Number(job),express,foundry,docks,arcade,rush,daylight:express||arcade,progress:0,cutaway:0,lamps,lampZ,lanes:0,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
   let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
@@ -95,6 +96,8 @@ function salvageYard(sound,job=0) {
     if((docks && z>-10 && z<24) || ((arcade || rush) && z>-10))continue;
     body(x,.8,z,2.15,1.6,4.1,color,"van");
   }
+  const taxi=bodies[bodies.length-1];
+  taxi.vz=5.5;taxi.color=0xff9643;
   for(const side of [-1,1]){
     for(const z of [-8,8,21]){
       for(let i=0;i<3;i++)body(side*(8.3+i*.97),.5,z, .95,1,.96,
@@ -138,13 +141,20 @@ function salvageYard(sound,job=0) {
   // Recycle particles at a fixed ceiling even in a simultaneous collapse.
   let plume=0,chip=0;
   function burst(x,y,z,color,scale) {
+    if(y<6)for(let j=0;j<lamps.length;j++){
+      const dx=x-(j<5?-7.9:7.9),dz=z-lampZ[j%5];
+      if(!lamps[j] && dx*dx+dz*dz<13)lamps[j]=.08;
+    }
+    // Reuse the two particle rings even in a multi-storey collapse.
     for(let i=0;i<3;i++){
-      dust[plume++%144]={x,y,z,vx:(random()-.5)*6,vy:random()*2.7,vz:(random()-.5)*6,
-        size:scale*(1+random()),life:1};
+      const slot=plume++%144,p=dust[slot]??(dust[slot]={});
+      p.x=x;p.y=y;p.z=z;p.vx=(random()-.5)*6;p.vy=random()*2.7;p.vz=(random()-.5)*6;
+      p.size=scale*(1+random());p.life=1;
     }
     for(let i=0;i<8;i++){
-      chips[chip++%384]={x,y,z,vx:(random()-.5)*17,vy:random()*12,vz:(random()-.5)*17,
-        size:.055+random()*.26,color:i<2?0xffbe5d:color,life:1};
+      const slot=chip++%384,p=chips[slot]??(chips[slot]={});
+      p.x=x;p.y=y;p.z=z;p.vx=(random()-.5)*17;p.vy=random()*12;p.vz=(random()-.5)*17;
+      p.size=.055+random()*.26;p.color=i<2?0xffbe5d:color;p.life=1;
     }
   }
   function tip(b,speed,height){
@@ -187,7 +197,7 @@ function salvageYard(sound,job=0) {
     if(b.kind==="slab"){tip(b,Math.abs(vz),b.y);return;}
     if(b.state==="fixed" || b.state==="falling"){
       award(b===tram?350:b.kind==="van"?100:50);
-      burst(b.x,b.y,b.z,b.color,.8);
+      burst(b.x,b.y,b.z,b.building?0xb8ebff:b.color,.8);
       if(b.building){
         b.building.dirty=true;
         // Each bay sheds its shell, leaving the masonry core as physical rubble.
@@ -195,6 +205,7 @@ function salvageYard(sound,job=0) {
       }
     }
     if(b.rail && b===tram)world.trainDown=true;
+    if(b===taxi && b.state==="fixed")vz+=b.vz;
     b.thrown=false;b.state="loose";b.vx=vx;b.vy=vy;b.vz=vz;b.spin=random()*4-2;b.age=0;
   }
   function aim() {
@@ -345,6 +356,7 @@ function salvageYard(sound,job=0) {
     if(flight===BREAKER && hit?.building && !airAction && player.y>1.86){
       airAction=true;velocity.x*=.8;velocity.z*=.8;return;
     }
+    if(hit?.building && !hit.building.side)world.cutaway=3.1;
     world.impact=hit?.kind==="slab" ? .52 : hit?.building ? .38 : 0;player.vy=hit?.building?3:0;
     world.flying=world.diving=false;world.power=powers[selected];flight=0;
   }
@@ -435,6 +447,7 @@ function salvageYard(sound,job=0) {
       // A narrow footprint or a one-sided cantilever can no longer
       // carry the upper storeys. Preserve the sign of the missing load.
       if(n>g.width*.41 && Math.abs(moment)<n*g.width*.25)continue;
+      if(g===tower && !job && !world.tools && player.z>16 && !world.cutaway)world.cutaway=3.1;
       g.standing=j;
       g.fall={base:j*3,dir:moment<0?1:-1,age:0};
       for(const above of g.rows.slice(j))for(const b of above)
@@ -632,7 +645,11 @@ function salvageYard(sound,job=0) {
           b.roll*=1-9*dt;b.pitch*=1-9*dt;
         }else{
           b.state="rest";b.vx=b.vz=b.spin=b.roll=b.pitch=0;
-          if(b.building){b.h=.35+random()*.8;b.y=b.h*.5;}
+          if(b.building){
+            const k=b.j*b.building.width+b.i;
+            b.pitch=((k*7)%13-6)*.056;b.roll=((k*11)%9-4)*.05;
+            b.h=.35+random()*.8;b.y=b.h*.5+.94*(Math.abs(b.pitch)+Math.abs(b.roll));
+          }
         }
       }
     }
@@ -667,6 +684,12 @@ function salvageYard(sound,job=0) {
   }
   function step(dt,forward,strafe,jump,pulsing) {
     world.time+=dt;
+    if(world.cutaway)world.cutaway=world.tools || forward || strafe || jump || pulsing || world.charging?
+      0:Math.max(0,world.cutaway-dt);
+    for(let i=0;i<lamps.length;i++){
+      const a=lamps[i];
+      if(a>0 && a<1.54)lamps[i]=Math.min(1.54,a+(1.1+2*a)*dt);
+    }
     cool=Math.max(0,cool-dt);
     if((chainLeft-=dt)<=0)world.chain=0;
     world.shake=Math.max(0,world.shake-dt*.52);
@@ -684,6 +707,11 @@ function salvageYard(sound,job=0) {
     lastJump=jump;
     tether(dt);
     if(pulsing)pulse();
+    if(taxi.state==="fixed" && taxi.vz>0){
+      taxi.z+=taxi.vz*dt;
+      taxi.vz=clamp((-6-taxi.z)*2,0,5.5);
+      if(taxi.vz<.02)taxi.vz=0;
+    }
     if(docks)cascade(dt);else if(foundry)swing(dt);else if(deck)bridge(dt);
     for(const g of buildings){
       if(g.dirty && !g.fall)checkLoads(g);

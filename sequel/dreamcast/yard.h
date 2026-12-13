@@ -11,7 +11,7 @@ enum { Y_NIGHT, Y_DAWN, Y_FOUNDRY, Y_DOCKS, Y_ARCADE, Y_RUSH, Y_JOBS };
 enum { Y_CLICK, Y_HOP, Y_PULL, Y_CATCH, Y_THROW, Y_IMPACT, Y_BREAK, Y_RUMBLE,
        Y_LOW, Y_HIGH, Y_WIN, Y_RAIL, Y_JET, Y_BELCH, Y_GOO, Y_CUES };
 enum { Y_FIXED, Y_FALL, Y_LOOSE, Y_HELD, Y_REST };
-enum { Y_BUILDINGS=7, Y_BODIES=320, Y_CHIPS=128 };
+enum { Y_BUILDINGS=7, Y_BODIES=320, Y_CHIPS=128, Y_DUST=24, Y_LAMPS=10 };
 enum { Y_A=1, Y_B=2, Y_X=4, Y_Y=8, Y_START=16, Y_UP=32, Y_DOWN=64,
        Y_LEFT=128, Y_RIGHT=256, Y_FOCUS=512, Y_PULSE=1024 };
 typedef struct { int connected,x,y; unsigned keys; } YardPad;
@@ -47,8 +47,16 @@ typedef struct {
     int charging,lanes,cleared;
     SlingPose pose;
     unsigned progress;
+    float cutaway,lamp[Y_LAMPS];
+    Chip dust[Y_DUST];
+    unsigned dustCount;
+    int taxi;
 } Yard;
 
+static inline Vec yard_lamp(int i){
+    static const float row[]={-19,-6,9,24,37};
+    return (Vec){i<5?-7.9f:7.9f,0,row[i%5]};
+}
 void yard_enter(Yard *y,YardPad pad);
 void yard_update(Yard *y,YardPad pad,unsigned steps);
 void yard_draw(const Yard *y);

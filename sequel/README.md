@@ -8,7 +8,7 @@ At the towel hook, Use lets Mandex undress or cover up. The optional After Hours
 
 ## Wreck Run 3D
 
-**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All four jobs run locally at 640×480 using PowerVR. Listen for the Beans boost, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
+**Dreamcast** — Press **Start** in the campaign, select **Wreck Run 3D**, then use the D-pad and **A** to choose a job. **Y** or **Start** opens the job board again. Press **A** to resume or switch jobs, **X** to rebuild the selected job or **B** to return to the campaign. All six jobs run locally at 640×480 using PowerVR. Listen for the Beans boost, debris landing to either side and the two pitches of the foundry bells. To switch effects off or on for both the campaign and the yard, press **L** in the campaign pause menu.
 
 **Browser** — Choose **Wreck Run 3D** (the **3D** button on phones). Open **Jobs** or press **J** to choose a first-person job. Selecting the current job resumes it. Switching jobs rebuilds the street. Your side-view campaign stays paused. The street, artwork and sound effects are bundled in the offline HTML. It needs WebGL 2. The regular campaign and side-view Wreck Run remain playable without it.
 
@@ -60,6 +60,14 @@ Aim slightly left and launch into the red weight to drive it toward the gold bel
 ### Domino Docks
 
 Aim at the first gold slab on the left and release at full charge. Watch the hinged slabs knock each other down. The last one smashes through the warehouse supports. Turn toward the first teal slab and repeat to bring the warehouse down. Either row can go first. For a one-launch clear, try Splat on the first gold slab.
+
+### Glass Arcade
+
+The two towers carry their weight separately. Start with a full charge aimed at the base of the west tower. Once it tips, turn right toward the east tower and repeat. You can also start on the east side. Look or move to interrupt the impact camera.
+
+### Rush Hour
+
+Hit either red pier to open a gap in the track. Watch the moving train cross the gap. Each of the three gold cars has to touch the street, and a bounce only counts once. You can also pull individual cars down with the unlocked winch.
 
 The board marks each job you clear this session. Rebuilding a job keeps the mark.
 

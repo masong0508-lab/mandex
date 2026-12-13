@@ -44,7 +44,7 @@ static void wardrobe_test(void){
 }
 
 static Yard y;
-static int frames,uploads,vertices,strip,peak,headers;
+static int frames,uploads,vertices,strip,peak,headers,dustPass,translucent;
 static unsigned cues;
 static uint16_t vram[256*256];
 
@@ -64,13 +64,21 @@ void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx,int list,int format,int w,int h,
     assert(w==256 && h==256 && texture==vram);
     ctx->txr.ptr=texture;
 }
+void pvr_poly_cxt_col(pvr_poly_cxt_t *ctx,int list){
+    assert(list==PVR_LIST_TR_POLY);
+    ctx->txr.ptr=NULL;
+}
 void pvr_poly_compile(pvr_poly_hdr_t *h,pvr_poly_cxt_t *ctx){h->ptr=ctx->txr.ptr;}
 void pvr_wait_ready(void){}
 void pvr_scene_begin(void){vertices=headers=0;}
-void pvr_list_begin(int type){assert(type==PVR_LIST_OP_POLY);}
+void pvr_list_begin(int type){
+    translucent=type==PVR_LIST_TR_POLY;
+    assert(translucent || type==PVR_LIST_OP_POLY);
+    headers=0;
+}
 int pvr_prim(void *data,int size){
     if(!headers++){
-        assert(size==(int)sizeof(pvr_poly_hdr_t) && ((pvr_poly_hdr_t *)data)->ptr==vram);
+        assert(size==(int)sizeof(pvr_poly_hdr_t) && ((pvr_poly_hdr_t *)data)->ptr==(translucent?NULL:vram));
         return 0;
     }
     assert(size>0 && size%32==0 && size<=512*32 && (uintptr_t)data%32==0);
@@ -78,6 +86,7 @@ int pvr_prim(void *data,int size){
     for(int i=0;i<size/32;i++,v++){
         assert(isfinite(v->x) && isfinite(v->y) && v->z>0 && v->z<=8);
         assert(v->u>=0 && v->u<=1 && v->v>=0 && v->v<=1);
+        if(translucent){assert((v->argb>>24)<255);dustPass++;}
         ++strip;++vertices;
         if(v->flags==PVR_CMD_VERTEX_EOL){
             assert(strip>=3 && strip<=5);strip=0;
@@ -289,6 +298,26 @@ static void impacts(void){
     b->state=Y_LOOSE;b->p=(Vec){0,5,39.99f};b->v=(Vec){4,0,8};
     hold(1,0);assert(b->v.z<0 && b->v.x==4 && b->p.z==40);
 }
+static void street_damage(void){
+    y=(Yard){0};
+    body_job(Y_ARCADE);
+    hold(45,Y_X);hold(70,0);
+    assert(y.cutaway>0 && y.building[0].direction);
+    assert(y.dustCount && y.chip>0 && dustPass>0);
+    run(1,0,127,0);assert(!y.cutaway);
+    hold(420,0);
+    int rubble=0,lamps=0;
+    for(int i=0;i<y.building[0].end;i++)if(y.body[i].state==Y_REST){
+        Piece *b=y.body+i;
+        assert(b->p.y>=b->r.y && b->p.y<3);
+        if(fabsf(b->tilt)>.01f)rubble++;
+    }
+    for(int i=0;i<Y_LAMPS;i++)if(y.lamp[i]>1.4f)lamps++;
+    assert(rubble>5 && lamps>0);
+    hold(1,Y_START);hold(1,Y_X);hold(1,0);
+    assert(!y.dustCount && !y.cutaway);
+    for(int i=0;i<Y_LAMPS;i++)assert(!y.lamp[i]);
+}
 static void crossing_jobs(void){
     y=(Yard){0};
     yard_enter(&y,(YardPad){.connected=1});
@@ -304,9 +333,13 @@ static void crossing_jobs(void){
         assert(y.done && y.progress==3);
     }
     body_job(Y_RUSH);
+    Piece *taxi=&y.body[y.carsEnd+1];
+    assert(taxi->kind==Y_VAN && taxi->v.z>1);
+    float taxiZ=taxi->p.z;
     assert(y.cleared==(1<<Y_ARCADE));
     hold(45,Y_X);hold(175,0);
     assert(y.progress && !y.done);
+    assert(taxi->p.z>taxiZ+4);
     hold(410,0);assert(y.progress==7 && y.done);
     hold(1,Y_START);hold(1,Y_X);hold(10,0);
     assert(!y.progress && !y.done && y.cleared==((1<<Y_RUSH)|(1<<Y_ARCADE)));
@@ -318,7 +351,7 @@ static void crossing_jobs(void){
     }
 }
 int main(void){
-    crossing_jobs();y=(Yard){0};
+    street_damage();crossing_jobs();y=(Yard){0};
     wardrobe_test();impacts();powers();body_motion();docks();
     y=(Yard){0};body_jobs();
     begin(0);hold(59,Y_X);

@@ -47,6 +47,15 @@ static void score(Yard *y,int points){
     y->combo=1.8f;y->score+=y->chain*points;
 }
 static void burst(Yard *y,Vec p,uint32_t color){
+    /* Keep visual effects out of the seeded contact sequence. */
+    unsigned index=y->dustCount++;
+    Chip *cloud=y->dust+index%Y_DUST;
+    *cloud=(Chip){.p=p,.life=1,.v={(int)(index*7%13)*.32f-2,1+(index%4)*.4f,-1.8f}};
+    if(p.y<6)for(int i=0;i<Y_LAMPS;i++){
+        Vec base=yard_lamp(i);
+        float dx=p.x-base.x,dz=p.z-base.z;
+        if(!y->lamp[i] && dx*dx+dz*dz<13)y->lamp[i]=.08f;
+    }
     for(int i=0;i<7;i++){
         Chip *c=&y->chips[y->chip++%Y_CHIPS];
         c->life=1;c->p=p;c->color=i<2?0xffc55d:color;
@@ -66,13 +75,14 @@ static void detach(Yard *y,Piece *b,Vec v){
     if(b->state==Y_FIXED || b->state==Y_FALL){
         cue(y,Y_BREAK,b->p.x,b->p.z);
         score(y,b->kind==Y_TRAM?350:b->kind==Y_VAN?100:50);
-        burst(y,b->p,b->color);
+        burst(y,b->p,b->kind==Y_ROOM?0xb8ebff:b->color);
         if(b->group>=0){
             y->building[b->group].dirty=1;
             b->r.x=b->r.z=1.425f;
         }
     }
     if(y->express && b->kind==Y_TRAM)y->trainDown=1;
+    if(b==y->body+y->taxi && b->state==Y_FIXED)v.z+=b->v.z;
     b->thrown=0;b->state=Y_LOOSE;b->v=v;b->spin=random01(y)*4-2;b->age=0;
 }
 /* Gravity on a rod about one end gives 3g sin(theta)/(2L).
@@ -196,6 +206,10 @@ static void reset(Yard *y,int job){
     int firstVan=job==Y_DOCKS?4:(job==Y_ARCADE || job==Y_RUSH)?5:0;
     for(int i=firstVan;i<7;i++)add(y,Y_VAN,(Vec){vans[i][0],.8f,vans[i][1]},
                             (Vec){1.075f,.8f,2.05f},vans[i][2]);
+    /* The cab brakes before the crosswalk. Detachment transfers
+       control to the normal rigid-body integrator permanently. */
+    y->taxi=y->count-1;
+    y->body[y->taxi].v.z=5.5f;y->body[y->taxi].color=0xff9643;
     for(int s=-1;s<=1;s+=2)for(int j=0;j<3;j++)for(int i=0;i<3;i++)
         add(y,Y_CRATE,(Vec){s*(8.3f+i*.97f),.5f,j==0?-8:j==1?8:21},
             (Vec){.475f,.5f,.48f},i==1?0x50ac9d:0xe08338);
@@ -298,6 +312,8 @@ static void structure(Yard *y,Facade *g,float dt){
             }
             if(100*n>41*g->width && 4*(moment<0?-moment:moment)<n*g->width)continue;
             cue(y,Y_RUMBLE,g->x,g->z);
+            if(g==y->building && y->job==Y_NIGHT && !y->tools && y->eye.z>16 && !y->cutaway)
+                y->cutaway=3.1f;
             g->standing=j;g->direction=moment<0?1:-1;g->age=0;
             for(int i=first;i<g->end;i++)if(y->body[i].state==Y_FIXED)y->body[i].state=Y_FALL;
             break;
@@ -515,7 +531,15 @@ static void integrate(Yard *y,Piece *b,float dt){
                 b->roll*=1-9*dt;b->tilt*=1-9*dt;
             }else{
                 b->state=Y_REST;b->v=(Vec){0};b->spin=b->roll=b->tilt=0;
-                if(b->kind==Y_ROOM)b->p.y=b->r.y=.175f+random01(y)*.4f;
+                if(b->kind==Y_ROOM){
+                    /* A stone lands on an edge, with its low face grounded.
+                       Reuse its index for a stable fracture profile. */
+                    int k=(int)(b-y->body);
+                    b->tilt=((k*7)%13-6)*.056f;
+                    b->roll=((k*11)%9-4)*.05f;
+                    b->r.y=.175f+random01(y)*.4f;
+                    b->p.y=b->r.y+.94f*(fabsf(b->roll)+fabsf(b->tilt));
+                }
             }
         }
     }
@@ -642,6 +666,7 @@ static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
     /* A wall kicks Mandex back out of the falling facade. Use the
        impact heading, independent of where the player looks next. */
     int rebound=hit && hit->kind==Y_ROOM;
+    if(rebound && !y->building[hit->group].side)y->cutaway=3.1f;
     y->impact=hit && hit->kind==Y_SLAB?.52f:rebound?.38f:0;y->vy=rebound?3:0;
     y->flying=y->diving=y->flight=0;
 }
@@ -663,6 +688,10 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     int f=!!(keys&Y_UP)-!!(keys&Y_DOWN),s=!!(keys&Y_RIGHT)-!!(keys&Y_LEFT);
     Vec *p=&y->eye;
     Vec start=*p;
+    if(y->cutaway>0){
+        y->cutaway-=dt;
+        if(y->cutaway<0 || y->tools || keys || stick(pad.x) || stick(pad.y))y->cutaway=0;
+    }
     y->fist-=dt;y->impact-=dt;
     if(!y->tools)body_controls(y,keys,pressed,dt);
     int gliding=y->flying && y->flight==Y_TOWEL && y->airtime+dt<1.8f && !y->diving;
@@ -706,6 +735,12 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             smash(y,punch,y->body+y->target,Y_BODY,1.5f,25);
         }else center(y,Y_THROW);
     }
+    Piece *cab=y->body+y->taxi;
+    if(cab->state==Y_FIXED && cab->v.z>0){
+        cab->p.z+=cab->v.z*dt;
+        cab->v.z=limit((-6-cab->p.z)*2,0,5.5f);
+        if(cab->v.z<.02f)cab->v.z=0;
+    }
     if(y->job==Y_DOCKS)cascade(y,dt);
     else if(y->job==Y_FOUNDRY)swing(y,dt);
     else if(y->tram>=0){
@@ -717,6 +752,16 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     for(int i=0;i<Y_BUILDINGS;i++)structure(y,&y->building[i],dt);
     for(int i=0;i<y->count;i++)if(y->body[i].state==Y_LOOSE)integrate(y,&y->body[i],dt);
     moving_contacts(y);
+    for(int i=0;i<Y_LAMPS;i++){
+        float a=y->lamp[i];
+        if(a>0 && a<1.54f)y->lamp[i]=limit(a+(1.1f+2*a)*dt,0,1.54f);
+    }
+    for(int i=0;i<Y_DUST;i++){
+        Chip *cloud=y->dust+i;
+        if(cloud->life<=0)continue;
+        advance(&cloud->p,cloud->v,dt);
+        cloud->life-=dt*.54f;
+    }
     for(int i=0;i<Y_CHIPS;i++){
         Chip *c=&y->chips[i];
         if(c->life<=0)continue;

@@ -1,22 +1,22 @@
-/* One opaque, depth-tested PowerVR list. The texture atlas is resident
+/* Opaque streets and a bounded translucent dust list. The texture atlas is resident
    across jobs. Generate its lettering with the campaign's own font. */
 #include <kos.h>
 #include <math.h>
 #include "yard.h"
 #include "../core/scene_text.h"
 
-enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN };
+enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY };
 enum { INK3=0x10192c, GOLD3=0xffca61, MINT3=0x64fff0, PAPER3=0xfff6de };
 typedef struct { int x,y,w,h; } Tile;
 static const Tile tile[]={
     {0,0,1,1},{64,0,64,64},{128,0,64,64},{192,0,64,64},
-    {0,64,64,64},{64,64,64,64},{128,64,64,64},{192,64,64,64},
-    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9},{0,24,16,4}
+    {0,64,64,64},{64,64,64,64},{128,64,64,32},{192,64,64,32},
+    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9},{0,24,16,4},{128,96,64,32},{192,96,64,32}
 };
 typedef struct { float l,r,t,b; } UV;
 static UV coords[sizeof tile/sizeof *tile];
 static _Alignas(32) uint16_t atlas[256*256];
-static pvr_poly_hdr_t header;
+static pvr_poly_hdr_t header,dustHeader;
 static pvr_ptr_t texture;
 static uint16_t rgb(unsigned c){return 0x8000|((c>>9)&0x7c00)|((c>>6)&0x3e0)|((c>>3)&31);}
 static void paint(int x,int y,int w,int h,unsigned color){
@@ -99,6 +99,23 @@ static void make_atlas(void){
         }
         paint(x+2,163,124,2,x?MINT3:PAPER3);
     }
+    /* Share the corrugated freight and pier tiles with the new bays. */
+    paint(128,96,64,32,0x384f61);
+    for(int k=0;k<3;k++){
+        int x=130+k*21;
+        for(int j=0;j<22;j++){
+            int v=j<15?j*6:45-(j-15)*4;
+            paint(x,99+j,18,1,0x496584+v*0x10101);
+        }
+        paint(x,99,1,22,0xe9faff);paint(x,105,18,1,INK3);
+        for(int j=0;j<4;j++)paint(x+j*4,120-(j*3+k)%6,4,(j*3+k)%6+1,0x395472);
+    }
+    paint(128,96,64,2,0xdcd8ca);paint(128,122,64,3,0xffe7bd);
+    paint(128,125,64,1,INK3);
+    paint(192,96,64,32,0x17182b);paint(194,100,60,21,0x544650);
+    paint(198,113,19,9,0x8e6650);paint(197,112,22,2,0xb89c85);
+    paint(232,103,13,18,0x191825);paint(207,100,15,1,0xffeda2);
+    paint(192,122,64,3,0x807776);
     paint(0,168,256,24,INK3);
     for(int i=0;i<96;i++){
         char c[]={(char)(i+32),0};
@@ -114,6 +131,9 @@ static void make_atlas(void){
         if((i==126 || i==130) && j<43)c=0xc0764a;
         if((i<27 || i>228))c=0x554359+(v/2)*0x10101;
         if(i==27 || i==228)c=0xb78575;
+        if(i>29 && i<226 && j>=6 && j<10 && i%12<7)c=0xc9c2b8;
+        if((i==95 || i==160) && j%31<14)c=0xcbbfa8;
+        if(((i>30 && i<80) || (i>180 && i<225)) && j>11 && (i+(v>>2))%18<8)c+=0x182028;
         paint(i,192+j,1,1,c);
     }
     pvr_txr_load(atlas,texture,sizeof atlas);
@@ -122,6 +142,9 @@ static void make_atlas(void){
                      256,256,texture,PVR_FILTER_NONE);
     context.gen.culling=PVR_CULLING_NONE;context.txr.uv_clamp=PVR_UVCLAMP_UV;
     pvr_poly_compile(&header,&context);
+    pvr_poly_cxt_col(&context,PVR_LIST_TR_POLY);
+    context.gen.culling=PVR_CULLING_NONE;
+    pvr_poly_compile(&dustHeader,&context);
 }
 
 static _Alignas(32) pvr_vertex_t batch[512];
@@ -282,20 +305,50 @@ static void foundry_bell(const Piece *b,int rung){
     bell_part(b,-1.14f,3.1f,.36f,light);
     bell_part(b,-1.49f,.76f,.5f,0xb35a44);
 }
+/* Six triangles per puff. Limit total fill as well as particle count. */
+static void draw_dust(const Yard *y){
+    static const float dx[]={1,.5f,-.5f,-1,-.5f,.5f,1};
+    static const float dy[]={0,.88f,.88f,0,-.88f,-.88f,0};
+    float area=0;
+    int started=0;
+    for(int i=0;i<Y_DUST;i++){
+        const Chip *c=y->dust+i;
+        if(c->life<=0)continue;
+        Vec p=rotate(sub(c->p,eye));
+        float size=.6f+(1-c->life)*3.5f;
+        if(p.z<size || fabsf(p.x)>p.z*halfX+size || fabsf(p.y)>p.z*halfY+size)continue;
+        float z=1/p.z,k=lens*z,r=size*k,x=320+k*p.x,h=240-k*p.y;
+        if(r*r+area>76000)continue;
+        area+=r*r;
+        if(!started){
+            pvr_list_begin(PVR_LIST_TR_POLY);
+            pvr_prim(&dustHeader,sizeof dustHeader);started=1;
+        }
+        unsigned tint=c->life>.88f?0xffcc87:0xc5afa3,alpha=(unsigned)(c->life*178);
+        for(int j=0;j<6;j++){
+            if(used+3>=512)flush();
+            vertex(x,h,z,0,0,tint,0);batch[used-1].argb=tint|(alpha<<24);
+            vertex(x+dx[j]*r,h+dy[j]*r,z,0,0,tint,0);batch[used-1].argb=tint;
+            vertex(x+dx[j+1]*r,h+dy[j+1]*r,z,0,0,tint,1);batch[used-1].argb=tint;
+        }
+    }
+    if(started){flush();pvr_list_finish();}
+}
 static void street(const Yard *y){
+    int daylight=y->express || y->job==Y_ARCADE;
     /* Silhouettes beyond the breakable blocks keep a skyline after a
        collapse. All layers use the player's actual perspective. */
     for(int i=-6;i<=6;i++)for(int s=-1;s<=1;s+=2){
         float h=15+((i+9)*23+s*9)%39;
         box((Vec){i*10,h*.5f,10+s*(49+(i&3)*2)},(Vec){4.9f,h*.5f,4},0,0,SKYLINE,
-            y->express?0xcbe8ff:y->job==Y_FOUNDRY?0xff967e:0xae94e7);
+            daylight?0xcbe8ff:y->job==Y_FOUNDRY?0xff967e:0xae94e7);
     }
     for(int i=-3;i<=3;i++)for(int s=-1;s<=1;s+=2){
         float h=18+((i+6)*17+s*4)%25;
         box((Vec){s*43,h*.5f,10+i*12},(Vec){5,h*.5f,5.98f},0,0,SKYLINE,0xb894cb);
     }
     for(int j=-3;j<5;j++)face(rotate(sub((Vec){0,0,j*12},eye)),rotate((Vec){13,0,0}),
-                             rotate((Vec){0,0,6}),ROAD,y->express?0xffedde:0xcfcfff);
+                             rotate((Vec){0,0,6}),ROAD,daylight?0xffedde:0xcfcfff);
     if(y->job!=Y_ARCADE && y->building[0].standing==(y->express?8:12)){
         float roof=y->express?24:36;
         block(0,roof+.7f,27.5f,9.4f,1.8f,.5f,INK3);
@@ -308,13 +361,26 @@ static void street(const Yard *y){
         int mat=WHITE;
         unsigned color=b->color;
         switch(b->kind){
-        case Y_ROOM:
-            mat=b->state==Y_REST?STONE:b->p.y<2 && b->state==Y_FIXED?STORE:
-                (i*13+i/7)%5<2?DARK:WINDOW;
-            if(y->job==Y_ARCADE && b->group<2 && b->state==Y_FIXED)
-                color=b->group?0x81ffff:0xffce71;
-            if(b->hits)color=shade(color);
+        case Y_ROOM:{
+            const Facade *g=y->building+b->group;
+            if(b->state==Y_FIXED || b->state==Y_FALL){
+                mat=b->hits?OPEN_BAY:b->p.y<2 && b->state==Y_FIXED?STORE:
+                    daylight && (!g->side || g->z>=12)?GLASS:(i*13+i/7)%5<2?DARK:WINDOW;
+                if(y->job==Y_ARCADE && !g->side)color=b->group?0x81ffff:0xffce71;
+            }else{
+                mat=STONE;color=0xb8a79b;
+                int k=i-g->first,row=k/g->width;
+                if(row<g->standing){
+                    float u=(k%g->width-g->width/2)*3,dir=g->x<0?-1:1;
+                    Vec back={g->x+(g->side?3*dir:u),1.5f+row*3,g->z+(g->side?u:3)};
+                    face(rotate(sub(back,eye)),scale(g->side?axisZ:axisX,1.5f),
+                        scale(axisY,1.5f),OPEN_BAY,0xffffff);
+                    block(g->x+(g->side?-3*dir:u),.15f+row*3,g->z+(g->side?u:-3),
+                          g->side?.8f:3,.3f,g->side?3:.8f,0xb5a796);
+                }
+            }
             break;
+        }
         case Y_BELL:foundry_bell(b,y->rung&(1<<(i-y->bell)));continue;
         case Y_SLAB:{
             /* Hinge and safety stripes follow the same axis as the slab. */
@@ -346,13 +412,25 @@ static void street(const Yard *y){
             box(b->p,(Vec){1.08f,.12f,1.08f},b->roll,b->tilt,WHITE,0xffdd65);
             continue;
         case Y_TRAM:mat=y->express?EXPRESS:TRAM;color=0xffffff;break;
-        case Y_VAN:mat=VAN;break;
+        case Y_VAN:{
+            int wreck=b->state!=Y_FIXED;
+            Vec up={-sinf(b->roll),cosf(b->roll)*cosf(b->tilt),cosf(b->roll)*sinf(b->tilt)};
+            box(sub(b->p,scale(up,.16f)),(Vec){1.08f,.47f,2.05f},b->roll,b->tilt,WHITE,color);
+            box(sum(b->p,scale(up,wreck?.3f:.53f)),(Vec){.96f,wreck?.17f:.33f,1.28f},b->roll,b->tilt,WHITE,wreck?0x263043:0x48627b);
+            box(sum(b->p,scale(up,wreck?.49f:.9f)),(Vec){.99f,.07f,1.33f},b->roll,b->tilt,WHITE,color);
+            if(!wreck){
+                if(color==0xff9643)block(b->p.x,1.86f,b->p.z,.82f,.22f,.39f,0xffda86);
+                block(b->p.x,.59f,b->p.z-2.08f,.96f,.26f,.1f,0x1a2331);
+                block(b->p.x,.36f,b->p.z-2.09f,2.16f,.13f,.11f,0xb6b8bf);
+            }
+            break;
+        }
         case Y_PIER:mat=PIER;break;
         case Y_CRATE:mat=CARGO;break;
         case Y_FREIGHT:mat=y->job==Y_RUSH && fabsf(b->offset)<11?TRAM:FREIGHT;if(mat==TRAM)color=0xffffff;break;
         }
         int hidden=b->kind==Y_ROOM && b->state==Y_FIXED?covered(y,b):0;
-        solid(b->p,b->r,b->roll,b->tilt,mat,color,hidden);
+        if(b->kind!=Y_VAN)solid(b->p,b->r,b->roll,b->tilt,mat,color,hidden);
         if(b->kind==Y_VAN && b->state==Y_FIXED){
             block(b->p.x,.025f,b->p.z,2.45f,.04f,4.55f,INK3);
             for(int k=-1;k<=1;k+=2){
@@ -373,15 +451,25 @@ static void street(const Yard *y){
         }
     }
     for(int s=-1;s<=1;s+=2){
-        block(s*15,5.65f,4,18,.7f,3.9f,0x566487);
-        block(s*15,6,2.1f,18,.12f,.12f,GOLD3);
-        for(int j=-1;j<=2;j++){
-            float z=j*12+2;
-            block(8*s,2.75f,z,.18f,5.5f,.18f,INK3);
-            block(7.5f*s,5.5f,z,1.25f,.18f,.2f,0x42334c);
-            block(7*s,5.12f,z,.48f,.65f,.45f,0xffc263);
-            block(7*s,5.13f,z,.5f,.24f,.48f,0xfff7b6);
-            block(7*s,.035f,z,1.2f,.04f,1.7f,0x96634c);
+        if(y->job!=Y_ARCADE){
+            block(s*15,5.65f,4,18,.7f,3.9f,0x566487);
+            block(s*15,6,2.1f,18,.12f,.12f,GOLD3);
+        }
+        for(int j=0;j<5;j++){
+            int id=j+(s>0?5:0);
+            Vec foot=yard_lamp(id);
+            float a=y->lamp[id]*s,c=a?cosf(a):1,sn=a?sinf(a):0;
+            Vec p={foot.x-2.85f*sn,.19f+2.85f*c,foot.z};
+            box(p,(Vec){.085f,2.85f,.085f},a,0,WHITE,INK3);
+            p.x=foot.x-5.7f*sn-s*.74f*c;p.y=.19f+5.7f*c-s*.74f*sn;
+            box(p,(Vec){.79f,.08f,.09f},a,0,WHITE,0x42334c);
+            p.x-=s*.69f*c;p.y-=s*.69f*sn+.14f;
+            box(p,(Vec){.41f,.12f,.25f},a,0,WHITE,a?0x555567:0xffe6ad);
+            if(daylight){
+                block(s*9.9f,1.65f,p.z+2,.37f,3.3f,.37f,0x563535);
+                box((Vec){s*9.9f,3.9f,p.z+2},(Vec){1.47f,1.59f,1.68f},.37f,-.44f,WHITE,0x23584c);
+                box((Vec){s*9.45f,4.9f,p.z+2},(Vec){1.4f,1.1f,1.27f},-.28f,.36f,WHITE,0x57935b);
+            }
         }
         if(y->express && !y->delivered){
             block(s*5.6f,3.9f,26,.24f,7.8f,.3f,MINT3);
@@ -573,6 +661,7 @@ static void hud(const Yard *y){
     int score=y->score;
     for(int i=6;i>=0;i--){digits[i]+=(score%10);score/=10;}
     digits[10]+=y->chain;label(460,36,digits,2,accent);
+    if(y->cutaway>.25f && y->cutaway<2.95f)return;
     if(arcade || rush){
         int n=arcade?2:3;
         for(int i=0;i<n;i++){
@@ -607,7 +696,7 @@ static void hud(const Yard *y){
         if(p.z>nearZ)sight(320+lens*p.x/p.z,240-lens*p.y/p.z,18,12,i?MINT3:GOLD3);
     }
     int attached=y->held>=0 || y->hook>=0;
-    if(y->tools)serving_fork(y,attached);else fists(y);
+    if(y->tools)serving_fork(y,attached);else if(!y->cutaway || y->cutaway>2.95f || y->cutaway<.25f)fists(y);
     if(y->tools && (attached || y->flash>0)){
         for(int j=0;j<14;j++)bar(330+j*12,250+j*10,7,5,attached?MINT3:GOLD3);
     }
@@ -665,15 +754,21 @@ void yard_draw(const Yard *y){
     }
     pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(&header,sizeof header);
-    sy=sinf(y->yaw);cy=cosf(y->yaw);sp=sinf(y->pitch);cp=cosf(y->pitch);eye=y->eye;
+    float t=y->cutaway;
+    float cut=t>0?fminf(1,fminf((3.1f-t)*2.8f,t*1.8f)):0;
+    cut=cut*cut*(3-2*cut);
+    float yaw=y->yaw*(1-cut),pitch=y->pitch*(1-cut)+.24f*cut;
+    sy=sinf(yaw);cy=cosf(yaw);sp=sinf(pitch);cp=cosf(pitch);
+    eye=(Vec){y->eye.x*(1-.55f*cut),y->eye.y+4.3f*cut,y->eye.z-16*cut};
     view_axes();
     int foundry=y->job==Y_FOUNDRY;
-    panel(0,0,640,480,.001f,y->job==Y_DOCKS?0x0a3650:y->express?0x4b94cf:foundry?0x502c65:0x151938,
-          y->job==Y_DOCKS?0x52bcae:y->express?0xffdea3:foundry?0xff8650:0xb86184);
+    int day=y->express || y->job==Y_ARCADE;
+    panel(0,0,640,480,.001f,y->job==Y_DOCKS?0x0a3650:day?0x4b94cf:foundry?0x502c65:0x151938,
+          y->job==Y_DOCKS?0x52bcae:day?0xffdea3:foundry?0xff8650:0xb86184);
     Vec sun=rotate((Vec){-.52f,.59f,1});
     if(sun.z>.4f){
         float x=320+lens*sun.x/sun.z,h=240-lens*sun.y/sun.z;
-        unsigned light=foundry?0xffcc74:y->express?0xffede2:0xffdda5;
+        unsigned light=foundry?0xffcc74:day?0xffede2:0xffdda5;
         for(int i=-9;i<=9;i++){
             float w=sqrtf(96-i*i)*3;
             panel(x-w,h+i*3,2*w,3,.003f,light,light);
@@ -687,5 +782,7 @@ void yard_draw(const Yard *y){
     if(y->board)board(y);
     else hud(y);
     flush();
-    pvr_list_finish();pvr_scene_finish();
+    pvr_list_finish();
+    if(y->dustCount && !y->board)draw_dust(y);
+    pvr_scene_finish();
 }

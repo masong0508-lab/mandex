@@ -126,6 +126,7 @@ function midnightSalvage(clearCampaign) {
   }
   function look(dx,dy) {
     const p=world.player;
+    if(dx || dy)world.cutaway=0;
     p.yaw+=dx;
     p.pitch=Math.max(-1.3,Math.min(1.35,p.pitch+dy));
   }
@@ -380,8 +381,9 @@ function midnightSalvage(clearCampaign) {
     if(ms>0)frames++;
     if(interval>=1250){
       const rate=frames*1000/interval;
-      if(rate<50)scale=Math.max(.55,scale-.15);
-      if(rate>58)scale=Math.min(1,scale+.05);
+      // Reduce pixel cost before adjusting any simulation work.
+      if(rate<56)scale=Math.max(.45,scale*Math.max(.68,Math.sqrt(rate/60)));
+      if(rate>59)scale=Math.min(1,scale+.035);
       write("salvage-fps",byId("show-performance").checked?Math.round(rate)+" FPS":"");
       frames=interval=0;
     }
