@@ -75,6 +75,14 @@ static inline void gh_wreck_launch(int kind,int charge,int *vx,int *vy){
     default:*vx=5+charge/9;*vy=-2-charge/18;break;
     }
 }
+/* Property slings are set beside shorter buildings. A flatter full-power
+   approach reaches their ground supports instead of flying over the roof.
+   Arcade launch recipes remain exactly as authored. */
+static inline void gh_wreck_course_launch(const GhWreck *w,int slot,int charge,int *vx,int *vy){
+    gh_wreck_launch(w->kind[slot],charge,vx,vy);
+    if(w->sections>0 && !w->section && slot==gh_wreck_property_sling(w->number,w->count))
+        *vy=-3-charge/18;
+}
 /* A high-speed sling can cut through an upper storey even on the
    rising arc. Look ahead by half a body so thin slabs cannot be skipped. */
 static inline int gh_wreck_contact(const GhWreck *w,int x,int y){
