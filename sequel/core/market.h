@@ -123,6 +123,19 @@ int gh_town_progress(int route);
 void gh_town_restore(int route,int count);
 int gh_town_total(void);
 int gh_town_mode(void);
+/* 3D-capable adapters dispatch at a completed chapter's physical exit.
+   Handhelds retain the original direct continuation; no save offsets change. */
+static inline int gh_story_yard_job(const GhState *s){
+    if(s->story_done<2 || s->story_done>7 || !s->grounded || s->y!=GH_GROUND ||
+       s->board_open || s->crisis.active || s->duel.active)return -1;
+    int target;
+    if(s->area==GH_WHARF && s->wharf_done)target=GH_STORY_GATE;
+    else if(s->area==GH_WORKSITE && s->work_finished && !s->work_watch &&
+            s->work_story==s->story_done)
+        target=s->site.mode==GH_JOB_RETURN?GH_WORK_CONTACT_X:s->site.terminal;
+    else return -1;
+    return gh_phys_abs(s->x-target)<=15?s->story_done-2:-1;
+}
 static inline unsigned gh_watch_completed_mask(const GhState *s){
   return (unsigned)s->watch_done|((unsigned)s->watch_extra_done<<8);
 }
