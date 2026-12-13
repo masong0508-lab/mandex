@@ -431,11 +431,11 @@ function drawStreetPeople(world,box){
     };
     // A single silhouette and two legs at distance; actual joints near
     // the camera, with headgear and shoes at the highest visual setting.
-    const high=detail>0&&detailed<48&&dx*dx+dz*dz<(detail===2?32*32:19*19);
+    const high=detailed<48&&(a.rig?dx*dx+dz*dz<24*24:detail>0&&dx*dx+dz*dz<(detail===2?32*32:19*19));
     if(high)++detailed;
     limb(0,1,.38,a.color);limb(1,2,.17,a.skin);
     box(j[2].x,j[2].y,j[2].z,.245,.28,.245,a.skin);
-    if(high||a.rig){
+    if(high){
       for(const [i,k] of [[1,3],[3,4],[4,5],[1,6],[6,7],[7,8]])limb(i,k,i===4||i===7?.11:.15,i===4||i===7?a.skin:a.color);
       for(const [i,k] of [[0,9],[9,10],[0,11],[11,12]])limb(i,k,.17,0x343d4b);
       if(detail===2&&!a.rig)for(const i of [10,12])box(j[i].x,j[i].y-.04,j[i].z,.19,.13,.27,0x292630);
