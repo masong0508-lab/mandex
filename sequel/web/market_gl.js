@@ -141,6 +141,7 @@ function marketRenderer(canvas) {
       gl_Position=vec4(clip,1.,1.);
     }`,camera+`
     uniform sampler2D wet;
+    uniform bool reflectRoad;
     uniform highp sampler2DArray normals;
     uniform float relief;
     uniform highp sampler2DArray clouds;
@@ -178,14 +179,8 @@ function marketRenderer(canvas) {
       }
       vec2 p=eye.xz-ray.xz*eye.y/ray.y;
       float grain=noise(floor(p*vec2(9.,68.)));
-      float ripple=noise(floor(p*vec2(3.,32.)))-.5;
-      vec2 uv=clip*.5+.5+vec2(ripple*.009,ripple*.033);
       vec2 slope=vec2(0.);
-      if(relief>0.){
-        slope=(texture(normals,vec3(p*.17,20.)).rg-.502)*.88;
-        uv+=slope*vec2(.015,.026);
-      }
-      vec3 reflection=texture(wet,uv).rgb;
+      if(relief>0.)slope=(texture(normals,vec3(p*.17,20.)).rg-.502)*.88;
       vec3 road=vec3(.095,.105,.155)+grain*.046;
       if(dawn)road+=vec3(.13,.12,.13);
       float x=abs(p.x);
@@ -211,10 +206,16 @@ function marketRenderer(canvas) {
         road=lane>4. && lot>44.?grass*(dawn?1.:.55):vec3(.16,.17,.21)+grain*.04;
         if(abs(lane-3.8)<.09 || (lane<.09 && mod(p.x+p.y,5.)<2.))road=vec3(.94,.76,.39);
       }
-      float pool=texture(clouds,vec3(p*vec2(.074,.17),20.)).r;
-      float fresnel=(.13+.55*pow(1.+ray.y,3.))*(.58+.72*smoothstep(.3,.58,pool));
       road*=1.+dot(slope,vec2(-.47,.28));
-      vec3 c=mix(road,reflection,fresnel*(.7+grain*.43));
+      vec3 c=road;
+      if(reflectRoad){
+        float ripple=noise(floor(p*vec2(3.,32.)))-.5;
+        vec2 uv=clip*.5+.5+vec2(ripple*.009,ripple*.033)+slope*vec2(.015,.026);
+        vec3 reflection=texture(wet,uv).rgb;
+        float pool=texture(clouds,vec3(p*vec2(.074,.17),20.)).r;
+        float fresnel=(.13+.55*pow(1.+ray.y,3.))*(.58+.72*smoothstep(.3,.58,pool));
+        c=mix(road,reflection,fresnel*(.7+grain*.43));
+      }
       pixel=vec4(mix(c,sky,smoothstep(36.,116.,length(p-eye.xz))),1.);
     }`);
   marketTiles(gl);
@@ -290,11 +291,11 @@ function marketRenderer(canvas) {
   marketTrack(remember);
   const dayCount=scenery.length;
   nightSiding(remember);
-  let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn;
-  function cityView(x,y,z,yaw,pitch,aspect,dawn,inView,country) {
+  let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn,lastReflection;
+  function cityView(x,y,z,yaw,pitch,aspect,dawn,inView,country,reflection) {
     if(x===lastX && y===lastY && z===lastZ && yaw===lastYaw && pitch===lastPitch &&
-       aspect===lastAspect && dawn===lastDawn)return false;
-    lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;
+       aspect===lastAspect && dawn===lastDawn && reflection===lastReflection)return false;
+    lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;lastReflection=reflection;
     city.clear();wetCity.clear();
     for(let i=0;i<(dawn===4?plazaCount:dawn?dayCount:scenery.length);i++){
       const b=scenery[i];
@@ -362,20 +363,23 @@ function marketRenderer(canvas) {
   gl.bindRenderbuffer(gl.RENDERBUFFER,depth);
   gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,wet,0);
   gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,depth);
-  let rw=0,rh=0,mirrorAge=0,mirrorWorld=null;
-  function resize(scale) {
-    const w=canvas.clientWidth,h=canvas.clientHeight;
-    const ratio=Math.min(window.devicePixelRatio||1,1.5,1550/w,1024/h)*scale;
+  let rw=0,rh=0,mirrorAge=0,mirrorWorld=null,lastTier=-1;
+  function resize(scale,tier) {
+    const w=Math.max(1,canvas.clientWidth),h=Math.max(1,canvas.clientHeight);
+    const pixels=[230400,460800,1200000][tier],dpr=[.85,1.1,1.5][tier];
+    const ratio=Math.min(window.devicePixelRatio||1,dpr,1550/w,1024/h,Math.sqrt(pixels/(w*h)))*scale;
     const cw=Math.max(1,Math.round(w*ratio)),ch=Math.max(1,Math.round(h*ratio));
-    if(canvas.width===cw && canvas.height===ch && rw)return;
-    canvas.width=cw;canvas.height=ch;mirrorWorld=null;
-    rw=Math.max(1,cw>>2);rh=Math.max(1,ch>>2);
+    if(canvas.width===cw && canvas.height===ch && rw&&lastTier===tier)return;
+    canvas.width=cw;canvas.height=ch;mirrorWorld=null;lastTier=tier;
+    const shift=tier===1?3:2;
+    rw=tier?Math.max(1,cw>>shift):1;rh=tier?Math.max(1,ch>>shift):1;
     gl.bindTexture(gl.TEXTURE_2D,wet);
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,rw,rh,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
     gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,rw,rh);
   }
   function draw(world,scale,reduced) {
-    resize(scale);
+    const tier=Math.max(0,Math.min(2,world.renderTier??2));
+    resize(scale,tier);
     const player=world.player,jolt=reduced?0:world.shake;
     // Pull clear of the tram on impact. This camera never feeds back
     // into the launch arc, and any fresh input returns to the sight.
@@ -388,7 +392,8 @@ function marketRenderer(canvas) {
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const lens=Math.min(1.47,1.14*canvas.width/canvas.height);
     const aspect=canvas.width/canvas.height;
-    let reflect=sp*lens<cp;
+    const reflectionEnabled=tier>0;
+    let reflect=reflectionEnabled&&sp*lens<cp;
     // Test each moving part against both views before packing it. A
     // bounding sphere remains conservative through roll and pitch.
     const eyeY=p.y+jolt*.51,horizontal=lens/aspect;
@@ -427,12 +432,12 @@ function marketRenderer(canvas) {
       }
       return mask;
     }
-    const moved=cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job,boxView,world.country);
+    const moved=cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job,boxView,world.country,reflectionEnabled);
     // Keep the reflected city list intact. On a slow device with a
     // stationary camera, reuse just the wet pavement for up to two draws.
     // Motion, resize and rebuild always get a fresh reflection.
     if(reflect){
-      if(!moved && world===mirrorWorld && scale<.8 && mirrorAge<2){
+      if(!moved && world===mirrorWorld && (tier===1||scale<.8) && mirrorAge<2){
         reflect=false;mirrorAge++;
       }else{
         mirrorWorld=world;mirrorAge=0;
@@ -475,7 +480,7 @@ function marketRenderer(canvas) {
       if(u.dawn)gl.uniform1i(u.dawn,world.daylight?1:0);
       // Skip the quarter-resolution reflections. Keep contact detail
       // on nearby surfaces when the adaptive scale is under pressure.
-      if(u.relief)gl.uniform1f(u.relief,mirror<0 || !world.bump?0:scale<.72?14:42);
+      if(u.relief)gl.uniform1f(u.relief,mirror<0 || !world.bump || tier===0?0:tier===1||scale<.72?14:42);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
     const fullBody=world.showModel && !world.tools && (world.charging || world.flying || (game.gh_sling_pose(0)>0 && world.fist<=0));
@@ -536,6 +541,7 @@ function marketRenderer(canvas) {
       use(ground,mirror);
       gl.uniform1i(ground.u.foundry,world.foundry?1:0);
       gl.uniform1i(ground.u.docks,world.docks?1:0);
+      gl.uniform1i(ground.u.reflectRoad,!reflecting&&reflectionEnabled?1:0);
       gl.bindVertexArray(null);
       gl.bindTexture(gl.TEXTURE_2D,reflecting?null:wet);
       gl.uniform1i(ground.u.wet,1);
