@@ -302,7 +302,7 @@ function marketStreet(box) {
   let seed=732;
   const rand=()=>((seed=Math.imul(seed,48271)>>>0)/4294967296);
   for(let i=0;i<105;i++){
-    const t=i*2.4,r=53+rand()*42,x=Math.cos(t)*r,z=Math.sin(t)*r+11;
+    const t=i*2.4,r=68+rand()*32,x=Math.cos(t)*r,z=Math.sin(t)*r+11;
     const h=12+rand()*54,w=5+rand()*8;
     // A single shell, with one window tile per original storey.
     const floors=Math.ceil(h/5);
@@ -314,9 +314,12 @@ function marketStreet(box) {
   }
   for(const side of [-1,1]){
     const edge=side*7.5;
-    for(let n=-6;n<11;n++){
+    for(let n=-9;n<13;n++){
       const z=n*4;
-      if(n===0 || n===1)continue;
+      if(n===0 || n===1 || n===-7 || n===11)continue;
+      box(side*28,.07,z,3,.15,3.98,0x9c8c80);
+      box(side*26.5,.14,z,.22,.27,3.98,0xe1b88f);
+      if(z>=-18 && z<=38)box(side*19,.06,z,1.3,.14,3.98,0x746477);
       box(side*10,.06,z,5,.14,3.97,0x746477);
       box(edge,.15,z,.28,.29,3.96,0xa6928f);
     }
@@ -505,8 +508,8 @@ function marketObjects(world,box) {
       }
     }else if(b.building && (b.state==="fixed" || b.state==="falling")){
       const g=b.building,side=g.side;
-      const tone=b.hits?0x645866:b.color;
-      const skin=b.hits?24:b.j && world.daylight?
+      const tone=!b.hits?b.color:b.hits<1366?0xd7c4ae:b.hits<2731?0xa38c84:0x645866;
+      const skin=b.hits>=2731?24:b.j && world.daylight?
         (!side || g.z>20?23:side<0?22:b.skin):b.skin;
       // Only fuse contiguous upright rooms with the same finish.
       // The physics grid, individual roof caps and signs stay independent.

@@ -189,7 +189,10 @@ function marketRenderer(canvas) {
       vec3 road=vec3(.095,.105,.155)+grain*.046;
       if(dawn)road+=vec3(.13,.12,.13);
       float x=abs(p.x);
-      if(abs(x-.19)<.05 && abs(p.y-4.)>5.7)road=vec3(.94,.51,.14);
+      float crossDist=min(abs(p.y-4.),min(abs(p.y+28.),abs(p.y-44.)));
+      if(x>7. && crossDist<.09 && mod(x,4.)<2.)road=vec3(.94,.51,.14);
+      if(crossDist>4. && abs(x-23.)<.09 && mod(p.y,4.)<2.)road=vec3(.85,.79,.68);
+      if(abs(x-.19)<.05 && crossDist>4.)road=vec3(.94,.51,.14);
       if(abs(x-3.35)<.06 && mod(p.y,5.)<2.35)road=vec3(.78,.72,.68);
       if(abs(x-6.92)<.08)road=vec3(.87,.75,.61);
       if(abs(abs(p.y-4.)-6.)<1.36 && x<6.7 && mod(p.x,1.16)<.67)road=vec3(.78,.71,.69);

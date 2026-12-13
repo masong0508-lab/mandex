@@ -10,6 +10,7 @@ function salvageYard(sound,job=0) {
   }
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
   const player={x:0,y:1.86,z:-14,yaw:arcade?-.196:rush?-.272:0,pitch:arcade?.058:rush?-.04:docks?.12:foundry?.2:.319,vy:0};
+  const limit=28,south=-36,north=47;
   const buildings=[], bodies=[], dust=[], chips=[];
   const lamps=new Float32Array(10),lampZ=[-19,-6,9,24,37];
   const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
@@ -49,6 +50,13 @@ function salvageYard(sound,job=0) {
     if(!arcade || side>0)block(15*side,-11,5,side===1?6:5,side,0xffe0c5,2);
     block(15*side,12,5,side===1?4:8,side,0xffede1,side===1?3:2);
     block(15*side,30,5,side===1?8:6,side,0xdfedff,3);
+  }
+  // Outer markets leave the rail crossing and both connecting streets open.
+  for(const side of [-1,1]){
+    block(side*33,-25,5,3,side,0xffcf99,2);
+    block(side*33,-9,5,side<0?6:4,side,0xffefe2,1);
+    block(side*33,15,5,side<0?4:7,side,0xa5dfea,3);
+    block(side*33,32,5,3,side,0xffdbab,2);
   }
   // Two independent bridge piers. The deck can also be pulled directly.
   const streetStart=bodies.length;
@@ -98,6 +106,11 @@ function salvageYard(sound,job=0) {
   }
   const taxi=bodies[bodies.length-1];
   taxi.vz=5.5;taxi.color=0xff9643;
+  const shuttles=[-1,1].map(side=>{
+    const bus=body(side*23.5,.8,side*28,2.15,1.6,4.1,side<0?0xffb647:0x59d7cf,"van");
+    bus.vz=-side*6;
+    return bus;
+  });
   for(const side of [-1,1]){
     for(const z of [-8,8,21]){
       for(let i=0;i<3;i++)body(side*(8.3+i*.97),.5,z, .95,1,.96,
@@ -242,17 +255,24 @@ function salvageYard(sound,job=0) {
     }
     return {target,v,x:p.x+best*v.x,y:p.y+best*v.y,z:p.z+best*v.z};
   }
+  // Keep fractional strain between contacts. Quantize only the finish.
+  function chipped(b,load){
+    if(!b.building || b.state!=="fixed")return false;
+    b.strain=Math.min(1,(b.strain||0)+load);
+    b.hits=Math.floor(4096*b.strain);
+    return b.strain<1;
+  }
   function kick(b,hit,power) {
     if(b.kind==="bell")return;
     const dx=b.x-hit.x, dy=b.y-hit.y, dz=b.z-hit.z;
     if(Math.abs(dx)>power+b.w/2 || Math.abs(dy)>power+b.h/2 || Math.abs(dz)>power+b.d/2)return;
     const distance=Math.hypot(Math.max(0,Math.abs(dx)-b.w/2),
       Math.max(0,Math.abs(dy)-b.h/2),Math.max(0,Math.abs(dz)-b.d/2));
-    if(distance>power || b===world.held)return;
+    if(distance>=power || b===world.held)return;
     const f=1-distance/power;
     const impulse=9*f/Math.max(1,Math.hypot(dx,dy,dz));
     // Outer edge chips reinforced stone. Subsequent hits break through.
-    if(b.state==="fixed" && b.building && f<.46 && !b.hits++){
+    if(chipped(b,f/.46)){
       burst(hit.x+dx*.3,hit.y+dy*.3,hit.z,b.color,.36);
       return;
     }
@@ -283,7 +303,7 @@ function salvageYard(sound,job=0) {
         if(b===direct)strikeBell(b,(nz<0?-1:1)*force,true);
         continue;
       }
-      if(b!==direct && b.building && strength*force<9 && !b.hits++)continue;
+      if(b!==direct && chipped(b,strength*force/9))continue;
       const f=force*strength;
       if(b.kind==="slab"){tip(b,b===direct?f:f*.7,p.y);continue;}
       if(b===direct)detach(b,nx*f,b===tram?1.8:4+f*.12,nz*f);
@@ -331,9 +351,9 @@ function salvageYard(sound,job=0) {
     }
     player.gravity=flight===TOWEL && airtime<1.8 && !world.diving?6:20;
     velocity.y-=player.gravity*dt;
-    player.x=clamp(player.x+velocity.x*dt,-10.7,10.7);
+    player.x=clamp(player.x+velocity.x*dt,-limit,limit);
     player.y+=velocity.y*dt;
-    player.z=clamp(player.z+velocity.z*dt,-21,38);
+    player.z=clamp(player.z+velocity.z*dt,south,north);
     const reach=flight===VALVE?1.65:.9;
     let hit=null;
     for(const b of bodies){
@@ -583,16 +603,16 @@ function salvageYard(sound,job=0) {
       if(!impactSound){sound("crack");impactSound=true;}
     }
   }
-  // No loose object exceeds 4.1 m in depth. A 5 m band and its
-  // neighbours cover all moving pairs, even at a band boundary.
-  const head=new Int16Array(15),next=new Int16Array(bodies.length);
+  // Seven metres covers a full room. Pad both ends for neighbour scans.
+  const bands=Math.floor((north-south+6)/7)+1;
+  const head=new Int16Array(bands+2),next=new Int16Array(bodies.length);
   let impactSound=false;
   function movingContacts(){
     head.fill(0);impactSound=false;
     for(let i=0;i<bodies.length;i++){
       const a=bodies[i];
       if(a.state!=="loose" || a.age<=.065)continue;
-      const lane=1+Math.floor((a.z+24)*.2);
+      const lane=clamp(1+Math.floor((a.z-south+3)/7),1,bands);
       for(let j=lane-1;j<=lane+1;j++)
         for(let k=head[j];k;k=next[k-1])collide(a,bodies[k-1]);
       next[i]=head[lane];head[lane]=i+1;
@@ -654,10 +674,10 @@ function salvageYard(sound,job=0) {
       }
     }
     // Reflect only the outward component at the edge of the yard.
-    const edge=b.rail?45:19;
+    const edge=b.rail?45:limit+9;
     if((b.x<-edge && b.vx<0) || (b.x>edge && b.vx>0))b.vx*=-.36;
-    if((b.z<-24 && b.vz<0) || (b.z>40 && b.vz>0))b.vz*=-.36;
-    b.x=clamp(b.x,-edge,edge);b.z=clamp(b.z,-24,40);
+    if((b.z<south-3 && b.vz<0) || (b.z>north+3 && b.vz>0))b.vz*=-.36;
+    b.x=clamp(b.x,-edge,edge);b.z=clamp(b.z,south-3,north+3);
   }
   function walk(dt,forward,strafe,jump) {
     const p=player, v=dt*9/Math.max(1,Math.hypot(forward,strafe));
@@ -667,19 +687,20 @@ function salvageYard(sound,job=0) {
     if(jump && p.y<=1.86)p.vy=8.5;
     p.vy-=20*dt;p.y=Math.max(1.86,p.y+p.vy*dt);
     if(p.y===1.86)p.vy=0;
-    let x=clamp(p.x+dx,-10.7,10.7),z=clamp(p.z+dz,-21,38);
-    // The player cannot reach the side facades from the street. Only
-    // Crown's bottom two floors and street props are within jump height.
+    let x=clamp(p.x+dx,-limit,limit),z=clamp(p.z+dz,south,north);
     if(!dx && !dz)return;
-    for(let i=0;i<bodies.length;++i){
-      if(i===tower.width*2)i=arcade?tower.rows.length*tower.width:streetStart;
-      if(arcade && i===(tower.rows.length+2)*tower.width)i=streetStart;
-      const b=bodies[i];
-      if(b.state!=="fixed" || b.y-b.h*.5>p.y || b.y+b.h*.5<p.y-1.71)continue;
+    function slide(b){
+      if(b.state!=="fixed" || b.y-b.h*.5>p.y || b.y+b.h*.5<p.y-1.71)return;
       const rx=b.w/2+.34,rz=b.d/2+.34;
       if(Math.abs(b.z-p.z)<rz && Math.abs(b.x-x)<rx)x=p.x;
       if(Math.abs(b.x-x)<rx && Math.abs(b.z-z)<rz)z=p.z;
     }
+    for(const g of buildings){
+      if(Math.abs(x-g.x)>g.halfX+.34 || Math.abs(z-g.z)>g.halfZ+.34)continue;
+      for(let j=Math.max(0,Math.floor((p.y-1.71)/3));j<g.standing && j*3<=p.y;j++)
+        for(const b of g.rows[j])slide(b);
+    }
+    for(let i=streetStart;i<bodies.length;i++)slide(bodies[i]);
     p.x=x;p.z=z;
   }
   function step(dt,forward,strafe,jump,pulsing) {
@@ -709,6 +730,14 @@ function salvageYard(sound,job=0) {
     lastJump=jump;
     tether(dt);
     if(pulsing)pulse();
+    for(const bus of shuttles){
+      if(bus.state!=="fixed")continue;
+      if(bus.z>=42 || bus.z<=-31)bus.vz=-Math.sign(bus.z)*6;
+      const dz=player.z-bus.z;
+      if(Math.abs(player.x-bus.x)<bus.w*.5+.34 && dz*bus.vz>=0 &&
+         Math.abs(dz)<bus.d*.5+.34+Math.abs(bus.vz)*dt)continue;
+      bus.z+=bus.vz*dt;
+    }
     if(taxi.state==="fixed" && taxi.vz>0){
       const next=taxi.z+taxi.vz*dt;
       if(player.z<=taxi.z || Math.abs(player.x-taxi.x)>=taxi.w*.5+.34 ||
