@@ -1228,7 +1228,7 @@ function salvageYard(sound,job=0) {
     b.x=clamp(b.x,-edge,edge);b.z=clamp(b.z,south-3,north+3);
   }
   function walk(dt,forward,strafe,jump) {
-    const p=player, v=dt*9/Math.max(1,Math.hypot(forward,strafe));
+    const p=player, v=dt*9*(.65+.35*Math.min(1,(world.stamina??100)/45))/Math.max(1,Math.hypot(forward,strafe));
     const recoil=world.impact*dt*1.8;
     const dx=(Math.sin(p.yaw)*forward+Math.cos(p.yaw)*strafe)*v-velocity.x*recoil;
     const dz=(Math.cos(p.yaw)*forward-Math.sin(p.yaw)*strafe)*v-velocity.z*recoil;
@@ -1367,7 +1367,13 @@ function yardPopulation(world,door,inside,plateAt){
     if(key===zone&&!dirty)return;
     if(zone!==undefined&&!dirty){cache.set(zone,people.slice());while(cache.size>4)cache.delete(cache.keys().next().value);}
     zone=key;people.length=0;
-    if(!dirty&&cache.has(key)){people.push(...cache.get(key));cache.delete(key);return;}
+    if(!dirty&&cache.has(key)){
+      people.push(...cache.get(key));cache.delete(key);
+      for(const a of people)if(a.building){
+        const old=a.building;a.building=world.buildings.find(g=>g.x===old.x&&g.z===old.z)||null;
+      }
+      return;
+    }
     dirty=false;
     const gs=world.buildings.filter(g=>tile?g.remote:g.side&&Math.abs(g.x)<17),n=counts[settings.pedestrians];
     for(let i=0;i<Math.min(MAX,n+guards[settings.enemies]);i++){
@@ -1408,7 +1414,11 @@ function yardPopulation(world,door,inside,plateAt){
   }
   function blocked(a,x,z){
     const g=a.building;
-    if(!g)return false;
+    if(!g){
+      for(const b of world.buildings)
+        if(b.standing&&inside(b,x,z,.16))return true;
+      return false;
+    }
     if(!inside(g,x,z,-.3))return true;
     for(const b of g.rows[0])if(b.state==="fixed")for(const m of b.members)
       if(m.state==="fixed"&&m.role!=="floor"&&m.role!=="foundation"&&m.y-m.h*.5<1.6&&Math.abs(m.x-x)<m.w*.5+.18&&Math.abs(m.z-z)<m.d*.5+.18)return true;
