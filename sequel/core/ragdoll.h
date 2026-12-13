@@ -73,7 +73,7 @@ static inline __attribute__((always_inline)) void gh_r_integrate(GhRagdoll *r,in
 }
 /* Reference 1 is the original length calculation; reference 2 retains
    the prior optimized lengths but uses the old division path for A/B. */
-static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_offset,int reference){
+static inline void gh_r_tick_passes(GhRagdoll *r,int move_x,int move_y,int floor_offset,int reference,int passes){
     if(r->cooldown)--r->cooldown;
     if(!r->ticks)return;
     /* Late recovery attracts the rig to its standing pose. Before that,
@@ -85,7 +85,7 @@ static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_o
     else gh_r_integrate(r,move_x,move_y,bottom,12);
     /* Fixed three-pass length constraints. The hip remains anchored.
        No square root, trig, heap or unconstrained world-space drift. */
-    for(int pass=0;pass<3;++pass){
+    for(int pass=0;pass<passes;++pass){
         for(int i=1;i<GH_R_COUNT;++i){
             int parent=gh_r_parent[i];
             GhJoint *a=&r->j[parent],*b=&r->j[i];
@@ -117,6 +117,13 @@ static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_o
         for(int i=0;i<GH_R_COUNT;++i)
             r->j[i]=(GhJoint){.x=gh_r_target[i][0]*GH_PHYS_Q,.y=gh_r_target[i][1]*GH_PHYS_Q};
     }
+}
+static inline void gh_r_tick_impl(GhRagdoll *r,int move_x,int move_y,int floor_offset,int reference){
+    gh_r_tick_passes(r,move_x,move_y,floor_offset,reference,3);
+}
+static inline void gh_r_tick_quality(GhRagdoll *r,int move_x,int move_y,int floor_offset,int quality){
+    if(!quality){gh_r_reset(r);return;}
+    gh_r_tick_passes(r,move_x,move_y,floor_offset,0,quality==1?1:3);
 }
 static inline void gh_r_tick(GhRagdoll *r,int move_x,int move_y,int floor_offset){
     gh_r_tick_impl(r,move_x,move_y,floor_offset,0);

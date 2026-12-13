@@ -32,15 +32,29 @@ static inline const char *gh_town_name(int r){
     };
     return names[gh_town_valid(r)?r:0];
 }
-static inline const char *gh_town_property(int r,int i){
-    static const char *const names[5][4]={
-        {"Cottage","Row house","Townhouse","Duplex"},
-        {"Corner shop","Bakery","Market hall","Shop house"},
-        {"Workshop","Service hall","Public depot","Control house"},
-        {"Storehouse","Freight shed","Loading hall","Warehouse"},
-        {"Estate wing","Grand hall","Tower house","Manor"}
+/* Each street has a deliberate mix of property types. Address 1..20
+   indexes five named plans with four site arrangements. IDs stay stable. */
+typedef struct { const char *name; uint8_t style[4], material, permit, frontage; } GhPropertyPlan;
+static inline const GhPropertyPlan *gh_town_plan(int r,int address){
+    static const GhPropertyPlan plans[5][5]={
+        {{"Detached cottage",{6,7,6,7},0,1,0},{"Terraced homes",{7,7,6,7},2,1,0},
+         {"Courtyard house",{6,6,7,6},2,1,0},{"Duplex",{7,6,7,6},0,1,0},{"Apartments",{6,1,6,1},2,2,0}},
+        {{"Corner shop",{7,3,7,3},2,1,1},{"Bakery",{7,4,7,4},2,1,1},
+         {"Supermarket",{0,3,7,0},1,1,1},{"Shopping arcade",{3,0,3,7},3,1,1},{"Department store",{1,3,1,0},1,2,1}},
+        {{"Municipal offices",{3,2,0,3},2,1,2},{"Medical offices",{1,3,0,1},3,1,2},
+         {"Service hall",{0,3,2,0},1,1,2},{"Signal office",{2,3,2,0},1,1,2},{"Town hall",{1,3,5,1},2,2,2}},
+        {{"Freight shed",{2,0,2,4},1,1,3},{"Motor workshop",{4,2,0,4},1,1,3},
+         {"Distribution depot",{0,2,4,0},1,1,3},{"Warehouse",{4,0,2,4},1,1,3},{"Rail terminal",{2,4,0,5},1,2,3}},
+        {{"Manor wing",{1,5,3,1},2,1,4},{"Conference hotel",{1,3,1,5},3,1,4},
+         {"Office tower",{1,5,1,3},3,1,4},{"Garden estate",{5,1,5,3},0,1,4},{"Grand hall",{3,5,1,5},2,2,4}}
     };
-    return names[(gh_town_valid(r)?r:0)%5][i&3];
+    int f=(gh_town_valid(r)?r:0)%5;
+    return &plans[f][(address>=0?address:0)%5];
+}
+static inline const char *gh_town_property(int r,int i){return gh_town_plan(r,i)->name;}
+static inline int gh_town_style(int r,int n,int span){
+    const GhPropertyPlan *p=gh_town_plan(r,gh_town_address(n)-1);
+    return p->style[(span+(gh_town_address(n)-1)/5)&3];
 }
 static inline const char *gh_town_mission(int d){
     static const char *const missions[GH_TOWN_DISTRICTS]={

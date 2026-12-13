@@ -415,7 +415,51 @@ function roomFinish(b,daylight){
   const g=b.building;
   return b.j && daylight?(!g.side || g.z>20?23:g.side<0?22:b.skin):b.skin;
 }
+function drawStreetPeople(world,box){
+  const pop=world.population,p=world.player;
+  if(!pop)return;
+  const tier=Math.max(0,Math.min(2,world.renderTier??2));
+  const detail=pop.settings.detail,range=Math.min([24,39,57][detail],[26,43,57][tier]);
+  const limit=[96,176,256][tier],detailLimit=[8,24,48][tier];
+  let detailed=0,drawn=0;
+  for(const a of pop.visible){
+    const dx=a.x-p.x,dz=a.z-p.z,d2=dx*dx+dz*dz;
+    if(d2>range*range)continue;
+    if(drawn++>=limit)break;
+    const high=detailed<detailLimit&&(a.rig?d2<24*24:detail>0&&d2<(detail===2?32*32:19*19));
+    if(high)++detailed;
+    // Avoid constructing thirteen animated joint objects for distant
+    // standing actors. Their silhouette still walks with its own phase.
+    if(!high&&!a.rig&&a.state==="walk"){
+      const step=Math.sin(a.phase)*.16,c=Math.cos(a.yaw),s=Math.sin(a.yaw);
+      box(a.x,a.y+1.14,a.z,.38,.55,.28,a.color);
+      box(a.x,a.y+1.64,a.z,.245,.28,.245,a.skin);
+      for(const side of [-1,1])box(a.x+side*(.115*c+step*s),a.y+.49,a.z+side*(-.115*s+step*c),.17,.94,.18,0x343d4b);
+      continue;
+    }
+    const j=pop.joints(a);
+    const limb=(i,k,w,color)=>{
+      const b=j[i],c=j[k],x=c.x-b.x,y=c.y-b.y,z=c.z-b.z,len=Math.hypot(x,y,z);
+      if(len<.001)return;
+      box((b.x+c.x)*.5,(b.y+c.y)*.5,(b.z+c.z)*.5,w,len+w*.35,w,color,0,-Math.asin(Math.max(-1,Math.min(1,x/len))),Math.atan2(z,y));
+    };
+    // A single silhouette and two legs at distance; actual joints near
+    // the camera, with headgear and shoes at the highest visual setting.
+    limb(0,1,.38,a.color);limb(1,2,.17,a.skin);
+    box(j[2].x,j[2].y,j[2].z,.245,.28,.245,a.skin);
+    if(high){
+      for(const [i,k] of [[1,3],[3,4],[4,5],[1,6],[6,7],[7,8]])limb(i,k,i===4||i===7?.11:.15,i===4||i===7?a.skin:a.color);
+      for(const [i,k] of [[0,9],[9,10],[0,11],[11,12]])limb(i,k,.17,0x343d4b);
+      if(detail===2&&!a.rig)for(const i of [10,12])box(j[i].x,j[i].y-.04,j[i].z,.19,.13,.27,0x292630);
+    }else{limb(0,10,.17,0x343d4b);limb(0,12,.17,0x343d4b);}
+    if(!a.rig){
+      const top=a.enemy?0x392e36:0x534235;
+      box(j[2].x,j[2].y+.13,j[2].z,.275,a.enemy?.1:.07,.26,top);
+    }
+  }
+}
 function marketObjects(world,box) {
+  drawStreetPeople(world,box);
   for(let i=0;i<world.lamps.length;i++){
     const side=i<5?-1:1,x=side*7.9,z=world.lampZ[i%5];
     const angle=side*world.lamps[i],s=Math.sin(angle),c=Math.cos(angle);

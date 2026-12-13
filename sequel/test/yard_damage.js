@@ -184,3 +184,140 @@ for(const hz of [30,60,120]){
   assert(crate.state==="loose" && crate.vy<0);
 }
 console.log("Wall deflection, momentum transfer and roof supports passed at 30, 60 and 120 Hz.");
+
+
+// A real doorway and a central lift connect intact structural floor plates.
+const occupied=yard(()=>{},0);
+occupied.population.configure({pedestrians:3,enemies:3,ragdoll:2});
+occupied.step(1/60,0,0,false,false);
+assert.equal(occupied.population.people.length,36);
+assert.equal(occupied.population.people.filter(a=>a.enemy).length,8);
+const shop=occupied.buildings.find(g=>g.side&&Math.abs(g.x)<17&&g.standing>1&&g.rows.length>1);
+assert(shop);
+const mid=(Math.floor(shop.width/2)-(shop.width-1)*.5)*3;
+const door=offset=>({x:shop.x-shop.side*shop.front*(shop.depth*.5+offset),z:shop.z+mid});
+Object.assign(occupied.player,door(.6),{y:1.86,vy:0});
+assert(occupied.propertyPrompt().enter&&occupied.useProperty());
+Object.assign(occupied.player,door(-shop.depth*.5));
+assert(occupied.useProperty());
+const floorY=occupied.player.y;
+assert(Math.abs(floorY-4.86)<.01);
+for(let i=0;i<120;i++)occupied.step(1/60,0,0,false,false);
+assert(Math.abs(occupied.player.y-floorY)<.01);
+assert(occupied.useProperty(-1));
+Object.assign(occupied.player,door(-.65));
+assert(occupied.useProperty(-1)&&!occupied.interior);
+const resident=occupied.population.people[0];
+assert(occupied.population.hit({x:resident.x,y:resident.y+.9,z:resident.z},.5,6,1,0)>0);
+assert.equal(resident.state,"down");
+assert.equal(occupied.population.joints(resident).length,13);
+for(let i=0;i<120;i++)occupied.step(1/60,0,0,false,false);
+assert(occupied.population.people.every(a=>Number.isFinite(a.x+a.y+a.z)&&
+    occupied.population.joints(a).every(j=>Number.isFinite(j.x+j.y+j.z))));
+occupied.population.configure({pedestrians:0,enemies:0});
+occupied.step(1/60,0,0,false,false);
+assert.equal(occupied.population.people.length,0);
+console.log("Building entry, lift seams, population settings and articulated impacts passed.");
+
+const metro=yard(()=>{},0),pop=metro.population;
+pop.configure({pedestrians:3,enemies:3,multiplier:4,ragdoll:2,ragdollCapacity:3});
+Object.assign(metro.player,{x:576,z:4,y:1.86,vy:0});
+metro.step(1/60,0,0,false,false);
+assert.equal(pop.stats().total,4608);
+assert.equal(pop.stats().enemies,1024);
+assert.equal(pop.stats().active,192);
+assert.equal(new Set(pop.people.map(a=>a.id)).size,4608);
+const positions=pop.people.map(a=>[a.x,a.z]);
+for(let i=0;i<72;i++)metro.step(1/60,0,0,false,false);
+assert(pop.people.filter((a,i)=>a.x!==positions[i][0]||a.z!==positions[i][1]).length>1000);
+pop.hit({x:576,y:1,z:4},150,12);
+assert.equal(pop.stats().ragdolls,192);
+for(let i=0;i<60;i++)metro.step(1/60,0,0,false,false);
+assert(pop.people.every(a=>Number.isFinite(a.x+a.y+a.z)));
+pop.configure({ragdollCapacity:0});
+assert(pop.stats().ragdolls<=24);
+pop.configure({ragdoll:0});
+assert.equal(pop.stats().ragdolls,0);
+const savedResident=pop.people[0];
+Object.assign(metro.player,{x:288,z:4});
+metro.step(1/60,0,0,false,false);
+assert.equal(pop.people.length,576);
+Object.assign(metro.player,{x:576,z:4});
+metro.step(1/60,0,0,false,false);
+assert.equal(pop.people[0],savedResident);
+pop.configure({pedestrians:0,enemies:0});
+metro.step(1/60,0,0,false,false);
+assert.equal(pop.people.length,0);
+console.log("Metropolitan roster, 192 articulated bodies, live budget changes, and resident identity passed.");
+
+
+// Ragdoll impulses and damping must not depend on adapter tick rates.
+function crowdPose(hz){
+  const scene=yard(()=>{},0);
+  const pop=scene.population;
+  pop.configure({pedestrians:1,enemies:0,ragdoll:2,ragdollCapacity:3});
+  scene.step(1/60,0,0,false,false);
+  const person=pop.people[0];
+  Object.assign(scene.player,{x:person.x,z:person.z+2,y:1.86});
+  pop.hit({x:person.x,y:person.y+.9,z:person.z},.1,25,1,0);
+  assert(person.rig);
+  for(let t=0;t<hz/2;t++)pop.step(1/hz);
+  return person.rig.map(p=>[p.x,p.y,p.z]);
+}
+const pose60=crowdPose(60);
+assert.deepEqual(crowdPose(30),pose60);
+assert.deepEqual(crowdPose(120),pose60);
+console.log("Articulated impact poses match at 30, 60 and 120 Hz.");
+
+
+// A later impact must move an already downed body; immediate duplicates
+// are suppressed and repeated impulses cannot grow without bound.
+for(const quality of [0,2]){
+  const scene=yard(()=>{},0),pop=scene.population;
+  pop.configure({pedestrians:1,enemies:0,ragdoll:quality});
+  scene.step(1/60,0,0,false,false);
+  const person=pop.people[0];
+  Object.assign(scene.player,{x:person.x,z:person.z+2,y:1.86});
+  const strike=(dir)=>pop.hit({x:person.x,y:person.y+.9,z:person.z},.1,20,dir,0);
+  assert(strike(1)>0);
+  assert.equal(strike(-1),0);
+  for(let i=0;i<15;i++)pop.step(1/60);
+  const before=quality?person.rig[0].x-person.rig[0].px:person.vx;
+  assert(strike(-1)>0);
+  const after=quality?person.rig[0].x-person.rig[0].px:person.vx;
+  assert(after<before);
+  assert.equal(strike(-1),0);
+  for(let i=0;i<60;i++)pop.step(1/60);
+  assert(Number.isFinite(person.x+person.y+person.z));
+}
+console.log("Repeated impacts, duplicate suppression and bounded impulses passed.");
+
+
+// Quality presets must trade presentation cost, not population or physics.
+const quality=vm.runInNewContext(fs.readFileSync(__dirname+"/../web/midnight.js","utf8")+"\nyardPerformance");
+const streetArt=vm.runInNewContext(fs.readFileSync(__dirname+"/../web/market_art.js","utf8")+"\ndrawStreetPeople");
+const performanceProfile=quality(0,true);
+assert.equal(performanceProfile.tier,1);
+for(let i=0;i<8;i++)performanceProfile.sample(30,25);
+assert.equal(performanceProfile.tier,0);
+assert(performanceProfile.scale>=.55);
+for(let i=0;i<40;i++)performanceProfile.sample(60,5);
+assert.equal(performanceProfile.tier,2);
+performanceProfile.configure(1);
+for(let i=0;i<40;i++)performanceProfile.sample(60,5);
+assert.equal(performanceProfile.tier,0);
+const budgetScene=yard(()=>{},0);
+budgetScene.population.configure({pedestrians:3,enemies:3,multiplier:4,detail:2});
+Object.assign(budgetScene.player,{x:576,z:4,y:1.86});
+budgetScene.step(1/60,0,0,false,false);
+const rosterBefore=budgetScene.population.people.map(a=>[a.id,a.x,a.y,a.z]);
+const geometry=[0,1,2].map(tier=>{
+  budgetScene.renderTier=tier;let n=0;
+  streetArt(budgetScene,(...args)=>{assert(args.slice(0,7).every(Number.isFinite));n++;});
+  return n;
+});
+assert(geometry[0]<=600&&geometry[0]<geometry[1]&&geometry[1]<geometry[2]);
+assert.equal(budgetScene.population.stats().total,4608);
+assert.equal(budgetScene.population.stats().active,192);
+assert.deepEqual(budgetScene.population.people.map(a=>[a.id,a.x,a.y,a.z]),rosterBefore);
+console.log("Adaptive mobile profiles preserve simulation; crowd geometry "+geometry.join("/")+".");

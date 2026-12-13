@@ -1,3 +1,36 @@
+// Rendering adaptation never changes the fixed simulation clock or the
+// player's chosen population and physics settings.
+function yardPerformance(mode=0,mobile=false){
+  const q={mode:-1,tier:2,scale:1};
+  let poor=0,good=0;
+  q.configure=value=>{
+    value=Number.isInteger(+value)?Math.max(0,Math.min(3,+value)):0;
+    if(value===q.mode)return;
+    q.mode=value;q.tier=value?value-1:mobile?1:2;
+    q.scale=q.tier===2?1:.9;poor=good=0;
+  };
+  q.sample=(fps,cpu=0)=>{
+    if(!Number.isFinite(fps)||fps<=0)return;
+    const slow=fps<53||cpu>19,fast=fps>=58&&cpu<13;
+    if(slow){
+      poor++;good=0;
+      q.scale=Math.max(.55,q.scale*.88);
+      if(!q.mode&&q.tier>0&&poor>=2&&q.scale<=.72){
+        q.tier--;q.scale=.88;poor=0;
+      }
+    }else if(fast){
+      poor=0;good++;
+      if(good>=3){
+        q.scale=Math.min(1,q.scale+.045);
+        if(!q.mode&&q.scale>=.999&&q.tier<2&&good>=9){
+          q.tier++;q.scale=.84;good=0;
+        }
+      }
+    }else{poor=good=0;}
+  };
+  q.configure(mode);return q;
+}
+
 function midnightSalvage(clearCampaign,onStoryComplete) {
   let storyJob=-1,storyUnavailable=false;
   const storyBriefs=[
@@ -27,7 +60,25 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       displayOptions();
     };
   }
+  const populationKeys={pedestrians:"yard-pedestrians",enemies:"yard-enemies",detail:"yard-person-detail",ragdoll:"yard-ragdolls",multiplier:"yard-population-scale",ragdollCapacity:"yard-ragdoll-capacity"};
+  const crowdKey="mandex.gh.population.v1";
+  let crowdPrefs={};
+  try{crowdPrefs=JSON.parse(localStorage.getItem(crowdKey)||"{}")||{};}catch{}
+  for(const [key,id] of Object.entries(populationKeys)){
+    const input=byId(id);
+    if(Number.isInteger(crowdPrefs[key])&&Array.from(input.options).some(o=>+o.value===crowdPrefs[key]))input.value=String(crowdPrefs[key]);
+    input.onchange=()=>{
+      crowdPrefs=Object.fromEntries(Object.entries(populationKeys).map(([k,i])=>[k,+byId(i).value]));
+      try{localStorage.setItem(crowdKey,JSON.stringify(crowdPrefs));}catch{}
+      displayOptions();
+    };
+  }
   function displayOptions(){
+    if(!world)return;
+    world.population.configure(Object.fromEntries(Object.entries(populationKeys).map(([k,i])=>[k,+byId(i).value])));
+    const pop=world.population.stats();
+    write("yard-population-count",pop.total.toLocaleString()+" residents / "+pop.enemies.toLocaleString()+" patrols / "+pop.ragdollBudget+" articulated bodies maximum.");
+    world.renderTier=perf.tier;
     world.showModel=byId("corner-model").checked;
     world.bump=byId("yard-bump").checked;
     world.impactView=byId("impact-view").checked;
@@ -42,6 +93,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       byId("view-"+name).setAttribute("aria-pressed",String(page===name));
     }
     if(page==="jobs" && world)brief(world.job);
+    if(page==="options"&&world)displayOptions();
     board.scrollTop=0;
   }
   for(const name of views)byId("view-"+name).onclick=()=>menuPage(name);
@@ -50,9 +102,18 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     Breaker:"Punch through the first wall",Burp:"Tap again to burp in flight","Air valve":"Inflate for a wider hit"};
   const keys=new Set(),holds=new Map();
   let canvas,render,world,audio,noise,lastSound=0,drag=null,stick=null;
-  let strafeStick=0,walkStick=0,elapsed=0,frames=0,interval=0,scale=1,dirty=true;
+  let strafeStick=0,walkStick=0,elapsed=0,frames=0,interval=0,workMs=0,dirty=true;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const coarse=matchMedia("(pointer:coarse)");
+  const profileInput=byId("yard-performance");
+  const profileKey="mandex.gh.performance.v1";
+  try{const saved=localStorage.getItem(profileKey);if(["0","1","2","3"].includes(saved))profileInput.value=saved;}catch{}
+  const perf=yardPerformance(+profileInput.value,coarse.matches);
+  profileInput.onchange=()=>{
+    perf.configure(+profileInput.value);
+    try{localStorage.setItem(profileKey,profileInput.value);}catch{}
+    displayOptions();
+  };
   const active=()=>!section.hidden;
   function sound(name) {
     if(!audio)return;
@@ -110,7 +171,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
   }
   function resetInput() {
     keys.clear();holds.clear();pendingKeys.clear();jumpQueue=0;jumpSample=false;drag=stick=null;
-    strafeStick=walkStick=elapsed=frames=interval=0;
+    strafeStick=walkStick=elapsed=frames=interval=workMs=0;
     write("salvage-fps","");
     byId("stick").firstElementChild.style.transform="";
     if(world)world.release(true);
@@ -192,7 +253,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     try {
       if(!render)render=marketRenderer(canvas);
       rebuild(job);
-      render(world,scale,reduced.matches);hud();
+      render(world,perf.scale,reduced.matches);hud();
       if(story){write("order",storyBriefs[job]);enableSound();}
       else showJobs();
     }catch(e){fail(e);}
@@ -271,6 +332,12 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     tools=!tools;applyKit();board.close();
   };
   byId("power3d").onclick=()=>{enableSound();world.cycle();canvas.focus({preventScroll:true});};
+  function useBuilding(dir){
+    if(world&&world.useProperty(dir)){enableSound();dirty=true;hud();}
+    canvas?.focus({preventScroll:true});
+  }
+  byId("property-up").onclick=()=>useBuilding(1);
+  byId("property-down").onclick=()=>useBuilding(-1);
   byId("menu-leave").onclick=exit;
   byId("menu-rebuild").onclick=()=>{board.close();rebuild();};
   byId("next-job").onclick=byId("menu-next").onclick=()=>{
@@ -329,7 +396,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     if(!active() || board.open || e.ctrlKey || e.altKey || e.metaKey)return;
     if(e.code==="Escape"){e.preventDefault();exit();return;}
     if(!render || e.target.closest?.("button") && e.code==="Space")return;
-    if(!/^(Key[WASDQEFRJ]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
+    if(!/^(Key[WASDQEFRJTC]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
     e.preventDefault();
     if(e.repeat)return;
     enableSound();
@@ -338,6 +405,8 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     if(e.code==="Space")jumpQueue=Math.min(2,jumpQueue+1);
     if(e.code==="KeyQ" && !already)world.grab();
     if(e.code==="KeyE")world.cycle();
+    if(e.code==="KeyT")useBuilding(1);
+    if(e.code==="KeyC")useBuilding(-1);
     if(e.code==="KeyF")world.pulse();
     if(e.code==="KeyR")rebuild();
     if(e.code==="KeyJ")showJobs();
@@ -454,9 +523,15 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
         Math.round(Math.hypot(goal.x-w.player.x,goal.z-w.player.z))+" m");
     write("total",w.score.toLocaleString("en-US"));
     write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
+    const property=w.propertyPrompt();
+    const up=byId("property-up"),down=byId("property-down");
+    up.hidden=!(property?.enter||property?.up);down.hidden=!(property?.exit||property?.down);
+    write("property-up",property?.enter?"Enter · T":"Floor up · T");
+    write("property-down",property?.exit?"Exit · C":"Floor down · C");
+    byId("property-actions").hidden=up.hidden&&down.hidden;
     const sight=grip || w.flying?null:w.trace().target;
     const structure=sight?.material && sight.state==="fixed";
-    write("structure",structure?
+    write("structure",property?.enter?property.name:property&&w.interior?property.name+" · Floor "+(property.floor+1):w.guardWarning>0?"Guard nearby · Energy "+Math.round(w.stamina):structure?
       "F"+(sight.j+1)+" · "+sight.material.name+(sight.beam?" support beam":" wall")+
       (sight.hits?" · "+Math.ceil(sight.strain*100)+"% damaged":""):
       sight?.kind==="pier"?"Steel · rail support":w.country.label);
@@ -475,6 +550,8 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
   }
   function frame(ms) {
     if(!render || board.open)return;
+    const started=performance.now();
+    if(ms>250){frames=interval=workMs=0;}
     const slow=keys.has("ShiftLeft") || keys.has("ShiftRight");
     elapsed=Math.min(100,elapsed+ms);
     const held=[...holds.values()];
@@ -502,15 +579,14 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     interval+=ms;
     if(!steps && !dirty)return;
     dirty=false;
-    try {render(world,scale,reduced.matches);hud();}catch(e){fail(e);return;}
-    if(ms>0)frames++;
+    world.renderTier=perf.tier;
+    try {render(world,perf.scale,reduced.matches);hud();}catch(e){fail(e);return;}
+    if(ms>0){frames++;workMs+=Math.max(0,performance.now()-started);}
     if(interval>=1250){
       const rate=frames*1000/interval;
-      // Reduce pixel cost before adjusting any simulation work.
-      if(rate<56)scale=Math.max(.45,scale*Math.max(.68,Math.sqrt(rate/60)));
-      if(rate>59)scale=Math.min(1,scale+.035);
+      perf.sample(rate,workMs/Math.max(1,frames));
       write("salvage-fps",byId("yard-meter").checked?Math.round(rate)+" FPS":"");
-      frames=interval=0;
+      frames=interval=workMs=0;
     }
   }
   return {active,frame,enter,enterStory:job=>enter(job,true),storyAvailable:()=>!storyUnavailable};

@@ -21,7 +21,7 @@ typedef struct {
     GhBlock block[GH_BLOCKS];
     uint32_t fixed,piers;
     int16_t center;
-    uint8_t style,count,broken,active;
+    uint8_t style,count,broken,active,open_frame;
 } GhCollapse;
 
 static inline uint32_t gh_collapse_add(GhCollapse *c,int x,int bottom,int w,int h,
@@ -92,6 +92,25 @@ static inline void gh_collapse_init(GhCollapse *c,int center,int floor,int style
     }
 }
 
+/* Real cutaway floors: keep the existing support graph and detached-body
+   solver, but use individual slender columns rather than solid rooms.
+   Steel frames carry glazed commercial elevations; glazing itself does
+   not masquerade as a load-bearing pillar. */
+static inline void gh_collapse_open_property(GhCollapse *c,int material){
+    c->open_frame=1;
+    int structure=material==GH_MAT_GLASS?GH_MAT_METAL:material;
+    for(int i=0;i<c->count;i++){
+        GhBlock *b=&c->block[i];
+        if(b->kind==GH_PIER||b->kind==GH_ROOM){
+            b->w=(uint8_t)(b->kind==GH_PIER?10+(i&1)*2:8);
+            b->material=(uint8_t)structure;
+            b->hp=b->max_hp=(uint8_t)(structure==GH_MAT_METAL?3:structure==GH_MAT_BRICK?2:1);
+        }else{
+            b->material=(uint8_t)(structure==GH_MAT_WOOD?GH_MAT_WOOD:GH_MAT_METAL);
+            b->hp=b->max_hp=(uint8_t)(b->material==GH_MAT_METAL?2:1);
+        }
+    }
+}
 static inline int gh_collapse_clear(const GhCollapse *c){
     return (c->fixed&c->piers)==0;
 }

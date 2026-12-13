@@ -962,8 +962,12 @@ static void wreck_between_sectors(void)
     for(int stage=0;stage<3;++stage){
         tap(GH_PUNCH);
         CHECK(actor->area==GH_WRECK && actor->wreck.link);
-        for(int ticks=0;ticks<1200 && actor->area==GH_WRECK;++ticks)
-            hold(GH_RIGHT|GH_PUNCH,1);
+        for(int ticks=0;ticks<12000 && actor->area==GH_WRECK;++ticks){
+            const GhWreck *w=&actor->wreck;int target=w->gate;
+            if(w->done==w->count&&w->permit_taken<w->permit_required)
+                for(int j=0;j<w->permit_required;++j)if(w->guard_phase[j]!=2){target=w->guard_x[j];break;}
+            hold((actor->x>target?GH_LEFT:GH_RIGHT)|GH_PUNCH,1);
+        }
         hold(0,2);
         CHECK(actor->area==GH_WORKSITE && actor->work_story==3);
         CHECK(actor->work_stage==stage && actor->story_routes_done==stage+2);

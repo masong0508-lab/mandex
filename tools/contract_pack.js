@@ -45,6 +45,10 @@ const dispatch=new Function(read('content/contract_dispatch.js')+'\nreturn dispa
 assert.equal(dispatch.length,24);
 levels.push(...dispatch);
 assert.equal(levels.length,480);
+const civic=new Function(read('content/contract_civic.js')+'\nreturn civicContracts();')();
+assert.equal(civic.length,24);
+levels.push(...civic);
+assert.equal(levels.length,504);
 const stream=[],records=[];
 for(const l of levels){
   const start=stream.length;

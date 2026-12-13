@@ -312,6 +312,72 @@ function salvageYard(sound,job=0) {
   }
   const homeBodies=bodies.length,homeBlocks=buildings.length;
   stream();
+  // The floor plates are collision surfaces, including their shared seams.
+  // The old yard collision remains unchanged outside entered properties.
+  world.interior=null;
+  const inside=(g,x,z,margin=0)=>Math.abs(x-g.x)<g.halfX+margin&&Math.abs(z-g.z)<g.halfZ+margin;
+  function door(g,offset){
+    const u=(Math.floor(g.width/2)-(g.width-1)*.5)*3,v=g.front*(g.depth*.5+offset);
+    return {x:g.x+(g.side?-g.side*v:u),z:g.z+(g.side?u:v)};
+  }
+  function plateAt(g,x,z,foot){
+    if(!g||!inside(g,x,z))return 0;
+    let height=0;
+    // One or two candidate rows are sufficient on the normal walking path.
+    for(let j=Math.min(g.rows.length-1,Math.floor((foot+.05)/3)-1);j>=0;j--){
+      for(const b of g.rows[j])if(b.state==="fixed"&&Math.abs(x-b.x)<=b.w*.5+.001&&Math.abs(z-b.z)<=b.d*.5+.001){
+        for(const m of b.members)if(m.role==="floor"&&m.state==="fixed"&&Math.abs(x-m.x)<=m.w*.5+.002&&Math.abs(z-m.z)<=m.d*.5+.002){
+          const top=m.y+m.h*.5;
+          if(top<=foot+.05)height=Math.max(height,top);
+        }
+      }
+      if(height)break;
+    }
+    return height;
+  }
+  function liftSafe(g,n){
+    if(n===0)return true;
+    const b=g.rows[n-1]?.[Math.floor(g.width/2)];
+    return !!b&&b.state==="fixed"&&g.rows[n]?.[Math.floor(g.width/2)]?.state==="fixed"&&
+      b.members.filter(m=>m.role==="floor").every(m=>m.state==="fixed");
+  }
+  function propertyPrompt(){
+    const p=player,g=world.interior;
+    if(world.flying||world.charging||world.held||Math.abs(p.vy)>.12)return null;
+    if(g){
+      const floor=Math.max(0,Math.round((p.y-1.86)/3)),lift=door(g,-g.depth*.5),exit=door(g,-.65);
+      const atLift=Math.hypot(p.x-lift.x,p.z-lift.z)<1.45;
+      return {name:g.plan.name,floor,up:atLift&&floor+1<g.standing&&liftSafe(g,floor+1),
+        down:atLift&&floor>0&&liftSafe(g,floor-1),exit:floor===0&&Math.hypot(p.x-exit.x,p.z-exit.z)<1.55};
+    }
+    if(Math.abs(p.y-1.86)>.15)return null;
+    for(const g of buildings){
+      if(!g.standing||!inside(g,p.x,p.z,3))continue;
+      const d=door(g,.6);
+      if(g.rows[0][Math.floor(g.width/2)].state==="fixed"&&Math.hypot(p.x-d.x,p.z-d.z)<1.45)
+        return {name:g.plan.name,enter:true,building:g};
+    }
+    return null;
+  }
+  function useProperty(dir=1){
+    const q=propertyPrompt(),p=player;if(!q)return false;
+    let g=world.interior;
+    if(dir>0&&q.enter){g=world.interior=q.building;Object.assign(p,door(g,-.65),{y:1.86,vy:0});return true;}
+    if(dir<0&&q.exit){Object.assign(p,door(g,.85),{y:1.86,vy:0});world.interior=null;return true;}
+    if((dir>0&&q.up)||(dir<0&&q.down)){
+      Object.assign(p,door(g,-g.depth*.5),{y:1.86+3*(q.floor+dir),vy:0});return true;
+    }
+    return false;
+  }
+  function trackInterior(){
+    const p=player,g=world.interior;
+    if(g&&(!buildings.includes(g)||!inside(g,p.x,p.z,.05)))world.interior=null;
+    if(!world.interior&&!world.flying)for(let i=homeBlocks;i<buildings.length;i++){
+      const b=buildings[i];if(inside(b,p.x,p.z,-.2)&&p.y<b.rows.length*3+1.86){world.interior=b;break;}
+    }
+  }
+  world.propertyPrompt=propertyPrompt;world.useProperty=useProperty;
+  const population=world.population=yardPopulation(world,door,inside,plateAt);
   function bridge(dt) {
     if(deck.state==="fixed"){
       const left=piers[0].state==="fixed",right=piers[1].state==="fixed";
@@ -593,7 +659,7 @@ function salvageYard(sound,job=0) {
     const alongX=Math.abs(v.x)>=.00001,alongY=Math.abs(v.y)>=.00001,alongZ=Math.abs(v.z)>=.00001;
     for(const bay of bodies){
       if(bay===world.held || (bay.kind==="slab" && bay.state!=="fixed"))continue;
-      const candidates=bay.building?.remote && bay.state==="fixed"?bay.members:[bay];
+      const candidates=bay.building&&(bay.building.remote||bay.building===world.interior)&&bay.state==="fixed"?bay.members:[bay];
       for(const b of candidates){
       if(b!==bay && (b.state!=="fixed" || b.detail===2))continue;
       let near=0,far=best;
@@ -661,6 +727,7 @@ function salvageYard(sound,job=0) {
   function smash(p,direct,power,radius,force){
     const v=world.flying?velocity:aim(),speed=Math.hypot(v.x,v.z)||1;
     const nx=v.x/speed,nz=v.z/speed;
+    population.hit(p,radius,force,nx,nz);
     for(const b of bodies){
       const x=b.x-p.x,z=b.z-p.z,h=b.y-p.y;
       const dz=Math.max(0,Math.abs(z)-b.d*.5);
@@ -775,7 +842,7 @@ function salvageYard(sound,job=0) {
       const hit=trace();
       if(hit.target && Math.hypot(hit.x-player.x,hit.y-player.y,hit.z-player.z)<=3.4)
         smash(hit,hit.target,0,1.5,25);
-      else sound("pitch");
+      else if(!population.hit({x:player.x+hit.v.x*1.8,y:player.y-.65+hit.v.y*1.8,z:player.z+hit.v.z*1.8},1.5,25,hit.v.x,hit.v.z))sound("pitch");
       return;
     }
     if(cool>0 || world.held || world.winching)return;
@@ -783,6 +850,7 @@ function salvageYard(sound,job=0) {
     cool=.31;world.flash=1;world.line=hit;
     world.shake=.08;
     sound("pulse");
+    population.hit(hit.target?hit:{x:player.x+hit.v.x*4,y:player.y-.6,z:player.z+hit.v.z*4},3.9,18,hit.v.x,hit.v.z);
     if(!hit.target)return;
     for(const b of bodies)kick(b,hit,3.9);
     burst(hit.x,hit.y,hit.z,0xffb153,1.4);
@@ -790,7 +858,7 @@ function salvageYard(sound,job=0) {
   function grab() {
     if(!world.tools){
       if(world.flying)dive();
-      else if(player.y>1.86){
+      else if(player.y>1.9+plateAt(world.interior,player.x,player.z,player.y-1.86)){
         world.flying=world.diving=true;world.airMove="";flight=0;
         velocity.x=velocity.z=0;velocity.y=-30;
       }else{world.charging=true;world.charge=0;sound("pull");}
@@ -1160,13 +1228,24 @@ function salvageYard(sound,job=0) {
     b.x=clamp(b.x,-edge,edge);b.z=clamp(b.z,south-3,north+3);
   }
   function walk(dt,forward,strafe,jump) {
-    const p=player, v=dt*9/Math.max(1,Math.hypot(forward,strafe));
+    const p=player, v=dt*9*(.65+.35*Math.min(1,(world.stamina??100)/45))/Math.max(1,Math.hypot(forward,strafe));
     const recoil=world.impact*dt*1.8;
     const dx=(Math.sin(p.yaw)*forward+Math.cos(p.yaw)*strafe)*v-velocity.x*recoil;
     const dz=(Math.cos(p.yaw)*forward-Math.sin(p.yaw)*strafe)*v-velocity.z*recoil;
-    if(jump && p.y<=1.86)p.vy=8.5;
-    p.vy-=20*dt;p.y=Math.max(1.86,p.y+p.vy*dt);
-    if(p.y===1.86)p.vy=0;
+    const g=world.interior,floor=1.86+plateAt(g,p.x,p.z,p.y-1.86);
+    if(jump&&p.y<=floor+.01)p.vy=8.5;
+    p.vy-=20*dt;
+    let nextY=p.y+p.vy*dt;
+    if(g&&p.vy>0){
+      const row=g.rows[Math.max(0,Math.floor(p.y/3))]||[];
+      for(const b of row)if(b.state==="fixed")for(const m of b.members){
+        const bottom=m.y-m.h*.5-.12;
+        if(m.role==="floor"&&m.state==="fixed"&&bottom>=p.y&&nextY>bottom&&
+           Math.abs(p.x-m.x)<=m.w*.5+.002&&Math.abs(p.z-m.z)<=m.d*.5+.002){nextY=bottom;p.vy=0;}
+      }
+    }
+    p.y=Math.max(floor,nextY);
+    if(p.y===floor)p.vy=0;
     let x=p.x+dx,z=p.z+dz;
     // Open the two boulevards and the rail crossing through the curbs.
     if(Math.abs(p.x)<=limit && p.z>=south && p.z<=north){
@@ -1184,7 +1263,7 @@ function salvageYard(sound,job=0) {
       if(Math.abs(x-g.x)>g.halfX+.34 || Math.abs(z-g.z)>g.halfZ+.34)continue;
       for(let j=Math.max(0,Math.floor((p.y-1.71)/3));j<g.standing && j*3<=p.y;j++)
         for(const b of g.rows[j]){
-          if(g.remote){for(const m of b.members)if(m.role!=="floor" && m.role!=="foundation" && m.detail!==2)slide(m);}
+          if(g.remote||g===world.interior){for(const m of b.members)if(m.role!=="floor" && m.role!=="foundation" && (m.detail!==2||g===world.interior))slide(m);}
           else slide(b);
         }
     }
@@ -1217,7 +1296,7 @@ function salvageYard(sound,job=0) {
     }
     player.speedY=world.flying?velocity.y:player.vy;
     lastJump=jump;
-    stream();
+    stream();trackInterior();
     tether(dt);
     if(pulsing)pulse();
     for(const bus of shuttles){
@@ -1249,6 +1328,7 @@ function salvageYard(sound,job=0) {
     movingContacts();
     stepMembers(dt);
     settleRubble(dt);
+    population.step(dt);
     for(const p of dust)if(p.life>0){
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt*.57;p.size+=dt*2;
     }
@@ -1261,4 +1341,229 @@ function salvageYard(sound,job=0) {
     if(complete && !world.finished){world.finished=world.time;sound("win");}
   }
   return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells,slabs,fronts,piers,deck,cars});
+}
+
+/* Bounded local street life. No simulation RNG or objective dependencies.
+   Preserve the four most recently visited populations independently of
+   the settlement building cache. Physics quality does not change counts. */
+function yardPopulation(world,door,inside,plateAt){
+  const people=[],visible=[],nearby=[],ranked=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1,multiplier:0,ragdollCapacity:1},cache=new Map();
+  const counts=[0,8,16,28],guards=[0,2,5,8],colors=[0x648c9c,0xc49169,0x779e76,0x926d9e,0xb2a66f];
+  const skins=[0xe2b996,0xbc8966,0x946047,0x70483b],MAX=4608,ACTIVE=192,VISIBLE=256,RIGS=192;
+  const rigBudgets=[24,48,96,192];
+  const rigBudget=()=>settings.ragdoll?rigBudgets[settings.ragdollCapacity]:0;
+  const scales=[1,4,16,64,128];
+  let zone=undefined,dirty=true,tick=0,rigCount=0,selectX=Infinity,selectZ=Infinity,elapsed=0;
+  const rest=[[0,.94,0],[0,1.27,0],[0,1.64,0],[-.23,1.31,0],[-.32,1.06,0],[-.36,.84,0],
+    [.23,1.31,0],[.32,1.06,0],[.36,.84,0],[-.14,.52,0],[-.14,.1,0],[.14,.52,0],[.14,.1,0]];
+  const links=[[0,1],[1,2],[1,3],[3,4],[4,5],[1,6],[6,7],[7,8],[0,9],[9,10],[0,11],[11,12]]
+    .map(([a,b])=>[a,b,Math.hypot(...rest[a].map((v,k)=>v-rest[b][k]))]);
+  function configure(opts){
+    for(const key of Object.keys(settings))if(Object.hasOwn(opts,key)&&Number.isFinite(+opts[key])){
+      const v=Math.max(0,Math.min(key==="multiplier"?4:key==="pedestrians"||key==="enemies"||key==="ragdollCapacity"?3:2,Math.trunc(+opts[key])));
+      if(settings[key]!==v){settings[key]=v;if(key==="pedestrians"||key==="enemies"||key==="multiplier"){dirty=true;cache.clear();}}
+    }
+    if(rigCount>rigBudget()){
+      const rigs=people.filter(a=>a.rig).sort((a,b)=>Math.hypot(a.x-world.player.x,a.z-world.player.z)-Math.hypot(b.x-world.player.x,b.z-world.player.z));
+      for(let i=rigBudget();i<rigs.length;i++)clearRig(rigs[i]);
+    }
+    return {...settings};
+  }
+  function sync(){
+    const tile=world.country.active,key=tile?tile.x+","+tile.z:"home";
+    if(key===zone&&!dirty)return;
+    if(zone!==undefined&&!dirty){for(const a of people)clearRig(a);cache.set(zone,people.slice());while(cache.size>4)cache.delete(cache.keys().next().value);}
+    zone=key;people.length=visible.length=nearby.length=0;rigCount=0;selectX=Infinity;selectZ=Infinity;
+    if(!dirty&&cache.has(key)){
+      people.push(...cache.get(key));cache.delete(key);
+      rigCount=people.reduce((n,a)=>n+!!a.rig,0);
+      for(const a of people)if(a.building){
+        const old=a.building;a.building=world.buildings.find(g=>g.x===old.x&&g.z===old.z)||null;
+      }
+      return;
+    }
+    dirty=false;
+    const gs=world.buildings.filter(g=>tile?g.remote:g.side&&Math.abs(g.x)<17);
+    const cap=tile?.name.endsWith("City")?128:tile?.name.endsWith("Town")?16:4;
+    const mult=Math.min(scales[settings.multiplier],cap),n=counts[settings.pedestrians]*mult;
+    for(let i=0;i<Math.min(MAX,n+guards[settings.enemies]*mult);i++){
+      const g=gs[i%gs.length],enemy=i>=n;if(!g)continue;
+      const hash=Math.imul(i+1,2654435761)>>>0;
+      const indoor=!!(tile&&enemy&&i%3===0&&(!settings.multiplier||i%12===0));
+      const d=door(g,indoor?-g.depth*.5:1.55+(mult>1?(hash%9)*.24:0));
+      let ax=d.x-(g.side?0:2.1),bx=d.x+(g.side?0:2.1),az=d.z-(g.side?2.1:0),bz=d.z+(g.side?2.1:0);
+      if(!tile){ax=bx=g.x>0?10.5:-10.5;az=g.z-2.5;bz=g.z+2.5;}
+      if(mult>1&&tile&&!indoor){
+        const span=Math.max(2.1,g.width*1.5-.3);
+        if(g.side){az=d.z-span;bz=d.z+span;}else{ax=d.x-span;bx=d.x+span;}
+      }
+      const t=mult>1?(hash>>>8)/16777216:(i*7%11)/11;
+      people.push({id:i,enemy,indoor,building:indoor?g:null,x:ax+(bx-ax)*t,y:0,z:az+(bz-az)*t,
+        ax,bx,az,bz,dir:i&1?1:-1,yaw:0,phase:i*.73,speed:enemy?2.1:1+(i%5)*.12,
+        color:enemy?0x9e4c42:colors[i%colors.length],skin:skins[i%skins.length],
+        state:"walk",timer:0,cool:0,rig:null,vx:0,vy:0,vz:0,lastCoarse:elapsed,active:false});
+    }
+  }
+  // Rank only periodically; all residents retain identity and patrol state.
+  // The lightweight far cohort advances on staggered ticks, not full physics.
+  function select(){
+    const p=world.player;ranked.length=0;
+    for(const a of people){
+      a.active=false;
+      const dx=a.x-p.x,dz=a.z-p.z,d=dx*dx+dz*dz;
+      if(d<=64*64){a.rankDistance=d;ranked.push(a);}
+    }
+    ranked.sort((a,b)=>a.rankDistance-b.rankDistance||a.id-b.id);
+    nearby.length=visible.length=0;
+    for(let i=0;i<Math.min(ACTIVE,ranked.length);i++){
+      const a=ranked[i];a.active=true;a.lastCoarse=elapsed;nearby.push(a);
+    }
+    for(let i=0;i<Math.min(VISIBLE,ranked.length);i++)visible.push(ranked[i]);
+    selectX=p.x;selectZ=p.z;
+  }
+  function clearRig(a){if(a.rig){a.rig=null;rigCount=Math.max(0,rigCount-1);}}
+  function coarse(a){
+    const dt=Math.max(0,Math.min(.6,elapsed-(a.lastCoarse??elapsed)));
+    a.lastCoarse=elapsed;
+    a.cool=Math.max(0,a.cool-dt);
+    a.impactCooldown=Math.max(0,(a.impactCooldown||0)-dt);
+    if(a.state==="down"){
+      clearRig(a);a.timer-=dt;
+      if(a.timer<=0){a.state="walk";a.y=0;}
+      return;
+    }
+    const x=a.dir>0?a.bx:a.ax,z=a.dir>0?a.bz:a.az;
+    const dx=x-a.x,dz=z-a.z,len=Math.hypot(dx,dz);
+    if(len<.12)a.dir*=-1;
+    else {
+      const v=Math.min(len,a.speed*dt);
+      a.x+=dx/len*v;a.z+=dz/len*v;a.phase+=v*4.6;
+      a.yaw=Math.atan2(dx,dz);
+    }
+  }
+  function stats(){sync();if(!Number.isFinite(selectX))select();return {total:people.length,pedestrians:people.reduce((n,a)=>n+!a.enemy,0),
+    enemies:people.reduce((n,a)=>n+!!a.enemy,0),active:nearby.length,visible:visible.length,ragdolls:rigCount,ragdollBudget:rigBudget()};}
+  function pose(a){
+    const c=Math.cos(a.yaw),s=Math.sin(a.yaw),stride=Math.sin(a.phase);
+    return rest.map(([x,y,z],i)=>{
+      if(i>=9)z+=(i<=10?stride:-stride)*(i===10||i===12?.22:.1);
+      if(i>=3&&i<=8)z+=(i<=5?-stride:stride)*(i===5||i===8?.15:.07);
+      return {x:a.x+x*c+z*s,y:a.y+y,z:a.z-x*s+z*c};
+    });
+  }
+  function knock(a,dx,dz,force){
+    if(a.impactCooldown>0)return false;
+    if(a.state==="down"){
+      a.impactCooldown=.18;
+      a.timer=Math.max(a.timer,1.1);
+      const vx=dx*force*.23,vz=dz*force*.23,vy=1.2+force*.035;
+      if(a.rig){
+        for(const p of a.rig){
+          const x=p.x-p.px+vx/60,y=p.y-p.py+vy/60,z=p.z-p.pz+vz/60;
+          const scale=Math.min(1,.38/Math.max(.001,Math.hypot(x,y,z)));
+          p.px=p.x-x*scale;p.py=p.y-y*scale;p.pz=p.z-z*scale;
+        }
+      }else{
+        a.vx=Math.max(-18,Math.min(18,a.vx+vx));
+        a.vz=Math.max(-18,Math.min(18,a.vz+vz));
+        a.vy=Math.max(-12,Math.min(12,a.vy+vy));
+      }
+      return true;
+    }
+    if(a.state!=="walk")return false;
+    a.impactCooldown=.18;
+    a.state="down";a.timer=a.enemy?2.8:2.2;a.vx=dx*force*.23;a.vz=dz*force*.23;a.vy=2.5+force*.035;
+    a.rig=settings.ragdoll&&rigCount<rigBudget()&&(people.length<=36||a.active)?pose(a).map((p,i)=>({...p,px:p.x-(a.vx+(i%3-1)*.7)/60,py:p.y-a.vy/60,pz:p.z-a.vz/60})):null;
+    if(a.rig){++rigCount;a.rigClock=0;}
+    return true;
+  }
+  function hit(p,radius,force,nx=0,nz=1){
+    sync();if(!Number.isFinite(selectX))select();
+    let hits=0;const reach2=(radius+.32)*(radius+.32);
+    for(const a of people){
+      const x=a.x-p.x,y=a.y+.9-p.y,z=a.z-p.z,d2=x*x+y*y+z*z;
+      if(d2>reach2)continue;
+      const d=Math.sqrt(d2),len=Math.hypot(x,z);
+      hits+=knock(a,len>.15?x/len:nx,len>.15?z/len:nz,force*Math.max(.25,1-d/(radius+.4)));
+    }
+    return hits;
+  }
+  function blocked(a,x,z){
+    const g=a.building;
+    if(!g){
+      for(const b of world.buildings)
+        if(b.standing&&inside(b,x,z,.16))return true;
+      return false;
+    }
+    if(!inside(g,x,z,-.3))return true;
+    for(const b of g.rows[0])if(b.state==="fixed")for(const m of b.members)
+      if(m.state==="fixed"&&m.role!=="floor"&&m.role!=="foundation"&&m.y-m.h*.5<1.6&&Math.abs(m.x-x)<m.w*.5+.18&&Math.abs(m.z-z)<m.d*.5+.18)return true;
+    return false;
+  }
+  function rag(a,dt){
+    // Fixed 60 Hz integration preserves impulse distance and damping on
+    // 30/60/120 Hz adapters. Accumulate fractional frames per active rig.
+    a.rigClock=Math.min(.1,(a.rigClock||0)+dt);
+    while(a.rigClock+1e-9>=1/60){a.rigClock=Math.max(0,a.rigClock-1/60);ragTick(a,1/60);}
+  }
+  function ragTick(a,dt){
+    const rig=a.rig;
+    for(const p of rig){const x=p.x,y=p.y,z=p.z;p.x+=(x-p.px)*.98;p.y+=(y-p.py)*.98-20*dt*dt;p.z+=(z-p.pz)*.98;p.px=x;p.py=y;p.pz=z;}
+    for(let pass=0;pass<(settings.ragdoll===2?3:1);pass++){
+      for(const [i,j,l] of links){
+        const p=rig[i],q=rig[j],dx=q.x-p.x,dy=q.y-p.y,dz=q.z-p.z,k=.5*(1-l/Math.max(.001,Math.hypot(dx,dy,dz)));
+        p.x+=dx*k;p.y+=dy*k;p.z+=dz*k;q.x-=dx*k;q.y-=dy*k;q.z-=dz*k;
+      }
+      for(const p of rig){const floor=plateAt(a.building,p.x,p.z,p.py)+.075;if(p.y<floor){p.y=p.py=floor;p.px=p.x-(p.x-p.px)*.56;p.pz=p.z-(p.z-p.pz)*.56;}}
+    }
+    a.x=rig[0].x;a.z=rig[0].z;a.y=Math.max(0,rig[0].y-.94);
+  }
+  function step(dt){
+    sync();const p=world.player;
+    world.stamina=Math.min(100,(world.stamina??100)+dt*6);world.guardWarning=Math.max(0,(world.guardWarning||0)-dt);
+    elapsed+=dt;++tick;
+    if(!people.length){nearby.length=visible.length=0;return;}
+    if(tick%8===0||!Number.isFinite(selectX)||Math.abs(p.x-selectX)>8||Math.abs(p.z-selectZ)>8)select();
+    for(let i=tick%12;i<people.length;i+=12)if(!people[i].active)coarse(people[i]);
+    if(!nearby.length)return;
+    const bins=new Map();
+    function add(b){
+      if(Math.abs(b.x-p.x)>68||Math.abs(b.z-p.z)>68||b.vx*b.vx+b.vy*b.vy+b.vz*b.vz<12)return;
+      const key=Math.floor(b.x/5)+","+Math.floor(b.z/5);let arr=bins.get(key);if(!arr)bins.set(key,arr=[]);if(arr.length<24)arr.push(b);
+    }
+    for(const b of world.bodies)if(b.state==="loose"||b.kind==="van")add(b);
+    for(const b of world.activeMembers)if(b.state==="loose")add(b);
+    for(const a of nearby){
+      if(Math.abs(a.x-p.x)>64||Math.abs(a.z-p.z)>64)continue;
+      a.cool=Math.max(0,a.cool-dt);
+      a.impactCooldown=Math.max(0,(a.impactCooldown||0)-dt);
+      if(a.building&&(!world.buildings.includes(a.building)||!a.building.standing))a.building=null;
+      if(a.state==="down"){
+        if(a.rig&&settings.ragdoll)rag(a,dt);
+        else {clearRig(a);a.vy-=20*dt;a.x+=a.vx*dt;a.z+=a.vz*dt;a.y=Math.max(0,a.y+a.vy*dt);if(!a.y){a.vy=0;a.vx*=Math.max(0,1-6*dt);a.vz*=Math.max(0,1-6*dt);}}
+        if((a.timer-=dt)<=0){a.state="walk";clearRig(a);a.y=0;if(blocked(a,a.x,a.z)){a.x=(a.ax+a.bx)*.5;a.z=(a.az+a.bz)*.5;}}
+        continue;
+      }
+      const d=Math.hypot(a.x-p.x,a.z-p.z),chase=a.enemy&&(zone!=="home"||world.finished)&&d<7&&Math.abs(p.y-a.y-1.86)<1.8&&(!a.building||a.building===world.interior);
+      let x=a.dir>0?a.bx:a.ax,z=a.dir>0?a.bz:a.az;
+      if(chase){x=p.x;z=p.z;if(d<1.15&&!a.cool){a.cool=1.2;world.stamina=Math.max(0,world.stamina-10);world.guardWarning=.48;}}
+      else if(!a.enemy&&world.flash>.1&&d<5){x=a.x+(a.x-p.x);z=a.z+(a.z-p.z);}
+      const dx=x-a.x,dz=z-a.z,len=Math.hypot(dx,dz);
+      if(len<.15){if(!chase)a.dir*=-1;}
+      else {const speed=Math.min(len,a.speed*(chase?1.35:1)*dt),nx=a.x+dx/len*speed,nz=a.z+dz/len*speed;
+        if(!blocked(a,nx,nz)){a.x=nx;a.z=nz;a.yaw=Math.atan2(dx,dz);a.phase+=speed*4.6;}else a.dir*=-1;}
+      const ix=Math.floor(a.x/5),iz=Math.floor(a.z/5);
+      for(let j=-1;j<=1&&a.state==="walk";j++)for(let i=-1;i<=1&&a.state==="walk";i++)for(const b of bins.get((ix+i)+","+(iz+j))||[]){
+        if(Math.abs(a.x-b.x)>b.w*.5+.28||Math.abs(a.z-b.z)>b.d*.5+.28||Math.abs(a.y+.85-b.y)>b.h*.5+.8)continue;
+        const speed=Math.hypot(b.vx,b.vy,b.vz),h=Math.hypot(b.vx,b.vz)||1;
+        knock(a,b.vx/h,b.vz/h,Math.min(42,speed));break;
+      }
+    }
+  }
+  function joints(a){
+    if(a.rig)return a.rig;
+    if(a.state==="down")return pose(a).map(p=>({x:a.x+(p.y-a.y)*.8,y:a.y+.13+(p.x-a.x)*.25,z:p.z}));
+    return pose(a);
+  }
+  return {people,visible,settings,configure,step,hit,joints,links,stats,max:MAX,activeMax:ACTIVE,rigMax:RIGS};
 }

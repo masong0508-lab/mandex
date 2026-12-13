@@ -133,7 +133,7 @@ static void wreck_trolley(const GhState *s){
 static void wreck_guide(const GhState *s){
     const GhWreck *w=&s->wreck;
     int x=s->x,y=s->y,vx,vy,phase=0,kind=w->kind[w->loaded];
-    gh_wreck_launch(kind,s->charge,&vx,&vy);
+    gh_wreck_course_launch(w,w->loaded,s->charge,&vx,&vy);
     /* Show the unsteered arc up to first contact. The player can cut
        it short at any point by diving or steering into a side wall. */
     for(int t=1;t<=50;++t){
@@ -189,7 +189,7 @@ static void wreck_hud(const GhState *s){
     rect(0,0,256,17,UI_INK);
     if(s->town.active){char addr[]="NO 00";int a=gh_town_address(w->number);addr[3]=(char)('0'+a/10);addr[4]=(char)('0'+a%10);gh_text(surface,5,5,addr,UI_AMBER,1);}
     else {gh_text(surface,5,5,num,UI_AMBER,1);gh_text(surface,29,5,"/1001",UI_MUTED,1);}
-    const char *district=s->town.active?gh_town_name(s->town.route):gh_chapter_name(w->theme+1);
+    const char *district=s->town.active?gh_town_property(s->town.route,gh_town_address(w->number)-1):gh_chapter_name(w->theme+1);
     gh_text(surface,133-3*label_length(district),5,district,w->link?UI_MINT:UI_TEXT,1);
     disk(217,8,5,gh_wreck_all(w)?JADE:BRASS);disk(217,8,3,INK);plot(217,8,CREAM);
     gh_text(surface,229,5,count,gh_wreck_all(w)?AQUA:GOLD,1);
@@ -198,7 +198,10 @@ static void wreck_hud(const GhState *s){
     for(int i=0;i<GH_WRECK_CAP;++i)
         rect(33+i*3+(i/8)*3,165,2,7,i<w->load?(w->boost?CREAM:i<8?AQUA:GOLD):UI_SLATE);
     int time=w->par-w->active_ticks;
-    if(time>0){
+    if(s->town.active){
+        char section[]="SEC 1/1";section[4]+=(char)w->section;section[6]=(char)('0'+w->sections);
+        gh_text(surface,209,165,section,UI_AMBER,1);
+    }else if(time>0){
         char left[5];gh_four_digits((time+59)/60,left);
         gh_text(surface,212,165,"PAR",UI_AMBER,1);
         gh_text(surface,236,165,left+2,UI_TEXT,1);
@@ -273,6 +276,74 @@ static void wreck_board(const GhState *s){
 }
 /* Physical junction street: five property routes and three transport
    doors. No abstract selector is needed to reach any district job. */
+/* Crowd art shares the palette and joint coordinates used by the
+   player. Low detail keeps silhouettes readable on the DS. */
+static void people_scene(const GhState *s){
+    const GhCrowd *c=&s->crowd;
+    static const Color clothes[]={TEAL,WINE,WOOD,SLATE,BRASS};
+    for(int i=0;i<c->count;++i){
+        const GhPerson *p=&c->person[i];
+        int x=p->x-s->camera,y=p->y;
+        if(!sees(x-30,61))continue;
+        Color coat=p->enemy?WINE:clothes[p->outfit%5];
+        if(p->down&&c->ragdolls&&p->rig.ticks){
+            for(int j=1;j<GH_R_COUNT;++j){
+                int a=gh_r_parent[j];
+                int ax=x+p->rig.j[a].x/GH_PHYS_Q,ay=y+p->rig.j[a].y/GH_PHYS_Q;
+                int bx=x+p->rig.j[j].x/GH_PHYS_Q,by=y+p->rig.j[j].y/GH_PHYS_Q;
+                line(ax,ay,bx,by,INK);
+                if(c->detail)line(ax+1,ay,bx+1,by,coat);
+            }
+            int hx=x+p->rig.j[GH_R_HEAD].x/GH_PHYS_Q,hy=y+p->rig.j[GH_R_HEAD].y/GH_PHYS_Q;
+            disk(hx,hy,5,INK);disk(hx,hy,4,PEACH);
+            continue;
+        }
+        if(p->down){rect(x-14,y-10,22,8,INK);rect(x-12,y-9,18,6,coat);disk(x+12,y-6,5,PEACH);continue;}
+        int swing=p->phase&7;
+        if(swing>4)swing=8-swing;
+        int step=swing-2;
+        rect(x-6,y-23,13,17,INK);rect(x-4,y-22,9,14,coat);
+        disk(x,y-28,6,INK);disk(x,y-28,5,PEACH);
+        rect(x-5,y-34,11,4,p->enemy?WINE:DEEP);
+        line(x-3,y-8,x-4-step,y-1,INK);
+        line(x+3,y-8,x+4+step,y-1,INK);
+        if(c->detail){
+            line(x-5,y-21,x-8-step,y-12,coat);
+            line(x+5,y-21,x+8+step,y-12,coat);
+            plot(x+p->dir*2,y-29,INK);
+            rect(x-5-step,y-2,5,2,DEEP);rect(x+1+step,y-2,5,2,DEEP);
+        }
+        if(c->detail==2){
+            rect(x-2,y-20,4,8,p->enemy?BRASS:TEAL);
+            plot(x-3,y-27,MILK);rect(x-6,y-33,13,2,p->enemy?GOLD:coat);
+            rect(x-3,y-9,7,2,DEEP);
+        }
+    }
+}
+static void people_menu(const GhState *s){
+    const GhCrowd *c=&s->crowd;
+    static const char *const rows[]={"PEDESTRIANS","EXTRA PATROLS","CHARACTER DETAIL","RAGDOLLS","POPULATION SCALE","RAGDOLL CAPACITY"};
+    static const char *const density[]={"OFF","LOW","MEDIUM","HIGH"};
+    static const char *const detail[]={"SIMPLE","NORMAL","HIGH"};
+    static const char *const physics[]={"OFF","LIGHT","FULL"};
+    static const char *const scales[]={"1X","4X","16X","64X","128X"};
+    static const char *const budgets[]={"8","16","32","48"};
+    rect(12,27,232,137,INK);rect(14,29,228,133,UI_INK);
+    gh_text(surface,24,35,"STREET LIFE",GOLD,2);
+    for(int i=0;i<6;++i){
+        int y=55+i*12;
+        if(i==c->row)rect(19,y-2,218,11,TEAL);
+        gh_text(surface,24,y,rows[i],i==c->row?MILK:UI_TEXT,1);
+        int n=gh_people_value(c,i);
+        const char *value=i<2?density[n]:i==2?detail[n]:i==3?physics[n]:i==4?scales[n]:budgets[n];
+        gh_text(surface,180,y,value,AQUA,1);
+    }
+    char total[5];gh_four_digits(c->population_total,total);
+    gh_text(surface,24,130,"AREA POPULATION",UI_MUTED,1);gh_text(surface,192,130,total,AQUA,1);
+    gh_text(surface,24,142,"L/R change JUMP row USE close",CREAM,1);
+    gh_text(surface,24,152,"Permit guards remain required.",UI_MUTED,1);
+}
+
 static void town_scene(const GhState *s){
     const GhTown *t=&s->town;
     int cam=s->camera;
@@ -304,6 +375,7 @@ static void town_scene(const GhState *s){
         wreck_exit(x,GH_GROUND,open,s->frame);
         rect(x-27,97,55,11,INK);gh_text(surface,x-3*label_length(names[i]),99,names[i],open?AQUA:GOLD,1);
     }
+    people_scene(s);
     actors(s);
     rect(0,0,256,25,UI_INK);
     const char *district=gh_chapter_name(t->district+1);
@@ -321,9 +393,13 @@ static void town_scene(const GhState *s){
             gh_text(surface,151,164,addr,CREAM,1);
             gh_text(surface,5,174,gh_town_property(r,a-1),UI_TEXT,1);
         }else gh_text(surface,5,174,t->progress[r]==gh_town_count(r)?"All permits delivered":"Final estate locked",UI_TEXT,1);
+    }else if(gh_phys_abs(s->x-GH_TOWN_EXIT)<=GH_TOWN_REACH){
+        gh_text(surface,5,164,"PUNCH: Street life settings",AQUA,1);
+        gh_text(surface,5,174,"Density, detail and ragdolls",UI_TEXT,1);
     }else gh_text(surface,5,164,gh_town_mission(t->district),UI_TEXT,1);
     const char *prompt=gh_prompt();
     gh_text(surface,5,184,prompt,UI_TEXT,1);
+    if(s->crowd.menu)people_menu(s);
 }
 static void wreck_scene(const GhState *s){
     const GhWreck *w=&s->wreck;
@@ -359,12 +435,24 @@ static void wreck_scene(const GhState *s){
         int x=w->guard_x[i]-cam,y=GH_GROUND;
         if(!sees(x-16,33)||w->guard_phase[i]==2)continue;
         if(w->guard_phase[i]==1){rect(x-5,y-10,11,8,INK);rect(x-4,y-9,9,6,GOLD);rect(x-2,y-7,5,1,CREAM);continue;}
+        if(w->guard_rig[i].ticks){
+            const GhRagdoll *r=&w->guard_rig[i];
+            for(int j=1;j<GH_R_COUNT;j++){
+                int a=gh_r_parent[j];
+                int ax=x+r->j[a].x/GH_PHYS_Q,ay=y+r->j[a].y/GH_PHYS_Q;
+                int bx=x+r->j[j].x/GH_PHYS_Q,by=y+r->j[j].y/GH_PHYS_Q;
+                line(ax,ay,bx,by,INK);line(ax+1,ay,bx+1,by,WINE);
+            }
+            disk(x+r->j[GH_R_HEAD].x/GH_PHYS_Q,y+r->j[GH_R_HEAD].y/GH_PHYS_Q,5,PEACH);
+            continue;
+        }
         rect(x-7,y-21,15,15,INK);rect(x-5,y-20,11,13,WINE);
         disk(x,y-26,7,INK);disk(x,y-26,5,PEACH);rect(x-8,y-32,16,3,SLATE);
         plot(x-2,y-26,INK);plot(x+3,y-26,INK);
         rect(x-7,y-7,5,7,DEEP);rect(x+3,y-7,5,7,DEEP);
         line(x-5,y-18,x-10,y-12-(t/5&3),BRASS);line(x+5,y-18,x+10,y-12+(t/5&3),BRASS);
     }
+    if(s->town.active)people_scene(s);
     physics_bodies(s);
     if(s->mode==GH_CHARGE)wreck_guide(s);
     wreck_trolley(s);

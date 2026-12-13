@@ -142,7 +142,7 @@ def town_roundtrip(page):
     assert page.locator("#screen").get_attribute("aria-label").endswith("property 41")
     page.keyboard.down("ArrowRight")
     page.keyboard.down("x")
-    for _ in range(150):
+    for _ in range(1200):
         if tick(page,10)["area"]==5:
             break
     page.keyboard.up("x")

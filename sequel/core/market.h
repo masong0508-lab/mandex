@@ -34,6 +34,7 @@ enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
 enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE, GH_WRECK, GH_TOWN };
 #include "town.h"
 #include "wreck.h"
+#include "street_people.h"
 static inline int gh_area_width(int area) {
   return area==GH_TOWN?GH_TOWN_WIDTH:area==GH_WORKSITE?GH_SITE_MAX_WIDTH:area==GH_WHARF?GH_WHARF_WIDTH:
          area==GH_BATH?GH_BATH_WIDTH:GH_MARKET_WIDTH;
@@ -104,6 +105,7 @@ typedef struct {
   /* Keep the emulator-visible story prefix intact. */
   GhWreck wreck;
   GhTown town; /* appended; existing observer offsets stay fixed */
+  GhCrowd crowd; /* transient residents and session settings */
 } GhState;
 static inline int gh_wreck_entrance(const GhState *s){
     return s->area==GH_MARKET && s->grounded && s->y==GH_GROUND && s->x>=19 && s->x<=49;

@@ -9,7 +9,7 @@ function section(a,b){
 }
 const start=html.indexOf('CONTRACT_DATA=');
 const data=JSON.parse(html.slice(start+14,html.indexOf(';\nconst CONTRACT_KINDS=',start)));
-assert.strictEqual(data.length,480);
+assert.strictEqual(data.length,504);
 let frozen=2166136261,recipes=JSON.stringify(data.slice(0,456));
 for(let i=0;i<recipes.length;i++)frozen=Math.imul(frozen^recipes.charCodeAt(i),16777619)>>>0;
 assert.strictEqual(frozen,2464428205,'previous 456 recipes unchanged');
@@ -35,7 +35,8 @@ for(let i=0;i<data.length;i++){
  assert(!unique.has(key),'duplicate grid '+i);unique.set(key,i);
  if(i<408)continue;
  if(i===456){assert.strictEqual(cells,30198);assert.strictEqual(tenants,192);}
- if(i>=456){
+ if(i===480){assert.strictEqual(cells,40670);assert.strictEqual(tenants,264);}
+ if(i>=456 && i<480){
   assert.strictEqual(tubes.length,3);assert.strictEqual(ts.length,3);
   const exits=new Set();
   for(const t of tubes){
@@ -70,5 +71,5 @@ for(let i=0;i<data.length;i++){
   for(let dy=1;dy<=5;dy++)assert(!g[(y-dy)*120+x],'tenant vertical clearance');
  }
 }
-assert.strictEqual(tenants,264);assert.strictEqual(cells,40670);
-console.log('CONTRACT_COMPLEX_PASS 480 distinct layouts, 72 supported additions, 264 tenants, '+cells+' cells');
+assert.strictEqual(tenants,412);assert.strictEqual(cells,58574);
+console.log('CONTRACT_COMPLEX_PASS 504 distinct layouts, 96 supported additions, 412 tenants, '+cells+' cells');
