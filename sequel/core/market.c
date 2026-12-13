@@ -90,6 +90,8 @@ void gh_init(void)
     previous_buttons = 0;
     state.wreck=(GhWreck){0};
     state.town=(GhTown){0};
+    gh_people_defaults(&state.crowd);
+    state.crowd.count=state.crowd.menu=0;
     state.frame = 0;
     state.duel=(GhDuel){0};
     state.best_heat=state.silas_visits=0;
