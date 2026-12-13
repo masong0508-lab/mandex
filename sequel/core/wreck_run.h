@@ -47,12 +47,12 @@ static void town_step(unsigned buttons,unsigned pressed,int dir){
     if(c->menu){
         state.vx=0;
         if(pressed&GH_USE){c->menu=0;return;}
-        if(pressed&GH_JUMP)c->row=(uint8_t)((c->row+1)%4);
+        if(pressed&GH_JUMP)c->row=(uint8_t)((c->row+1)%6);
         int change=!!(pressed&GH_RIGHT)-!!(pressed&GH_LEFT);
         if(change){
             int old=gh_people_value(c,c->row);
             gh_people_set(c,c->row,old+change);
-            if(c->row<2&&gh_people_value(c,c->row)!=old){
+            if((c->row<2||c->row==4)&&gh_people_value(c,c->row)!=old){
                 int row=c->row;
                 gh_people_begin(c,0,t->district);c->menu=1;c->row=(uint8_t)row;
             }
