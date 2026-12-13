@@ -297,9 +297,9 @@ function marketObjects(world,box) {
       part(0,-.33,-2.11,2.1,.14,.13,0xdab79f);
       part(0,-.03,-2.07,.77,.28,.12,0x2a1a30);
     }else if(b.rail){
-      const marked=b===world.tram;
-      const lamp=marked?0x7bffda:0xffb75d;
-      part(0,.12,0,w,2.43,d,0xffffff,marked?16:b.color===0xb54639?17:18);
+      const marked=world.rush?!!b.mark:b===world.tram;
+      const lamp=marked?(world.rush?0xffdd78:0x7bffda):0xffb75d;
+      part(0,.12,0,w,2.43,d,0xffffff,marked?(world.rush?4:16):b.color===0xb54639?17:18);
       part(0,1.38,0,w+.12,.16,d+.11,0x35455b);
       part(0,-1.14,0,w+.15,.24,d+.12,0x1b2037);
       for(const j of [-1,1]){
@@ -343,7 +343,7 @@ function marketObjects(world,box) {
           const sign=side?(g.z<0?side<0?9:10:g.z<20?side<0?11:12:15):8;
           const sy=top?1.61:.97;
           if((!side || !top) && (side || !world.express || top)){
-            const face=side?sign:world.foundry?21:world.express?19:sign;
+            const face=side?sign:world.arcade?(x<0?14:11):world.foundry?21:world.express?19:sign;
             part(-side*3.68,sy,side?0:-3.71,side?.38:8.8,top?2:1.1,side?8.8:.38,0xffffff,face);
           }
         }

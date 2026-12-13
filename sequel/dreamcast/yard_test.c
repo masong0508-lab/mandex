@@ -289,7 +289,36 @@ static void impacts(void){
     b->state=Y_LOOSE;b->p=(Vec){0,5,39.99f};b->v=(Vec){4,0,8};
     hold(1,0);assert(b->v.z<0 && b->v.x==4 && b->p.z==40);
 }
+static void crossing_jobs(void){
+    y=(Yard){0};
+    yard_enter(&y,(YardPad){.connected=1});
+    hold(1,Y_UP);assert(y.cursor==Y_RUSH);
+    hold(1,Y_DOWN);assert(y.cursor==0);
+    for(int dir=-1;dir<=1;dir+=2){
+        body_job(Y_ARCADE);
+        if(dir>0)run(8,0,127,0);
+        hold(45,Y_X);hold(235,0);
+        assert(!y.done && y.progress==(dir<0?1:2));
+        run(26,0,-dir*127,0);
+        hold(45,Y_X);hold(280,0);
+        assert(y.done && y.progress==3);
+    }
+    body_job(Y_RUSH);
+    assert(y.cleared==(1<<Y_ARCADE));
+    hold(45,Y_X);hold(175,0);
+    assert(y.progress && !y.done);
+    hold(410,0);assert(y.progress==7 && y.done);
+    hold(1,Y_START);hold(1,Y_X);hold(10,0);
+    assert(!y.progress && !y.done && y.cleared==((1<<Y_RUSH)|(1<<Y_ARCADE)));
+    /* The same wagon can strike the road twice. */
+    Piece *car=y.body+y.tram;
+    for(int k=0;k<2;k++){
+        car->state=Y_LOOSE;car->p=(Vec){0,1.51f,6};car->v=(Vec){0,-2,0};
+        hold(1,0);assert(y.progress==2 && !y.done);
+    }
+}
 int main(void){
+    crossing_jobs();y=(Yard){0};
     wardrobe_test();impacts();powers();body_motion();docks();
     y=(Yard){0};body_jobs();
     begin(0);hold(59,Y_X);
@@ -323,5 +352,5 @@ int main(void){
     run(440,Y_UP|Y_RIGHT|Y_PULSE,127,-33);
     run(500,Y_LEFT|Y_PULSE|Y_FOCUS,-115,76);
     assert(uploads==1);
-    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=4 kits=2 powers=8 recall=2 relay=1\n",frames,peak);
+    printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=6 kits=2 powers=8 recall=2 relay=1\n",frames,peak);
 }

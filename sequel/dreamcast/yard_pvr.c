@@ -296,7 +296,7 @@ static void street(const Yard *y){
     }
     for(int j=-3;j<5;j++)face(rotate(sub((Vec){0,0,j*12},eye)),rotate((Vec){13,0,0}),
                              rotate((Vec){0,0,6}),ROAD,y->express?0xffedde:0xcfcfff);
-    if(y->building[0].standing==(y->express?8:12)){
+    if(y->job!=Y_ARCADE && y->building[0].standing==(y->express?8:12)){
         float roof=y->express?24:36;
         block(0,roof+.7f,27.5f,9.4f,1.8f,.5f,INK3);
         face(rotate(sub((Vec){0,roof+.7f,27.2f},eye)),rotate((Vec){4.5f,0,0}),
@@ -311,6 +311,8 @@ static void street(const Yard *y){
         case Y_ROOM:
             mat=b->state==Y_REST?STONE:b->p.y<2 && b->state==Y_FIXED?STORE:
                 (i*13+i/7)%5<2?DARK:WINDOW;
+            if(y->job==Y_ARCADE && b->group<2 && b->state==Y_FIXED)
+                color=b->group?0x81ffff:0xffce71;
             if(b->hits)color=shade(color);
             break;
         case Y_BELL:foundry_bell(b,y->rung&(1<<(i-y->bell)));continue;
@@ -347,7 +349,7 @@ static void street(const Yard *y){
         case Y_VAN:mat=VAN;break;
         case Y_PIER:mat=PIER;break;
         case Y_CRATE:mat=CARGO;break;
-        case Y_FREIGHT:mat=FREIGHT;break;
+        case Y_FREIGHT:mat=y->job==Y_RUSH && fabsf(b->offset)<11?TRAM:FREIGHT;if(mat==TRAM)color=0xffffff;break;
         }
         int hidden=b->kind==Y_ROOM && b->state==Y_FIXED?covered(y,b):0;
         solid(b->p,b->r,b->roll,b->tilt,mat,color,hidden);
@@ -444,26 +446,26 @@ static void label(int x,int y,const char *s,int size,unsigned color){
     }
 }
 static void board(const Yard *y){
-    static const char *const title[]={"01   MIDNIGHT SALVAGE","02   DAWN EXPRESS","03   FOUNDRY CHIMES","04   DOMINO DOCKS"};
-    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","KNOCK EXPRESS 08 INTO THE BAY","RING BOTH BELLS","TIP BOTH ROWS INTO CROWN"};
+    static const char *const title[]={"01   MIDNIGHT SALVAGE","02   DAWN EXPRESS","03   FOUNDRY CHIMES","04   DOMINO DOCKS","05   GLASS ARCADE","06   RUSH HOUR"};
+    static const char *const hint[]={"DROP THE TRAM AND TOPPLE CROWN","KNOCK EXPRESS 08 INTO THE BAY","RING BOTH BELLS","TIP BOTH ROWS INTO CROWN","BREAK BOTH TOWER BASES","DROP THREE GOLD CARS"};
     panel(92,39,456,386,5,INK3,0x162340);
     bar(92,39,456,5,GOLD3);
     label(121,62,"WRECK RUN 3D",4,PAPER3);
     label(427,61,"PAD MOVE",2,MINT3);
     label(403,80,"STICK LOOK",2,MINT3);
     for(int i=0;i<Y_JOBS;i++){
-        int row=101+i*45;
-        if(i==y->cursor){bar(109,row,422,43,0x254260);bar(109,row,5,43,MINT3);}
+        int row=100+i*36;
+        if(i==y->cursor){bar(109,row,422,35,0x254260);bar(109,row,5,35,MINT3);}
         label(128,row+4,title[i],2,i==y->cursor?GOLD3:PAPER3);
-        label(128,row+24,hint[i],2,0xa8cdda);
+        label(128,row+20,hint[i],2,0xa8cdda);
         if(y->cleared&(1<<i))label(462,row+4,"DONE",2,MINT3);
     }
-    bar(109,283,422,2,0x52627a);
-    label(128,295,y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
-    label(128,319,y->tools?"B PULSE   L FOCUS   Y JOBS":"B PUNCH  A JUMP  X DIVE  R POWER",2,PAPER3);
-    label(128,347,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
+    bar(109,317,422,2,0x52627a);
+    label(128,325,y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
+    label(128,346,y->tools?"B PULSE   L FOCUS   Y JOBS":"B PUNCH  A JUMP  X DIVE  R POWER",2,PAPER3);
+    label(128,369,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
         y->tools?"R SWITCH TO MANDEX":"R EQUIP WINCH AND PULSE",2,GOLD3);
-    label(128,385,"A PLAY   X REBUILD   B CAMPAIGN",2,MINT3);
+    label(128,397,"A PLAY   X REBUILD   B CAMPAIGN",2,MINT3);
 }
 static void sight(int x,int y,int length,int gap,unsigned color){
     bar(x-length,y-1,length-gap,3,color);bar(x+gap,y-1,length-gap,3,color);
@@ -544,21 +546,24 @@ static void fists(const Yard *y){
 }
 static void hud(const Yard *y){
     int foundry=y->job==Y_FOUNDRY;
-    int docks=y->job==Y_DOCKS;
+    int docks=y->job==Y_DOCKS,arcade=y->job==Y_ARCADE,rush=y->job==Y_RUSH;
     unsigned accent=docks?0x80f3db:y->express?MINT3:foundry?0xff9377:GOLD3;
-    const char *goal=y->done?"JOB COMPLETE":docks?
+    const char *goal=y->done?"JOB COMPLETE":arcade?
+        (y->progress==1?"TOPPLE EAST TOWER":y->progress==2?"TOPPLE WEST TOWER":"TOPPLE BOTH TOWERS"):
+        rush?(y->body[y->bridge+2].state==Y_FIXED?"BREAK A RED PIER":"DROP THE GOLD CARS"):docks?
         (y->lanes==3?"BRING DOWN CROWN":y->lanes==1?"TIP THE TEAL ROW":y->lanes==2?"TIP THE GOLD ROW":"TIP BOTH ROWS"):foundry?
         (y->rung==1?"RING THE TEAL BELL":y->rung==2?"RING THE GOLD BELL":"RING BOTH BELLS"):
         !y->trainDown?
         (y->express?"HIT EXPRESS 08":"DROP THE NIGHT TRAM"):
         (y->express?"DELIVER TO FEAST DEPOT":"TOPPLE CROWN TOWER");
     panel(28,24,306,61,5,INK3,0x1d283c);bar(28,24,4,61,accent);
-    label(44,35,docks?"04 / DOMINO DOCKS":foundry?"03 / FOUNDRY CHIMES":y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
+    label(44,35,arcade?"05 / GLASS ARCADE":rush?"06 / RUSH HOUR":docks?"04 / DOMINO DOCKS":foundry?"03 / FOUNDRY CHIMES":y->express?"02 / DAWN EXPRESS":"01 / MIDNIGHT SALVAGE",2,accent);
     label(44,60,goal,2,PAPER3);
     if(!y->done){
         int next=y->bridge;
         if(docks)while(next<y->bridge+10 && y->body[next].state!=Y_FIXED)next++;
-        Vec target=docks?(next==y->bridge+10?(Vec){0,3,27}:y->body[next].p):foundry?y->body[y->bell+(y->rung&1)].p:!y->trainDown?y->body[y->tram].p:(Vec){0,y->express?3.9f:1.5f,26};
+        Vec target=arcade?(Vec){y->building[y->progress&1].x,1.5f,15}:
+            rush?(y->body[y->bridge+2].state==Y_FIXED?y->body[y->bridge].p:(Vec){0,6,4}):docks?(next==y->bridge+10?(Vec){0,3,27}:y->body[next].p):foundry?y->body[y->bell+(y->rung&1)].p:!y->trainDown?y->body[y->tram].p:(Vec){0,y->express?3.9f:1.5f,26};
         Vec p=rotate(sub(target,eye));
         if(p.z<=0 || fabsf(p.x)*lens>p.z*290)
             label(p.x<0?28:590,225,p.x<0?"<":">",4,accent);
@@ -568,6 +573,23 @@ static void hud(const Yard *y){
     int score=y->score;
     for(int i=6;i>=0;i--){digits[i]+=(score%10);score/=10;}
     digits[10]+=y->chain;label(460,36,digits,2,accent);
+    if(arcade || rush){
+        int n=arcade?2:3;
+        for(int i=0;i<n;i++){
+            int on=y->progress&(1<<i);
+            bar(44+i*276/n,80,276/n-5,4,on?MINT3:0x49627c);
+            if(on || y->tools)continue;
+            Vec mark;
+            if(arcade)mark=(Vec){y->building[i].x,1.5f,15};
+            else if(y->body[y->bridge+2].state==Y_FIXED){
+                if(i==2)continue;
+                mark=y->body[y->bridge+i].p;
+            }else mark=y->body[y->tram+(i==0?3:i==1?0:4)].p;
+            Vec p=rotate(sub(mark,eye));
+            if(p.z>1 && fabsf(p.x)*lens<300*p.z && fabsf(p.y)*lens<200*p.z)
+                sight(320+lens*p.x/p.z,240-lens*p.y/p.z,16,10,i?MINT3:GOLD3);
+        }
+    }
     if(docks)for(int i=0;i<10;i++){
         const Piece *b=y->body+y->bridge+i;
         unsigned color=i<5?GOLD3:MINT3;
@@ -624,7 +646,7 @@ static void hud(const Yard *y){
         foundry && y->target==y->weight?"HOLD X FOR WEIGHT":
         foundry && y->target>=0 && y->body[y->target].kind==Y_BELL?"HIT WITH A THROW":
         docks && y->target>=0 && y->body[y->target].kind==Y_SLAB?"B TIP SLAB":
-        !docks && !foundry && y->target==y->tram?"HOLD X TO CATCH":y->target>=0?"X PULL  B PULSE":"";
+        y->tram>=0 && y->target==y->tram?"HOLD X TO CATCH":y->target>=0?"X PULL  B PULSE":"";
     if(*hint){
         int len=0;
         while(hint[len])len++;

@@ -19,13 +19,14 @@ static int add(Yard *y,int kind,Vec p,Vec r,uint32_t color){
     return i;
 }
 static void build(Yard *y,int id,float x,float z,int floors){
-    int width=id?5:7;
+    int arcade=y->job==Y_ARCADE && id<2;
+    int side=id && !arcade,width=arcade?3:side?5:7;
     Facade *g=&y->building[id];
-    *g=(Facade){.x=x,.z=z,.first=y->count,.width=width,.standing=floors,.side=id!=0};
+    *g=(Facade){.x=x,.z=z,.first=y->count,.width=width,.standing=floors,.side=side};
     for(int j=0;j<floors;j++)for(int i=0;i<width;i++){
         float u=3*(i-width/2);
-        Vec p={x+(id?0:u),1.5f+j*3,z+(id?u:0)};
-        Vec r={id?3.5f:1.5f,1.5f,id?1.5f:3.5f};
+        Vec p={x+(side?0:u),1.5f+j*3,z+(side?u:0)};
+        Vec r={side?3.5f:1.5f,1.5f,side?1.5f:3.5f};
         int k=add(y,Y_ROOM,p,r,id%3==1?0xffd1ba:id%3==2?0xb2d5ff:0xfff5df);
         y->body[k].group=id;
     }
@@ -129,14 +130,15 @@ static void rail(Yard *y){
         }
     }
     float phase=y->time*.53f-.26f;
-    float pos=y->express?13*sinf(phase):0,speed=y->express?6.89f*cosf(phase):0;
+    int moving=y->express || y->job==Y_RUSH;
+    float pos=moving?13*sinf(phase):0,speed=moving?6.89f*cosf(phase):0;
     for(int i=y->tram;i<y->carsEnd;i++){
         Piece *car=&y->body[i];
         if(car->state!=Y_FIXED)continue;
         car->p.x=car->offset+pos;car->v.x=speed;
         if(deck->state!=Y_FIXED && fabsf(car->p.x)<5.7f)
             detach(y,car,(Vec){speed-deck->roll*8,-1,-2.5f});
-        else if(!y->express){
+        else if(!moving){
             car->roll=deck->roll;
             car->p.x=deck->p.x-2*sinf(car->roll);
             car->p.y=deck->p.y+2*cosf(car->roll);
@@ -150,11 +152,19 @@ static void reset(Yard *y,int job){
     int express=job==Y_DAWN;
     y->job=job;y->active=1;y->express=express;y->seed=1807;
     y->eye=(Vec){0,1.86f,-14};y->pitch=job==Y_DOCKS?.12f:job==Y_FOUNDRY?.2f:.319f;y->held=y->hook=-1;
-    build(y,0,0,31,express?8:12);
-    build(y,1,-15,-11,5);build(y,2,-15,12,8);build(y,3,-15,30,6);
+    if(job==Y_ARCADE){
+        y->yaw=-.196f;y->pitch=.058f;
+        build(y,0,-5.75f,18.5f,9);build(y,1,5.75f,18.5f,11);
+    }else{
+        if(job==Y_RUSH){y->yaw=-.272f;y->pitch=-.04f;}
+        build(y,0,0,31,express?8:job==Y_RUSH?10:12);
+        build(y,1,-15,-11,5);
+    }
+    build(y,2,-15,12,8);build(y,3,-15,30,6);
     build(y,4,15,-11,6);build(y,5,15,12,4);build(y,6,15,30,8);
     y->bridge=y->count;
-    if(job==Y_DOCKS){
+    if(job==Y_ARCADE)y->tram=-1;
+    else if(job==Y_DOCKS){
         y->tram=-1;
         for(int side=-1;side<=1;side+=2)for(int j=0;j<5;j++){
             float z=-2+6*j;
@@ -176,19 +186,21 @@ static void reset(Yard *y,int job){
         add(y,Y_DECK,(Vec){0,5.65f,4},(Vec){6,.35f,1.95f},0x546483);
         Vec car={0,7.65f,4},size={4.7f,1.5f,1.5f};
         y->tram=add(y,Y_TRAM,car,size,express?0x20cabc:0xffab18);
-        if(express)for(int i=-3;i<=3;i++)if(i)
+        if(express || job==Y_RUSH)for(int i=-3;i<=3;i++)if(i)
             y->body[add(y,Y_FREIGHT,car,size,i%2?0xe0573b:0x66799d)].offset=i*10.35f;
         y->carsEnd=y->count;
         rail(y);
     }
     static const int vans[][3]={{-4,-7,0xff9643},{5,-1,0x34b5c6},{4,15,0xe95748},
         {-5,21,0xf5ce69},{6,25,0x939fc8},{-5,-17,0xc0473c},{5,-17,0x68bbac}};
-    for(int i=job==Y_DOCKS?4:0;i<7;i++)add(y,Y_VAN,(Vec){vans[i][0],.8f,vans[i][1]},
+    int firstVan=job==Y_DOCKS?4:(job==Y_ARCADE || job==Y_RUSH)?5:0;
+    for(int i=firstVan;i<7;i++)add(y,Y_VAN,(Vec){vans[i][0],.8f,vans[i][1]},
                             (Vec){1.075f,.8f,2.05f},vans[i][2]);
     for(int s=-1;s<=1;s+=2)for(int j=0;j<3;j++)for(int i=0;i<3;i++)
         add(y,Y_CRATE,(Vec){s*(8.3f+i*.97f),.5f,j==0?-8:j==1?8:21},
             (Vec){.475f,.5f,.48f},i==1?0x50ac9d:0xe08338);
-    y->target=job==Y_DOCKS?y->bridge:job==Y_FOUNDRY?y->weight:y->tram;y->aim=(Vec){0,sinf(y->pitch),cosf(y->pitch)};
+    y->target=job==Y_DOCKS?y->bridge:job==Y_FOUNDRY?y->weight:y->tram;
+    y->aim=(Vec){sinf(y->yaw)*cosf(y->pitch),sinf(y->pitch),cosf(y->yaw)*cosf(y->pitch)};
 }
 
 static int slab(float mid,float radius,float inverse,float *lo,float *hi){
@@ -313,6 +325,8 @@ static void structure(Yard *y,Facade *g,float dt){
     if(!left){
         g->direction=0;
         if(g==y->building && g->standing<=1)y->towerDown=1;
+        if(y->job==Y_ARCADE && !g->side && g->standing<=1)
+            y->progress|=1u<<(g-y->building);
     }
 }
 static Piece *overlap(Yard *y,Piece *b,int first,int end){
@@ -326,8 +340,8 @@ static Piece *overlap(Yard *y,Piece *b,int first,int end){
 static Piece *contact(Yard *y,Piece *b){
     for(int i=0;i<Y_BUILDINGS;i++){
         Facade *g=&y->building[i];
-        if(fabsf(b->p.z-g->z)>=b->r.z+(i?7.5f:3.5f) ||
-           fabsf(b->p.x-g->x)>=b->r.x+(i?3.5f:10.5f))continue;
+        if(fabsf(b->p.z-g->z)>=b->r.z+(g->side?7.5f:3.5f) ||
+           fabsf(b->p.x-g->x)>=b->r.x+(g->side?3.5f:g->width*1.5f))continue;
         int j=(int)limit((b->p.y-b->r.y)/3,0,g->standing);
         int end=(int)limit((b->p.y+b->r.y)/3+1,0,g->standing);
         Piece *o=overlap(y,b,g->first+j*g->width,g->first+end*g->width);
@@ -481,7 +495,10 @@ static void integrate(Yard *y,Piece *b,float dt){
     }
     if(b->p.y<=b->r.y && b->v.y<0){
         if(b->v.y<-8){burst(y,b->p,b->color);cue(y,Y_IMPACT,b->p.x,b->p.z);}
-        if(!y->express && b->kind==Y_TRAM && !y->trainDown){y->trainDown=1;score(y,500);}
+        if(y->job==Y_RUSH && (b->kind==Y_TRAM || b->kind==Y_FREIGHT) && fabsf(b->offset)<11){
+            unsigned bit=b->offset<0?1:b->offset>0?4:2;
+            if(!(y->progress&bit)){y->progress|=bit;score(y,500);center(y,Y_RUMBLE);}
+        }else if(!y->express && b->kind==Y_TRAM && !y->trainDown){y->trainDown=1;score(y,500);}
         b->p.y=b->r.y;
         if(b->v.y < -4){
             float bounce=b->kind==Y_CRATE?.42f:b->kind==Y_ROOM?.2f:.32f;
@@ -660,7 +677,10 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             float x=limit(p->x+(sy*f+cy*s)*step-y->velocity.x*recoil,-10.7f,10.7f);
             float z=limit(p->z+(cy*f-sy*s)*step-y->velocity.z*recoil,-21,38);
             for(int i=0;i<y->count;i++){
-                if(i==14)i=y->bridge;
+                if(y->job==Y_ARCADE){
+                    if(i==6)i=y->building[1].first;
+                    if(i==y->building[1].first+6)i=y->bridge;
+                }else if(i==14)i=y->bridge;
                 Piece *b=&y->body[i];
                 if(b->state!=Y_FIXED || b->p.y-b->r.y>p->y || b->p.y+b->r.y<p->y-1.71f)continue;
                 float rx=b->r.x+.34f,rz=b->r.z+.34f;
@@ -688,10 +708,10 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     }
     if(y->job==Y_DOCKS)cascade(y,dt);
     else if(y->job==Y_FOUNDRY)swing(y,dt);
-    else{
+    else if(y->tram>=0){
         if(y->body[y->bridge].state!=Y_FIXED || y->body[y->bridge+1].state!=Y_FIXED)y->lean+=dt;
         rail(y);
-        if(y->express && !y->trainDown && (int)(y->time*2)!=(int)((y->time-dt)*2))
+        if(((y->express && !y->trainDown) || (y->job==Y_RUSH && !y->done)) && (int)(y->time*2)!=(int)((y->time-dt)*2))
             cue(y,Y_RAIL,y->body[y->tram].p.x,4);
     }
     for(int i=0;i<Y_BUILDINGS;i++)structure(y,&y->building[i],dt);
@@ -703,7 +723,8 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
         advance(&c->p,c->v,dt);c->v.y-=22*dt;c->life-=dt;
         if(c->p.y<0){c->p.y=0;c->v.y*=-.4f;}
     }
-    int complete=y->job==Y_DOCKS?(y->lanes==3 && y->towerDown):y->job==Y_FOUNDRY?y->rung==3:y->trainDown && (y->express?y->delivered:y->towerDown);
+    int complete=y->job==Y_ARCADE?y->progress==3:y->job==Y_RUSH?y->progress==7:
+        y->job==Y_DOCKS?(y->lanes==3 && y->towerDown):y->job==Y_FOUNDRY?y->rung==3:y->trainDown && (y->express?y->delivered:y->towerDown);
     if(complete && !y->done){y->done=1;y->cleared|=1<<y->job;y->unlocked=1;center(y,Y_WIN);}
 }
 

@@ -360,7 +360,7 @@ function marketRenderer(canvas) {
       }
       return mask;
     }
-    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.express || world.foundry || world.docks,boxView);
+    cityView(p.x,eyeY,p.z,yaw,pitch,aspect,world.job!==0,boxView);
     main.clear();wetMain.clear();smoke.clear();
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors)=>{
       const mask=boxView(x,y,z,w,h,d,roll,pitch);
@@ -388,7 +388,7 @@ function marketRenderer(canvas) {
       gl.uniform3f(u.up,-sy*sp,cp,-cy*sp);
       gl.uniform3f(u.look,sy*cp,sp,cy*cp);
       gl.uniform1f(u.mirror,mirror);
-      if(u.dawn)gl.uniform1i(u.dawn,world.express?1:0);
+      if(u.dawn)gl.uniform1i(u.dawn,world.daylight?1:0);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
     const fullBody=!world.tools && (world.charging || world.flying || (game.gh_sling_pose(0)>0 && world.fist<=0));
@@ -419,7 +419,7 @@ function marketRenderer(canvas) {
         gl.depthRange(0,.06);
         gl.useProgram(solid.p);
         gl.uniform1f(solid.u.mirror,1);
-        gl.uniform1i(solid.u.dawn,world.express?1:0);
+        gl.uniform1i(solid.u.dawn,world.daylight?1:0);
         gl.uniform3f(solid.u.eye,0,0,0);
         gl.uniform3f(solid.u.right,1,0,0);
         gl.uniform3f(solid.u.up,0,1,0);

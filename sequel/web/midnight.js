@@ -73,7 +73,7 @@ function midnightSalvage(clearCampaign) {
     byId("stick").firstElementChild.style.transform="";
     if(world)world.release(true);
   }
-  const jobs=["night-job","day-job","foundry-job","docks-job"].map(byId);
+  const jobs=["night-job","day-job","foundry-job","docks-job","arcade-job","rush-job"].map(byId);
   function applyKit(){
     world.tools=tools;
     byId("power3d").hidden=tools;
@@ -85,7 +85,10 @@ function midnightSalvage(clearCampaign) {
   function rebuild(job=world?.job??0) {
     resetInput();game.gh_sling_reset();world=salvageYard(sound,job);applyKit();
     write("job-ticket","Wreck Run  /  "+jobs[job].querySelector("strong").textContent);
-    section.toggleAttribute("data-dawn",world.express);
+    section.toggleAttribute("data-dawn",world.daylight);
+    const extra=byId("tally").children[2];
+    extra.hidden=!world.rush;
+    extra.classList.remove("won");
     section.toggleAttribute("data-foundry",world.foundry);
     section.toggleAttribute("data-docks",world.docks);
     dirty=true;canvas.focus({preventScroll:true});
@@ -268,7 +271,9 @@ function midnightSalvage(clearCampaign) {
     const aiming=recovery && w.held===w.tram;
     const recall=w.foundry && !w.finished && w.weight.state!=="fixed";
     const slab=w.docks && w.slabs.find(b=>b.state==="fixed");
-    const goal=w.docks?(slab || w.tower):w.foundry?w.bells[w.rung&1]:w.trainDown?(w.express?w.dock:w.tower):w.tram;
+    const span=w.rush && w.deck.state==="fixed";
+    const goal=w.arcade?w.fronts[w.progress&1]:w.rush?(span?w.piers[0]:
+      w.cars.find(car=>car.mark && !(w.progress&car.mark)) || w.tram):w.docks?(slab || w.tower):w.foundry?w.bells[w.rung&1]:w.trainDown?(w.express?w.dock:w.tower):w.tram;
     if(w.finished)cleared|=1<<w.job;
     section.toggleAttribute("data-charging",w.charging);
     if(tools)write("pull3d","Pull");
@@ -304,7 +309,13 @@ function midnightSalvage(clearCampaign) {
       write("order",w.finished?"Free play  ·  Rebuild for a new run":!w.trainDown?
         "Hold "+grab+" on the gold car, then release.":"Hit the lower floors with "+blast+".");
     }
-    if(w.docks){
+    if(w.arcade){
+      write("job",w.finished?"Arcade cleared":w.progress===1?"Topple the east tower":w.progress===2?"Topple the west tower":"Topple both towers");
+      write("order",w.finished?"Job complete  ·  Free play":tools?"Pull out the lower walls.":"Aim at the base and release at full charge.");
+    }else if(w.rush){
+      write("job",w.finished?"All three down":span?"Break a red pier":"Drop the gold cars");
+      write("order",w.finished?"Job complete  ·  Free play":span?"Take out either support under the line.":"Watch the gap as each gold car crosses.");
+    }else if(w.docks){
       write("job",w.finished?"Warehouse down":w.lanes===3?"Topple the warehouse":
         w.lanes===1?"Tip the teal row":w.lanes===2?"Tip the gold row":"Tip both rows");
       const count=w.slabs.reduce((n,b)=>n+Number(b.state!=="fixed"),0);
@@ -314,9 +325,14 @@ function midnightSalvage(clearCampaign) {
     }else if(!tools && w.flying && !w.finished){
       write("order",(touch?"Stick":"WASD")+" to steer  ·  "+(touch?"Tap":"Q")+" to "+(w.airMove || "dive"));
     }
-    markGoal(w.docks?slab:aiming || (w.foundry && (grip || !tools) && !w.finished) || (!tools && recovery)?goal:null,w.docks?(slab && slab.x<0?"Gold":"Teal"):w.foundry?(w.rung&1?"Teal":"Gold"):"Bay 08");
-    byId("tally").children[0].classList.toggle("won",w.docks?!!(w.lanes&1):w.foundry?!!(w.rung&1):w.trainDown);
-    byId("tally").children[1].classList.toggle("won",w.docks?!!(w.lanes&2):w.foundry?!!(w.rung&2):w.express?w.delivered:w.towerDown);
+    if(w.arcade || w.rush){
+      markGoal(w.finished?null:goal,w.arcade?(goal.x<0?"West":"East"):span?"Pier":"Gold");
+      for(let i=0;i<3;i++)byId("tally").children[i].classList.toggle("won",!!(w.progress&(1<<i)));
+    }else{
+      markGoal(w.docks?slab:aiming || (w.foundry && (grip || !tools) && !w.finished) || (!tools && recovery)?goal:null,w.docks?(slab && slab.x<0?"Gold":"Teal"):w.foundry?(w.rung&1?"Teal":"Gold"):"Bay 08");
+      byId("tally").children[0].classList.toggle("won",w.docks?!!(w.lanes&1):w.foundry?!!(w.rung&1):w.trainDown);
+      byId("tally").children[1].classList.toggle("won",w.docks?!!(w.lanes&2):w.foundry?!!(w.rung&2):w.express?w.delivered:w.towerDown);
+    }
     const bearing=Math.atan2(goal.x-w.player.x,goal.z-w.player.z)-w.player.yaw;
     const turn=Math.atan2(Math.sin(bearing),Math.cos(bearing));
     const outside=Math.abs(turn)>.62;
@@ -333,7 +349,7 @@ function midnightSalvage(clearCampaign) {
       return;
     }
     const target=grip?null:recall?w.weight:recovery?w.tram:w.trace().target;
-    const name=target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    const name=target?.mark?"Gold car":target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:"Masonry",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
     write("target",aiming || (w.foundry && w.held && !w.finished)?"":w.held?"Release to throw":target?.kind==="slab"?blast+" · Tip slab":w.winching?"Pulling…":name?grab+" · "+name:"");
   }
   function frame(ms) {

@@ -2,17 +2,18 @@
 // independent of the graphics context and of the campaign's saved state.
 function salvageYard(sound,job=0) {
   const express=job===1 || job===true,foundry=job===2,docks=job===3;
+  const arcade=job===4,rush=job===5,railJob=express || rush;
   let seed=1807;
   function random() {
     seed=(Math.imul(seed,1664525)+1013904223)>>>0;
     return seed/4294967296;
   }
   const clamp=(x,min,max)=>Math.min(max,Math.max(min,x));
-  const player={x:0,y:1.86,z:-14,yaw:0,pitch:docks?.12:foundry?.2:.319,vy:0};
+  const player={x:0,y:1.86,z:-14,yaw:arcade?-.196:rush?-.272:0,pitch:arcade?.058:rush?-.04:docks?.12:foundry?.2:.319,vy:0};
   const buildings=[], bodies=[], dust=[], chips=[];
   const dock={x:0,y:3.9,z:26,halfWidth:5.6,height:7.8};
   const world={tools:false,power:"Body sling",charge:0,charging:false,flying:false,diving:false,fist:0,impact:0,
-    job:Number(job),express,foundry,docks,lanes:0,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
+    job:Number(job),express,foundry,docks,arcade,rush,daylight:express||arcade,progress:0,lanes:0,rung:0,dock,delivered:false,player,bodies,dust,chips,score:0,chain:0,time:0,shake:0,flash:0,
     line:null,held:null,winching:null,trainDown:false,towerDown:false,finished:0};
   let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
@@ -39,17 +40,20 @@ function salvageYard(sound,job=0) {
     }
     return building;
   }
-  const tower=block(0,31,7,express?8:12,0,0xfff5db,express?3:1);
+  const tower=arcade?block(-5.75,18.5,3,9,0,0xffcd71,3):
+    block(0,31,7,express?8:rush?10:12,0,0xfff5db,express?3:1);
+  const east=arcade?block(5.75,18.5,3,11,0,0x81ffff,3):null;
+  const fronts=arcade?[{x:-5.75,y:1.5,z:15},{x:5.75,y:1.5,z:15}]:[];
   for(const side of [-1,1]){
-    block(15*side,-11,5,side===1?6:5,side,0xffe0c5,2);
+    if(!arcade || side>0)block(15*side,-11,5,side===1?6:5,side,0xffe0c5,2);
     block(15*side,12,5,side===1?4:8,side,0xffede1,side===1?3:2);
     block(15*side,30,5,side===1?8:6,side,0xdfedff,3);
   }
   // Two independent bridge piers. The deck can also be pulled directly.
   const streetStart=bodies.length;
-  const piers=foundry||docks?[]:[-5,5].map(x=>body(x,2.65,4,1.24,5.3,3.4,0xc05137,"pier"));
-  const deck=foundry||docks?null:body(0,5.65,4,12,.7,3.9,0x42506a,"deck",6);
-  const tram=foundry||docks?null:body(0,7.65,4,9.4,3,3,express?0x20cabc:0xffab18,express?"express":"tram",4);
+  const piers=foundry||docks||arcade?[]:[-5,5].map(x=>body(x,2.65,4,1.24,5.3,3.4,0xc05137,"pier"));
+  const deck=foundry||docks||arcade?null:body(0,5.65,4,12,.7,3.9,0x42506a,"deck",6);
+  const tram=foundry||docks||arcade?null:body(0,7.65,4,9.4,3,3,express?0x20cabc:0xffab18,express?"express":"tram",4);
   const weight=foundry?body(0,4.1,-3,2.1,2.1,2.1,0xf95546,"weight"):null;
   const bells=[];
   if(foundry){
@@ -66,11 +70,12 @@ function salvageYard(sound,job=0) {
     slab.offset=z;slabs.push(slab);
   }
   const cars=[];
-  if(express){
+  if(railJob){
     // The train shuttles as one consist. A detached car keeps the
     // velocity of the rail service at the instant it lost support.
     for(let i=-3;i<=3;i++){
       const car=i===0?tram:body(0,7.65,4,9.4,3,3,i%2?0xb54639:0x354968,"freight",6);
+      car.mark=rush && Math.abs(i)<=1?1<<(i+1):0;
       car.rail=true;car.offset=i*10.35;
       cars.push(car);
     }
@@ -87,7 +92,7 @@ function salvageYard(sound,job=0) {
   }
   for(const [x,z,color] of [[-4,-7,0xff9643],[5,-1,0x34b5c6],[3.9,15,0xe95748],
       [-4.5,21,0xf5ce69],[6,25,0x939fc8],[-5,-17,0xc0473c],[5,-17,0x68bbac]]){
-    if(docks && z>-10 && z<24)continue;
+    if((docks && z>-10 && z<24) || ((arcade || rush) && z>-10))continue;
     body(x,.8,z,2.15,1.6,4.1,color,"van");
   }
   for(const side of [-1,1]){
@@ -115,7 +120,7 @@ function salvageYard(sound,job=0) {
         }
       }
     }
-    if(express)moveTrain();
+    if(railJob)moveTrain();
     else if(tram.state==="fixed"){
       if(deck.state!=="fixed")detach(tram,-deck.roll*8,-1,-2.5);
       else {
@@ -459,6 +464,7 @@ function salvageYard(sound,job=0) {
     if(!remaining){
       g.fall=null;
       if(g===tower && f.base<=3)world.towerDown=true;
+      if(arcade && f.base<=3 && (g===tower || g===east))world.progress|=g===tower?1:2;
     }
   }
   // Check only overlapping storeys for moving debris. Rows stay in
@@ -610,7 +616,9 @@ function salvageYard(sound,job=0) {
     }
     if(b.y<=b.h*.5 && b.vy<0){
       if(b.vy<-8)burst(b.x,.3,b.z,b.color,.8);
-      if(!express && b===tram && !world.trainDown){world.trainDown=true;award(500);sound("rumble");}
+      if(b.mark && !(world.progress&b.mark)){
+        world.progress|=b.mark;award(500);sound("rumble");
+      }else if(!railJob && b===tram && !world.trainDown){world.trainDown=true;award(500);sound("rumble");}
       b.y=b.h*.5;
       if(b.vy < -4){
         const bounce=b.kind==="crate"?.42:b.kind==="room"?.2:.32;
@@ -647,7 +655,8 @@ function salvageYard(sound,job=0) {
     // Crown's bottom two floors and street props are within jump height.
     if(!dx && !dz)return;
     for(let i=0;i<bodies.length;++i){
-      if(i===tower.width*2)i=streetStart;
+      if(i===tower.width*2)i=arcade?tower.rows.length*tower.width:streetStart;
+      if(arcade && i===(tower.rows.length+2)*tower.width)i=streetStart;
       const b=bodies[i];
       if(b.state!=="fixed" || b.y-b.h*.5>p.y || b.y+b.h*.5<p.y-1.71)continue;
       const rx=b.w/2+.34,rz=b.d/2+.34;
@@ -675,7 +684,7 @@ function salvageYard(sound,job=0) {
     lastJump=jump;
     tether(dt);
     if(pulsing)pulse();
-    if(docks)cascade(dt);else if(foundry)swing(dt);else bridge(dt);
+    if(docks)cascade(dt);else if(foundry)swing(dt);else if(deck)bridge(dt);
     for(const g of buildings){
       if(g.dirty && !g.fall)checkLoads(g);
       if(g.fall)collapse(g,dt);
@@ -689,8 +698,9 @@ function salvageYard(sound,job=0) {
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=22*dt;p.life-=dt*.71;
       if(p.y<0){p.y=0;p.vy*=-.4;}
     }
-    const complete=docks?world.lanes===3 && world.towerDown:foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
+    const complete=arcade?world.progress===3:rush?world.progress===7:
+      docks?world.lanes===3 && world.towerDown:foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
     if(complete && !world.finished){world.finished=world.time;sound("win");}
   }
-  return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells,slabs});
+  return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells,slabs,fronts,piers,deck,cars});
 }

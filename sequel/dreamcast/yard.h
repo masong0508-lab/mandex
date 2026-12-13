@@ -7,7 +7,7 @@
    winch and the bridge refer to the same piece throughout a collapse. */
 enum { Y_ROOM, Y_PIER, Y_DECK, Y_TRAM, Y_FREIGHT, Y_VAN, Y_CRATE, Y_BELL, Y_WEIGHT, Y_SLAB };
 enum { Y_BODY, Y_BEANS, Y_TOWEL, Y_SPLAT, Y_TURBO, Y_QUAKE, Y_BREAKER, Y_BURP, Y_VALVE, Y_POWERS };
-enum { Y_NIGHT, Y_DAWN, Y_FOUNDRY, Y_DOCKS, Y_JOBS };
+enum { Y_NIGHT, Y_DAWN, Y_FOUNDRY, Y_DOCKS, Y_ARCADE, Y_RUSH, Y_JOBS };
 enum { Y_CLICK, Y_HOP, Y_PULL, Y_CATCH, Y_THROW, Y_IMPACT, Y_BREAK, Y_RUMBLE,
        Y_LOW, Y_HIGH, Y_WIN, Y_RAIL, Y_JET, Y_BELCH, Y_GOO, Y_CUES };
 enum { Y_FIXED, Y_FALL, Y_LOOSE, Y_HELD, Y_REST };
@@ -46,6 +46,7 @@ typedef struct {
     float charge,airtime,fist,impact;
     int charging,lanes,cleared;
     SlingPose pose;
+    unsigned progress;
 } Yard;
 
 void yard_enter(Yard *y,YardPad pad);

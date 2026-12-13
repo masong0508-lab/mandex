@@ -167,6 +167,30 @@ def play(page, stream):
     assert "Cleared" in page.locator("#docks-job b").text_content()
     assert "Cleared" in page.locator("#night-job b").text_content()
     page.locator("#resume-job").click()
+    page.keyboard.press("j")
+    assert page.locator(".job-cards button").count() == 6
+    page.locator("#arcade-job").click()
+    advance(45, "q")
+    advance(235)
+    assert page.locator("#tally .won").count() == 1
+    advance(49, "ArrowRight")
+    advance(45, "q")
+    advance(280)
+    assert page.locator("#job").text_content() == "Arcade cleared"
+    page.keyboard.press("j")
+    assert "Cleared" in page.locator("#arcade-job b").text_content()
+    page.locator("#rush-job").click()
+    advance(45, "q")
+    advance(175)
+    assert 0 < page.locator("#tally .won").count() < 3
+    advance(410)
+    assert page.locator("#job").text_content() == "All three down"
+    assert page.locator("#tally .won").count() == 3
+    page.keyboard.press("r")
+    advance(3)
+    assert page.locator("#tally .won").count() == 0
+    assert before == page.evaluate("readState()")
+    print("Glass Arcade and Rush Hour passed both clears and rebuild.")
     print("Domino Docks passed charge cancellation, both cascades and warehouse collapse.")
     page.keyboard.press("Escape")
     assert not page.locator("#salvage").is_visible()
@@ -184,7 +208,12 @@ def touch(page):
     page.evaluate("advance(1)")
     assert page.locator("#power-name").text_content() == "Beans"
     page.locator("#jobs").tap(force=True)
-    page.locator("#day-job").tap(force=True)
+    for card in ("arcade-job", "rush-job"):
+        page.locator("#" + card).tap()
+        page.evaluate("advance(2)")
+        assert not page.locator("#job-board").is_visible()
+        page.locator("#jobs").tap(force=True)
+    page.locator("#day-job").tap()
     page.evaluate("advance(2)")
     assert page.locator("#power-name").text_content() == "Body sling"
     rect = page.locator("#pull3d").bounding_box()
@@ -216,7 +245,12 @@ def touch(page):
     page.evaluate("advance(2)")
     assert page.locator("#total").text_content() != "0"
     page.locator("#jobs").tap(force=True)
-    page.locator("#day-job").tap(force=True)
+    for card in ("arcade-job", "rush-job"):
+        page.locator("#" + card).tap()
+        page.evaluate("advance(2)")
+        assert not page.locator("#job-board").is_visible()
+        page.locator("#jobs").tap(force=True)
+    page.locator("#day-job").tap()
     page.evaluate("advance(5, 100)")
     assert page.locator("#target").text_content() == "Pull · Express 08"
 
@@ -243,7 +277,7 @@ def touch(page):
     page.evaluate("advance(24, 100)")
     assert page.locator("#job").text_content() == "Delivery made"
     page.locator("#jobs").tap(force=True)
-    page.locator("#day-job").tap(force=True)
+    page.locator("#day-job").tap()
     page.evaluate("advance(2)")
     assert page.locator("#tally .won").count() == 2
     print("Dawn Express passed missed delivery, recall, two-finger aim and resume.")
