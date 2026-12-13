@@ -1347,18 +1347,19 @@ function salvageYard(sound,job=0) {
    Preserve the four most recently visited populations independently of
    the settlement building cache. Physics quality does not change counts. */
 function yardPopulation(world,door,inside,plateAt){
-  const people=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1},cache=new Map();
+  const people=[],visible=[],nearby=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1,multiplier:0},cache=new Map();
   const counts=[0,8,16,28],guards=[0,2,5,8],colors=[0x648c9c,0xc49169,0x779e76,0x926d9e,0xb2a66f];
-  const skins=[0xe2b996,0xbc8966,0x946047,0x70483b],MAX=36;
-  let zone=undefined,dirty=true;
+  const skins=[0xe2b996,0xbc8966,0x946047,0x70483b],MAX=4608,ACTIVE=192,VISIBLE=256,RIGS=24;
+  const scales=[1,4,16,64,128];
+  let zone=undefined,dirty=true,tick=0,rigCount=0,selectX=Infinity,selectZ=Infinity,elapsed=0;
   const rest=[[0,.94,0],[0,1.27,0],[0,1.64,0],[-.23,1.31,0],[-.32,1.06,0],[-.36,.84,0],
     [.23,1.31,0],[.32,1.06,0],[.36,.84,0],[-.14,.52,0],[-.14,.1,0],[.14,.52,0],[.14,.1,0]];
   const links=[[0,1],[1,2],[1,3],[3,4],[4,5],[1,6],[6,7],[7,8],[0,9],[9,10],[0,11],[11,12]]
     .map(([a,b])=>[a,b,Math.hypot(...rest[a].map((v,k)=>v-rest[b][k]))]);
   function configure(opts){
     for(const key of Object.keys(settings))if(Object.hasOwn(opts,key)&&Number.isFinite(+opts[key])){
-      const v=Math.max(0,Math.min(key==="pedestrians"||key==="enemies"?3:2,Math.trunc(+opts[key])));
-      if(settings[key]!==v){settings[key]=v;if(key==="pedestrians"||key==="enemies"){dirty=true;cache.clear();}}
+      const v=Math.max(0,Math.min(key==="multiplier"?4:key==="pedestrians"||key==="enemies"?3:2,Math.trunc(+opts[key])));
+      if(settings[key]!==v){settings[key]=v;if(key==="pedestrians"||key==="enemies"||key==="multiplier"){dirty=true;cache.clear();}}
     }
     return {...settings};
   }
@@ -1366,28 +1367,75 @@ function yardPopulation(world,door,inside,plateAt){
     const tile=world.country.active,key=tile?tile.x+","+tile.z:"home";
     if(key===zone&&!dirty)return;
     if(zone!==undefined&&!dirty){cache.set(zone,people.slice());while(cache.size>4)cache.delete(cache.keys().next().value);}
-    zone=key;people.length=0;
+    zone=key;people.length=visible.length=nearby.length=0;rigCount=0;selectX=Infinity;selectZ=Infinity;
     if(!dirty&&cache.has(key)){
       people.push(...cache.get(key));cache.delete(key);
+      rigCount=people.reduce((n,a)=>n+!!a.rig,0);
       for(const a of people)if(a.building){
         const old=a.building;a.building=world.buildings.find(g=>g.x===old.x&&g.z===old.z)||null;
       }
       return;
     }
     dirty=false;
-    const gs=world.buildings.filter(g=>tile?g.remote:g.side&&Math.abs(g.x)<17),n=counts[settings.pedestrians];
-    for(let i=0;i<Math.min(MAX,n+guards[settings.enemies]);i++){
+    const gs=world.buildings.filter(g=>tile?g.remote:g.side&&Math.abs(g.x)<17);
+    const cap=tile?.name.endsWith("City")?128:tile?.name.endsWith("Town")?16:4;
+    const mult=Math.min(scales[settings.multiplier],cap),n=counts[settings.pedestrians]*mult;
+    for(let i=0;i<Math.min(MAX,n+guards[settings.enemies]*mult);i++){
       const g=gs[i%gs.length],enemy=i>=n;if(!g)continue;
-      const indoor=!!(tile&&enemy&&i%3===0),d=door(g,indoor?-g.depth*.5:1.55);
+      const hash=Math.imul(i+1,2654435761)>>>0;
+      const indoor=!!(tile&&enemy&&i%3===0&&(!settings.multiplier||i%12===0));
+      const d=door(g,indoor?-g.depth*.5:1.55+(mult>1?(hash%9)*.24:0));
       let ax=d.x-(g.side?0:2.1),bx=d.x+(g.side?0:2.1),az=d.z-(g.side?2.1:0),bz=d.z+(g.side?2.1:0);
       if(!tile){ax=bx=g.x>0?10.5:-10.5;az=g.z-2.5;bz=g.z+2.5;}
-      const t=(i*7%11)/11;
+      if(mult>1&&tile&&!indoor){
+        const span=Math.max(2.1,g.width*1.5-.3);
+        if(g.side){az=d.z-span;bz=d.z+span;}else{ax=d.x-span;bx=d.x+span;}
+      }
+      const t=mult>1?(hash>>>8)/16777216:(i*7%11)/11;
       people.push({id:i,enemy,indoor,building:indoor?g:null,x:ax+(bx-ax)*t,y:0,z:az+(bz-az)*t,
         ax,bx,az,bz,dir:i&1?1:-1,yaw:0,phase:i*.73,speed:enemy?2.1:1+(i%5)*.12,
         color:enemy?0x9e4c42:colors[i%colors.length],skin:skins[i%skins.length],
-        state:"walk",timer:0,cool:0,rig:null,vx:0,vy:0,vz:0});
+        state:"walk",timer:0,cool:0,rig:null,vx:0,vy:0,vz:0,lastCoarse:elapsed,active:false});
     }
   }
+  // Rank only periodically; all residents retain identity and patrol state.
+  // The lightweight far cohort advances on staggered ticks, not full physics.
+  function select(){
+    const p=world.player,ranked=[];
+    for(const a of people){
+      a.active=false;
+      const dx=a.x-p.x,dz=a.z-p.z,d=dx*dx+dz*dz;
+      if(d<=64*64)ranked.push({a,d});
+    }
+    ranked.sort((a,b)=>a.d-b.d||a.a.id-b.a.id);
+    nearby.length=visible.length=0;
+    for(let i=0;i<Math.min(ACTIVE,ranked.length);i++){
+      const a=ranked[i].a;a.active=true;a.lastCoarse=elapsed;nearby.push(a);
+    }
+    for(let i=0;i<Math.min(VISIBLE,ranked.length);i++)visible.push(ranked[i].a);
+    selectX=p.x;selectZ=p.z;
+  }
+  function clearRig(a){if(a.rig){a.rig=null;rigCount=Math.max(0,rigCount-1);}}
+  function coarse(a){
+    const dt=Math.max(0,Math.min(.6,elapsed-(a.lastCoarse??elapsed)));
+    a.lastCoarse=elapsed;
+    a.cool=Math.max(0,a.cool-dt);
+    if(a.state==="down"){
+      clearRig(a);a.timer-=dt;
+      if(a.timer<=0){a.state="walk";a.y=0;}
+      return;
+    }
+    const x=a.dir>0?a.bx:a.ax,z=a.dir>0?a.bz:a.az;
+    const dx=x-a.x,dz=z-a.z,len=Math.hypot(dx,dz);
+    if(len<.12)a.dir*=-1;
+    else {
+      const v=Math.min(len,a.speed*dt);
+      a.x+=dx/len*v;a.z+=dz/len*v;a.phase+=v*4.6;
+      a.yaw=Math.atan2(dx,dz);
+    }
+  }
+  function stats(){return {total:people.length,pedestrians:people.reduce((n,a)=>n+!a.enemy,0),
+    enemies:people.reduce((n,a)=>n+!!a.enemy,0),active:nearby.length,visible:visible.length,ragdolls:rigCount};}
   function pose(a){
     const c=Math.cos(a.yaw),s=Math.sin(a.yaw),stride=Math.sin(a.phase);
     return rest.map(([x,y,z],i)=>{
@@ -1399,7 +1447,8 @@ function yardPopulation(world,door,inside,plateAt){
   function knock(a,dx,dz,force){
     if(a.state!=="walk")return false;
     a.state="down";a.timer=a.enemy?2.8:2.2;a.vx=dx*force*.23;a.vz=dz*force*.23;a.vy=2.5+force*.035;
-    a.rig=settings.ragdoll?pose(a).map((p,i)=>({...p,px:p.x-(a.vx+(i%3-1)*.7)/60,py:p.y-a.vy/60,pz:p.z-a.vz/60})):null;
+    a.rig=settings.ragdoll&&rigCount<RIGS&&(people.length<=36||a.active)?pose(a).map((p,i)=>({...p,px:p.x-(a.vx+(i%3-1)*.7)/60,py:p.y-a.vy/60,pz:p.z-a.vz/60})):null;
+    if(a.rig)++rigCount;
     return true;
   }
   function hit(p,radius,force,nx=0,nz=1){
@@ -1439,7 +1488,10 @@ function yardPopulation(world,door,inside,plateAt){
   function step(dt){
     sync();const p=world.player;
     world.stamina=Math.min(100,(world.stamina??100)+dt*6);world.guardWarning=Math.max(0,(world.guardWarning||0)-dt);
-    if(!people.length)return;
+    elapsed+=dt;++tick;
+    if(!people.length){nearby.length=visible.length=0;return;}
+    if(tick%8===0||!Number.isFinite(selectX)||Math.abs(p.x-selectX)>8||Math.abs(p.z-selectZ)>8)select();
+    for(let i=tick%12;i<people.length;i+=12)if(!people[i].active)coarse(people[i]);
     const bins=new Map();
     function add(b){
       if(Math.abs(b.x-p.x)>68||Math.abs(b.z-p.z)>68||b.vx*b.vx+b.vy*b.vy+b.vz*b.vz<12)return;
@@ -1447,14 +1499,14 @@ function yardPopulation(world,door,inside,plateAt){
     }
     for(const b of world.bodies)if(b.state==="loose"||b.kind==="van")add(b);
     for(const b of world.activeMembers)if(b.state==="loose")add(b);
-    for(const a of people){
+    for(const a of nearby){
       if(Math.abs(a.x-p.x)>64||Math.abs(a.z-p.z)>64)continue;
       a.cool=Math.max(0,a.cool-dt);
       if(a.building&&(!world.buildings.includes(a.building)||!a.building.standing))a.building=null;
       if(a.state==="down"){
         if(a.rig&&settings.ragdoll)rag(a,dt);
-        else {a.rig=null;a.vy-=20*dt;a.x+=a.vx*dt;a.z+=a.vz*dt;a.y=Math.max(0,a.y+a.vy*dt);if(!a.y){a.vy=0;a.vx*=Math.max(0,1-6*dt);a.vz*=Math.max(0,1-6*dt);}}
-        if((a.timer-=dt)<=0){a.state="walk";a.rig=null;a.y=0;if(blocked(a,a.x,a.z)){a.x=(a.ax+a.bx)*.5;a.z=(a.az+a.bz)*.5;}}
+        else {clearRig(a);a.vy-=20*dt;a.x+=a.vx*dt;a.z+=a.vz*dt;a.y=Math.max(0,a.y+a.vy*dt);if(!a.y){a.vy=0;a.vx*=Math.max(0,1-6*dt);a.vz*=Math.max(0,1-6*dt);}}
+        if((a.timer-=dt)<=0){a.state="walk";clearRig(a);a.y=0;if(blocked(a,a.x,a.z)){a.x=(a.ax+a.bx)*.5;a.z=(a.az+a.bz)*.5;}}
         continue;
       }
       const d=Math.hypot(a.x-p.x,a.z-p.z),chase=a.enemy&&(zone!=="home"||world.finished)&&d<7&&Math.abs(p.y-a.y-1.86)<1.8&&(!a.building||a.building===world.interior);
@@ -1478,5 +1530,5 @@ function yardPopulation(world,door,inside,plateAt){
     if(a.state==="down")return pose(a).map(p=>({x:a.x+(p.y-a.y)*.8,y:a.y+.13+(p.x-a.x)*.25,z:p.z}));
     return pose(a);
   }
-  return {people,settings,configure,step,hit,joints,links,max:MAX};
+  return {people,visible,settings,configure,step,hit,joints,links,stats,max:MAX,activeMax:ACTIVE,rigMax:RIGS};
 }
