@@ -1426,6 +1426,7 @@ function yardPopulation(world,door,inside,plateAt){
     const dt=Math.max(0,Math.min(.6,elapsed-(a.lastCoarse??elapsed)));
     a.lastCoarse=elapsed;
     a.cool=Math.max(0,a.cool-dt);
+    a.impactCooldown=Math.max(0,(a.impactCooldown||0)-dt);
     if(a.state==="down"){
       clearRig(a);a.timer-=dt;
       if(a.timer<=0){a.state="walk";a.y=0;}
@@ -1451,7 +1452,26 @@ function yardPopulation(world,door,inside,plateAt){
     });
   }
   function knock(a,dx,dz,force){
+    if(a.impactCooldown>0)return false;
+    if(a.state==="down"){
+      a.impactCooldown=.18;
+      a.timer=Math.max(a.timer,1.1);
+      const vx=dx*force*.23,vz=dz*force*.23,vy=1.2+force*.035;
+      if(a.rig){
+        for(const p of a.rig){
+          const x=p.x-p.px+vx/60,y=p.y-p.py+vy/60,z=p.z-p.pz+vz/60;
+          const scale=Math.min(1,.38/Math.max(.001,Math.hypot(x,y,z)));
+          p.px=p.x-x*scale;p.py=p.y-y*scale;p.pz=p.z-z*scale;
+        }
+      }else{
+        a.vx=Math.max(-18,Math.min(18,a.vx+vx));
+        a.vz=Math.max(-18,Math.min(18,a.vz+vz));
+        a.vy=Math.max(-12,Math.min(12,a.vy+vy));
+      }
+      return true;
+    }
     if(a.state!=="walk")return false;
+    a.impactCooldown=.18;
     a.state="down";a.timer=a.enemy?2.8:2.2;a.vx=dx*force*.23;a.vz=dz*force*.23;a.vy=2.5+force*.035;
     a.rig=settings.ragdoll&&rigCount<rigBudget()&&(people.length<=36||a.active)?pose(a).map((p,i)=>({...p,px:p.x-(a.vx+(i%3-1)*.7)/60,py:p.y-a.vy/60,pz:p.z-a.vz/60})):null;
     if(a.rig){++rigCount;a.rigClock=0;}
@@ -1514,6 +1534,7 @@ function yardPopulation(world,door,inside,plateAt){
     for(const a of nearby){
       if(Math.abs(a.x-p.x)>64||Math.abs(a.z-p.z)>64)continue;
       a.cool=Math.max(0,a.cool-dt);
+      a.impactCooldown=Math.max(0,(a.impactCooldown||0)-dt);
       if(a.building&&(!world.buildings.includes(a.building)||!a.building.standing))a.building=null;
       if(a.state==="down"){
         if(a.rig&&settings.ragdoll)rag(a,dt);
