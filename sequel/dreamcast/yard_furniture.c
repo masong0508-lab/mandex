@@ -401,24 +401,26 @@ static void settle_pose(Yard *y,int index,Vec r){
     store_pose(s,m->p,m->roll,m->tilt);s->state=Y_REST;s->support=(uint16_t)support;
     rest_add(y,m->owner,m->slot);m->owner=UINT16_MAX;priority_changed(y);
 }
-static void defer_motion(Yard *y,int index){
+static void defer_motion(Yard *y,int index,uint32_t *pendingBays){
     YardFurnitureMotion *m=y->furnitureMotion+index;if(m->owner==UINT16_MAX)return;
     YardFurnitureState *s=&y->furnishings[m->owner][m->slot];
     store_pose(s,m->p,m->roll,m->tilt);
     pending_add(y,m->owner,m->slot,1,m->v,m->priority);
+    if(pendingBays)pendingBays[m->owner>>5]|=1u<<(m->owner&31);
     m->owner=UINT16_MAX;priority_changed(y);
 }
-void yard_furniture_reserve(Yard *y,int extra){
+static void reserve_motions(Yard *y,int extra,uint32_t *pendingBays){
     if(Y_MOTION_ACTIVE>=Y_FURNITURE_ACTIVE+YF_CAP)return;
     int moving=extra;
     for(int i=0;i<y->fragments.count;i++)moving+=y->fragments.body[i].state==1||y->fragments.body[i].state==3;
     for(int i=0;i<y->furnitureActive;i++)moving+=y->furnitureMotion[i].owner!=UINT16_MAX;
     while(moving>Y_MOTION_ACTIVE){
         unsigned score;int index=priority_choice(y,&score);if(index<0)break;
-        defer_motion(y,index);moving--;
+        defer_motion(y,index,pendingBays);moving--;
     }
 }
-static YardFurnitureMotion *motion(Yard *y,int bay,int slot,int mode){
+void yard_furniture_reserve(Yard *y,int extra){reserve_motions(y,extra,NULL);}
+static YardFurnitureMotion *motion_tracked(Yard *y,int bay,int slot,int mode,uint32_t *pendingBays){
     YardFurnitureState *s=&y->furnishings[bay][slot];
     if((s->state==Y_LOOSE||s->state==Y_HELD)&&s->support)return y->furnitureMotion+s->support-1;
     YardFurnishing f;if(!furniture_collider_at(y,bay,slot,&f)||s->state==Y_SPENT)return NULL;
@@ -427,7 +429,7 @@ static YardFurnitureMotion *motion(Yard *y,int bay,int slot,int mode){
     if(s->state==Y_FALL&&mode!=F_INTERACT){
         priority=y->furnitureSupportNext[bay*Y_FURNITURE_SLOTS+slot]>>14;recent=y->furniturePendingBorn[bay];
     }
-    yard_furniture_reserve(y,1);
+    reserve_motions(y,1,pendingBays);
     int index=-1;
     for(int i=0;i<y->furnitureActive;i++)if(y->furnitureMotion[i].owner==UINT16_MAX){index=i;break;}
     if(index<0&&y->furnitureActive<Y_FURNITURE_ACTIVE)index=y->furnitureActive++;
@@ -437,7 +439,7 @@ static YardFurnitureMotion *motion(Yard *y,int bay,int slot,int mode){
         /* Keep equal-priority piles stable. A local interaction always has
            a slot; background admissions need a material priority gain. */
         if(index<0||(mode!=F_INTERACT&&incoming<=score+4))return NULL;
-        defer_motion(y,index);
+        defer_motion(y,index,pendingBays);
     }
     if(s->state==Y_REST)rest_remove(y,bay,slot);
     if(s->state==Y_FALL)pending_remove(y,bay,slot);
@@ -449,6 +451,7 @@ static YardFurnitureMotion *motion(Yard *y,int bay,int slot,int mode){
     if(mode!=F_INTERACT)y->furnitureAdmissions++;
     return m;
 }
+static YardFurnitureMotion *motion(Yard *y,int bay,int slot,int mode){return motion_tracked(y,bay,slot,mode,NULL);}
 static void release_mode(Yard *y,int bay,int slot,Vec v,int mode){
     YardFurnitureState *s=&y->furnishings[bay][slot];
     if(mode!=F_INTERACT&&s->state!=Y_LOOSE&&s->state!=Y_HELD){
@@ -527,25 +530,33 @@ static void dependency_work(Yard *y){
        large simultaneous collapse. The first-person room goes first. */
     int current=y->interior;
     if(current>=0&&current<y->count&&y->furnitureDirty[current]){dependencies(y,current);y->furnitureDependencyWork++;}
-    int start=y->furnitureDependencyCursor;
+    if(y->count<=0)return;
+    int bay=y->furnitureDependencyCursor%y->count;
     for(int n=0;n<y->count&&y->furnitureDependencyWork<Y_FURNITURE_DEPEND;n++){
-        int bay=(start+n)%y->count;
-        if(!y->furnitureDirty[bay])continue;
-        dependencies(y,bay);y->furnitureDependencyWork++;y->furnitureDependencyCursor=(bay+1)%y->count;
+        int next=bay+1;if(next==y->count)next=0;
+        if(y->furnitureDirty[bay]){
+            dependencies(y,bay);y->furnitureDependencyWork++;y->furnitureDependencyCursor=next;
+        }
+        bay=next;
     }
 }
 static void admit_pending(Yard *y){
     if(!y->furniturePendingCount)return;
     uint64_t attempted[Y_BODIES]={0};
     uint32_t scores[Y_BODIES];uint8_t selected[Y_BODIES];memset(selected,255,sizeof selected);
+    uint32_t pendingBays[(Y_BODIES+31)/32]={0};
+    for(int bay=0;bay<y->count;bay++)if(y->furniturePending[bay])pendingBays[bay>>5]|=1u<<(bay&31);
     /* During this admission pass the camera, age and pending poses stay
        fixed. An admission can remove its own candidate or defer an active
        piece into any bay; reselect from the live mask each time, but only
        repeat the soft-float priority calculation when that slot changes.
+       The small bay bitset avoids scanning every empty room for every
+       attempt; tracked deferrals add newly pending bays immediately.
        No cache survives integration, an interaction or a town transition. */
     while(y->furnitureAttempts<Y_FURNITURE_ADMIT){
         int bestBay=-1,bestSlot=-1;unsigned best=0;
-        for(int bay=0;bay<y->count;bay++){
+        for(unsigned word=0;word<(unsigned)(y->count+31)/32;word++)for(uint32_t bays=pendingBays[word];bays;bays&=bays-1){
+            int bay=(int)(word*32+(unsigned)__builtin_ctz(bays));
             uint64_t mask=y->furniturePending[bay]&~attempted[bay];if(!mask)continue;
             int slot=(int)__builtin_ctzll(mask);
             if(y->target==bay&&y->targetPart>=0&&(mask&(UINT64_C(1)<<y->targetPart)))slot=y->targetPart;
@@ -564,7 +575,7 @@ static void admit_pending(Yard *y){
         Vec v=pending_speed(y,bestBay,bestSlot);
         if(!(y->furniturePendingStored[bestBay]&(UINT64_C(1)<<bestSlot))&&
            (y->body[bestBay].state==Y_FALL||y->body[bestBay].state==Y_LOOSE))v=y->body[bestBay].v;
-        YardFurnitureMotion *m=motion(y,bestBay,bestSlot,F_RELEASE);if(!m)continue;
+        YardFurnitureMotion *m=motion_tracked(y,bestBay,bestSlot,F_RELEASE,pendingBays);if(!m)continue;
         m->v=v;m->wr=fc(v.y*.15f-v.x*.11f,-4,4);m->wt=fc(v.z*.13f-v.y*.08f,-4,4);
     }
 }

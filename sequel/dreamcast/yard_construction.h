@@ -29,6 +29,20 @@ static inline int yard_construction_pitched(const Facade *g){
 static inline int yard_construction_count_from_base(const Facade *g,int slot){
     return yard_construction_wall(slot)||(slot==15&&yard_construction_pitched(g))?YC_PARTS:1;
 }
+/* The prompt and input share the same local-pull eligibility. Mission
+   recalls keep their established priority; primary bays keep their old
+   aggregate winch rather than advertising a secondary-component pull. */
+static inline int yard_construction_target_layer(const Yard *y){
+    if((y->express&&y->trainDown&&!y->delivered)||
+       (y->job==Y_FOUNDRY&&!y->done&&(unsigned)y->weight<(unsigned)y->count&&
+        y->body[y->weight].state!=Y_FIXED))return 0;
+    if((unsigned)y->target>=(unsigned)y->count||y->targetPart>=0||
+       (unsigned)y->targetMember>=Y_MEMBER_COUNT||(unsigned)y->targetLayer>=YC_PARTS)return 0;
+    const Piece *b=y->body+y->target;
+    return b->state==Y_FIXED&&(unsigned)b->group<(unsigned)y->buildingCount&&
+        !(b->broken&(1u<<y->targetMember))&&!(b->layersBroken[y->targetMember]&(1u<<y->targetLayer))&&
+        yard_construction_count_from_base(y->building+b->group,y->targetMember)>1;
+}
 typedef struct {float depth,length,angle,sine,cosine;} YardRoofSlope;
 static inline const YardRoofSlope *yard_construction_roof_slope(float depth){
     /* Every part/bay of this roof shares its depth. Cache the exact input,

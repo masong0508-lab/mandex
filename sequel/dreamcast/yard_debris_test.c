@@ -42,6 +42,39 @@ static void local_wake(void){
     assert(world.fragments.body[0].state==1&&world.fragments.body[0].v.x>0);
     assert(world.fragments.body[1].state==2);
 }
+static void hook_survives_emission(void){
+    for(int cached=0;cached<2;cached++){
+        fresh();
+        int k=yf_spawn(&world.fragments,(Vec){3,.18f,-33},(Vec){.7f,.08f,.5f},(Vec){0},YM_WOOD,0,(Vec){0});
+        assert(k==0);trace(&world);
+        uint32_t serial=world.fragments.body[k].serial;
+        winch(&world,1.f/60,Y_X,Y_X);
+        assert(world.hookFragment==k&&world.heldFragment<0);
+        if(cached)yf_begin_emission(&world.fragments);
+        for(int i=0;i<YF_CAP+4;i++)
+            yf_spawn(&world.fragments,world.eye,(Vec){.1f,.1f,.1f},(Vec){0},YM_WOOD,0,(Vec){0});
+        assert(world.fragments.count==YF_CAP&&world.fragments.body[k].serial==serial);
+        for(int i=0;i<4;i++)winch(&world,1.f/60,Y_X,0);
+        assert(world.heldFragment==k&&world.fragments.body[k].state==3);
+        winch(&world,1.f/60,0,0);
+        if(cached)yf_end_emission(&world.fragments);
+
+        /* Cancelling before catch must release the pin, including a cached
+           emission that already ranked the remaining pool. */
+        fresh();
+        k=yf_spawn(&world.fragments,(Vec){3,.18f,-33},(Vec){.7f,.08f,.5f},(Vec){0},YM_WOOD,0,(Vec){0});
+        trace(&world);serial=world.fragments.body[k].serial;
+        winch(&world,1.f/60,Y_X,Y_X);
+        if(cached)yf_begin_emission(&world.fragments);
+        for(int i=0;i<YF_CAP+4;i++)
+            yf_spawn(&world.fragments,world.eye,(Vec){.1f,.1f,.1f},(Vec){0},YM_WOOD,0,(Vec){0});
+        winch(&world,1.f/60,0,0);
+        assert(world.hookFragment<0&&world.heldFragment<0);
+        assert(yf_spawn(&world.fragments,world.eye,(Vec){.1f,.1f,.1f},(Vec){0},YM_WOOD,0,(Vec){0})==k);
+        assert(world.fragments.body[k].serial!=serial);
+        if(cached)yf_end_emission(&world.fragments);
+    }
+}
 static void body_kit_grip(void){
     fresh();world.yaw=0;world.pitch=-1.1f;
     Vec aim={0,sinf(world.pitch),cosf(world.pitch)};
@@ -134,6 +167,63 @@ static void actual_support(void){
     yf_step_supported(&world.fragments,world.eye,1.f/60,&world,fragment_floor,fragment_supported);
     assert(f->state==1&&f->v.y<0);
 }
+static void low_energy_prop_rebound(void){
+    static const struct {int slot,part,material;float bounce;} cases[]={
+        {13,0,YM_WOOD,.23f},{13,4,YM_WOOD,.23f},
+        {15,0,YM_TILE,.10f},{15,2,YM_WOOD,.23f}
+    };
+    for(unsigned n=0;n<sizeof cases/sizeof cases[0];n++){
+        fresh();Facade *g=world.building+1;
+        int index=g->end-g->width,slot=cases[n].slot,part=cases[n].part;
+        Piece *bay=world.body+index;YardMember surface;
+        assert(yard_construction_part(g,bay,index,slot,part,&surface));
+        assert(surface.material==cases[n].material);
+        bay->broken=((1u<<Y_MEMBER_COUNT)-1u)&~(1u<<slot);
+        bay->layersBroken[slot]=(uint16_t)(255u^(1u<<part));
+        Vec extent=yard_construction_bounds(&surface);
+        Piece prop={.kind=Y_CRATE,.state=Y_LOOSE,.group=-1,.p=surface.p,.r={.03f,.03f,.03f}};
+        int axis=slot==15?1:surface.r.x<surface.r.z?0:2;
+        float *position=axis==0?&prop.p.x:axis==1?&prop.p.y:&prop.p.z;
+        float *velocity=axis==0?&prop.v.x:axis==1?&prop.v.y:&prop.v.z;
+        float radius=axis==0?extent.x:axis==1?extent.y:extent.z;
+        *position+=radius+.03f-.005f;*velocity=-.5f;
+        wall_hit(&world,&prop,bay,1.f/60);
+        assert(isfinite(*velocity)&&fabsf(*velocity-.5f*cases[n].bounce)<.000001f);
+        assert(bay->layersBroken[slot]==(255u^(1u<<part))&&!bay->layersHurt[slot]);
+        assert(!world.fragments.count&&bay->state==Y_FIXED);
+    }
+}
+static void conservative_bay_rejection(void){
+    /* Compare the actual cached rejection against the former floating
+       swept-slab gate, including negative/far coordinates, cache aliases,
+       changing bay dimensions and contacts on both sides of a boundary. */
+    static const float origins[]={0,8192,-8192,130900,-130900,180000,-180000};
+    unsigned seed=71419,accepted=0,rejected=0,cases=0;
+    for(unsigned o=0;o<sizeof origins/sizeof origins[0];o++)for(int i=0;i<6000;i++){
+        float value[12];
+        for(int n=0;n<12;n++){seed=seed*1664525u+1013904223u;value[n]=(seed>>8)*(1.f/16777216);}
+        Piece bay={.p={origins[o]+value[0]*8-4,value[1]*30,origins[o]+value[2]*8-4},
+            .r={1+value[3]*6,1+value[4]*2,1+value[5]*7}};
+        Vec extent={.01f+value[6]*3,.01f+value[7],.01f+value[8]*3};
+        Vec velocity={(value[9]-.5f)*60,(value[10]-.5f)*60,(value[11]-.5f)*60};
+        float dt=1.f/60,side=(i&1)?1:-1;
+        Vec start={bay.p.x+side*(bay.r.x+extent.x)+(value[10]-.5f)*.7f,
+            bay.p.y+(value[11]-.5f)*(bay.r.y+extent.y+1.25f)*2,
+            bay.p.z+(value[9]-.5f)*(bay.r.z+extent.z)*2};
+        Vec mid=start;advance(&mid,velocity,dt*.5f);
+        Vec sweep={extent.x+fabsf(velocity.x)*dt*.5f,extent.y+fabsf(velocity.y)*dt*.5f,
+            extent.z+fabsf(velocity.z)*dt*.5f};
+        NavigationBounds q=fragment_bay_query(navigation_bounds(mid,sweep));
+        int candidate=navigation_body_intersects(&bay,i&255,&q);
+        float lo=0,hi=dt;
+        int contact=slab(bay.p.x-start.x,bay.r.x+extent.x,reciprocal(velocity.x),&lo,&hi)&&
+            slab(bay.p.z-start.z,bay.r.z+extent.z,reciprocal(velocity.z),&lo,&hi)&&
+            slab(bay.p.y-start.y,bay.r.y+1.25f+extent.y,reciprocal(velocity.y),&lo,&hi);
+        assert(!contact||candidate);accepted+=contact;rejected+=!candidate;cases++;
+    }
+    assert(accepted>1000&&rejected>1000);
+    printf("YARD_FRAGMENT_BROADPHASE_PASS %u cases, %u old slab contacts retained, %u distant candidates rejected\n",cases,accepted,rejected);
+}
 static void sloped_roof_support(void){
     fresh();
     int index=world.building[1].end-world.building[1].width;
@@ -174,7 +264,7 @@ static void journal_layers(void){
     assert(world.body[index].layersBroken[13]==1&&world.body[index].layersHurt[13]==5);
 }
 int main(void){
-    pickup_throw();local_wake();body_kit_grip();finite_layers();shaped_selection();slow_wall_contact();actual_support();sloped_roof_support();journal_layers();
-    puts("YARD_DEBRIS_PASS finite layers, shaped rays, pickup/throw, held-safe pool, local contacts, support and town return");
+    conservative_bay_rejection();low_energy_prop_rebound();hook_survives_emission();pickup_throw();local_wake();body_kit_grip();finite_layers();shaped_selection();slow_wall_contact();actual_support();sloped_roof_support();journal_layers();
+    puts("YARD_DEBRIS_PASS finite layers, shaped rays, pickup/throw, held/hook-safe pool, seven-material contacts, support and town return");
     return 0;
 }

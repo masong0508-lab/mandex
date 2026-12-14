@@ -28,6 +28,13 @@ static const struct { float mass,invStrength,delay,bounce; unsigned chip; } prof
     [YM_STEEL]={5,1/1.45f,.074f,.17f,0xffb653},
     [YM_STONE]={4.5f,1/1.18f,.061f,.09f,0xd8c6a1}
 };
+/* Mission bay mass/strength still uses the five original profiles above.
+   Contact surfaces also include the finite wood and tile construction. */
+static const float surface_bounce[]={
+    [YM_CONCRETE]=.12f,[YM_BRICK]=.19f,[YM_GLASS]=.23f,[YM_STEEL]=.17f,
+    [YM_STONE]=.09f,[YM_WOOD]=.23f,[YM_TILE]=.10f
+};
+_Static_assert(sizeof surface_bounce/sizeof surface_bounce[0]==YM_TILE+1,"all construction rebounds");
 static int chipped(Yard *y,Piece *b,float load){
     if(b->kind!=Y_ROOM || b->state!=Y_FIXED)return 0;
     if(load<=0)return 1;
@@ -642,6 +649,8 @@ static void tip(Yard *y,Piece *b,float speed,float height){
    divided once so the spatial grid never receives an oversized shape.
    These fragments use their own deterministic pool, not the mission RNG. */
 static void emit_member_part(Yard *y,const Piece *b,int member,int part,const YardMember *m,Vec velocity){
+    int owner=(int)(b-y->body);
+    int interactive=m->layer&&y->hook==owner&&y->hookMember==member&&y->hookLayer==part;
     Vec lever={m->p.x-b->p.x,m->p.y-b->p.y,m->p.z-b->p.z};
     int turned=b->roll||b->tilt;
     Vec center=m->p;
@@ -650,7 +659,7 @@ static void emit_member_part(Yard *y,const Piece *b,int member,int part,const Ya
         center=(Vec){b->p.x+lever.x,b->p.y+lever.y,b->p.z+lever.z};
     }
     float dx=center.x-y->eye.x,dz=center.z-y->eye.z;
-    if(dx*dx+dz*dz>96*96)return;
+    if(!interactive&&dx*dx+dz*dz>96*96)return;
     int axis=m->r.x>m->r.z?0:2;
     float extent=axis==0?m->r.x:m->r.z;
     int count=m->layer?1:extent>2.5f?3:extent>1.5f?2:1;
@@ -666,15 +675,22 @@ static void emit_member_part(Yard *y,const Piece *b,int member,int part,const Ya
         p.x+=shift.x;p.y+=shift.y;p.z+=shift.z;
         Vec v=velocity;
         v.x+=lever.x*.7f;v.z+=lever.z*.7f;
-        int k=yf_spawn(&y->fragments,p,r,v,m->material,m->color,lever);
+        int k=interactive?yf_spawn_interactive(&y->fragments,p,r,v,m->material,m->color,lever):
+            yf_spawn(&y->fragments,p,r,v,m->material,m->color,lever);
         if(k>=0){
             YFragment *f=y->fragments.body+k;
-            f->owner=(uint16_t)(b-y->body);f->member=(uint8_t)member;f->part=(uint8_t)part;
+            f->owner=(uint16_t)owner;f->member=(uint8_t)member;f->part=(uint8_t)part;
             f->shape=m->shape;
             if(turned){f->roll=b->roll;f->tilt=b->tilt;f->restRoll=m->roll;f->restTilt=m->tilt;}
             else {f->roll=m->roll;f->tilt=m->tilt;}
             if(m->shape)f->invMass*=29.f/25.f; /* convex sheet area / bounding rectangle */
+            if(interactive){y->hookFragment=k;y->hookFragmentSerial=f->serial;}
         }
+    }
+    if(interactive){
+        /* A second impact may break this part before the tether finishes.
+           Follow its pinned physical identity instead of a vacant layer. */
+        y->hook=y->hookPart=y->hookMember=y->hookLayer=-1;y->pull=0;
     }
     if(count>1)yf_end_emission(&y->fragments);
 }
@@ -685,6 +701,13 @@ static void release_structure(Yard *y,Piece *b,Vec velocity){
        at the Dreamcast budget. Preserve the independent glazing release. */
     static const unsigned char slots[]={0,1,2,3,4,5,6,9,10,13,14,15};
     yf_begin_emission(&y->fragments);
+    if(y->hook==index&&y->hookMember>=0){
+        int slot=y->hookMember,part=y->hookLayer;YardMember m;
+        if(yard_construction_part(g,b,index,slot,part,&m)){
+            emit_member_part(y,b,slot,part,&m,velocity);
+            b->layersBroken[slot]|=(uint16_t)(1u<<part);
+        }
+    }
     for(unsigned i=0;i<sizeof slots/sizeof *slots;i++){
         int slot=slots[i],count=yard_construction_count(g,b,index,slot);
         for(int part=0;part<count;part++){
@@ -815,7 +838,7 @@ static void country_stream(Yard *y){
             f->support=0;if(f->state!=3)yf_wake(&y->fragments,i,f->v);
         }
     }
-    if(y->hook>=y->homeCount)y->hook=y->hookPart=-1;
+    if(y->hook>=y->homeCount)y->hook=y->hookPart=y->hookMember=y->hookLayer=-1;
     if(y->target>=y->homeCount)y->target=y->targetPart=y->targetMember=-1;
     /* Sleeping home-owned pieces on a departing remote floor must wake. */
     for(unsigned i=0;i<y->furnitureChangedCount;i++){
@@ -954,6 +977,7 @@ static void reset(Yard *y,int job){
     memset(y,0,sizeof *y);y->settings=settings;y->story=story;y->people.prefs=prefs;yp_defaults(y);
     for(int i=0;i<Y_FURNITURE_ACTIVE;i++)y->furnitureMotion[i].owner=UINT16_MAX;
     y->targetPart=y->targetMember=y->heldPart=y->hookPart=y->interior=-1;
+    y->hookMember=y->hookLayer=-1;
     y->targetLayer=y->targetFragment=y->heldFragment=y->hookFragment=-1;
     y->cleared=earned;y->unlocked=!!earned;y->tools=tools;y->stamina=100;
     int express=job==Y_DAWN;
@@ -1312,9 +1336,11 @@ static void pulse(Yard *y,float distance){
 static int fragment_winch(Yard *y,float dt,unsigned keys,unsigned pressed){
     if(y->heldFragment>=0&&!fragment_valid(y,y->heldFragment,y->heldFragmentSerial))y->heldFragment=-1;
     if(y->hookFragment>=0&&!fragment_valid(y,y->hookFragment,y->hookFragmentSerial))y->hookFragment=-1;
+    yf_pin(&y->fragments,y->hookFragment>=0?y->hookFragmentSerial:0);
     if((pressed&Y_X)&&y->heldFragment<0&&y->hookFragment<0&&y->held<0&&y->hook<0&&
        fragment_valid(y,y->targetFragment,y->targetFragmentSerial)){
         y->hookFragment=y->targetFragment;y->hookFragmentSerial=y->targetFragmentSerial;
+        yf_pin(&y->fragments,y->hookFragmentSerial);
         y->pull=0;center(y,Y_PULL);
     }
     if(y->heldFragment<0&&y->hookFragment<0)return 0;
@@ -1324,13 +1350,14 @@ static int fragment_winch(Yard *y,float dt,unsigned keys,unsigned pressed){
             Vec v={y->aim.x*28,4+y->aim.y*28,y->aim.z*28};
             f->state=2;yf_wake(&y->fragments,y->heldFragment,v);center(y,Y_THROW);
         }
-        y->heldFragment=y->hookFragment=-1;return 1;
+        y->heldFragment=y->hookFragment=-1;yf_pin(&y->fragments,0);return 1;
     }
     if(y->hookFragment>=0){
         y->pull+=dt;
         if(y->pull>=.06f){
             y->heldFragment=y->hookFragment;y->heldFragmentSerial=y->hookFragmentSerial;y->hookFragment=-1;
             YFragment *f=y->fragments.body+y->heldFragment;f->state=3;f->v=(Vec){0};f->wr=f->wt=0;f->support=0;
+            yf_pin(&y->fragments,0);
             center(y,Y_CATCH);
         }
     }
@@ -1346,11 +1373,15 @@ static void winch(Yard *y,float dt,unsigned keys,unsigned pressed){
     if((pressed&Y_X) && y->held<0 && y->hook<0){
         y->hook=y->express && y->trainDown && !y->delivered?y->tram:y->target;
         y->hookPart=y->hook==y->target?y->targetPart:-1;
+        y->hookMember=y->hookLayer=-1;
         if(y->job==Y_FOUNDRY){
             if(!y->done && y->body[y->weight].state!=Y_FIXED){y->hook=y->weight;y->hookPart=-1;}
             else if(y->hook>=0 && y->body[y->hook].kind==Y_BELL)y->hook=-1;
         }
         if(y->hook>=0 && y->body[y->hook].kind==Y_SLAB)y->hook=-1;
+        if(y->hook==y->target&&yard_construction_target_layer(y)){
+            y->hookMember=y->targetMember;y->hookLayer=y->targetLayer;
+        }
         if(y->hook>=0)center(y,Y_PULL);
         y->pull=0;
     }
@@ -1360,9 +1391,26 @@ static void winch(Yard *y,float dt,unsigned keys,unsigned pressed){
             if(y->heldPart>=0)yard_furniture_throw(y,y->held,y->heldPart,v);else{detach(y,b,v);b->thrown=1;}
             center(y,Y_THROW);
         }
-        y->hook=y->held=y->heldPart=y->hookPart=-1;return;
+        y->hook=y->held=y->heldPart=y->hookPart=y->hookMember=y->hookLayer=-1;return;
     }
     if(y->hook>=0){
+        if(y->hookMember>=0){
+            Piece *b=y->body+y->hook;YardMember m;
+            if((b->state!=Y_FIXED&&b->state!=Y_FALL)||b->group<0||
+               !yard_construction_part(y->building+b->group,b,y->hook,y->hookMember,y->hookLayer,&m)){
+                y->hook=y->hookPart=y->hookMember=y->hookLayer=-1;return;
+            }
+            y->pull+=dt;
+            if(y->pull>=.34f){
+                damage_construction(y,b,y->hookMember,y->hookLayer,&m,5,(Vec){0});
+                /* The selected part was pinned before any dependent
+                   skin emissions. The attached pull has already waited
+                   its full catch delay, so take that same body now. */
+                if(y->hookFragment>=0){y->pull=.06f;fragment_winch(y,dt,keys,0);}
+                else y->hook=y->hookPart=y->hookMember=y->hookLayer=-1;
+            }
+            return;
+        }
         Piece *b=y->body+y->hook;int state=y->hookPart>=0?y->furnishings[y->hook][y->hookPart].state:b->state;
         y->pull+=dt;
         if(y->pull>=(state==Y_FIXED?.34f:.06f)){
@@ -1606,7 +1654,7 @@ static void wall_hit(Yard *y,Piece *b,Piece *wall,float dt){
         b->v.x*=.94f;b->v.y*=.94f;b->v.z*=.94f;return;
     }
     advance(&b->p,normal,-depthBest);
-    advance(&b->v,normal,-speed*(1+profile[surface.material].bounce));
+    advance(&b->v,normal,-speed*(1+surface_bounce[surface.material]));
     if(load>=.1f)cue(y,Y_IMPACT,b->p.x,b->p.z);
 }
 
@@ -1922,6 +1970,14 @@ static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
 /* A moving mission prop can disturb one resting architectural part
    without waking the whole pile. The same response also lets debris
    transfer momentum back to crates and loose vehicles. */
+static NavigationBounds fragment_bay_query(NavigationBounds q){
+    /* The existing slab includes 1.25 m of roof headroom. Widen the
+       conservative query in integer space instead of adding that height
+       to every bay for every fragment on soft-float ARM9. */
+    if(q.minY!=INT32_MIN)q.minY-=80;
+    if(q.maxY!=INT32_MAX)q.maxY+=80;
+    return q;
+}
 static void fragment_structure_contact(Yard *y,int index,float dt){
     YFragment *f=y->fragments.body+index;
     if(!yf_active(f,y->eye)||f->v.x*f->v.x+f->v.y*f->v.y+f->v.z*f->v.z<.0001f)return;
@@ -1931,6 +1987,7 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
     Vec sweep={extent.x+fabsf(f->v.x)*dt*.5f,extent.y+fabsf(f->v.y)*dt*.5f,extent.z+fabsf(f->v.z)*dt*.5f};
     int gentle=f->v.x*f->v.x+f->v.y*f->v.y+f->v.z*f->v.z<36;
     NavigationBounds query=navigation_bounds(mid,sweep);
+    NavigationBounds bayQuery=fragment_bay_query(query);
     uint32_t lots=supportWorld.owner==y?support_lots(&query):UINT32_MAX;
     float best=dt+.00001f,closing=0;int owner=-1,member=-1,layer=0;Vec normal={0};YardMember surface={0};
     int firstRow=(int)floorf((mid.y-sweep.y-4.3f)/3),lastRow=(int)floorf((mid.y+sweep.y+1.6f)/3);
@@ -1944,6 +2001,7 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
         for(int i=g->first+low*g->width;i<g->first+(high+1)*g->width;i++){
             Piece *b=y->body+i;if(b->state!=Y_FIXED)continue;
             if(f->owner==i&&(uint32_t)(y->fragments.clock-f->born)<6)continue;
+            if(!navigation_body_intersects(b,i,&bayQuery))continue;
             float lo=0,hi=dt;
             if(!slab(b->p.x-start.x,b->r.x+extent.x,inverse.x,&lo,&hi)||
                !slab(b->p.z-start.z,b->r.z+extent.z,inverse.z,&lo,&hi)||
@@ -2239,10 +2297,12 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
             if(!(pad.keys&Y_X)){
                 if(y->held>=0){if(y->heldPart>=0)yard_furniture_throw(y,y->held,y->heldPart,(Vec){0});else detach(y,&y->body[y->held],(Vec){0});}
                 y->held=y->hook=y->heldPart=y->hookPart=-1;
+                y->hookMember=y->hookLayer=-1;
                 if(fragment_valid(y,y->heldFragment,y->heldFragmentSerial)){
                     y->fragments.body[y->heldFragment].state=2;yf_wake(&y->fragments,y->heldFragment,(Vec){0});
                 }
                 y->heldFragment=y->hookFragment=-1;
+                yf_pin(&y->fragments,0);
             }
             y->previous=y->blocked=pad.keys;y->board=0;
         }

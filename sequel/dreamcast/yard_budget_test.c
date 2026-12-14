@@ -474,9 +474,56 @@ static void pending_priority_parity(void){
     }
     assert(admissions>Y_FURNITURE_ACTIVE);
     printf("YARD_PENDING_PRIORITY_PASS 80 whole-world admission/physics comparisons; %u admissions preserve exact priority, holds and finite state\n",admissions);
+    /* Start with only one pending bay. The first admitted piece evicts a
+       motion into a previously empty bay, which must immediately compete
+       in this same pass rather than disappear from the temporary index. */
+    begin();unsigned keys[Y_FURNITURE_ACTIVE+1];int count=0;
+    for(int bay=0;bay<world.bridge&&count<Y_FURNITURE_ACTIVE+1;bay++){
+        const YFurnitureRecipe *q=recipe(&world,bay);if(!q)continue;
+        for(int slot=0;slot<q->count&&count<Y_FURNITURE_ACTIVE+1;slot++)keys[count++]=(unsigned)(bay*Y_FURNITURE_SLOTS+slot);
+    }
+    assert(count==Y_FURNITURE_ACTIVE+1);
+    world.eye=(Vec){0,2,0};world.aim=(Vec){0,0,1};world.target=world.hook=-1;
+    for(int i=0;i<Y_FURNITURE_ACTIVE;i++){
+        unsigned id=keys[i];yard_furniture_throw(&world,(int)(id/Y_FURNITURE_SLOTS),(int)(id%Y_FURNITURE_SLOTS),(Vec){0});
+        YardFurnitureState *s=&world.furnishings[id/Y_FURNITURE_SLOTS][id%Y_FURNITURE_SLOTS];
+        YardFurnitureMotion *m=world.furnitureMotion+s->support-1;m->p=(Vec){0,12,i?-200:-1000};m->priority=1;m->recent=0;
+    }
+    unsigned incoming=keys[Y_FURNITURE_ACTIVE],first=keys[0];assert(incoming/Y_FURNITURE_SLOTS!=first/Y_FURNITURE_SLOTS);
+    world.furnitureTick=120;priority_changed(&world);
+    release_one(&world,(int)(incoming/Y_FURNITURE_SLOTS),(int)(incoming%Y_FURNITURE_SLOTS),(Vec){0});
+    assert(world.furniturePendingCount==1&&!world.furniturePending[first/Y_FURNITURE_SLOTS]);
+    memcpy(&reference,&world,sizeof world);
+    yard_furniture_begin_tick(&world);yard_furniture_begin_tick(&reference);
+    reference_admit_pending(&reference);admit_pending(&world);
+    assert(!memcmp(&reference,&world,sizeof world)&&world.furnitureAdmissions>1);indices();
+    printf("YARD_PENDING_BAY_REFRESH_PASS %u admissions include a newly deferred bay in the same ordered pass\n",world.furnitureAdmissions);
+}
+static void reference_dependency_work(Yard *y){
+    int current=y->interior;
+    if(current>=0&&current<y->count&&y->furnitureDirty[current]){dependencies(y,current);y->furnitureDependencyWork++;}
+    int start=y->furnitureDependencyCursor;
+    for(int n=0;n<y->count&&y->furnitureDependencyWork<Y_FURNITURE_DEPEND;n++){
+        int bay=(start+n)%y->count;
+        if(!y->furnitureDirty[bay])continue;
+        dependencies(y,bay);y->furnitureDependencyWork++;y->furnitureDependencyCursor=(bay+1)%y->count;
+    }
+}
+static void dependency_cursor_parity(void){
+    static Yard reference;begin();
+    for(int round=0;round<48;round++){
+        for(int bay=0;bay<world.count;bay++)world.furnitureDirty[bay]=(uint8_t)(round%3!=0&&((bay+round)%17==0||round%3==2));
+        world.furnitureDependencyWork=0;world.furnitureDependencyCursor=(round*47)%(2*world.count+1);
+        world.interior=round&1?round%world.count:-1;
+        memcpy(&reference,&world,sizeof world);reference_dependency_work(&reference);dependency_work(&world);
+        assert(!memcmp(&reference,&world,sizeof world));
+    }
+    world.count=0;world.interior=-1;memcpy(&reference,&world,sizeof world);
+    reference_dependency_work(&reference);dependency_work(&world);assert(!memcmp(&reference,&world,sizeof world));
+    puts("YARD_DEPENDENCY_CURSOR_PASS 49 exact whole-world comparisons across empty, sparse, dense and wrapped scans");
 }
 int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
-    pair_motion_parity();pair_bounds_mutation();collider_decode_parity();pending_priority_parity();
+    pair_motion_parity();pair_bounds_mutation();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

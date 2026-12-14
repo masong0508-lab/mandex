@@ -1150,7 +1150,7 @@ static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
         ghh_rect(dst,0,170,256,22,0x182a3b);
         const char *hint=held?"RELEASE X TO THROW":hooked?"HOLD X TO CATCH":y->tools?(
             selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?"HOLD X TO PULL / RELEASE TO THROW":
-            y->targetLayer>=0?"X PULL PART / B BREAK":"X PULL / B PULSE / Y JOBS"):
+            yard_construction_target_layer(y)?"X PULL PART / B BREAK":"X PULL / B PULSE / Y JOBS"):
             can_grab_fragment(y)?"HOLD X TO GRAB / RELEASE TO THROW":
             y->charging?"HOLD X TO CHARGE - RELEASE TO FLY":y->flying?"PAD STEER / X AIR POWER OR DIVE":"A JUMP  B PUNCH  X SLING  Y JOBS";
         ghh_text(dst,5,175,hint,0xe0e8db,1);
@@ -1169,7 +1169,7 @@ static void hud_cached(uint16_t *dst,const Yard *y){
     HudKey key={.job=y->job,.score=y->score,.chain=y->chain,.done=y->done,.held=y->held,.hook=y->hook,
         .heldFragment=!!selected_fragment(y,y->heldFragment,y->heldFragmentSerial),
         .hookFragment=!!selected_fragment(y,y->hookFragment,y->hookFragmentSerial),
-        .targetMode=(selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?2u:y->targetLayer>=0?1u:0u)|
+        .targetMode=(selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?2u:yard_construction_target_layer(y)?1u:0u)|
             (can_grab_fragment(y)?4u:0u),
         .interior=y->interior,.floor=y->floor,.persistence=y->persistenceFull,.guard=y->guardWarning>0,
         .tools=y->tools,.charging=y->charging,.flying=y->flying,.power=y->power,.stamina=(int)y->stamina,

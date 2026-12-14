@@ -242,6 +242,7 @@ struct Yard {
     unsigned furnitureAdmissions,furnitureAttempts,furnitureDependencyWork,furnitureWakeWork;
     int furnitureTickOpen,furnitureDependencyCursor;
     int targetPart,targetMember,heldPart,hookPart;
+    int hookMember,hookLayer; /* fixed construction identity, independent of the sight */
     int targetLayer,targetFragment,heldFragment,hookFragment;
     uint32_t targetFragmentSerial,heldFragmentSerial,hookFragmentSerial;
     float targetDistance;

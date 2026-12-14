@@ -28,7 +28,7 @@ typedef struct {
     YFragment body[YF_CAP];YFragmentBounds bounds[YF_CAP];
     int count;unsigned recycle;
     Vec focus,forward;
-    uint32_t serial,clock;
+    uint32_t serial,clock,pinnedSerial;
     /* Only synchronous emissions share this ranking. Moving, waking or
        changing the view invalidates it; no pose is deferred or replaced
        merely to satisfy the work budget. */
@@ -66,6 +66,13 @@ static inline unsigned yf_priority(const YFragmentPool *p,Vec position,uint32_t 
     return (yf_visible(position,p->focus,p->forward)?1u<<20:0)+
         ((uint32_t)(p->clock-recent)<45?1u<<18:0)+(65535-distance);
 }
+static inline void yf_pin(YFragmentPool *p,uint32_t serial){
+    if(p->pinnedSerial==serial)return;
+    p->pinnedSerial=serial;p->admissionValid=0;p->admissionIndex=-1;
+}
+static inline int yf_protected(const YFragmentPool *p,const YFragment *f){
+    return f->state==3||(f->serial&&f->serial==p->pinnedSerial);
+}
 /* A collapsing bay can offer dozens of finite members to a small pool.
    Their existing ranks do not change during that synchronous emission.
    Compute them once, preserve the original last-slot tie order, and only
@@ -81,15 +88,15 @@ static inline int yf_admission_victim(YFragmentPool *p,unsigned *least){
     if(cached&&!p->admissionValid){
         for(int i=0;i<YF_CAP;i++){
             const YFragment *f=p->body+i;
-            p->admissionScore[i]=f->state==3?UINT32_MAX:yf_priority(p,f->p,f->recent);
+            p->admissionScore[i]=yf_protected(p,f)?UINT32_MAX:yf_priority(p,f->p,f->recent);
         }
         p->admissionValid=1;p->admissionIndex=-1;
     }
     int k=cached?p->admissionIndex:-1;
-    if(k>=0&&p->body[k].state!=3){*least=p->admissionScore[k];return k;}
+    if(k>=0&&!yf_protected(p,p->body+k)){*least=p->admissionScore[k];return k;}
     k=-1;*least=UINT32_MAX;
     for(int i=0;i<YF_CAP;i++){
-        const YFragment *f=p->body+i;if(f->state==3)continue;
+        const YFragment *f=p->body+i;if(yf_protected(p,f))continue;
         unsigned score=cached?p->admissionScore[i]:yf_priority(p,f->p,f->recent);
         if(k<0||score<=*least){*least=score;k=i;}
     }
@@ -123,7 +130,7 @@ static inline Vec yf_bounds(const YFragment *f){
     float y=sr*f->r.x+cr*f->r.y;
     return (Vec){cr*f->r.x+sr*f->r.y,sr*ct*f->r.x+cr*ct*f->r.y+st*f->r.z,st*y+ct*f->r.z};
 }
-static inline int yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int material,uint32_t color,Vec lever){
+static inline int yf_spawn_mode(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int material,uint32_t color,Vec lever,int interactive){
     static const float density[]={2.4f,1.9f,1.1f,7.8f,2.5f,.65f,2.4f},bounce[]={.12f,.19f,.08f,.22f,.09f,.23f,.10f};
     if((unsigned)material>=7u)return -1;
     int k;
@@ -132,7 +139,7 @@ static inline int yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int mater
         unsigned least; k=yf_admission_victim(p,&least);
         if(k<0)return -1;
         unsigned incoming=yf_priority(p,pos,p->clock);
-        if(incoming<least)return -1;
+        if(!interactive&&incoming<least)return -1;
         if(p->admissionDepth){p->admissionScore[k]=incoming;p->admissionIndex=-1;}
     }
     /* Rejected low-priority offers need no mass or inertia arithmetic. */
@@ -145,7 +152,16 @@ static inline int yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int mater
       .wr=yf_clamp((lever.x*v.y-lever.y*v.x)*.18f/ir,-5,5),
       .wt=yf_clamp((lever.y*v.z-lever.z*v.y)*.18f/it,-5,5),.state=1,.material=(unsigned char)material,
       .owner=UINT16_MAX,.member=UINT8_MAX,.part=UINT8_MAX,.serial=p->serial,.born=p->clock,.recent=p->clock};
+    if(interactive)yf_pin(p,p->body[k].serial);
     return k;
+}
+static inline int yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int material,uint32_t color,Vec lever){
+    return yf_spawn_mode(p,pos,r,velocity,material,color,lever,0);
+}
+/* Direct manipulation outranks ambient emissions. Protect the resulting
+   serial before any dependent layers can offer more fragments. */
+static inline int yf_spawn_interactive(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int material,uint32_t color,Vec lever){
+    return yf_spawn_mode(p,pos,r,velocity,material,color,lever,1);
 }
 /* Resolve only the motion needed by a contact. Furniture pairs can pass
    their existing poses directly instead of clearing/copying two complete

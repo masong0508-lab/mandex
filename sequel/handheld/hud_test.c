@@ -105,6 +105,12 @@ static void fragment_labels(void){
     assert(bay<yard.count);
     yard.tools=1;yard.target=bay;yard.targetPart=-1;yard.targetMember=7;yard.targetLayer=0;
     compare_pages();
+    /* A pitched secondary panel and a flat primary roof share a label,
+       but only the former offers a local part pull. */
+    Facade *g=yard.building+yard.body[bay].group;int plan=g->plan;
+    yard.target=g->end-g->width;yard.targetMember=15;
+    g->plan=YP_SHOP;compare_pages();g->plan=YP_OFFICES;compare_pages();
+    g->plan=plan;yard.target=bay;yard.targetMember=7;compare_pages();
     /* Attached and detached cladding have the same name but different
        controls. The cached overlay must invalidate that transition. */
     yard.fragments.count=1;

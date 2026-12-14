@@ -1494,9 +1494,10 @@ static void hud(const Yard *y){
         return;
     }
     const char *hint=held?"RELEASE X TO THROW":hooked?"WINCHING":
-        fragment?"HOLD X TO PULL":y->targetPart>=0||y->targetLayer>=0?"X PULL PART  B BREAK":
+        fragment?"HOLD X TO PULL":
         y->express && y->trainDown && !y->done?"HOLD X TO RECALL":
         foundry && !y->done && y->body[y->weight].state!=Y_FIXED?"HOLD X TO RECALL":
+        y->targetPart>=0||yard_construction_target_layer(y)?"X PULL PART  B BREAK":
         foundry && y->target==y->weight?"HOLD X FOR WEIGHT":
         foundry && y->target>=0 && y->body[y->target].kind==Y_BELL?"HIT WITH A THROW":
         docks && y->target>=0 && y->body[y->target].kind==Y_SLAB?"B TIP SLAB":

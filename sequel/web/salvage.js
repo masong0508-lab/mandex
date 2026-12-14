@@ -232,6 +232,8 @@ function salvageYard(sound,job=0) {
   // architectural members have independent dimensions, mass and damage.
   // Active debris is bounded separately from static building descriptions.
   const MAX_MEMBERS=768,activeMembers=world.activeMembers=[];
+  const deferredMembers=world.deferredMembers=new Set();
+  let deferredCursor=null,memberCursor=0,memberPairQuery=0;
   const fixtureGrid=new Map(),fixtureImpactGrid=new Map();
   let fixtureQuery=0;
   const memberMaterial={concrete:{density:2.4,strength:1.5,bounce:.12},steel:{density:7.8,strength:3.2,bounce:.22},
@@ -947,7 +949,9 @@ function salvageYard(sound,job=0) {
   }
   function parkFurniture(g){
     g.furnitureActive=false;
-    for(const row of g.rows)for(const b of row)for(const m of b.viewMembers||b.members)removeFixtureCollider(m);
+    for(const row of g.rows)for(const b of row)for(const m of b.viewMembers||b.members){
+      deferredMembers.delete(m);removeFixtureCollider(m);
+    }
   }
   function linkFurniture(g){
     g.furnitureActive=true;
@@ -1021,6 +1025,7 @@ function salvageYard(sound,job=0) {
     m.damage=Math.min(1,m.damage+amount);
     if(m.damage>=1){
       removeFixtureCollider(m);clearMemberSupport(m);m.tip=null;m.state="spent";
+      deferredMembers.delete(m);
       m.vx=m.vy=m.vz=m.wr=m.wp=0;
       const i=activeMembers.indexOf(m);if(i>=0)activeMembers.splice(i,1);
       loseMemberSupport(m);
@@ -1123,29 +1128,71 @@ function salvageYard(sound,job=0) {
     if(a.time===1){m.state="rest";m.tip=null;addFixtureCollider(m);return true;}
     return false;
   }
-  let recycle=0;
+  function memberPriority(m){
+    if(m===world.held||m===world.winching)return 4;
+    if(m.recent>world.time)return 3;
+    const dx=m.x-player.x,dz=m.z-player.z,distance=dx*dx+dz*dz;
+    if(distance<24*24)return 3;
+    const forward=dx*Math.sin(player.yaw)+dz*Math.cos(player.yaw);
+    return forward>0&&forward*forward>distance*.16?2:1;
+  }
+  function deferMember(m){
+    if(deferredMembers.has(m))return;
+    m.deferredAt=world.time;deferredMembers.add(m);
+  }
   function activate(m){
     if(m.state==="spent"||activeMembers.includes(m))return;
-    removeFixtureCollider(m);
-    if(activeMembers.length<MAX_MEMBERS){activeMembers.push(m);addFixtureCollider(m);return;}
-    // Reuse a settling slot first. A sustained collapse must never leave
-    // evicted pieces suspended in mid-air or starve the same slot.
-    const ready=activeMembers.findIndex(p=>p.tip);
-    let i=ready;
-    if(i<0){
-      let rank=-Infinity;
-      for(let k=0;k<activeMembers.length;k++){
-        const p=activeMembers[k],dx=p.x-player.x,dz=p.z-player.z;
-        const value=dx*dx+dz*dz+(p.recent<world.time?1600:0)+((k+recycle)%MAX_MEMBERS)*.0001;
-        if(value>rank){rank=value;i=k;}
+    removeFixtureCollider(m);deferredMembers.delete(m);
+    if(activeMembers.length<MAX_MEMBERS){activeMembers.push(m);m.scheduledAt=world.time;}
+    else{
+      let slot=-1,priority=memberPriority(m);
+      for(let i=0;i<activeMembers.length;i++){
+        const old=activeMembers[i],rank=old.state==="loose"?memberPriority(old):0;
+        if(rank<priority){slot=i;priority=rank;if(!rank)break;}
       }
-      recycle++;
+      // Admission changes scheduling only. Never finish an airborne
+      // part's fall, zero its velocity, or invent a landing to free a slot.
+      if(slot<0)deferMember(m);
+      else{
+        const old=activeMembers[slot];if(old.state==="loose")deferMember(old);
+        activeMembers[slot]=m;m.scheduledAt=world.time;
+      }
     }
-    const old=activeMembers[i];
-    tipToGround(old,floorBelow(old,old.y-memberHalfY(old)));
-    finishTip(old,1);
-    activeMembers[i]=m;
     addFixtureCollider(m);
+  }
+  function promoteMembers(){
+    if(!deferredMembers.size)return;
+    // Inspect a bounded rotating window, then prefer held/recent/near and
+    // visible parts. Equal-priority work shares slots after a short lease.
+    const candidates=[],count=Math.min(64,deferredMembers.size);
+    for(let i=0;i<count;i++){
+      if(!deferredCursor)deferredCursor=deferredMembers.values();
+      let next=deferredCursor.next();
+      if(next.done){deferredCursor=deferredMembers.values();next=deferredCursor.next();}
+      if(next.done)break;
+      const m=next.value;
+      if(m.state!=="loose"||m.bay.building.furnitureActive===false){deferredMembers.delete(m);continue;}
+      m.schedulePriority=memberPriority(m);candidates.push(m);
+    }
+    candidates.sort((a,b)=>b.schedulePriority-a.schedulePriority||a.deferredAt-b.deferredAt);
+    let rotated=0,checked=0;
+    for(const m of candidates){
+      let slot=activeMembers.length;
+      if(slot===MAX_MEMBERS){
+        if(rotated>=16||checked>=128)break;
+        slot=-1;
+        while(checked++<128){
+          const i=memberCursor++%activeMembers.length,old=activeMembers[i];
+          const rank=old.state==="loose"?memberPriority(old):0;
+          if(rank<m.schedulePriority||rank===m.schedulePriority&&
+            world.time-(old.scheduledAt??-1)>=.1&&world.time-m.deferredAt>=.1){slot=i;break;}
+        }
+        if(slot<0)continue;
+        const old=activeMembers[slot];if(old.state==="loose")deferMember(old);
+        rotated++;
+      }
+      deferredMembers.delete(m);activeMembers[slot]=m;m.scheduledAt=world.time;
+    }
   }
   function memberPosition(m){
     const b=m.bay,cr=Math.cos(b.roll),sr=Math.sin(b.roll),cp=Math.cos(b.pitch),sp=Math.sin(b.pitch);
@@ -1234,13 +1281,14 @@ function salvageYard(sound,job=0) {
   }
   function stepMembers(dt){
     const grid=new Map();
+    for(let i=activeMembers.length-1;i>=0;i--)if(activeMembers[i].state!=="loose")activeMembers.splice(i,1);
+    promoteMembers();
     const stats=world.debrisStats||(world.debrisStats={});
-    stats.active=activeMembers.length;stats.integrated=stats.coarse=stats.pairs=0;
+    stats.active=activeMembers.length;stats.deferred=deferredMembers.size;stats.integrated=stats.coarse=stats.pairs=0;
     for(let i=activeMembers.length-1;i>=0;i--){
       const m=activeMembers[i];if(m.state!=="loose"){activeMembers.splice(i,1);continue;}
       const dx=m.x-player.x,dz=m.z-player.z,distance=dx*dx+dz*dz;
-      const forward=dx*Math.sin(player.yaw)+dz*Math.cos(player.yaw);
-      const priority=distance<24*24||m.recent>world.time||forward>0&&forward*forward>distance*.16;
+      const priority=memberPriority(m)>=2;
       m.coarseClock=(m.coarseClock||0)+dt;
       if(!priority&&distance>48*48&&m.coarseClock<1/15-1e-6){stats.coarse++;continue;}
       const elapsed=m.coarseClock;m.coarseClock=0;
@@ -1271,13 +1319,20 @@ function salvageYard(sound,job=0) {
       }
       // Spatial bins bound pair processing; the larger plates occupy
       // several bins and the pair is tested once using its local index.
-      const ix=Math.floor(m.x/5),iy=Math.floor(m.y/5),iz=Math.floor(m.z/5);
+      const bounds=memberBounds(m),x0=Math.floor((m.x-bounds[5])/5),x1=Math.floor((m.x+bounds[5])/5),
+        y0=Math.floor((m.y-bounds[6])/5),y1=Math.floor((m.y+bounds[6])/5),
+        z0=Math.floor((m.z-bounds[7])/5),z1=Math.floor((m.z+bounds[7])/5),stamp=++memberPairQuery;
       let checked=0;
-      for(let dx=-1;dx<=1 && checked<24;dx++)for(let dy=-1;dy<=1 && checked<24;dy++)for(let dz=-1;dz<=1 && checked<24;dz++){
-        const list=grid.get((ix+dx)+","+(iy+dy)+","+(iz+dz));if(!list)continue;
-        for(const other of list){memberCollision(m,other);stats.pairs++;if(++checked>=24)break;}
+      for(let x=x0;x<=x1&&checked<24;x++)for(let y=y0;y<=y1&&checked<24;y++)for(let z=z0;z<=z1&&checked<24;z++){
+        const list=grid.get(x+","+y+","+z);if(!list)continue;
+        for(const other of list){
+          if(other.memberPairQuery===stamp)continue;
+          other.memberPairQuery=stamp;memberCollision(m,other);stats.pairs++;if(++checked>=24)break;
+        }
       }
-      const key=ix+","+iy+","+iz;let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(m);
+      for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){
+        const key=x+","+y+","+z;let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(m);
+      }
     }
     // Collision correction can also move an earlier piece. Refresh only
     // changed cell ranges once, after the bounded active pass has finished.
@@ -1649,6 +1704,7 @@ function salvageYard(sound,job=0) {
       const vy=cancel?0:v.y*speed+((express && b===tram) || b===weight?8:4);
       if(b.bay){
         clearMemberSupport(b);b.tip=null;b.state="loose";
+        b.recent=world.time+1.2;
         b.vx=v.x*speed;b.vy=vy;b.vz=v.z*speed;activate(b);
       }else detach(b,v.x*speed,vy,v.z*speed);
       if(!cancel){b.thrown=true;world.shake=.09;sound("pitch");}
@@ -1666,6 +1722,7 @@ function salvageYard(sound,job=0) {
         if(b.bay){
           // Pull the actual component. Its original bay remains a sound room.
           releaseMember(b,0,0,0);clearMemberSupport(b);b.tip=null;
+          deferredMembers.delete(b);
           const i=activeMembers.indexOf(b);if(i>=0)activeMembers.splice(i,1);
           removeFixtureCollider(b);b.vx=b.vy=b.vz=b.wr=b.wp=0;
         }else detach(b,0,0,0);

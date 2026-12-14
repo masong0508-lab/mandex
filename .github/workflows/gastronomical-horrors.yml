@@ -103,6 +103,8 @@ jobs:
           node sequel/test/yard_layers.js
           node sequel/test/yard_layer_render.js
           node sequel/test/yard_interpolation.js
+          node sequel/test/yard_member_budget.js
+          node sequel/test/yard_member_contacts.js
           node sequel/test/yard_normals.js
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/wreck_relief_test.c -o /tmp/gh-relief
           /tmp/gh-relief
