@@ -2024,6 +2024,10 @@ static int fragment_member_intersects(const Facade *g,int slot,const NavigationM
        and skins extend above the old flat roof, so retain their full test. */
     return (slot==15&&yard_construction_pitched(g))||navigation_intersects(query,members->bounds+slot);
 }
+#ifdef GH_HANDHELD_DS
+/* Keep the detailed contact solver separate from the large tick loop. */
+__attribute__((noinline))
+#endif
 static void fragment_structure_contact(Yard *y,int index,float dt){
     YFragment *f=y->fragments.body+index;
     if(!yf_active(f,y->eye))return;
