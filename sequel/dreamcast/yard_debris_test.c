@@ -248,6 +248,53 @@ static void contact_snapshot_lifetime(void){
     }
     printf("YARD_CONTACT_SNAPSHOT_PASS %u same-scope, rebuilt, aliased and out-of-scope comparisons\n",cases);
 }
+static void conservative_member_rejection(void){
+    static const float origins[]={0,8192,-8192,130900,-130900,180000,-180000};
+    unsigned cases=0,contacts=0,roofOutside=0;
+    for(int plan=0;plan<YP_COUNT;plan++)for(int side=-1;side<=1;side++)
+        for(unsigned origin=0;origin<sizeof origins/sizeof *origins;origin++){
+            YardPlan recipe=yard_plan(plan);
+            Facade g={.first=0,.end=recipe.width*3,.width=recipe.width,.standing=3,
+                .x=origins[origin],.z=-origins[origin],.depth=recipe.depth,.side=side,.front=1,.plan=plan};
+            for(int column=0;column<g.width;column++){
+                int index=g.width*2+column;float across=3*(column-(g.width-1)*.5f);
+                Piece bay={.kind=Y_ROOM,.state=Y_FIXED,.material=YM_BRICK,
+                    .p={g.x+(side?0:across),7.5f,g.z+(side?across:0)}};
+                NavigationMembers *cache=navigation_members(&g,&bay,index);
+                for(int slot=1;slot<=15;slot++){
+                    const YardMember *base=navigation_member(cache,&g,&bay,index,slot);if(!base)continue;
+                    int count=yard_construction_count_from_base(&g,slot);
+                    for(int part=0;part<count;part++){
+                        YardMember m;if(!yard_construction_part_from_base(&g,&bay,slot,part,base,&m))continue;
+                        Vec extent={.03f,.05f,.07f},r=yard_construction_bounds(&m);
+                        for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2)for(int edge=-1;edge<=1;edge++){
+                            Vec start=m.p,velocity={0};float dt=1.f/60;
+                            float *p=axis==0?&start.x:axis==1?&start.y:&start.z;
+                            float *v=axis==0?&velocity.x:axis==1?&velocity.y:&velocity.z;
+                            *p+=sign*((axis==0?r.x:axis==1?r.y:r.z)+(axis==0?extent.x:axis==1?extent.y:extent.z));
+                            if(edge)*p=nextafterf(*p,edge<0?-INFINITY:INFINITY);
+                            *v=-sign*.25f;
+                            Vec mid=start;advance(&mid,velocity,dt*.5f);
+                            Vec sweep={extent.x+fabsf(velocity.x)*dt*.5f,extent.y+fabsf(velocity.y)*dt*.5f,
+                                extent.z+fabsf(velocity.z)*dt*.5f};
+                            NavigationBounds query=navigation_bounds(mid,sweep);
+                            float lo=0,hi=dt;
+                            int hit=slab(m.p.x-start.x,r.x+extent.x,reciprocal(velocity.x),&lo,&hi)&&
+                                slab(m.p.y-start.y,r.y+extent.y,reciprocal(velocity.y),&lo,&hi)&&
+                                slab(m.p.z-start.z,r.z+extent.z,reciprocal(velocity.z),&lo,&hi);
+                            int candidate=fragment_member_intersects(&g,slot,cache,&query);
+                            assert(!hit||candidate);
+                            roofOutside+=hit&&slot==15&&yard_construction_pitched(&g)&&
+                                !navigation_intersects(&query,cache->bounds+slot);
+                            cases++;contacts+=hit;
+                        }
+                    }
+                }
+            }
+        }
+    assert(contacts>10000&&roofOutside>100);
+    printf("YARD_MEMBER_REJECTION_PASS %u boundary cases retain %u child contacts and %u outlying roof contacts\n",cases,contacts,roofOutside);
+}
 static void sloped_roof_support(void){
     fresh();
     int index=world.building[1].end-world.building[1].width;
@@ -288,7 +335,7 @@ static void journal_layers(void){
     assert(world.body[index].layersBroken[13]==1&&world.body[index].layersHurt[13]==5);
 }
 int main(void){
-    conservative_bay_rejection();contact_snapshot_lifetime();low_energy_prop_rebound();hook_survives_emission();pickup_throw();local_wake();body_kit_grip();finite_layers();shaped_selection();slow_wall_contact();actual_support();sloped_roof_support();journal_layers();
+    conservative_bay_rejection();contact_snapshot_lifetime();conservative_member_rejection();low_energy_prop_rebound();hook_survives_emission();pickup_throw();local_wake();body_kit_grip();finite_layers();shaped_selection();slow_wall_contact();actual_support();sloped_roof_support();journal_layers();
     puts("YARD_DEBRIS_PASS finite layers, shaped rays, pickup/throw, held/hook-safe pool, seven-material contacts, support and town return");
     return 0;
 }

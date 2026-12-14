@@ -1,5 +1,7 @@
 #ifndef GH_YARD_FRAGMENTS_H
 #define GH_YARD_FRAGMENTS_H
+#include <float.h>
+#include <string.h>
 /* Independent compact structural rubble. Uses Vec and YM_* from yard.h. */
 #ifndef Y_FRAGMENT_LIMIT
 #ifdef GH_HANDHELD_DS
@@ -207,6 +209,29 @@ static inline void yf_pair(YFragment *a,YFragment *b){
     yf_pair_extents(a,b,yf_bounds(a),yf_bounds(b));
 }
 static inline int yf_hash(int x,int z){return (int)(((uint32_t)x*73856093u^(uint32_t)z*19349663u)&(YF_BINS-1));}
+static inline int yf_cell(float value){
+#if defined(GH_HANDHELD_DS) && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128
+    /* Division by sixteen is exact outside underflow. Decode its integer
+       floor directly on ARM9, retaining the original path for tiny values
+       and results outside the signed integer range. */
+    uint32_t bits;memcpy(&bits,&value,sizeof bits);
+    unsigned exponent=(bits>>23)&255u;
+    if(!(bits&UINT32_C(0x7fffffff)))return 0;
+    if(YF_CELL==16&&exponent>=5u&&exponent<162u){
+        if(exponent<131u)return bits>>31?-1:0;
+        uint32_t magnitude=(bits&UINT32_C(0x7fffff))|UINT32_C(0x800000);
+        if(exponent>=154u)magnitude<<=exponent-154u;
+        else{
+            unsigned shift=154u-exponent;
+            uint32_t remainder=magnitude&((UINT32_C(1)<<shift)-1);
+            magnitude>>=shift;
+            if((bits>>31)&&remainder)magnitude++;
+        }
+        return bits>>31?-(int)magnitude:(int)magnitude;
+    }
+#endif
+    return (int)floorf(value/YF_CELL);
+}
 static inline Vec yf_cached_bounds(YFragmentPool *p,int index){
     const YFragment *f=p->body+index;YFragmentBounds *c=p->bounds+index;
     if(c->serial!=f->serial||c->roll!=f->roll||c->tilt!=f->tilt||
@@ -257,7 +282,7 @@ static inline void yf_step_supported(YFragmentPool *p,Vec eye,float dt,const voi
             }
         }
         bounds[i]=extent;
-        int x=(int)floorf(f->p.x/YF_CELL),z=(int)floorf(f->p.z/YF_CELL),checked=0,moved=0;
+        int x=yf_cell(f->p.x),z=yf_cell(f->p.z),checked=0,moved=0;
         for(int dz0=-1;dz0<=1&&checked<20;dz0++)for(int dx0=-1;dx0<=1&&checked<20;dx0++){
             int cx=x+dx0,cz=z+dz0;
             for(int j=head[yf_hash(cx,cz)];j&&checked<20;j=next[j-1]){
@@ -265,12 +290,12 @@ static inline void yf_step_supported(YFragmentPool *p,Vec eye,float dt,const voi
                 if(cellX[j-1]!=cx||cellZ[j-1]!=cz)continue;
                 if(yf_pair_extents(f,b,extent,bounds[j-1])){
                     f->recent=b->recent=p->clock;
-                    cellX[j-1]=(int)floorf(b->p.x/YF_CELL);cellZ[j-1]=(int)floorf(b->p.z/YF_CELL);moved=1;
+                    cellX[j-1]=yf_cell(b->p.x);cellZ[j-1]=yf_cell(b->p.z);moved=1;
                 }
                 checked++;
             }
         }
-        cellX[i]=moved?(int)floorf(f->p.x/YF_CELL):x;cellZ[i]=moved?(int)floorf(f->p.z/YF_CELL):z;
+        cellX[i]=moved?yf_cell(f->p.x):x;cellZ[i]=moved?yf_cell(f->p.z):z;
         int bucket=yf_hash(x,z);next[i]=head[bucket];head[bucket]=(int16_t)(i+1);
     }
     for(int i=0;i<p->count;i++)if(advanced[i]){

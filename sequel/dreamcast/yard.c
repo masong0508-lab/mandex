@@ -177,12 +177,14 @@ static unsigned navigationLast,navigationNext;
 typedef struct {
     const Facade *facade;uint32_t x,z,depth;int width,side,minX,maxX,minZ,maxZ;
     float halfX,halfZ;
+    NavigationBounds bounds;
 } NavigationLot;
 static NavigationLot navigationLots[Y_BUILDINGS];
 static void navigation_lot_refresh(NavigationLot *c,const Facade *g,uint32_t x,uint32_t z,uint32_t depth){
     float d=(g->depth?g->depth:7)*.5f,w=g->width*1.5f,hx=g->side?d:w,hz=g->side?w:d;
     *c=(NavigationLot){.facade=g,.x=x,.z=z,.depth=depth,.width=g->width,.side=g->side,.halfX=hx,.halfZ=hz,
-        .minX=(int)(g->x-hx)-1,.maxX=(int)(g->x+hx)+1,.minZ=(int)(g->z-hz)-1,.maxZ=(int)(g->z+hz)+1};
+        .minX=(int)(g->x-hx)-1,.maxX=(int)(g->x+hx)+1,.minZ=(int)(g->z-hz)-1,.maxZ=(int)(g->z+hz)+1,
+        .bounds=navigation_bounds((Vec){g->x,0,g->z},(Vec){hx,0,hz})};
 }
 static inline const NavigationLot *navigation_lot(const Facade *g,int index){
     NavigationLot *c=navigationLots+index;uint32_t x,z,depth;
@@ -228,8 +230,9 @@ void yard_walk_begin(const Yard *y){
     for(int k=0;k<y->buildingCount;k++){
         const Facade *g=y->building+k;const NavigationLot *c=navigation_lot(g,k);navigationWorld.lot[k]=*c;
         if(!g->standing)continue;
-        NavigationBounds q=navigation_bounds((Vec){g->x,0,g->z},(Vec){c->halfX,0,c->halfZ});
-        navigation_insert(&q,0,k);
+        /* Both scoped grids reuse these exact bounds until an authored
+           footprint key changes; no repeated soft-float conversion on DS. */
+        navigation_insert(&c->bounds,0,k);
     }
     for(int i=y->bridge;i<y->homeCount;i++){
         const Piece *b=y->body+i;if(b->state==Y_SPENT||b->state==Y_HELD)continue;
@@ -283,9 +286,8 @@ static void support_begin(const Yard *y){
     memset(supportWorld.bodyReady,0,sizeof supportWorld.bodyReady);
     for(int k=0;k<y->buildingCount;k++){
         const Facade *g=y->building+k;const NavigationLot *c=navigation_lot(g,k);supportWorld.lot[k]=*c;
-        NavigationBounds q=navigation_bounds((Vec){g->x,0,g->z},(Vec){c->halfX,0,c->halfZ});
         int x0,x1,z0,z1;
-        if(!navigation_cells(&q,&x0,&x1,&z0,&z1)){supportWorld.wide|=1u<<k;continue;}
+        if(!navigation_cells(&c->bounds,&x0,&x1,&z0,&z1)){supportWorld.wide|=1u<<k;continue;}
         for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)supportWorld.cell[navigation_hash(x,z)]|=1u<<k;
     }
     supportWorld.owner=y;
@@ -1994,14 +1996,22 @@ static NavigationBounds fragment_bay_query(NavigationBounds q){
     if(q.maxY!=INT32_MAX)q.maxY+=80;
     return q;
 }
+static int fragment_member_intersects(const Facade *g,int slot,const NavigationMembers *members,
+    const NavigationBounds *query){
+    /* Wall children stay inside their primary envelope. Pitched rafters
+       and skins extend above the old flat roof, so retain their full test. */
+    return (slot==15&&yard_construction_pitched(g))||navigation_intersects(query,members->bounds+slot);
+}
 static void fragment_structure_contact(Yard *y,int index,float dt){
     YFragment *f=y->fragments.body+index;
-    if(!yf_active(f,y->eye)||f->v.x*f->v.x+f->v.y*f->v.y+f->v.z*f->v.z<.0001f)return;
+    if(!yf_active(f,y->eye))return;
+    float speedSquared=f->v.x*f->v.x+f->v.y*f->v.y+f->v.z*f->v.z;
+    if(speedSquared<.0001f)return;
     Vec inverse={reciprocal(f->v.x),reciprocal(f->v.y),reciprocal(f->v.z)};
     Vec extent=yf_cached_bounds(&y->fragments,index),start=f->p;advance(&start,f->v,-dt);
     Vec mid=start;advance(&mid,f->v,dt*.5f);
     Vec sweep={extent.x+fabsf(f->v.x)*dt*.5f,extent.y+fabsf(f->v.y)*dt*.5f,extent.z+fabsf(f->v.z)*dt*.5f};
-    int gentle=f->v.x*f->v.x+f->v.y*f->v.y+f->v.z*f->v.z<36;
+    int gentle=speedSquared<36;
     NavigationBounds query=navigation_bounds(mid,sweep);
     NavigationBounds bayQuery=fragment_bay_query(query);
     uint32_t lots=supportWorld.owner==y?support_lots(&query):UINT32_MAX;
@@ -2026,6 +2036,7 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
             for(int slot=1;slot<=15;slot++){
                 const YardMember *base=navigation_member(members,g,b,i,slot);
                 if(!base)continue;
+                if(!fragment_member_intersects(g,slot,members,&query))continue;
                 int count=yard_construction_count_from_base(g,slot);
                 YardMember compound;int compact=0;
                 if(count>1&&yard_construction_wall(slot)){
@@ -2159,8 +2170,11 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
             axis=foot;axis.z=next.z;
             if(!yard_walk_blocked(y,foot,axis,.2f,1))foot.z=axis.z;
             p->x=foot.x;p->z=foot.z;
+            ground=yard_walk_height(y,foot);
         }
-        ground=yard_walk_height(y,foot);float ceiling=y->vy>0?city_ceiling(y,foot,p->y):1000;
+        /* The first floor query already covers an unmoved horizontal
+           footprint. Jumping changes vy, not this foot or its geometry. */
+        float ceiling=y->vy>0?city_ceiling(y,foot,p->y):1000;
         y->vy-=20*dt;p->y+=y->vy*dt;
         if(y->vy>0&&p->y>ceiling){p->y=ceiling;y->vy=0;}
         if(p->y<1.86f+ground){p->y=1.86f+ground;y->vy=0;}

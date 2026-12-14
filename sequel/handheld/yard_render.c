@@ -400,8 +400,10 @@ static int cached_static_box(int slot,const int center[3],const int extent[3],in
 }
 /* The unrotated corners contain only six distinct coordinates. Check
    those endpoints once and emit the same face order directly, avoiding
-   24 corner-component builds/checks and indexed per-vertex extraction. */
-static void unrotated_box(const int center[3],const int extent[3],int detail,
+   24 corner-component builds/checks and indexed per-vertex extraction.
+   Keep this separate on ARM9 so its temporary vertices and branch code
+   stay out of the frequently used cached-object path. */
+static __attribute__((noinline)) void unrotated_box(const int center[3],const int extent[3],int detail,
                           unsigned color,int material,int uoff,int voff){
     int x=center[0]+render.eye_relative[0],y=center[1]+render.eye_relative[1],z=center[2]+render.eye_relative[2];
     int x0=x-extent[0],x1=x+extent[0],y0=y-extent[1],y1=y+extent[1],z0=z-extent[2],z1=z+extent[2];

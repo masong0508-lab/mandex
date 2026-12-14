@@ -66,6 +66,26 @@ static inline float authored_q9(int16_t value){
     return value/512.f;
 #endif
 }
+static Vec authored_anchor(const Facade *g,int bay){
+#ifdef GH_HANDHELD_DS
+    /* Parts decoded consecutively share this immutable bay origin. Keep
+       exact footprint inputs so rebuilds, town changes and edited facades
+       cannot reuse a different anchor. Avoid repeating division and
+       soft-float conversion for every visible part in the same bay. */
+    static uint32_t previous[5];static Vec cached;static int valid;
+    uint32_t key[5];memcpy(key,&g->x,sizeof(float));memcpy(key+1,&g->z,sizeof(float));
+    key[2]=(uint32_t)(bay-g->first);key[3]=(uint32_t)g->width;key[4]=g->side!=0;
+    if(valid&&key[0]==previous[0]&&key[1]==previous[1]&&key[2]==previous[2]&&
+       key[3]==previous[3]&&key[4]==previous[4])return cached;
+#endif
+    int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
+    Vec anchor={g->x+(g->side?0:3*(col-(g->width-1)*.5f)),row*3+1.5f,
+        g->z+(g->side?3*(col-(g->width-1)*.5f):0)};
+#ifdef GH_HANDHELD_DS
+    memcpy(previous,key,sizeof key);cached=anchor;valid=1;
+#endif
+    return anchor;
+}
 static inline void decode_furnishing(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f,int visual){
     const Piece *b=y->body+bay;const Facade *g=y->building+b->group;
     const YardFurnitureState *s=&y->furnishings[bay][slot];
@@ -74,8 +94,7 @@ static inline void decode_furnishing(const Yard *y,int bay,int slot,const YFurni
     Vec r={authored_q9(p->r[0]),authored_q9(p->r[1]),authored_q9(p->r[2])};if(g->side){float a=r.x;r.x=r.z;r.z=a;}
     *f=(YardFurnishing){.r=r,.material=p->material,.owner=bay,.slot=slot,.state=s->state};
     if(visual){
-        int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
-        Vec anchor={g->x+(g->side?0:3*(col-(g->width-1)*.5f)),row*3+1.5f,g->z+(g->side?3*(col-(g->width-1)*.5f):0)};
+        Vec anchor=authored_anchor(g,bay);
         anchor.x+=d.x;anchor.y+=d.y;anchor.z+=d.z;
         f->anchor=anchor;f->color=p->color;f->fixture=p->fixture;
     }

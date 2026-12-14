@@ -530,8 +530,66 @@ static void dependency_cursor_parity(void){
     reference_dependency_work(&reference);dependency_work(&world);assert(!memcmp(&reference,&world,sizeof world));
     puts("YARD_DEPENDENCY_CURSOR_PASS 49 exact whole-world comparisons across empty, sparse, dense and wrapped scans");
 }
+static void fragment_cell_parity(void){
+    unsigned checks=0;
+    for(int cell=-65536;cell<=65536;cell++){
+        float at=(float)cell*YF_CELL;
+        float values[]={nextafterf(at,-INFINITY),at,nextafterf(at,INFINITY)};
+        for(unsigned i=0;i<sizeof values/sizeof values[0];i++){
+            volatile float quotient=values[i]/YF_CELL;
+            assert(yf_cell(values[i])==(int)floorf(quotient));checks++;
+        }
+    }
+    uint32_t seed=UINT32_C(0xa11c5ed3);
+    for(unsigned exponent=0;exponent<162;exponent++)for(unsigned i=0;i<4096;i++){
+        seed=seed*UINT32_C(1664525)+UINT32_C(1013904223);
+        uint32_t bits=(seed&UINT32_C(0x807fffff))|(exponent<<23);float value;
+        memcpy(&value,&bits,sizeof value);volatile float quotient=value/YF_CELL;
+        assert(yf_cell(value)==(int)floorf(quotient));checks++;
+    }
+    /* The division can round tiny negative subnormals to signed zero;
+       these use the original fallback instead of a blanket negative -1. */
+    for(uint32_t tiny=0;tiny<=40;tiny++)for(unsigned sign=0;sign<2;sign++){
+        uint32_t bits=tiny|(sign<<31);float value;memcpy(&value,&bits,sizeof value);
+        volatile float quotient=value/YF_CELL;assert(yf_cell(value)==(int)floorf(quotient));checks++;
+    }
+    float boundary[]={-34359738368.f,nextafterf(34359738368.f,0),0,-0.f};
+    for(unsigned i=0;i<sizeof boundary/sizeof boundary[0];i++){
+        volatile float quotient=boundary[i]/YF_CELL;
+        assert(yf_cell(boundary[i])==(int)floorf(quotient));checks++;
+    }
+    printf("YARD_FRAGMENT_CELL_PASS %u exact signed grid boundaries, exponent ranges and underflow cases\n",checks);
+}
+static Vec reference_anchor(const Facade *g,int bay){
+    int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
+    return (Vec){g->x+(g->side?0:3*(col-(g->width-1)*.5f)),row*3+1.5f,
+        g->z+(g->side?3*(col-(g->width-1)*.5f):0)};
+}
+static void authored_anchor_parity(void){
+    static const float origins[]={0,-0.f,1.25f,-1.25f,96,96000,-983040};
+    unsigned checks=0;
+    for(int width=1;width<=7;width++)for(int row=0;row<12;row++)for(int col=0;col<width;col++)
+        for(int side=-1;side<=1;side++)for(unsigned i=0;i<sizeof origins/sizeof origins[0];i++){
+            Facade g={.x=origins[i],.z=origins[(i+3)%7],.width=width,.side=side,.first=13};
+            int bay=g.first+row*width+col;
+            /* Repeated calls exercise hits; each subsequent change isolates
+               an input that must invalidate or preserve the exact key. */
+            for(int change=0;change<8;change++){
+                if(change==2)g.x=nextafterf(g.x,INFINITY);
+                if(change==3)g.z=nextafterf(g.z,-INFINITY);
+                if(change==4)bay++;
+                if(change==5)g.first++;
+                if(change==6)g.width++;
+                if(change==7)g.side=!g.side;
+                Vec expected=reference_anchor(&g,bay),actual=authored_anchor(&g,bay);
+                assert(!memcmp(&expected,&actual,sizeof actual));checks++;
+            }
+        }
+    printf("YARD_AUTHORED_ANCHOR_PASS %u byte-exact cache hit/key-mutation cases including signed zero\n",checks);
+}
 int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
     pair_motion_parity();pair_bounds_mutation();authored_q9_parity();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
+    fragment_cell_parity();authored_anchor_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

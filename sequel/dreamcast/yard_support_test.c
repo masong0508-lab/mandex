@@ -116,8 +116,43 @@ static void support_test_mutations(void){
     y->building[1].depth=17;support_test_query((Vec){-3,3,7},(Vec){0},3.23f);
     y->building[1].x+=8;support_test_query(p,(Vec){0},3.23f);
 }
+static void support_test_lot_keys(void){
+    /* Rebuild each scope from the former uncached expression. Mutating one
+       input at a time catches a missing footprint key, including reuse of
+       the same world/address while streaming and zero-depth fallback. */
+    Yard *y=&support_test_yard;memset(y,0,sizeof *y);y->buildingCount=1;
+    Facade *g=y->building;*g=(Facade){.width=3,.standing=1,.depth=7};
+    unsigned cases=0;
+    for(int pass=0;pass<512;pass++){
+        switch(pass%6){
+        case 0:g->x=pass%4?-8192.015625f+pass:180000.f-pass;break;
+        case 1:g->z=pass%4?8192.015625f-pass:-180000.f+pass;break;
+        case 2:g->depth=pass%5?3.125f+(pass%19):0;break;
+        case 3:g->width=1+pass%11;break;
+        case 4:g->side=(pass%3)-1;break;
+        default:g->standing=!g->standing;break;
+        }
+        float d=(g->depth?g->depth:7)*.5f,w=g->width*1.5f;
+        NavigationBounds expected=navigation_bounds((Vec){g->x,0,g->z},
+            (Vec){g->side?d:w,0,g->side?w:d});
+        const NavigationLot *cached=navigation_lot(g,0);
+        assert(!memcmp(&expected,&cached->bounds,sizeof expected));
+        uint32_t cells[NAV_CELLS]={0},wide=0;int x0,x1,z0,z1;
+        if(!navigation_cells(&expected,&x0,&x1,&z0,&z1))wide=1;
+        else for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)cells[navigation_hash(x,z)]=1;
+        support_begin(y);yard_walk_begin(y);
+        assert(supportWorld.wide==wide);
+        assert(navigationWorld.wide.lots==(g->standing?wide:0));
+        for(int i=0;i<NAV_CELLS;i++){
+            assert(supportWorld.cell[i]==cells[i]);
+            assert(navigationWorld.cell[i].lots==(g->standing?cells[i]:0));
+        }
+        supportWorld.owner=NULL;yard_walk_end(y);cases++;
+    }
+    printf("YARD_LOT_BOUNDS_PASS %u changed-key and scoped-mask comparisons\n",cases);
+}
 int main(void){
-    support_test_boundaries();support_test_mutations();
+    support_test_boundaries();support_test_mutations();support_test_lot_keys();
     printf("YARD_SUPPORT_PASS %u exact height/identity cases; boundaries, live damage/state, cache aliases, far coordinates\n",support_test_cases);
     return 0;
 }
