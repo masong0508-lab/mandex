@@ -386,6 +386,13 @@ static void store_pose(YardFurnitureState *s,Vec p,float roll,float tilt){
     s->y=(int16_t)lrintf(fc(p.y*64,-32768,32767));s->roll=angle_byte(roll);s->tilt=angle_byte(tilt);
 }
 enum { F_RELEASE,F_INTERACT,F_IMPACT };
+typedef struct {
+    unsigned score[Y_FURNITURE_ACTIVE];
+    uint32_t valid[(Y_FURNITURE_ACTIVE+31)/32];
+} FurniturePriorityMemo;
+static void priority_slot_changed(FurniturePriorityMemo *memo,int index){
+    if(memo)memo->valid[index>>5]&=~(1u<<(index&31));
+}
 static void priority_changed(Yard *y){y->furniturePriorityValid=0;}
 static unsigned furniture_priority(const Yard *y,Vec p,int bay,int slot,unsigned priority,unsigned recent){
     unsigned distance=yf_nearness(p,y->eye);if(distance>65535)distance=65535;
@@ -395,7 +402,7 @@ static unsigned furniture_priority(const Yard *y,Vec p,int bay,int slot,unsigned
     if((y->target==bay&&y->targetPart==slot)||(y->hook==bay&&y->hookPart==slot))score+=1u<<26;
     return score;
 }
-static int priority_choice(Yard *y,unsigned *score){
+static int priority_choice(Yard *y,unsigned *score,FurniturePriorityMemo *memo){
     if(y->furniturePriorityValid&&y->furniturePriorityTime==y->time){
         int index=y->furniturePriorityIndex;
         if(index<0){*score=UINT32_MAX;return -1;}
@@ -406,7 +413,12 @@ static int priority_choice(Yard *y,unsigned *score){
     for(int a=0;a<y->furnitureActive;a++){
         const YardFurnitureMotion *m=y->furnitureMotion+a;
         if(m->owner==UINT16_MAX||y->furnishings[m->owner][m->slot].state==Y_HELD)continue;
-        unsigned q=furniture_priority(y,m->p,m->owner,m->slot,m->priority,m->recent);
+        unsigned q;
+        if(memo&&(memo->valid[a>>5]&(1u<<(a&31))))q=memo->score[a];
+        else{
+            q=furniture_priority(y,m->p,m->owner,m->slot,m->priority,m->recent);
+            if(memo){memo->score[a]=q;memo->valid[a>>5]|=1u<<(a&31);}
+        }
         if(index<0||q<=*score){*score=q;index=a;}
     }
     y->furniturePriorityIndex=index;y->furniturePriorityScore=*score;
@@ -469,26 +481,26 @@ static void settle_pose(Yard *y,int index,Vec r){
     store_pose(s,m->p,m->roll,m->tilt);s->state=Y_REST;s->support=(uint16_t)support;
     rest_add(y,m->owner,m->slot);m->owner=UINT16_MAX;priority_changed(y);
 }
-static void defer_motion(Yard *y,int index,uint32_t *pendingBays){
+static void defer_motion(Yard *y,int index,uint32_t *pendingBays,FurniturePriorityMemo *memo){
     YardFurnitureMotion *m=y->furnitureMotion+index;if(m->owner==UINT16_MAX)return;
     YardFurnitureState *s=&y->furnishings[m->owner][m->slot];
     store_pose(s,m->p,m->roll,m->tilt);
     pending_add(y,m->owner,m->slot,1,m->v,m->priority);
     if(pendingBays)pendingBays[m->owner>>5]|=1u<<(m->owner&31);
-    m->owner=UINT16_MAX;priority_changed(y);
+    m->owner=UINT16_MAX;priority_slot_changed(memo,index);priority_changed(y);
 }
-static void reserve_motions(Yard *y,int extra,uint32_t *pendingBays){
+static void reserve_motions(Yard *y,int extra,uint32_t *pendingBays,FurniturePriorityMemo *memo){
     if(Y_MOTION_ACTIVE>=Y_FURNITURE_ACTIVE+YF_CAP)return;
     int moving=extra;
     for(int i=0;i<y->fragments.count;i++)moving+=y->fragments.body[i].state==1||y->fragments.body[i].state==3;
     for(int i=0;i<y->furnitureActive;i++)moving+=y->furnitureMotion[i].owner!=UINT16_MAX;
     while(moving>Y_MOTION_ACTIVE){
-        unsigned score;int index=priority_choice(y,&score);if(index<0)break;
-        defer_motion(y,index,pendingBays);moving--;
+        unsigned score;int index=priority_choice(y,&score,memo);if(index<0)break;
+        defer_motion(y,index,pendingBays,memo);moving--;
     }
 }
-void yard_furniture_reserve(Yard *y,int extra){reserve_motions(y,extra,NULL);}
-static YardFurnitureMotion *motion_tracked(Yard *y,int bay,int slot,int mode,uint32_t *pendingBays){
+void yard_furniture_reserve(Yard *y,int extra){reserve_motions(y,extra,NULL,NULL);}
+static YardFurnitureMotion *motion_tracked(Yard *y,int bay,int slot,int mode,uint32_t *pendingBays,FurniturePriorityMemo *memo){
     YardFurnitureState *s=&y->furnishings[bay][slot];
     if((s->state==Y_LOOSE||s->state==Y_HELD)&&s->support)return y->furnitureMotion+s->support-1;
     YardFurnishing f;if(!furniture_collider_at(y,bay,slot,&f)||s->state==Y_SPENT)return NULL;
@@ -497,17 +509,17 @@ static YardFurnitureMotion *motion_tracked(Yard *y,int bay,int slot,int mode,uin
     if(s->state==Y_FALL&&mode!=F_INTERACT){
         priority=y->furnitureSupportNext[bay*Y_FURNITURE_SLOTS+slot]>>14;recent=y->furniturePendingBorn[bay];
     }
-    reserve_motions(y,1,pendingBays);
+    reserve_motions(y,1,pendingBays,memo);
     int index=-1;
     for(int i=0;i<y->furnitureActive;i++)if(y->furnitureMotion[i].owner==UINT16_MAX){index=i;break;}
     if(index<0&&y->furnitureActive<Y_FURNITURE_ACTIVE)index=y->furnitureActive++;
     if(index<0){
-        unsigned score;index=priority_choice(y,&score);
+        unsigned score;index=priority_choice(y,&score,memo);
         unsigned incoming=furniture_priority(y,f.p,bay,slot,priority,recent);
         /* Keep equal-priority piles stable. A local interaction always has
            a slot; background admissions need a material priority gain. */
         if(index<0||(mode!=F_INTERACT&&incoming<=score+4))return NULL;
-        defer_motion(y,index,pendingBays);
+        defer_motion(y,index,pendingBays,memo);
     }
     if(s->state==Y_REST)rest_remove(y,bay,slot);
     if(s->state==Y_FALL)pending_remove(y,bay,slot);
@@ -515,11 +527,12 @@ static YardFurnitureMotion *motion_tracked(Yard *y,int bay,int slot,int mode,uin
     YardFurnitureMotion *m=y->furnitureMotion+index;
     *m=(YardFurnitureMotion){.p=f.p,.roll=f.roll,.tilt=f.tilt,.owner=(uint16_t)bay,.slot=(uint8_t)slot,
         .recent=(uint16_t)recent,.priority=(uint8_t)priority};
-    s->support=(uint16_t)(index+1);s->state=Y_LOOSE;priority_changed(y);
+    s->support=(uint16_t)(index+1);s->state=Y_LOOSE;
+    priority_slot_changed(memo,index);priority_changed(y);
     if(mode!=F_INTERACT)y->furnitureAdmissions++;
     return m;
 }
-static YardFurnitureMotion *motion(Yard *y,int bay,int slot,int mode){return motion_tracked(y,bay,slot,mode,NULL);}
+static YardFurnitureMotion *motion(Yard *y,int bay,int slot,int mode){return motion_tracked(y,bay,slot,mode,NULL,NULL);}
 static void release_mode(Yard *y,int bay,int slot,Vec v,int mode){
     YardFurnitureState *s=&y->furnishings[bay][slot];
     if(mode!=F_INTERACT&&s->state!=Y_LOOSE&&s->state!=Y_HELD){
@@ -610,6 +623,12 @@ static void dependency_work(Yard *y){
 }
 static void admit_pending(Yard *y){
     if(!y->furniturePendingCount)return;
+    /* Scores for untouched active slots stay exact for this pass: camera,
+       tick, target/hook and motion poses cannot change until it returns.
+       Keep the global minimum cache and its ordered scan, but avoid
+       redoing every slot's soft-float score after each accepted entrant.
+       Eviction and every slot assignment invalidate only that slot. */
+    FurniturePriorityMemo memo;memset(memo.valid,0,sizeof memo.valid);
     uint64_t attempted[Y_BODIES]={0};
     uint32_t scores[Y_BODIES];uint8_t selected[Y_BODIES];memset(selected,255,sizeof selected);
     uint32_t pendingBays[(Y_BODIES+31)/32]={0};
@@ -643,7 +662,7 @@ static void admit_pending(Yard *y){
         Vec v=pending_speed(y,bestBay,bestSlot);
         if(!(y->furniturePendingStored[bestBay]&(UINT64_C(1)<<bestSlot))&&
            (y->body[bestBay].state==Y_FALL||y->body[bestBay].state==Y_LOOSE))v=y->body[bestBay].v;
-        YardFurnitureMotion *m=motion_tracked(y,bestBay,bestSlot,F_RELEASE,pendingBays);if(!m)continue;
+        YardFurnitureMotion *m=motion_tracked(y,bestBay,bestSlot,F_RELEASE,pendingBays,&memo);if(!m)continue;
         m->v=v;m->wr=fc(v.y*.15f-v.x*.11f,-4,4);m->wt=fc(v.z*.13f-v.y*.08f,-4,4);
     }
 }
@@ -665,13 +684,13 @@ static int changed_ray_near(const Yard *y,const YardFurnitureState *s,int bay,in
     int radius=Y_FURNITURE_RADIUS*112+8;
     if(s->state==Y_FALL&&!(y->furniturePendingStored[bay]&(UINT64_C(1)<<slot))){
         const Piece *b=y->body+bay;const Facade *g=y->building+b->group;
-        x=(int32_t)(b->p.x*64);h=(int32_t)(b->p.y*64);z=(int32_t)(b->p.z*64);
-        int extra=(int)((g->depth+4)*64);radius+=extra;reach+=extra;
+        x=yard_trunc_scaled(b->p.x,6);h=yard_trunc_scaled(b->p.y,6);z=yard_trunc_scaled(b->p.z,6);
+        int extra=yard_trunc_scaled(g->depth+4,6);radius+=extra;reach+=extra;
     }
     if(s->state==Y_LOOSE && s->support && s->support<=Y_FURNITURE_ACTIVE){
         const Vec p=y->furnitureMotion[s->support-1].p;
         if(!(fabsf(p.x)<1000000)||!(fabsf(p.y)<1000000)||!(fabsf(p.z)<1000000))return 1;
-        x=(int32_t)(p.x*64);h=(int32_t)(p.y*64);z=(int32_t)(p.z*64);
+        x=yard_trunc_scaled(p.x,6);h=yard_trunc_scaled(p.y,6);z=yard_trunc_scaled(p.z,6);
     }
     x-=eye[0];h-=eye[1];z-=eye[2];
     if(x>reach||x< -reach||h>reach||h< -reach||z>reach||z< -reach)return 0;
@@ -700,9 +719,9 @@ float yard_furniture_trace(const Yard *y,Vec eye,Vec aim,float best,int *bay,int
         fabsf(eye.x)<1000000&&fabsf(eye.y)<1000000&&fabsf(eye.z)<1000000;
     int32_t eq[3]={0},aq[3]={0};int reach=0;
     if(coarse){
-        eq[0]=(int32_t)(eye.x*64);eq[1]=(int32_t)(eye.y*64);eq[2]=(int32_t)(eye.z*64);
-        aq[0]=(int32_t)(aim.x*4096);aq[1]=(int32_t)(aim.y*4096);aq[2]=(int32_t)(aim.z*4096);
-        reach=(int)((best*1.01f+Y_FURNITURE_RADIUS*2+1)*64);
+        eq[0]=yard_trunc_scaled(eye.x,6);eq[1]=yard_trunc_scaled(eye.y,6);eq[2]=yard_trunc_scaled(eye.z,6);
+        aq[0]=yard_trunc_scaled(aim.x,12);aq[1]=yard_trunc_scaled(aim.y,12);aq[2]=yard_trunc_scaled(aim.z,12);
+        reach=yard_trunc_scaled(best*1.01f+Y_FURNITURE_RADIUS*2+1,6);
     }
     for(unsigned j=0;j<y->furnitureChangedCount;j++){
         unsigned id=y->furnitureChanged[j];int i=id/Y_FURNITURE_SLOTS,a=id%Y_FURNITURE_SLOTS;
@@ -745,7 +764,7 @@ void yard_furniture_impact(Yard *y,Vec p,Vec r,Vec *velocity,float weight,int sk
         const Facade *g=y->building+k;float half=(g->depth?g->depth:7)*.5f,width=g->width*1.5f;
         if(!g->standing || fabsf(p.x-g->x)>r.x+(g->side?half:width)+.5f ||
            fabsf(p.z-g->z)>r.z+(g->side?width:half)+.5f)continue;
-        int low=(int)floorf((p.y-r.y-4.5f)*(1.f/3)),high=(int)floorf((p.y+r.y+1.5f)*(1.f/3));
+        int low=yard_floor_int((p.y-r.y-4.5f)*(1.f/3)),high=yard_floor_int((p.y+r.y+1.5f)*(1.f/3));
         if(low<0)low=0;
         if(high>=g->standing)high=g->standing-1;
         for(int i=g->first+low*g->width;i<g->first+(high+1)*g->width&&checked<24;i++){
@@ -845,14 +864,14 @@ void yard_furniture_step(Yard *y,float dt){
 #ifdef GH_HANDHELD_DS
         furniture_pair_bounds(pairBounds+i,m->p,r);
 #endif
-        int x=(int)floorf(m->p.x/5),z=(int)floorf(m->p.z/5),checked=0,moved=0;
+        int x=yard_floor_int(m->p.x/5),z=yard_floor_int(m->p.z/5),checked=0,moved=0;
         for(int dz=-1;dz<=1&&checked<20;dz++)for(int dx=-1;dx<=1&&checked<20;dx++)for(int id=head[yf_hash(x+dx,z+dz)];id&&checked<20;id=next[id-1]){
             YardFurnitureMotion *a=y->furnitureMotion+id-1;if(a->owner==UINT16_MAX)continue;
             unsigned current=a->owner*Y_FURNITURE_SLOTS+a->slot;
             if(identity[id-1]!=current){
                 YardFurnishing other;furniture_collider_at(y,a->owner,a->slot,&other);
                 bounds[id-1]=yard_furniture_bounds(&other);inverseMass[id-1]=1/mass(&other);identity[id-1]=(uint16_t)current;
-                cellX[id-1]=(int)floorf(a->p.x/5);cellZ[id-1]=(int)floorf(a->p.z/5);
+                cellX[id-1]=yard_floor_int(a->p.x/5);cellZ[id-1]=yard_floor_int(a->p.z/5);
 #ifdef GH_HANDHELD_DS
                 furniture_pair_bounds(pairBounds+id-1,a->p,bounds[id-1]);
 #endif
@@ -864,14 +883,14 @@ void yard_furniture_step(Yard *y,float dt){
 #endif
             if(yf_pair_motion(&m->p,&m->v,inverseMass[i],.15f,1,
                     &a->p,&a->v,inverseMass[id-1],.15f,1,r,bounds[id-1])){
-                cellX[id-1]=(int)floorf(a->p.x/5);cellZ[id-1]=(int)floorf(a->p.z/5);moved=1;
+                cellX[id-1]=yard_floor_int(a->p.x/5);cellZ[id-1]=yard_floor_int(a->p.z/5);moved=1;
 #ifdef GH_HANDHELD_DS
                 furniture_pair_bounds(pairBounds+i,m->p,r);
                 furniture_pair_bounds(pairBounds+id-1,a->p,bounds[id-1]);
 #endif
             }
         }
-        cellX[i]=moved?(int)floorf(m->p.x/5):x;cellZ[i]=moved?(int)floorf(m->p.z/5):z;
+        cellX[i]=moved?yard_floor_int(m->p.x/5):x;cellZ[i]=moved?yard_floor_int(m->p.z/5):z;
         int hash=yf_hash(x,z);next[i]=head[hash];head[hash]=(int16_t)(i+1);
     }
     /* Evaluate quiet poses after all pairs, so a supported pile's small

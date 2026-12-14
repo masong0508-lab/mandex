@@ -39,7 +39,9 @@ typedef struct {
     int admissionValid,admissionIndex;
 } YFragmentPool;
 static inline unsigned yf_nearness(Vec p,Vec eye){
-    int dx=(int)p.x-(int)eye.x,dy=(int)p.y-(int)eye.y,dz=(int)p.z-(int)eye.z;
+    int dx=yard_trunc_scaled(p.x,0)-yard_trunc_scaled(eye.x,0),
+        dy=yard_trunc_scaled(p.y,0)-yard_trunc_scaled(eye.y,0),
+        dz=yard_trunc_scaled(p.z,0)-yard_trunc_scaled(eye.z,0);
     return (unsigned)(dx<0?-dx:dx)+(unsigned)(dy<0?-dy:dy)+(unsigned)(dz<0?-dz:dz);
 }
 /* Use the same eligibility at integration and at external contact sites.
@@ -58,9 +60,11 @@ static inline int yf_visible(Vec position,Vec eye,Vec aim){
        Near-hand contacts remain important even just behind the camera. */
     unsigned near=yf_nearness(position,eye);
     if(near<7)return 1;
-    int ax=(int)(aim.x*256),ay=(int)(aim.y*256),az=(int)(aim.z*256);
+    int ax=yard_trunc_scaled(aim.x,8),ay=yard_trunc_scaled(aim.y,8),az=yard_trunc_scaled(aim.z,8);
     if(!ax&&!ay&&!az)return 1;
-    int x=(int)position.x-(int)eye.x,h=(int)position.y-(int)eye.y,z=(int)position.z-(int)eye.z;
+    int x=yard_trunc_scaled(position.x,0)-yard_trunc_scaled(eye.x,0),
+        h=yard_trunc_scaled(position.y,0)-yard_trunc_scaled(eye.y,0),
+        z=yard_trunc_scaled(position.z,0)-yard_trunc_scaled(eye.z,0);
     return (int64_t)x*ax+(int64_t)h*ay+(int64_t)z*az>(int64_t)near*96;
 }
 static inline unsigned yf_priority(const YFragmentPool *p,Vec position,uint32_t recent){
@@ -220,7 +224,7 @@ static inline void yf_pair_bounds(YFPairBounds *q,Vec p,Vec r){
         if((pb[axis]&0x7fffffffu)>=0x47800000u||rb[axis]>=0x47800000u){
             q->low[axis]=INT32_MIN;q->high[axis]=INT32_MAX;
         }else{
-            int centre=(int)(pos[axis]*64),extent=(int)(radius[axis]*64)+4;
+            int centre=yard_trunc_scaled(pos[axis],6),extent=yard_trunc_scaled(radius[axis],6)+4;
             q->low[axis]=centre-extent;q->high[axis]=centre+extent;
         }
     }

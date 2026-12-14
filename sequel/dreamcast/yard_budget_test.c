@@ -5,11 +5,15 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-static unsigned floor_calls;
+static unsigned floor_calls,priority_calls;
 static float observed_floor(const Yard *,Vec,Vec,float,int *);
+static unsigned observed_nearness(Vec,Vec);
 #define yard_floor_below observed_floor
+#define yf_nearness observed_nearness
 #include "yard_furniture.c"
+#undef yf_nearness
 #undef yard_floor_below
+static unsigned observed_nearness(Vec p,Vec eye){priority_calls++;return yf_nearness(p,eye);}
 static float observed_floor(const Yard *y,Vec p,Vec r,float bottom,int *support){
     floor_calls++;return yard_floor_below(y,p,r,bottom,support);
 }
@@ -431,6 +435,131 @@ static void authored_q9_parity(void){
     }
     puts("YARD_AUTHORED_Q9_PASS all 65536 signed recipe coordinates retain exact float representation");
 }
+static void reference_memo_admit_pending(Yard *y){
+    if(!y->furniturePendingCount)return;
+    uint64_t attempted[Y_BODIES]={0};
+    uint32_t scores[Y_BODIES];uint8_t selected[Y_BODIES];memset(selected,255,sizeof selected);
+    uint32_t pendingBays[(Y_BODIES+31)/32]={0};
+    for(int bay=0;bay<y->count;bay++)if(y->furniturePending[bay])pendingBays[bay>>5]|=1u<<(bay&31);
+    /* During this admission pass the camera, age and pending poses stay
+       fixed. An admission can remove its own candidate or defer an active
+       piece into any bay; reselect from the live mask each time, but only
+       repeat the soft-float priority calculation when that slot changes.
+       The small bay bitset avoids scanning every empty room for every
+       attempt; tracked deferrals add newly pending bays immediately.
+       No cache survives integration, an interaction or a town transition. */
+    while(y->furnitureAttempts<Y_FURNITURE_ADMIT){
+        int bestBay=-1,bestSlot=-1;unsigned best=0;
+        for(unsigned word=0;word<(unsigned)(y->count+31)/32;word++)for(uint32_t bays=pendingBays[word];bays;bays&=bays-1){
+            int bay=(int)(word*32+(unsigned)__builtin_ctz(bays));
+            uint64_t mask=y->furniturePending[bay]&~attempted[bay];if(!mask)continue;
+            int slot=(int)__builtin_ctzll(mask);
+            if(y->target==bay&&y->targetPart>=0&&(mask&(UINT64_C(1)<<y->targetPart)))slot=y->targetPart;
+            if(y->hook==bay&&y->hookPart>=0&&(mask&(UINT64_C(1)<<y->hookPart)))slot=y->hookPart;
+            if(selected[bay]!=slot){
+                const YardFurnitureState *s=&y->furnishings[bay][slot];
+                Vec p=y->furniturePendingStored[bay]&(UINT64_C(1)<<slot)?(Vec){s->x/64.f,s->y/64.f,s->z/64.f}:y->body[bay].p;
+                unsigned priority=y->furnitureSupportNext[bay*Y_FURNITURE_SLOTS+slot]>>14;
+                scores[bay]=furniture_priority(y,p,bay,slot,priority,y->furniturePendingBorn[bay]);selected[bay]=(uint8_t)slot;
+            }
+            unsigned score=scores[bay];
+            if(bestBay<0||score>best){best=score;bestBay=bay;bestSlot=slot;}
+        }
+        if(bestBay<0)break;
+        attempted[bestBay]|=UINT64_C(1)<<bestSlot;y->furnitureAttempts++;
+        Vec v=pending_speed(y,bestBay,bestSlot);
+        if(!(y->furniturePendingStored[bestBay]&(UINT64_C(1)<<bestSlot))&&
+           (y->body[bestBay].state==Y_FALL||y->body[bestBay].state==Y_LOOSE))v=y->body[bestBay].v;
+        YardFurnitureMotion *m=motion_tracked(y,bestBay,bestSlot,F_RELEASE,pendingBays,NULL);if(!m)continue;
+        m->v=v;m->wr=fc(v.y*.15f-v.x*.11f,-4,4);m->wt=fc(v.z*.13f-v.y*.08f,-4,4);
+    }
+}
+
+
+/* Compare the seventh admission algorithm with its original global minimum
+   cache against the pass-local score memo. Both use the same pending-bay
+   candidate cache, so the operation difference isolates active-slot scores. */
+static void admission_memo_parity(void){
+    static Yard reference;
+    unsigned oldCalls=0,newCalls=0,admissions=0,compared=0,heldKept=0;
+    for(unsigned scenario=0;scenario<12;scenario++){
+        begin();
+        unsigned keys[Y_FURNITURE_ACTIVE+2*Y_FURNITURE_ADMIT];int count=0;
+        for(int bay=0;bay<world.bridge&&count<(int)(sizeof keys/sizeof *keys);bay++){
+            const YFurnitureRecipe *r=recipe(&world,bay);if(!r)continue;
+            for(int slot=0;slot<r->count&&count<(int)(sizeof keys/sizeof *keys);slot++)
+                keys[count++]=(unsigned)(bay*Y_FURNITURE_SLOTS+slot);
+        }
+        assert(count==(int)(sizeof keys/sizeof *keys));
+        world.eye=(Vec){0,2,0};world.aim=(Vec){0,0,1};world.target=world.hook=-1;
+        for(int i=0;i<Y_FURNITURE_ACTIVE;i++){
+            unsigned id=keys[i];int bay=(int)(id/Y_FURNITURE_SLOTS),slot=(int)(id%Y_FURNITURE_SLOTS);
+            yard_furniture_throw(&world,bay,slot,(Vec){2,-3,4});
+            YardFurnitureState *s=&world.furnishings[bay][slot];
+            YardFurnitureMotion *m=world.furnitureMotion+s->support-1;
+            m->p=(Vec){0,12,-200-(scenario&1?i:0)};m->priority=1;m->recent=0;
+            if(scenario==4||((scenario==2||scenario==7)&&i%7==0)){
+                s->state=Y_HELD;heldKept++;
+            }
+        }
+        world.furnitureTick=scenario==8?65534:120;
+        world.time=scenario*.125f;
+        if(scenario==3||scenario==9){
+            for(int i=0;i<Y_FURNITURE_ACTIVE;i+=13)defer_motion(&world,i,NULL,NULL);
+        }
+        if(scenario==5||scenario==6){
+            world.fragments.count=12;
+            for(int i=0;i<world.fragments.count;i++)world.fragments.body[i].state=(uint8_t)(i&1?1:3);
+        }
+        for(int i=Y_FURNITURE_ACTIVE;i<count;i++){
+            unsigned id=keys[i];int bay=(int)(id/Y_FURNITURE_SLOTS),slot=(int)(id%Y_FURNITURE_SLOTS);
+            YardFurnitureState *s=&world.furnishings[bay][slot];
+            changed(&world,bay,slot);store_pose(s,(Vec){0,4,2+(i-Y_FURNITURE_ACTIVE)*.25f},0,0);
+            pending_add(&world,bay,slot,1,(Vec){1,-2,3},1+(scenario==10?(unsigned)i%3:0));
+        }
+        if(scenario==7){
+            unsigned target=keys[2],hook=keys[Y_FURNITURE_ACTIVE+3];
+            world.target=(int)(target/Y_FURNITURE_SLOTS);world.targetPart=(int)(target%Y_FURNITURE_SLOTS);
+            world.hook=(int)(hook/Y_FURNITURE_SLOTS);world.hookPart=(int)(hook%Y_FURNITURE_SLOTS);
+        }
+        if(scenario==11){world.eye=(Vec){-17,8,14};world.aim=(Vec){.7f,-.1f,-.7f};}
+        yard_furniture_begin_tick(&world);
+        if(scenario==1||scenario==6){unsigned score;priority_choice(&world,&score,NULL);}
+        if(scenario==6)world.time+=.25f;
+        memcpy(&reference,&world,sizeof world);
+        priority_calls=0;reference_memo_admit_pending(&reference);unsigned old=priority_calls;
+        priority_calls=0;admit_pending(&world);unsigned current=priority_calls;
+        if(memcmp(&reference,&world,sizeof world)){
+            fprintf(stderr,"admission memo mismatch scenario=%u\n",scenario);assert(0);
+        }
+        assert(current<=old);oldCalls+=old;newCalls+=current;
+        assert(world.furnitureAdmissions<=Y_FURNITURE_ADMIT);
+        if(scenario==0){assert(world.furnitureAdmissions==Y_FURNITURE_ADMIT);assert(current*2<old);}
+        if(scenario==4)assert(world.furnitureAdmissions==0);
+        admissions+=world.furnitureAdmissions;compared++;indices();
+        /* A fresh pass must observe changed camera/age, held state and motion
+           priorities; no score can outlive the local admission call. */
+        for(int pass=0;pass<3;pass++){
+            world.eye=reference.eye=(Vec){(float)(pass*19-11),3,(float)(pass*7-13)};
+            world.aim=reference.aim=(Vec){pass&1?-.8f:.2f,0,pass&1?-.2f:.8f};
+            world.time=reference.time=world.time+.016f;
+            for(int i=0;i<world.furnitureActive;i++)if(world.furnitureMotion[i].owner!=UINT16_MAX){
+                world.furnitureMotion[i].p.x+=.25f;reference.furnitureMotion[i].p.x+=.25f;
+                world.furnitureMotion[i].priority=(uint8_t)(1+(i+pass)%3);
+                reference.furnitureMotion[i].priority=world.furnitureMotion[i].priority;
+            }
+            yard_furniture_begin_tick(&world);yard_furniture_begin_tick(&reference);
+            priority_calls=0;reference_memo_admit_pending(&reference);old=priority_calls;
+            priority_calls=0;admit_pending(&world);current=priority_calls;
+            assert(!memcmp(&reference,&world,sizeof world));assert(current<=old);
+            oldCalls+=old;newCalls+=current;admissions+=world.furnitureAdmissions;compared++;indices();
+        }
+    }
+    assert(compared==48&&admissions>4*Y_FURNITURE_ADMIT&&heldKept&&newCalls*2<oldCalls);
+    printf("YARD_ADMISSION_MEMO_PASS %u whole-world comparisons, %u admissions; priority calls %u -> %u; holds, ties, holes, reuse, global cache and scope changes\n",
+        compared,admissions,oldCalls,newCalls);
+}
+
 static void reference_admit_pending(Yard *y){
     if(!y->furniturePendingCount)return;
     uint64_t attempted[Y_BODIES]={0};
@@ -803,5 +932,6 @@ int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
     pair_motion_parity();pair_bounds_mutation();authored_q9_parity();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
     fragment_cell_parity();authored_anchor_parity();recipe_lookup_parity();furniture_bounds_angles_parity();fragment_pair_filter_parity();
+    admission_memo_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

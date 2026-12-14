@@ -509,7 +509,7 @@ static void threats(const Yard *y,ThreatGrid *grid){
         }
         Threat t;if(!threat_data(y,id,&t,0))continue;
         if(fabsf(t.p.x-y->eye.x)>68||fabsf(t.p.z-y->eye.z)>68)continue;
-        int x=(int)floorf(t.p.x/TP_CELL),z=(int)floorf(t.p.z/TP_CELL);unsigned b=threat_hash(x,z);
+        int x=yard_floor_int(t.p.x/TP_CELL),z=yard_floor_int(t.p.z/TP_CELL);unsigned b=threat_hash(x,z);
         if(grid->count[b]>=TP_CELL_CAP)continue;
         grid->x[id]=x;grid->z[id]=z;
         grid->count[b]++;grid->next[id]=grid->head[b];grid->head[b]=(int16_t)(id+1);
@@ -527,7 +527,7 @@ static void sense(Yard *y,YPerson *a,const ThreatGrid *grid){
             if(fabsf(a->p.x-g->x)<rx&&fabsf(a->p.z-g->z)<rz){alert(c,a,g->x,g->z,.9f,0);break;}
         }
     }
-    int cx=(int)floorf(a->p.x/TP_CELL),cz=(int)floorf(a->p.z/TP_CELL),horizon=scan?2:1;
+    int cx=yard_floor_int(a->p.x/TP_CELL),cz=yard_floor_int(a->p.z/TP_CELL),horizon=scan?2:1;
     for(int j=-horizon;j<=horizon;j++)for(int i=-1;i<=1;i++){
         int x=cx+i,z=cz+j,checked=0;
         for(int node=grid->head[threat_hash(x,z)];node&&checked<TP_CELL_CAP;node=grid->next[node-1]){

@@ -3,7 +3,7 @@ GAME := gastronomical-horrors
 OBJECTS := build/main.o build/market.o build/scene.o build/yard.o build/yard_furniture.o build/yard_people.o build/yard_pvr.o build/sound.o
 CITY_FLAGS := -DY_PEOPLE_ACTIVE=192
 CITY_SOURCES := yard.c yard_furniture.c yard_people.c
-CITY_HEADERS := yard.h yard_furniture.h yard_people.h yard_fragments.h yard_construction.h ../core/structure_load.h
+CITY_HEADERS := yard.h yard_numeric.h yard_furniture.h yard_people.h yard_fragments.h yard_construction.h ../core/structure_load.h
 
 .PHONY: all test clean
 .DELETE_ON_ERROR:
@@ -24,7 +24,7 @@ build/%.o: %.c | build
 
 -include $(OBJECTS:.o=.d)
 
-test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_support_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_people_packing_test build/yard_people_packing_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test build/yard_construction_test build/yard_construction_gpu_test build/yard_debris_test build/yard_debris_ds_test build/yard_layer_pull_test build/yard_layer_pull_ds_test build/yard_budget_test build/yard_detach_pose_test build/yard_detach_pose_ds_test
+test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_support_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_people_packing_test build/yard_people_packing_ds_test build/yard_numeric_test build/yard_numeric_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test build/yard_construction_test build/yard_construction_gpu_test build/yard_debris_test build/yard_debris_ds_test build/yard_layer_pull_test build/yard_layer_pull_ds_test build/yard_budget_test build/yard_detach_pose_test build/yard_detach_pose_ds_test
 	./build/adapter_test
 	./build/yard_test
 	./build/yard_city_test
@@ -35,6 +35,8 @@ test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigat
 	./build/yard_people_ds_test
 	./build/yard_people_packing_test
 	./build/yard_people_packing_ds_test
+	./build/yard_numeric_test
+	./build/yard_numeric_ds_test
 	./build/yard_furniture_index_test
 	./build/structure_load_test
 	./build/yard_structure_test
@@ -66,6 +68,12 @@ build/yard_people_packing_test: yard_people_packing_test.c $(CITY_SOURCES) $(CIT
 
 build/yard_people_packing_ds_test: yard_people_packing_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS yard_people_packing_test.c yard.c yard_furniture.c -lm -o $@
+
+build/yard_numeric_test: yard_numeric_test.c yard_numeric.h | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -lm -o $@
+
+build/yard_numeric_ds_test: yard_numeric_test.c yard_numeric.h | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS $< -lm -o $@
 
 build/yard_city_test: yard_city_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_city_test.c $(CITY_SOURCES) -lm -o $@

@@ -2,6 +2,7 @@
 #define GH_DC_YARD_H
 #include <stdint.h>
 #include <math.h>
+#include "yard_numeric.h"
 #include "../core/sling_pose.h"
 
 /* Metres, seconds, positive Z down the street. Stable indices let the

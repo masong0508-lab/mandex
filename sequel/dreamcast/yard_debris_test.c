@@ -250,12 +250,13 @@ static void contact_snapshot_lifetime(void){
 }
 static void conservative_member_rejection(void){
     static const float origins[]={0,8192,-8192,130900,-130900,180000,-180000};
-    unsigned cases=0,contacts=0,roofOutside=0;
-    for(int plan=0;plan<YP_COUNT;plan++)for(int side=-1;side<=1;side++)
+    static const float radii[]={0,.2f,.45f};
+    unsigned cases=0,contacts=0,roofOutside=0,walkCases=0,walkContacts=0,walkRoofOutside=0;
+    for(int plan=0;plan<YP_COUNT;plan++)for(int side=-1;side<=1;side++)for(int front=-1;front<=1;front+=2)
         for(unsigned origin=0;origin<sizeof origins/sizeof *origins;origin++){
             YardPlan recipe=yard_plan(plan);
             Facade g={.first=0,.end=recipe.width*3,.width=recipe.width,.standing=3,
-                .x=origins[origin],.z=-origins[origin],.depth=recipe.depth,.side=side,.front=1,.plan=plan};
+                .x=origins[origin],.z=-origins[origin],.depth=recipe.depth,.side=side,.front=front,.plan=plan};
             for(int column=0;column<g.width;column++){
                 int index=g.width*2+column;float across=3*(column-(g.width-1)*.5f);
                 Piece bay={.kind=Y_ROOM,.state=Y_FIXED,.material=YM_BRICK,
@@ -288,12 +289,35 @@ static void conservative_member_rejection(void){
                                 !navigation_intersects(&query,cache->bounds+slot);
                             cases++;contacts+=hit;
                         }
+                        /* The same parent envelope now rejects damaged wall
+                           assemblies before their child walking tests. Compare
+                           it with the original float overlap at both horizontal
+                           faces and both foot/head boundaries, including escape
+                           direction, sub-ULP edges and distant fallback poses. */
+                        for(unsigned ri=0;ri<sizeof radii/sizeof *radii;ri++)
+                            for(int axis=0;axis<3;axis++)for(int sign=-1;sign<=1;sign+=2)for(int edge=-1;edge<=1;edge++){
+                                float radius=radii[ri];Vec next=m.p;next.y-=.85f;
+                                float *coordinate=axis==0?&next.x:axis==1?&next.y:&next.z;
+                                if(axis==1)*coordinate=m.p.y+sign*r.y-(sign<0?1.94f:.11f);
+                                else *coordinate+=sign*((axis==0?r.x:r.z)+radius);
+                                if(edge)*coordinate=nextafterf(*coordinate,edge<0?-INFINITY:INFINITY);
+                                Vec from=next;if(axis==0)from.x+=sign*.25f;if(axis==2)from.z+=sign*.25f;
+                                int hit=city_overlap(from,next,radius,m.p,r);
+                                NavigationBounds query=navigation_query(next,radius);
+                                int envelope=navigation_intersects(&query,cache->bounds+slot);
+                                int pitched=slot==15&&yard_construction_pitched(&g);
+                                assert(!hit||pitched||envelope);
+                                walkRoofOutside+=hit&&pitched&&!envelope;
+                                walkCases++;walkContacts+=hit;
+                            }
                     }
                 }
             }
         }
     assert(contacts>10000&&roofOutside>100);
     printf("YARD_MEMBER_REJECTION_PASS %u boundary cases retain %u child contacts and %u outlying roof contacts\n",cases,contacts,roofOutside);
+    assert(walkContacts>10000&&walkRoofOutside>100);
+    printf("YARD_WALK_MEMBER_REJECTION_PASS %u boundary cases retain %u walking contacts and %u outlying roof contacts\n",walkCases,walkContacts,walkRoofOutside);
 }
 static void sloped_roof_support(void){
     fresh();

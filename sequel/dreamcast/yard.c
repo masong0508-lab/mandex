@@ -126,15 +126,15 @@ static NavigationBounds navigation_bounds(Vec p,Vec r){
     if(!navigation_coordinate(p.x)||!navigation_coordinate(p.y)||!navigation_coordinate(p.z)||
        !navigation_coordinate(r.x)||!navigation_coordinate(r.y)||!navigation_coordinate(r.z))
         return (NavigationBounds){INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX};
-    return (NavigationBounds){(int)((p.x-r.x)*64)-4,(int)((p.x+r.x)*64)+4,
-        (int)((p.y-r.y)*64)-4,(int)((p.y+r.y)*64)+4,
-        (int)((p.z-r.z)*64)-4,(int)((p.z+r.z)*64)+4};
+    return (NavigationBounds){yard_trunc_scaled(p.x-r.x,6)-4,yard_trunc_scaled(p.x+r.x,6)+4,
+        yard_trunc_scaled(p.y-r.y,6)-4,yard_trunc_scaled(p.y+r.y,6)+4,
+        yard_trunc_scaled(p.z-r.z,6)-4,yard_trunc_scaled(p.z+r.z,6)+4};
 }
 static NavigationBounds navigation_query(Vec next,float radius){
     if(!navigation_coordinate(next.x)||!navigation_coordinate(next.y)||!navigation_coordinate(next.z)||
        !navigation_coordinate(radius))
         return (NavigationBounds){INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX};
-    int x=(int)(next.x*64),y=(int)(next.y*64),z=(int)(next.z*64),r=(int)(radius*64)+1;
+    int x=yard_trunc_scaled(next.x,6),y=yard_trunc_scaled(next.y,6),z=yard_trunc_scaled(next.z,6),r=yard_trunc_scaled(radius,6)+1;
     return (NavigationBounds){x-r,x+r,y+7,y+125,z-r,z+r};
 }
 static int navigation_intersects(const NavigationBounds *a,const NavigationBounds *b){
@@ -149,7 +149,7 @@ static SupportFootprint supportFootprints[128];
 static void navigation_axis_refresh(NavigationAxis *c,uint32_t pb,uint32_t rb){
     float p,r;memcpy(&p,&pb,sizeof p);memcpy(&r,&rb,sizeof r);c->p=pb;c->r=rb;
     if(navigation_coordinate(p)&&navigation_coordinate(r)){
-        c->low=(int)((p-r)*64)-4;c->high=(int)((p+r)*64)+4;
+        c->low=yard_trunc_scaled(p-r,6)-4;c->high=yard_trunc_scaled(p+r,6)+4;
     }else{c->low=INT32_MIN;c->high=INT32_MAX;}
 }
 static inline int navigation_axis(NavigationAxis *c,unsigned *valid,unsigned bit,float p,float r,int low,int high){
@@ -321,7 +321,7 @@ uint32_t yard_impact_lots(const Yard *y,Vec p,Vec r){
        complete original scan. */
     if(supportWorld.owner!=y||!navigation_coordinate(p.x)||!navigation_coordinate(p.z)||
        !navigation_coordinate(r.x)||!navigation_coordinate(r.z)||r.x<0||r.z<0)return UINT32_MAX;
-    int x=(int)(p.x*64),z=(int)(p.z*64),rx=(int)(r.x*64)+36,rz=(int)(r.z*64)+36;
+    int x=yard_trunc_scaled(p.x,6),z=yard_trunc_scaled(p.z,6),rx=yard_trunc_scaled(r.x,6)+36,rz=yard_trunc_scaled(r.z,6)+36;
     NavigationBounds q={x-rx,x+rx,INT32_MIN,INT32_MAX,z-rz,z+rz};
     return support_lots(&q);
 }
@@ -425,7 +425,7 @@ int yard_support_alive(const Yard *y,unsigned support){
 }
 float yard_floor_below(const Yard *y,Vec p,Vec r,float bottom,int *support){
     float ceiling=bottom+.035f;
-    int top=(int)floorf(ceiling/3)-1;
+    int top=yard_floor_int(ceiling/3)-1;
     if(top<0){if(support)*support=0;return 0;}
     float height=0;int id=0;
     int x=(int)p.x,z=(int)p.z,rx=(int)r.x+1,rz=(int)r.z+1;
@@ -485,7 +485,7 @@ float yard_walk_at(const Yard *y,Vec foot,int *building){
     int k=yard_lot_at(y,foot);if(building)*building=k;if(k<0)return 0;
     const Facade *g=y->building+k;float t=city_along(g,foot);
     if(t>=0 && t<=1 && fabsf(city_across(g,foot))<=.92f){
-        int row=(int)floorf((foot.y+.28f)/3-t);
+        int row=yard_floor_int((foot.y+.28f)/3-t);
         if(city_section(y,k,row,t))return 3*(row+t);
     }
     return yard_floor_below(y,foot,(Vec){0},foot.y+.23f,NULL);
@@ -520,7 +520,7 @@ int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
         if(x<c->minX-reach||x>c->maxX+reach||z<c->minZ-reach||z>c->maxZ+reach)continue;
         if(fabsf(next.x-g->x)>c->halfX+radius || fabsf(next.z-g->z)>c->halfZ+radius)continue;
         float t=city_along(g,next),across=city_across(g,next);
-        int low=(int)floorf((next.y-.3f)/3),high=(int)floorf((next.y+1.94f)/3);if(low<0)low=0;if(high>=g->standing)high=g->standing-1;
+        int low=yard_floor_int((next.y-.3f)/3),high=yard_floor_int((next.y+1.94f)/3);if(low<0)low=0;if(high>=g->standing)high=g->standing-1;
         for(int row=low;row<=high;row++){
             if(t>0 && t<1){
                 if(row>0 && fabsf(fabsf(across)-.96f)<radius+.03f){
@@ -540,7 +540,12 @@ int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
                 for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
                     if(slot>=19)continue;
                     const YardMember *m=navigation_member(cache,g,bay,i,slot);if(!m)continue;
-                    if((bay->layersBroken[slot]||(slot==15&&yard_construction_pitched(g)))&&yard_construction_count_from_base(g,slot)>1){
+                    /* All wall children remain inside this cached envelope.
+                       Reject a distant assembly before decoding its layers;
+                       pitched roofs retain their full overhanging geometry. */
+                    int pitched=slot==15&&yard_construction_pitched(g);
+                    if(!pitched&&!navigation_intersects(&query,cache->bounds+slot))continue;
+                    if((bay->layersBroken[slot]||pitched)&&yard_construction_count_from_base(g,slot)>1){
                         int count=yard_construction_count_from_base(g,slot);
                         for(int part=0;part<count;part++){
                             YardMember layer;if(!yard_construction_part_from_base(g,bay,slot,part,m,&layer))continue;
@@ -548,7 +553,6 @@ int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
                         }
                         continue;
                     }
-                    if(!navigation_intersects(&query,cache->bounds+slot))continue;
                     int floor=slot==0||(slot>=16&&slot<=18);
                     if(floor && m->p.y+m->r.y<=next.y+.28f)continue;
                     if(city_overlap(from,next,floor?0:radius,m->p,m->r))return 1;
@@ -2030,7 +2034,7 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
     NavigationBounds bayQuery=fragment_bay_query(query);
     uint32_t lots=supportWorld.owner==y?support_lots(&query):UINT32_MAX;
     float best=dt+.00001f,closing=0;int owner=-1,member=-1,layer=0;Vec normal={0};YardMember surface={0};
-    int firstRow=(int)floorf((mid.y-sweep.y-4.3f)/3),lastRow=(int)floorf((mid.y+sweep.y+1.6f)/3);
+    int firstRow=yard_floor_int((mid.y-sweep.y-4.3f)/3),lastRow=yard_floor_int((mid.y+sweep.y+1.6f)/3);
     if(firstRow<0)firstRow=0;
     for(int k=0;k<y->buildingCount;k++){
         if(!(lots&(1u<<k)))continue;
