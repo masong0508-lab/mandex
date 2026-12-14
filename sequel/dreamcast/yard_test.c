@@ -55,13 +55,15 @@ static void wardrobe_test(void){
 static Yard y;
 static int frames,uploads,vertices,strip,peak,headers,dustPass,translucent;
 static unsigned cues;
-static uint16_t vram[256*256],relief[128*128];
+static uint16_t vram[256*256],relief[256*256];
+static int textureAllocations;
 static int bumpUploads,bumped,bumpFrame,bumpPeak,isBump;
 static int inspect;
 static unsigned coeff[128],profiles;
+static uint64_t frameHash;
 static int morton(int x,int y){
     int t=0;
-    for(int i=0;i<7;i++)t|=((y>>i&1)|((x>>i&1)<<1))<<(2*i);
+    for(int i=0;i<8;i++)t|=((y>>i&1)|((x>>i&1)<<1))<<(2*i);
     return t;
 }
 
@@ -71,14 +73,14 @@ void gh_text(uint16_t *dst,int x,int y0,const char *label,uint16_t c,int scale){
     for(;*label;label++,x+=6*scale)assert(x+5*scale<=256);
 }
 pvr_ptr_t pvr_mem_malloc(size_t bytes){
-    if(bytes==sizeof relief)return relief;
-    assert(bytes==sizeof vram);return vram;
+    assert(bytes==sizeof vram && textureAllocations<2);
+    return textureAllocations++?relief:vram;
 }
 void pvr_txr_load(const void *src,pvr_ptr_t dst,uint32 bytes){
     if(dst==relief){
         assert(!bumpUploads++ && bytes==sizeof relief);
         int raised=0,flat=0;
-        for(unsigned i=0;i<128*128;i++){
+        for(unsigned i=0;i<256*256;i++){
             int s=((const uint16_t*)src)[i]>>8;
             if(s==255)flat++;
             if(s<210)raised++;
@@ -94,6 +96,12 @@ void pvr_txr_load(const void *src,pvr_ptr_t dst,uint32 bytes){
         assert(((l-r)&255)>=127 && ((l-r)&255)<=129);
         assert((height[morton(64+10,16)]>>8)==255);
         assert((height[morton(64+7,64+5)]>>8)==255);
+        /* Wood board joins, tile grout and concrete panels all contain
+           actual normal slopes, with the middle of a tile left smooth. */
+        assert((height[morton(128+10,1)]>>8)<255);
+        assert((height[morton(128+1,32+8)]>>8)<255);
+        assert((height[morton(128+8,32+8)]>>8)==255);
+        assert((height[morton(128+1,64+12)]>>8)<255);
         return;
     }
     assert(!uploads++ && dst==vram && src && bytes==sizeof vram);
@@ -102,7 +110,7 @@ void pvr_poly_cxt_txr(pvr_poly_cxt_t *ctx,int list,int format,int w,int h,
                       pvr_ptr_t texture,int filter){
     if(texture==relief){
         assert(list==PVR_LIST_TR_POLY && filter==PVR_FILTER_BILINEAR);
-        assert(format==PVR_TXRFMT_BUMP && w==128 && h==128);
+        assert(format==PVR_TXRFMT_BUMP && w==256 && h==256);
         ctx->txr.ptr=texture;return;
     }
     assert(list==PVR_LIST_OP_POLY && filter==PVR_FILTER_NONE);
@@ -122,7 +130,7 @@ void pvr_poly_compile(pvr_poly_hdr_t *h,pvr_poly_cxt_t *ctx){
     }
 }
 void pvr_wait_ready(void){}
-void pvr_scene_begin(void){vertices=headers=bumpFrame=0;}
+void pvr_scene_begin(void){vertices=headers=bumpFrame=0;frameHash=UINT64_C(1469598103934665603);}
 void pvr_list_begin(int type){
     translucent=type==PVR_LIST_TR_POLY;
     assert(translucent || type==PVR_LIST_OP_POLY);
@@ -139,6 +147,8 @@ int pvr_prim(void *data,int size){
     }
     headers++;
     assert(size>0 && size%32==0 && size<=512*32 && (uintptr_t)data%32==0);
+    const unsigned char *raw=data;
+    for(int i=0;i<size;i++){frameHash^=raw[i];frameHash*=UINT64_C(1099511628211);}
     pvr_vertex_t *v=data;
     for(int i=0;i<size/32;i++,v++){
         assert(isfinite(v->x) && isfinite(v->y) && v->z>0 && v->z<=8);
@@ -151,8 +161,8 @@ int pvr_prim(void *data,int size){
                 assert(abs((int)(k2*k2+k3*k3)-(int)((255-k1)*(255-k1)))<=225);
                 assert(bumpFrame<128);
                 coeff[bumpFrame]=v->oargb;
-                int u=(int)(128*v->u),t=(int)(128*v->v);
-                int id=u<64?(t<64?0:3):t<32?1:t<64?2:t<80?4:t<96?5:6;
+                int u=(int)(256*v->u),t=(int)(256*v->v);
+                int id=u>=128?(t<32?7:t<64?8:9):u<64?(t<64?0:3):t<32?1:t<64?2:t<80?4:t<96?5:6;
                 profiles|=1u<<id;
                 if(strip)assert(coeff[bumpFrame-1]==v->oargb);
             }
@@ -489,7 +499,9 @@ static void material_response(void){
     assert(row[3].material==YM_CONCRETE && row[g->width+3].material==YM_STONE);
     float previous=0;
     for(int i=0;i<=3;i+=3){
-        crate->p=(Vec){row[i].p.x,1.5f,27.5f-crate->r.z-.1f};
+        /* The middle bay now has a real open doorway. Hit its column
+           to compare material strength instead of firing through air. */
+        crate->p=(Vec){row[i].p.x+1.27f,1.5f,27.5f-crate->r.z-.1f};
         crate->v=(Vec){4,0,20};crate->state=Y_LOOSE;crate->age=1;
         hold(1,0);
         assert(crate->v.x==4 && crate->v.z<0);
@@ -506,12 +518,14 @@ static void material_response(void){
     support->state=Y_HELD;
     hold(1,0);
     assert(fragment->state==Y_LOOSE && !fragment->support && fragment->v.y<0);
-    /* An unsupported middle storey fails before the one above it. */
+    /* Sever a full storey. Both disconnected upper sections enter free
+       fall together, while the sound lower frame stays in place. */
     int base=5*g->width;
-    for(int i=1;i<=4;i++)row[base+i].state=Y_HELD;
+    for(int i=0;i<g->width;i++)row[base+i].state=Y_HELD;
     g->dirty=1;hold(12,0);
     assert(g->standing==5 && g->direction);
-    assert(row[base+2*g->width].p.y-row[base+g->width].p.y>3);
+    assert(fabsf(row[base+2*g->width].p.y-row[base+g->width].p.y-3)<.0001f);
+    assert(fabsf(row[base+g->width].p.y-(1.5f+3*6-.4f))<.0001f);
     assert(row[base-1].state==Y_FIXED);
     y=(Yard){0};
 }
@@ -522,8 +536,11 @@ static void country_return_trip(void){
     YardLot lots[Y_REMOTE_BUILDINGS];
     int n=yard_lots(3,0,lots);
     assert(n==12 && lots[0].floors==2 && lots[6].floors==1 && lots[8].floors==5);
-    y.eye.x=9; y.eye.z=4; y.yaw=0;
+    /* The side railway now has real supports at z=4. Cross beneath its
+       open side at z=0, along the same public road used by the player. */
+    y.eye.x=9; y.eye.z=0; y.yaw=0;
     hold(1860,Y_RIGHT);
+    if(fabsf(y.eye.x-288)>=.2f)fprintf(stderr,"country crossing stopped x=%.3f y=%.3f z=%.3f interior=%d full=%d\n",y.eye.x,y.eye.y,y.eye.z,y.interior,y.persistenceFull);
     assert(fabsf(y.eye.x-288)<.2f);
     assert(y.count>home && y.count<=Y_BODIES);
     Piece *bay=y.body+home;
@@ -573,8 +590,43 @@ static void lighting_test(void){
     inspect=0;
     y=(Yard){0};
 }
+static int furnished_view(int bay){
+    const Facade *g=y.building+y.body[bay].group;
+    y.tools=1;y.interior=bay;y.floor=(bay-g->first)/g->width;
+    y.settings=Y_HIDE_HINTS;
+    YardFurnishing parts[Y_FURNITURE_SLOTS];int count=yard_furnishings(&y,bay,parts);
+    assert(count>=7);yard_draw(&y);uint64_t intact=frameHash;
+    yard_draw(&y);assert(frameHash==intact);
+    int visible=0;
+    for(int i=0;i<count;i++){
+        YardFurnitureState saved=y.furnishings[bay][i];
+        y.furnishings[bay][i].state=Y_SPENT;yard_draw(&y);
+        visible+=frameHash!=intact;y.furnishings[bay][i]=saved;
+    }
+    assert(visible>=5);
+    yard_draw(&y);assert(frameHash==intact);
+    y.settings|=Y_NO_BUMP;yard_draw(&y);assert(frameHash!=intact && !bumpFrame);
+    return visible;
+}
+static void furnished_render_test(void){
+    y=(Yard){0};body_job(Y_NIGHT);
+    const Facade *g=y.building+2;
+    int bay=g->first;const Piece *b=y.body+bay;
+    y.eye=b->p;y.eye.y=1.75f;y.eye.x-=g->side*2.35f;y.eye.z-=.65f;
+    y.yaw=g->side*1.5f;y.pitch=-.35f;
+    int visible=furnished_view(bay);
+    /* These outer-block rooms see over 300 other bays. The occupied
+       room still has to display the furniture that blocks the player. */
+    y.eye=(Vec){-33,4.86f,9};y.yaw=1.57079633f;y.pitch=-.18f;
+    visible+=furnished_view(319);
+    y.eye=(Vec){33,1.86f,12};y.yaw=4.71238898f;y.pitch=-.18f;
+    visible+=furnished_view(385);
+    printf("GH_PVR_FURNISHINGS_PASS visible=%d finite parts, three rooms, repeatable frames, interior relief\n",visible);
+    y=(Yard){0};
+}
 int main(void){
     lighting_test();
+    furnished_render_test();
     fragment_response();
     country_return_trip();
     material_response();

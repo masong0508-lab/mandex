@@ -1,0 +1,113 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+/* Use the real DS overlay and shared hand models. Geometry/MMIO entry
+   points are discarded by the linker; this test only paints RGB555 pages. */
+#define ARM9 1
+#include "yard_render.c"
+
+static Yard yard;
+static struct {
+    uint32_t before;
+    uint16_t pixels[256*192];
+    uint32_t after;
+} pages[2],reference;
+static unsigned comparisons,reused;
+
+static void compare_pages(void){
+    memset(reference.pixels,0,sizeof reference.pixels);
+    hud_direct(reference.pixels,&yard);
+    for(int turn=0;turn<4;turn++){
+        unsigned p=(comparisons+turn)&1;
+        hud_cached(pages[p].pixels,&yard);
+        if(memcmp(pages[p].pixels,reference.pixels,sizeof reference.pixels)){
+            fprintf(stderr,"HUD mismatch: case %u page %u job %d score %d target %d/%d interior %d flying %d tools %d\n",
+                comparisons,p,yard.job,yard.score,yard.target,yard.targetPart,yard.interior,yard.flying,yard.tools);
+            assert(0);
+        }
+        assert(pages[p].before==0x13579bdfu&&pages[p].after==0x2468ace0u);
+        /* An unchanged page must be reused. Temporarily marking an empty
+           pixel distinguishes reuse from an identical clear-and-redraw. */
+        for(unsigned i=0;i<256*192;i++)if(!reference.pixels[i]){
+            pages[p].pixels[i]=0x1234;
+            hud_cached(pages[p].pixels,&yard);
+            assert(pages[p].pixels[i]==0x1234);
+            pages[p].pixels[i]=0;reused++;break;
+        }
+        comparisons++;
+    }
+}
+static void labels(void){
+    const char *fixtures[128]={0},*rooms[64]={0};unsigned nf=0,nr=0;
+    for(int bay=0;bay<yard.count;bay++)if(yard.body[bay].kind==Y_ROOM){
+        const char *room=yard_room_name(&yard,bay);unsigned n=0;
+        while(n<nr&&rooms[n]!=room)n++;
+        if(n==nr){assert(nr<64);rooms[nr++]=room;yard.interior=bay;yard.floor=bay%8;compare_pages();}
+        for(int slot=0;slot<Y_FURNITURE_SLOTS;slot++){
+            YardFurnishing f;if(!yard_furniture_at(&yard,bay,slot,&f))continue;
+            const char *name=yard_furniture_name(f.fixture);n=0;
+            while(n<nf&&fixtures[n]!=name)n++;
+            if(n==nf){
+                assert(nf<128);fixtures[nf++]=name;yard.target=bay;yard.targetPart=slot;compare_pages();
+                /* A state change at the same identity must remove the
+                   label if procedural lookup no longer returns the part. */
+                int state=yard.furnishings[bay][slot].state;
+                yard.furnishings[bay][slot].state=Y_SPENT;compare_pages();
+                yard.furnishings[bay][slot].state=state;compare_pages();
+            }
+        }
+    }
+    assert(nf>8&&nr>2);
+    yard.target=-1;yard.targetPart=-1;yard.interior=-1;compare_pages();
+    yard.target=yard.count;yard.targetPart=0;yard.interior=yard.count;compare_pages();
+    yard.target=-1;yard.targetPart=-1;yard.interior=-1;
+}
+static void fields(void){
+    static const int values[]={0,1,9,10,99,100,1000000,-3};
+    for(unsigned i=0;i<sizeof values/sizeof *values;i++){
+        yard.score=values[i];compare_pages();
+        yard.chain=values[i];compare_pages();
+    }
+    yard.done=1;compare_pages();yard.done=0;compare_pages();
+    yard.persistenceFull=1;compare_pages();yard.persistenceFull=0;compare_pages();
+    yard.guardWarning=.001f;compare_pages();yard.guardWarning=5;compare_pages();
+    yard.guardWarning=0;compare_pages();yard.guardWarning=-1;compare_pages();
+    for(int settings=0;settings<16;settings++){yard.settings=(unsigned)settings;compare_pages();}
+    yard.settings=0;
+    for(int power=-2;power<11;power++){
+        yard.power=power;yard.stamina=power*10.f+.1f;compare_pages();
+        yard.stamina+=.1f;compare_pages();yard.stamina+=1;compare_pages();
+    }
+    for(int state=0;state<32;state++){
+        yard.tools=state&1;yard.held=state&2?0:-1;yard.hook=state&4?0:-1;
+        yard.charging=(state>>3)&1;yard.flying=(state>>4)&1;compare_pages();
+    }
+    yard.tools=yard.charging=0;yard.held=yard.hook=-1;
+    for(int pose=0;pose<40;pose++){
+        yard.flying=(pose/10)&1;yard.diving=(pose/5)&1;
+        yard.charge=(pose%11)*.1f;yard.pose.inflate=(pose%7)*.13f;compare_pages();
+        yard.pose.sway.x+=.2f;yard.pose.lean+=.1f;yard.fist=.2f;compare_pages();
+    }
+    yard.flying=yard.diving=0;yard.charge=0;yard.pose.inflate=0;
+}
+static void overwritten_pages(void){
+    for(int board=1;board<=3;board++){
+        yard.board=board;yard.option=board==2?8:0;
+        for(int p=0;p<2;p++)ghh_draw_board(pages[p].pixels,&yard);
+        yard_handheld_display_reset();yard.board=0;compare_pages();
+    }
+    for(int p=0;p<2;p++)for(unsigned i=0;i<256*192;i++)pages[p].pixels[i]=(uint16_t)(i*23+17);
+    yard_handheld_display_reset();compare_pages();
+}
+int main(void){
+    render.low=1;
+    for(int p=0;p<2;p++){pages[p].before=0x13579bdfu;pages[p].after=0x2468ace0u;}
+    for(int job=0;job<Y_JOBS;job++){
+        memset(&yard,0,sizeof yard);yard_enter_story(&yard,job,(YardPad){.connected=1});
+        yard_handheld_display_reset();compare_pages();labels();fields();overwritten_pages();
+    }
+    assert(reused==comparisons);
+    printf("HH_HUD_PASS %u exact alternating-page comparisons and reuse checks; labels, fields, poses, options, board/reset\n",comparisons);
+    return 0;
+}

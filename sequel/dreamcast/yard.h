@@ -6,17 +6,17 @@
 
 /* Metres, seconds, positive Z down the street. Stable indices let the
    winch and the bridge refer to the same piece throughout a collapse. */
-enum { Y_ROOM, Y_PIER, Y_DECK, Y_TRAM, Y_FREIGHT, Y_VAN, Y_CRATE, Y_BELL, Y_WEIGHT, Y_SLAB };
-enum { YM_CONCRETE, YM_BRICK, YM_GLASS, YM_STEEL, YM_STONE };
+enum { Y_ROOM, Y_PIER, Y_DECK, Y_TRAM, Y_FREIGHT, Y_VAN, Y_CRATE, Y_BELL, Y_WEIGHT, Y_SLAB, Y_RAIL_SUPPORT, Y_RAIL_SPAN, Y_PARKED_TRAM };
+enum { YM_CONCRETE, YM_BRICK, YM_GLASS, YM_STEEL, YM_STONE, YM_WOOD, YM_TILE };
 enum { Y_BODY, Y_BEANS, Y_TOWEL, Y_SPLAT, Y_TURBO, Y_QUAKE, Y_BREAKER, Y_BURP, Y_VALVE, Y_POWERS };
 enum { Y_NIGHT, Y_DAWN, Y_FOUNDRY, Y_DOCKS, Y_ARCADE, Y_RUSH, Y_JOBS };
 enum { Y_CLICK, Y_HOP, Y_PULL, Y_CATCH, Y_THROW, Y_IMPACT, Y_BREAK, Y_RUMBLE,
        Y_LOW, Y_HIGH, Y_WIN, Y_RAIL, Y_JET, Y_BELCH, Y_GOO, Y_CUES };
 enum { Y_HIDE_MODEL=1, Y_NO_CAMERA=2, Y_HIDE_HINTS=4, Y_NO_BUMP=8 };
-enum { Y_FIXED, Y_FALL, Y_LOOSE, Y_HELD, Y_REST };
-enum { Y_HOME_BUILDINGS=7, Y_HOME_BODIES=320, Y_REMOTE_BUILDINGS=16, Y_REMOTE_BODIES=384,
+enum { Y_FIXED, Y_FALL, Y_LOOSE, Y_HELD, Y_REST, Y_SPENT };
+enum { Y_HOME_BUILDINGS=15, Y_HOME_BODIES=576, Y_REMOTE_BUILDINGS=16, Y_REMOTE_BODIES=224,
        Y_BUILDINGS=Y_HOME_BUILDINGS+Y_REMOTE_BUILDINGS, Y_BODIES=Y_HOME_BODIES+Y_REMOTE_BODIES,
-       Y_TOWN_CACHE=4, Y_CHIPS=128, Y_DUST=24, Y_LAMPS=10 };
+       Y_TOWN_CACHE=64, Y_TOWN_BYTES=262144, Y_CHIPS=128, Y_DUST=24, Y_LAMPS=10 };
 /* Same integer cell hash and independent generator as the web countryside.
    Generation must not consume the physics RNG. */
 static inline int yard_cell(float value){return (int)floorf((value+48.f)*(1.f/96));}
@@ -86,6 +86,8 @@ enum { Y_A=1, Y_B=2, Y_X=4, Y_Y=8, Y_START=16, Y_UP=32, Y_DOWN=64,
        Y_LEFT=128, Y_RIGHT=256, Y_FOCUS=512, Y_PULSE=1024 };
 typedef struct { int connected,x,y; unsigned keys; } YardPad;
 typedef struct { float x,y,z; } Vec;
+typedef struct Yard Yard;
+#include "yard_people.h"
 #include "yard_fragments.h"
 typedef struct {
     Vec p,v,r; /* centre, velocity and half extents */
@@ -94,7 +96,8 @@ typedef struct {
     int kind,state,group,hits,thrown,material;
     float strain;
     int support; /* one-based supporting bay, zero for street */
-    uint16_t broken; uint8_t memberDamage[16];
+    uint32_t broken; uint8_t memberDamage[24];
+    int railSupport[3]; /* one-based support identities; zero means foundation */
 } Piece;
 typedef struct {
     int first,end,width,standing,dirty,side,direction;
@@ -104,56 +107,48 @@ typedef struct {
 /* Stable member indices: slab, four load-bearing columns, two beams,
    two sills, two glazed/roller-door panels, lintels, end walls and roof.
    Recreate static geometry on demand; persist only fracture state. */
-enum { Y_MEMBER_COUNT=16, Y_COLUMN_MASK=0x001e };
+enum { Y_MEMBER_COUNT=24, Y_COLUMN_MASK=0x001e };
 typedef struct { Vec p,r; unsigned color; int material; } YardMember;
-static inline int yard_member(const Facade *g,const Piece *b,int index,int slot,YardMember *m){
-    if((unsigned)slot>=Y_MEMBER_COUNT || (b->broken&(1u<<slot)))return 0;
-    YardPlan plan=yard_plan(g->plan);
-    int row=(index-g->first)/g->width,col=(index-g->first)%g->width;
-    float half=g->depth?g->depth*.5f:3.5f,side=(slot&1)?-1.f:1.f;
-    int office=plan.kind==YP_OFFICE,industrial=plan.kind==YP_INDUSTRIAL;
-    float sill=office?.33f:industrial?.92f:.72f;
-    float window=office?2.08f:plan.kind==YP_RETAIL&&!row?1.98f:1.35f;
-    float width=office?2.53f:plan.kind==YP_RETAIL?2.38f:1.95f;
-    Vec p={0},r={0};unsigned color=plan.wall;int material=YM_BRICK;
-    if(!slot){p.y=1.36f;r=(Vec){1.495f,.14f,half};color=0xb7b3aa;material=YM_CONCRETE;}
-    else if(slot<=4){
-        p.x=(slot&1)?-1.27f:1.27f;p.z=(slot<3?-1.f:1.f)*(half-.24f);
-        r=(Vec){.17f,1.325f,.18f};color=plan.trim;material=b->material==YM_STEEL?YM_STEEL:YM_CONCRETE;
-    }else if(slot<=6){
-        p.y=1.13f;p.z=side*(half-.24f);r=(Vec){1.495f,.125f,.175f};color=plan.trim;material=YM_STEEL;
-    }else if(slot<=10){
-        int entrance=!row && col==g->width/2 && side==g->front;
-        if(entrance)return 0;
-        p.z=side*(half-.05f);
-        if(slot<=8){p.y=-1.38f+sill*.5f;r=(Vec){1.33f,sill*.5f,.09f};}
-        else if(industrial && !row && side==g->front){
-            p.y=.09f;r=(Vec){1.235f,1.17f,.06f};color=0x7c8588;material=YM_STEEL;
-        }else{p.y=-1.38f+sill+window*.5f;r=(Vec){width*.5f,window*.5f,.03f};color=office?0x718e9c:0x8ba3ab;material=YM_GLASS;}
-    }else if(slot<=12){
-        p.y=1.12f;p.z=side*(half-.05f);r=(Vec){1.33f,.235f,.09f};
-    }else if(slot<=14){
-        if((slot==13 && col!=0)||(slot==14 && col!=g->width-1))return 0;
-        p.x=slot==13?-1.46f:1.46f;r=(Vec){.09f,1.34f,half-.18f};
-    }else{
-        if(index+g->width<g->end)return 0;
-        p.y=1.61f;r=(Vec){1.49f,.11f,half};color=plan.roof;material=YM_CONCRETE;
-    }
-    if(g->side){
-        float u=p.x;p.x=p.z;p.z=u;
-        float h=r.x;r.x=r.z;r.z=h;
-    }
-    m->p=(Vec){b->p.x+p.x,b->p.y+p.y,b->p.z+p.z};m->r=r;m->color=color;m->material=material;
-    return 1;
-}
+int yard_member(const Facade *g,const Piece *b,int index,int slot,YardMember *m);
+/* Parts are authored once by stable bay/slot identity. Fixed geometry is
+   procedural; only changed transforms and damage occupy persistent state. */
+#ifndef Y_FURNITURE_LIMIT
+#ifdef GH_HANDHELD_DS
+/* ARM9 timing tier; finite authored parts remain in persistent REST state
+   outside this detailed-motion pool. Held interactions retain priority. */
+#define Y_FURNITURE_LIMIT 48
+#else
+#define Y_FURNITURE_LIMIT 768
+#endif
+#endif
+#ifndef Y_MOTION_LIMIT
+#ifdef GH_HANDHELD_DS
+#define Y_MOTION_LIMIT (Y_FURNITURE_LIMIT+YF_CAP)
+#else
+#define Y_MOTION_LIMIT 768
+#endif
+#endif
+enum { Y_FURNITURE_SLOTS=40, Y_FURNITURE_ACTIVE=Y_FURNITURE_LIMIT,
+       Y_MOTION_ACTIVE=Y_MOTION_LIMIT, Y_FURNITURE_RADIUS=2, Y_FURNITURE_BINS=128 };
+typedef struct {
+    Vec p,r,anchor; float roll,tilt; uint32_t color;
+    int material,owner,slot,state,fixture;
+} YardFurnishing;
+typedef struct {
+    int32_t x,z; int16_t y;
+    int8_t roll,tilt;
+    uint16_t support; /* floor bay*Y_MEMBER_COUNT+slot+1, or active slot+1 */
+    uint8_t state,damage;
+} YardFurnitureState;
+typedef struct {
+    Vec p,v; float roll,tilt,wr,wt;
+    uint16_t owner; uint8_t slot,quiet;
+} YardFurnitureMotion;
+typedef struct {
+    int x,z; unsigned offset,length;
+} YardTownRecord;
 typedef struct { Vec p,v; float life; uint32_t color; } Chip;
-typedef struct {
-    Piece body[Y_REMOTE_BODIES];
-    Facade building[Y_REMOTE_BUILDINGS];
-    int valid,x,z,count,facades;
-    unsigned stamp;
-} YardTownCache;
-typedef struct {
+struct Yard {
     Piece body[Y_BODIES];
     Facade building[Y_BUILDINGS];
     Chip chips[Y_CHIPS];
@@ -181,14 +176,73 @@ typedef struct {
     int story;
     int homeCount,buildingCount,cellX,cellZ,townX,townZ;
     unsigned townClock;
-    YardTownCache townCache[Y_TOWN_CACHE];
+    YardCrowd people;
+    float stamina,guardWarning;
+    YardFurnitureState furnishings[Y_BODIES][Y_FURNITURE_SLOTS];
+    YardFurnitureMotion furnitureMotion[Y_FURNITURE_ACTIVE];
+    int furnitureActive,furnitureCursor;
+#ifdef GH_HANDHELD_DS
+    int furniturePriorityIndex,furniturePriorityValid;
+    unsigned furniturePriorityDistance;
+    float furniturePriorityTime;
+#endif
+    uint16_t furnitureChanged[Y_BODIES*Y_FURNITURE_SLOTS];
+    unsigned furnitureChangedCount;
+    uint16_t furnitureRest[Y_BODIES*Y_FURNITURE_SLOTS];
+    uint16_t furnitureRestHead[Y_FURNITURE_BINS];
+    unsigned furnitureRestCount,furnitureRestRevision; /* sorted changed-rank links, rank+1 */
+    uint8_t furnitureDirty[Y_BODIES];
+    int targetPart,targetMember,heldPart,hookPart;
+    int interior,floor;
+    int railFirst,railEnd;
+    YardTownRecord townRecord[Y_TOWN_CACHE];
+    unsigned townRecords,townBytes;
+    unsigned char townJournal[Y_TOWN_BYTES];
+    int persistenceFull;
+    Vec streamAnchor;
     YFragmentPool fragments;
-} Yard;
+};
 
 static inline Vec yard_lamp(int i){
     static const float row[]={-19,-6,9,24,37};
     return (Vec){i<5?-7.9f:7.9f,0,row[i%5]};
 }
+float yard_walk_height(const Yard *y,Vec foot);
+float yard_walk_at(const Yard *y,Vec foot,int *building);
+/* Bracket a read-only geometry query pass; end before world mutation. */
+void yard_walk_begin(const Yard *y);
+void yard_walk_end(const Yard *y);
+int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int include_props);
+int yard_lot_at(const Yard *y,Vec foot);
+int yard_room_at(const Yard *y,Vec foot);
+Vec yard_door(const Yard *y,int building,float offset);
+Vec yard_visit_target(const Yard *y,int building,int stop);
+int yard_stair(const Yard *y,int building,int floor,int step,YardMember *out);
+int yard_furnishings(const Yard *y,int bay,YardFurnishing out[Y_FURNITURE_SLOTS]);
+int yard_furniture_at(const Yard *y,int bay,int slot,YardFurnishing *out);
+const char *yard_room_name(const Yard *y,int bay);
+const char *yard_furniture_name(int fixture);
+int yard_furniture_remaining(const Yard *y,int bay);
+int yard_furniture_damage(Yard *y,int bay,int slot,float amount,Vec velocity);
+void yard_furniture_release(Yard *y,int bay,Vec velocity);
+void yard_furniture_step(Yard *y,float dt);
+void yard_furniture_support_changed(Yard *y,int bay);
+void yard_furniture_impact(Yard *y,Vec p,Vec radius,Vec *velocity,float mass,int skipBay,int skipSlot);
+Vec yard_furniture_bounds(const YardFurnishing *f);
+int yard_furniture_blocks_walk(const Yard *y,int bay,Vec from,Vec next,float radius);
+int yard_furniture_rest_blocked(const Yard *y,Vec from,Vec next,float radius);
+void yard_furniture_hold(Yard *y,int bay,int slot);
+void yard_furniture_throw(Yard *y,int bay,int slot,Vec velocity);
+void yard_furniture_park(Yard *y,int first);
+void yard_furniture_reindex(Yard *y);
+void yard_furniture_reserve(Yard *y,int extra);
+float yard_furniture_trace(const Yard *y,Vec eye,Vec aim,float best,int *bay,int *slot);
+/* Conservative authored-building candidates for fixed structural/furniture
+   rays. Detached pieces must still be queried by their current identities. */
+uint32_t yard_fixed_ray_mask(const Yard *y,Vec eye,Vec aim,float range);
+typedef struct {uint32_t mask;uint16_t first[Y_BUILDINGS],end[Y_BUILDINGS];} YardRayQuery;
+void yard_fixed_ray_query(const Yard *y,Vec eye,Vec aim,float range,YardRayQuery *query);
+float yard_floor_below(const Yard *y,Vec p,Vec radius,float bottom,int *support);
 void yard_enter(Yard *y,YardPad pad);
 void yard_enter_story(Yard *y,int job,YardPad pad);
 void yard_update(Yard *y,YardPad pad,unsigned steps);

@@ -5,13 +5,13 @@
 #include "yard.h"
 #include "../core/scene_text.h"
 
-enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY, BRICK, PLATE };
+enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY, BRICK, PLATE, WOOD, TILE, CONCRETE };
 enum { INK3=0x10192c, GOLD3=0xffca61, MINT3=0x64fff0, PAPER3=0xfff6de };
 typedef struct { int x,y,w,h; } Tile;
 static const Tile tile[]={
     {0,0,1,1},{64,0,64,64},{128,0,64,64},{192,0,64,64},
     {0,64,64,64},{64,64,64,64},{128,64,64,32},{192,64,64,32},
-    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9},{0,24,16,4},{128,96,64,32},{192,96,64,32},{0,0,1,1},{0,0,1,1}
+    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9},{0,24,16,4},{128,96,64,32},{192,96,64,32},{0,0,1,1},{0,0,1,1},{0,0,1,1},{0,0,1,1},{0,0,1,1}
 };
 typedef struct { float l,r,t,b; } UV;
 static UV coords[sizeof tile/sizeof *tile];
@@ -23,7 +23,7 @@ static void paint(int x,int y,int w,int h,unsigned color){
     uint16_t c=rgb(color);
     for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)atlas[256*j+i]=c;
 }
-/* Seven material profiles in one twiddled PowerVR bump texture.
+/* Ten material profiles in one twiddled PowerVR bump texture.
    S (high byte) is elevation, R (low byte) is the tangent azimuth.
    Reuse the staging atlas once the colour upload is complete. */
 static pvr_ptr_t bumpTexture;
@@ -33,10 +33,12 @@ static unsigned spread6(unsigned v){
     v=(v|(v<<2))&0x3333;
     return (v|(v<<1))&0x5555;
 }
-enum { B_WINDOW, B_GLASS, B_BRICK, B_CARGO, B_STONE, B_STEEL, B_ROAD, B_COUNT };
+enum { B_WINDOW, B_GLASS, B_BRICK, B_CARGO, B_STONE, B_STEEL, B_ROAD,
+       B_WOOD, B_TILE, B_CONCRETE, B_COUNT, B_TEXTURE_SIZE=256 };
 static const Tile bumpTile[B_COUNT]={
     {0,0,64,64},{64,0,64,32},{64,32,64,32},{0,64,64,64},
-    {64,64,64,16},{64,80,64,16},{64,96,64,32}
+    {64,64,64,16},{64,80,64,16},{64,96,64,32},
+    {128,0,64,32},{128,32,64,32},{128,64,64,32}
 };
 static int surface_height(int mat,int x,int y){
     Tile t=bumpTile[mat];
@@ -66,6 +68,16 @@ static int surface_height(int mat,int x,int y){
     case B_STEEL:
         if(y<=1 || y>=14 || x%32<2)return 1;
         return (y==4 || y==11) && (x%32==5 || x%32==28)?6:4;
+    case B_WOOD:
+        /* Joined boards with a broad, continuous grain ridge. */
+        if((y&15)<2 || ((x+((y>>4)&1)*24)&63)<2)return 1;
+        return ((x+y/4)&15)<2?4:5;
+    case B_TILE:
+        if((x&15)<2 || (y&15)<2)return 1;
+        return (x&15)==2 || (x&15)==15 || (y&15)==2 || (y&15)==15?3:5;
+    case B_CONCRETE:
+        if(x<2 || y<2)return 1;
+        return ((x==6 || x==57) && (y==6 || y==25))?2:4;
     default:{
         /* Shallow waves with continuous crests, no random per-pixel grit. */
         int wave=(y+(x<32?x:63-x)/8)&15;
@@ -74,7 +86,7 @@ static int surface_height(int mat,int x,int y){
     }
 }
 static void make_bump(void){
-    bumpTexture=pvr_mem_malloc(128*128*2);
+    bumpTexture=pvr_mem_malloc(B_TEXTURE_SIZE*B_TEXTURE_SIZE*2);
     if(!bumpTexture)return;
     /* Quantized slopes only need a small polar lookup, never atan2
        or a square root per pixel in the frame loop. */
@@ -85,6 +97,7 @@ static void make_bump(void){
         int s=255-(int)(atanf(sqrtf(x*x+y*y)*.21f)*162.338f);
         polar[y+6][x+6]=(uint16_t)((s<<8)|(int)(q*40.5845f));
     }
+    for(unsigned i=0;i<B_TEXTURE_SIZE*B_TEXTURE_SIZE;i++)atlas[i]=0xff00;
     for(int m=0;m<B_COUNT;m++){
         Tile t=bumpTile[m];
         for(int y=0;y<t.h;y++)for(int x=0;x<t.w;x++){
@@ -93,9 +106,9 @@ static void make_bump(void){
             atlas[spread6(t.y+y)|(spread6(t.x+x)<<1)]=polar[v+6][u+6];
         }
     }
-    pvr_txr_load(atlas,bumpTexture,128*128*2);
+    pvr_txr_load(atlas,bumpTexture,B_TEXTURE_SIZE*B_TEXTURE_SIZE*2);
     pvr_poly_cxt_t c;
-    pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,PVR_TXRFMT_BUMP,128,128,bumpTexture,PVR_FILTER_BILINEAR);
+    pvr_poly_cxt_txr(&c,PVR_LIST_TR_POLY,PVR_TXRFMT_BUMP,B_TEXTURE_SIZE,B_TEXTURE_SIZE,bumpTexture,PVR_FILTER_BILINEAR);
     c.gen.culling=PVR_CULLING_NONE;c.gen.specular=1;
     c.txr.env=PVR_TXRENV_MODULATE;c.txr.uv_clamp=PVR_UVCLAMP_UV;
     c.blend.src=PVR_BLEND_ZERO;c.blend.dst=PVR_BLEND_SRCALPHA;
@@ -294,6 +307,9 @@ static void queue_bump(const pvr_vertex_t *v,int n,int material,Vec mid,Vec righ
         case STONE:profile=B_STONE;break;
         case BRICK:profile=B_BRICK;break;
         case PLATE:profile=B_STEEL;break;
+        case WOOD:profile=B_WOOD;break;
+        case TILE:profile=B_TILE;break;
+        case CONCRETE:profile=B_CONCRETE;break;
         case ROAD:profile=B_ROAD;break;
         default:return;
     }
@@ -328,8 +344,8 @@ static void queue_bump(const pvr_vertex_t *v,int n,int material,Vec mid,Vec righ
         *out=v[i];
         float s=clip?clip[strip_index(i,n)].u:(float)(i&1);
         float r=clip?clip[strip_index(i,n)].v:(float)(i>=2);
-        out->u=(t.x+.5f+s*(t.w-1))/128;
-        out->v=(t.y+.5f+r*(t.h-1))/128;
+        out->u=(t.x+.5f+s*(t.w-1))/B_TEXTURE_SIZE;
+        out->v=(t.y+.5f+r*(t.h-1))/B_TEXTURE_SIZE;
         out->argb=0xffffffff;
     }
 }
@@ -472,7 +488,7 @@ static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int h
         if(tilt!=lastTilt){
             lastTilt=tilt;a=tilt?cosf(tilt):1;b=tilt?sinf(tilt):0;
         }
-        x=(Vec){c,s,0};y=(Vec){-s*a,c*a,b};z=(Vec){s*b,-c*b,a};
+        x=(Vec){c,s*a,s*b};y=(Vec){-s,c*a,c*b};z=(Vec){0,-b,a};
         dx=dot(d,x);dy=dot(d,y);dz=dot(d,z);
         x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
     }
@@ -484,7 +500,8 @@ static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int h
     }
     if(!(hidden&2) && fabsf(dy)>r.y){
         unsigned roof=mat==WHITE?color:shade(color);
-        face(dy>0?sub(mid,y):sum(mid,y),x,z,WHITE,dy>0?shade(roof):roof);
+        int top=mat==WOOD || mat==TILE || mat==PLATE || mat==BRICK || mat==CONCRETE || mat==STONE?mat:WHITE;
+        face(dy>0?sub(mid,y):sum(mid,y),x,z,top,dy>0?shade(roof):roof);
     }
 }
 static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
@@ -615,8 +632,12 @@ static void country_draw(const Yard *y,int daylight){
 }
 /* The live native facade and hit tests share member dimensions.
    Distant, undamaged floors use their original single-bay LOD only. */
+static int native_material(int material){
+    static const uint8_t map[]={CONCRETE,BRICK,GLASS,PLATE,STONE,WOOD,TILE};
+    return (unsigned)material<sizeof map?map[material]:WHITE;
+}
 static int structural_band(const Piece *b){
-    float dx=b->p.x-eye.x,dz=b->p.z-eye.z,dist=dx*dx+dz*dz;
+    float dx=b->p.x-eye.x,dy=b->p.y-eye.y,dz=b->p.z-eye.z,dist=dx*dx+dy*dy+dz*dz;
     if(dist>180.f*180.f)return -1;
     if(b->state!=Y_FIXED && b->state!=Y_FALL && b->broken)return -1;
     Vec mid=rotate(sub(b->p,eye));
@@ -627,7 +648,7 @@ static int structural_band(const Piece *b){
 }
 static void structural_building(const Yard *y,const Piece *b,int index,int allowance){
     const Facade *g=&y->building[b->group];
-    float dx=b->p.x-eye.x,dz=b->p.z-eye.z,dist=dx*dx+dz*dz;
+    float dx=b->p.x-eye.x,dy=b->p.y-eye.y,dz=b->p.z-eye.z,dist=dx*dx+dy*dy+dz*dz;
     if(dist>180.f*180.f)return;
     if(b->state!=Y_FIXED && b->state!=Y_FALL){
         /* The old mission proxy is not an additional solid cube. Only
@@ -635,7 +656,8 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
         if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,STONE,b->color);
         return;
     }
-    if(b->state==Y_FIXED && !b->broken && (dist>52.f*52.f || allowance<55)){
+    if(b->state==Y_FIXED && !b->broken &&
+       (dist>36.f*36.f || (dist>12.f*12.f && allowance<100))){
         solid(b->p,b->r,0,0,WINDOW,b->color,covered(y,b));
         return;
     }
@@ -652,13 +674,27 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
         YardMember m;
         if(!yard_member(g,b,index,slot,&m))continue;
         Vec offset=sub(m.p,b->p);
-        m.p.x=b->p.x+offset.x*c-offset.y*s*a+offset.z*s*t;
-        m.p.y=b->p.y+offset.x*s+offset.y*c*a-offset.z*c*t;
-        m.p.z=b->p.z+offset.y*t+offset.z*a;
-        int mat=m.material==YM_GLASS?GLASS:m.material==YM_CONCRETE?STONE:m.material==YM_BRICK?BRICK:PLATE;
+        float u=offset.x*s+offset.y*c;
+        m.p.x=b->p.x+offset.x*c-offset.y*s;
+        m.p.y=b->p.y+u*a-offset.z*t;
+        m.p.z=b->p.z+u*t+offset.z*a;
+        int mat=native_material(m.material);
         unsigned color=m.color;
         if(b->memberDamage[slot]>128)color=shade(color);
         solid(m.p,m.r,b->roll,b->tilt,mat,color,0);
+    }
+    /* Fixed parts use the authored room recipe. Detached parts have their
+       own world positions and are submitted separately, including pieces
+       carried away from their original room. Never replace a visited room
+       with a solid proxy merely because the detail budget is nearly full. */
+    if(dist<24.f*24.f && sceneVertices+5<=faceLimit){
+        YardFurnishing parts[Y_FURNITURE_SLOTS];
+        int n=yard_furnishings(y,index,parts);
+        for(int i=0;i<n && sceneVertices+5<=faceLimit;i++){
+            const YardFurnishing *p=parts+i;
+            if(p->state!=Y_FIXED)continue;
+            box(p->p,p->r,p->roll,p->tilt,native_material(p->material),p->color);
+        }
     }
 }
 static void street(const Yard *y){
@@ -688,7 +724,7 @@ static void street(const Yard *y){
     }
     for(int i=0;i<y->count;i++){
         const Piece *b=&y->body[i];
-        if(b->kind==Y_ROOM)continue;
+        if(b->kind==Y_ROOM || b->state==Y_SPENT)continue;
         int mat=WHITE;
         unsigned color=b->color;
         switch(b->kind){
@@ -723,6 +759,9 @@ static void street(const Yard *y){
             box(b->p,(Vec){1.08f,.12f,1.08f},b->roll,b->tilt,WHITE,0xffdd65);
             continue;
         case Y_TRAM:mat=y->express?EXPRESS:TRAM;color=0xffffff;break;
+        case Y_PARKED_TRAM:mat=TRAM;color=0xffffff;break;
+        case Y_RAIL_SUPPORT:mat=CONCRETE;break;
+        case Y_RAIL_SPAN:mat=PLATE;break;
         case Y_VAN:{
             int wreck=b->state!=Y_FIXED;
             Vec up={-sinf(b->roll),cosf(b->roll)*cosf(b->tilt),cosf(b->roll)*sinf(b->tilt)};
@@ -761,10 +800,6 @@ static void street(const Yard *y){
         }
     }
     for(int s=-1;s<=1;s+=2){
-        if(y->job!=Y_ARCADE){
-            block(s*15,5.65f,4,18,.7f,3.9f,0x566487);
-            block(s*15,6,2.1f,18,.12f,.12f,GOLD3);
-        }
         for(int j=0;j<5;j++){
             int id=j+(s>0?5:0);
             Vec foot=yard_lamp(id);
@@ -829,37 +864,163 @@ static void street(const Yard *y){
    vertices among visible building bays, not a fixed cutoff in array order.
    Reserve one coarse box (three clipped faces) for each later bay whenever
    possible, then spend spare geometry on the closest architectural detail. */
+typedef struct { int id; float distance; } DrawCandidate;
+static void insert_candidate(DrawCandidate *list,int *count,int limit,int id,float distance){
+    int i=*count;
+    if(i==limit){if(distance>=list[i-1].distance)return;--i;}else ++*count;
+    while(i && list[i-1].distance>distance){list[i]=list[i-1];--i;}
+    list[i]=(DrawCandidate){id,distance};
+}
+static void moved_furniture(const Yard *y,int limit){
+    DrawCandidate list[96];int count=0;
+    for(unsigned i=0;i<y->furnitureChangedCount;i++){
+        int id=y->furnitureChanged[i],bay=id/Y_FURNITURE_SLOTS,slot=id%Y_FURNITURE_SLOTS;
+        int state=y->furnishings[bay][slot].state;
+        if(state==Y_FIXED || state==Y_SPENT)continue;
+        YardFurnishing p;
+        if(!yard_furniture_at(y,bay,slot,&p))continue;
+        Vec d=sub(p.p,eye),v=rotate(d);float distance=dot(d,d),r=p.r.x+p.r.y+p.r.z;
+        if(distance>52*52 || v.z+r<nearZ || fabsf(v.x)>v.z*halfX+r*1.37f || fabsf(v.y)>v.z*halfY+r*1.23f)continue;
+        insert_candidate(list,&count,96,id,state==Y_HELD?0:distance);
+    }
+    faceLimit=limit;
+    for(int i=0;i<count && sceneVertices+5<=limit;i++){
+        int id=list[i].id;YardFurnishing p;
+        if(yard_furniture_at(y,id/Y_FURNITURE_SLOTS,id%Y_FURNITURE_SLOTS,&p))
+            box(p.p,p.r,p.roll,p.tilt,native_material(p.material),p.color);
+    }
+}
+static void stairs(const Yard *y,int limit){
+    faceLimit=limit;
+    for(int b=0;b<y->buildingCount && sceneVertices+5<=limit;b++){
+        const Facade *g=y->building+b;
+        float dx=g->x-eye.x,dz=g->z-eye.z;
+        if(dx*dx+dz*dz>28*28)continue;
+        int floors=(g->end-g->first)/g->width;
+        for(int f=0;f<floors-1;f++){
+            if(fabsf(f*3+1.5f-eye.y)>5)continue;
+            for(int s=0;s<12 && sceneVertices+5<=limit;s++){
+                YardMember m;
+                if(yard_stair(y,b,f,s,&m))box(m.p,m.r,0,0,native_material(m.material),m.color);
+            }
+        }
+    }
+}
+/* Two tapered, camera-facing sides give limbs volume without twelve
+   independently rotated boxes per actor. The endpoints come from the
+   same 13-joint solver as collision, falls and brace/dodge poses. */
+static void person_link(Vec a,Vec b,float radius,unsigned color){
+    Vec mid=rotate(sub(scale(sum(a,b),.5f),eye));
+    Vec up=rotate(scale(sub(b,a),.5f));
+    float planar=sqrtf(up.x*up.x+up.y*up.y);
+    if(planar<.001f)return;
+    Vec side={up.y*radius/planar,-up.x*radius/planar,0};
+    face(sum(mid,(Vec){0,0,-radius*.3f}),side,up,WHITE,color);
+    face(sum(mid,side),(Vec){0,0,radius*.55f},up,WHITE,shade(color));
+}
+static void population(const Yard *y,int limit){
+    static const unsigned clothes[]={0xc97c57,0x4b93a0,0x8a7cac,0x65915a,0xd3ae63,0xbb5c73,0x5688b7,0x849385};
+    static const unsigned skin[]={0xf2c7a4,0xd9a47e,0xbd805d,0x8d5841,0x624538};
+    DrawCandidate list[48];int count=0;
+    for(int i=0;i<y->people.count;i++){
+        const YPerson *p=y->people.active+i;
+        Vec d=sub(p->p,eye),v=rotate(sum(d,(Vec){0,.9f,0}));float distance=dot(d,d);
+        if(distance>72*72 || v.z+2<nearZ || fabsf(v.x)>v.z*halfX+2.8f || fabsf(v.y)>v.z*halfY+2.5f)continue;
+        insert_candidate(list,&count,48,i,distance);
+    }
+    faceLimit=limit;
+    for(int i=0;i<count && sceneVertices+25<=limit;i++){
+        const YPerson *p=y->people.active+list[i].id;
+        Vec joints[Y_PEOPLE_JOINTS];yp_joints(y,p,joints);
+        unsigned shirt=p->enemy?0x3c5875:clothes[p->outfit%8],faceColor=skin[p->skin%5];
+        if(p->reaction==YP_GUARD)shirt=0x7e4b45;
+        person_link(joints[YP_HIP],joints[YP_CHEST],.21f,shirt);
+        box(joints[YP_HEAD],(Vec){.135f,.17f,.13f},0,0,WHITE,faceColor);
+        if(y->people.prefs.detail && list[i].distance<30*30 && sceneVertices+85<=limit){
+            for(int j=YP_SHOULDER_A;j<Y_PEOPLE_JOINTS;j++){
+                int arm=j<=YP_HAND_B;
+                unsigned color=j==YP_HAND_A || j==YP_HAND_B?faceColor:arm?shirt:0x303e50;
+                person_link(joints[yp_parent[j]],joints[j],arm?.055f:.073f,color);
+            }
+            if(p->enemy)box(sum(joints[YP_HEAD],(Vec){0,.15f,0}),(Vec){.16f,.045f,.15f},0,0,WHITE,0x253449);
+            if(y->people.prefs.detail==2 && list[i].distance<12*12){
+                float c=cosf(p->yaw),s=sinf(p->yaw);
+                for(int side=-1;side<=1;side+=2){
+                    Vec q=sum(joints[YP_HEAD],(Vec){s*.134f+c*side*.056f,.035f,c*.134f-s*side*.056f});
+                    box(q,(Vec){.018f,.018f,.018f},0,0,WHITE,0x2c2933);
+                }
+                person_link(joints[YP_HIP],sum(joints[YP_HIP],(Vec){0,.07f,0}),.225f,0x253144);
+            }
+        }else{
+            person_link(joints[YP_HIP],joints[YP_FOOT_A],.065f,0x303e50);
+            person_link(joints[YP_HIP],joints[YP_FOOT_B],.065f,0x303e50);
+        }
+    }
+}
+static int coarse_reservation(const Yard *y,const Piece *b){
+    if(b->state!=Y_FIXED || b->broken)return 15;
+    Vec d=sub(b->p,eye);int hidden=covered(y,b),faces=0;
+    if(!(hidden&1) && fabsf(d.x)>b->r.x)faces++;
+    if(!(hidden&2) && fabsf(d.y)>b->r.y)faces++;
+    if(!(hidden&4) && fabsf(d.z)>b->r.z)faces++;
+    /* A floor in the middle of a facade usually exposes one face, not
+       three. Over-reserving all three for hundreds of distant bays can
+       otherwise starve the actual room the player is standing in. */
+    return faces*5;
+}
 static void architecture(const Yard *y){
-    signed char band[Y_BODIES];int remaining=0;
+    DrawCandidate rooms[Y_BODIES];int remaining=0,reserve=0;
     for(int i=0;i<y->count;i++){
         const Piece *b=y->body+i;
-        int k=b->kind==Y_ROOM && b->group>=0?structural_band(b):-1;
-        band[i]=(signed char)k;remaining+=k>=0;
+        if(b->kind!=Y_ROOM || b->group<0 || structural_band(b)<0)continue;
+        Vec d=sub(b->p,eye);insert_candidate(rooms,&remaining,Y_BODIES,i,dot(d,d));
+        reserve+=coarse_reservation(y,b);
     }
-    int reserve=remaining*15;
-    int fragmentRoom=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
-    if(fragmentRoom>Y_FRAGMENT_VERTEX_LIMIT)fragmentRoom=Y_FRAGMENT_VERTEX_LIMIT;
-    if(fragmentRoom>=5){
-        faceLimit=sceneVertices+fragmentRoom;
+    int count=remaining,urgent=0;
+    /* The occupied bay and adjacent interaction rooms must never lose
+       their collidable furniture to a reservation for distant scenery. */
+    for(int pass=0;pass<2;pass++)for(int i=0;i<count && urgent<4;i++){
+        int id=rooms[i].id;if(id<0)continue;
+        const Piece *b=y->body+id;
+        if(pass==0?id!=y->interior:
+           (rooms[i].distance>8*8 || fabsf(b->p.y-eye.y)>1.6f))continue;
+        int available=Y_WORLD_VERTEX_LIMIT-sceneVertices;
+        if(available<5)break;
+        int allowance=available>900?900:available;
+        faceLimit=sceneVertices+allowance;structural_building(y,b,id,allowance);
+        reserve-=coarse_reservation(y,b);rooms[i].id=-1;remaining--;urgent++;
+    }
+    /* Remaining detail stays within the established world-vertex cap. */
+    int spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
+    if(spare<0)spare=0;
+    moved_furniture(y,sceneVertices+(spare>650?650:spare));
+    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
+    if(spare>0)stairs(y,sceneVertices+(spare>500?500:spare));
+    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
+    if(spare>0)population(y,sceneVertices+(spare>1000?1000:spare));
+    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
+    if(spare>0){
+        faceLimit=sceneVertices+(spare>Y_FRAGMENT_VERTEX_LIMIT?Y_FRAGMENT_VERTEX_LIMIT:spare);
         for(int i=y->fragments.count-1,drawn=0;i>=0 && drawn<110 && sceneVertices+5<=faceLimit;i--){
-            const YFragment *f=y->fragments.body+i;
-            float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
-            if(dx*dx+dz*dz>52*52)continue;
+            const YFragment *f=y->fragments.body+i;Vec d=sub(f->p,eye);
+            if(dot(d,d)>52*52)continue;
             int before=sceneVertices;
-            box(f->p,f->r,f->roll,f->tilt,f->material==YM_GLASS?GLASS:f->material==YM_STEEL?PLATE:f->material==YM_BRICK?BRICK:STONE,f->color);
+            box(f->p,f->r,f->roll,f->tilt,native_material(f->material),f->color);
             drawn+=sceneVertices>before;
         }
     }
-    for(int k=0;k<3;k++)for(int i=0;i<y->count;i++)if(band[i]==k){
+    for(int i=0;i<count;i++){
+        if(rooms[i].id<0)continue;
         int available=Y_WORLD_VERTEX_LIMIT-sceneVertices;
-        if(available<5){faceLimit=0;return;}
-        int allowance=available-(remaining-1)*15;
+        if(available<5)break;
+        reserve-=coarse_reservation(y,y->body+rooms[i].id);
+        int allowance=available-reserve;
         if(allowance<15)allowance=available/remaining;
-        if(allowance>145)allowance=145;
-        remaining--;
-        if(allowance<5)continue;
+        int maximum=rooms[i].distance<12*12?600:rooms[i].distance<24*24?360:160;
+        if(allowance>maximum)allowance=maximum;
+        --remaining;if(allowance<5)continue;
         faceLimit=sceneVertices+allowance;
-        structural_building(y,y->body+i,i,allowance);
+        structural_building(y,y->body+rooms[i].id,rooms[i].id,allowance);
     }
     faceLimit=0;
 }
@@ -968,19 +1129,30 @@ static void board(const Yard *y){
         label(x+22,82,tabs[i],2,selected?GOLD3:PAPER3);
     }
     if(y->board==2){
-        static const char *const names[]={"CORNER MODEL","IMPACT CAMERA","CONTROL HINTS","BUMP MAPPING"};
-        static const char *const help[]={"SHOW MANDEX DURING A LAUNCH","PULL BACK WHEN THE TOWER FALLS","SHOW THE BOTTOM BUTTON GUIDE","LIGHT BRICKS AND STEEL RIDGES"};
-        for(int i=0;i<4;i++){
-            int row=114+i*62,on=!(y->settings&(1u<<i));
-            bar(66,row,508,58,y->option==i?0x28475f:0x1e2840);
-            if(y->option==i){panel(66,row,5,58,7,GOLD3,GOLD3);label(78,row+13,">",2,GOLD3);}
-            label(98,row+13,names[i],2,PAPER3);
-            label(98,row+37,help[i],2,0xb5c5d6);
-            label(440,row+13,on?" ON":"OFF",2,on?MINT3:0xff9983);
-            panel(489,row+8,65,24,6.5f,on?0x159586:0x97445c,on?0x165860:0x633f54);
-            panel(493+(on?40:0),row+12,17,16,7,PAPER3,on?MINT3:0xff9983);
+        static const char *const names[]={"CORNER MODEL","IMPACT CAMERA","CONTROL HINTS","BUMP MAPPING","PEDESTRIANS","ENEMIES","CROWD DETAIL","RAGDOLLS","POPULATION","RAGDOLL CAPACITY"};
+        static const char *const help[]={"SHOW MANDEX DURING A LAUNCH","PULL BACK WHEN A TOWER FALLS","SHOW THE BOTTOM BUTTON GUIDE","LIGHT SURFACE GROOVES AND SEAMS","CIVILIANS VISIT AND REACT","GUARDS HEAR AND INVESTIGATE","DETAIL NEAR THE PLAYER","ARTICULATED IMPACT BODIES","PERSISTENT LOCAL IDENTITIES","SIMULTANEOUS IMPACT BODIES"};
+        static const char *const level[]={"OFF","LOW","MEDIUM","HIGH"};
+        static const char *const detail[]={"LOW","MEDIUM","HIGH"};
+        static const char *const ragdolls[]={"OFF","RELAXED","FULL"};
+        static const char *const multiplier[]={"1X","4X","16X","64X","128X"};
+        static const char *const capacity[]={"32","64","128","192"};
+        int first=y->option<5?0:y->option-4;
+        for(int rowIndex=0;rowIndex<5;rowIndex++){
+            int i=first+rowIndex,row=114+rowIndex*49;
+            const char *value;
+            if(i<4)value=y->settings&(1u<<i)?"OFF":"ON";
+            else{
+                int v=yp_value(y,i-4);
+                value=i<6?level[v]:i==6?detail[v]:i==7?ragdolls[v]:i==8?multiplier[v]:capacity[v];
+            }
+            bar(66,row,508,45,y->option==i?0x28475f:0x1e2840);
+            if(y->option==i){panel(66,row,5,45,7,GOLD3,GOLD3);label(78,row+9,">",2,GOLD3);}
+            label(98,row+8,names[i],2,PAPER3);
+            label(98,row+29,help[i],1,0xb5c5d6);
+            label(464,row+8,value,2,MINT3);
         }
-        label(91,374,"SETTINGS LAST UNTIL POWER OFF",2,GOLD3);
+        label(91,369,y->option<5?"1-5 OF 10   DOWN FOR MORE":"SCROLL UP FOR DISPLAY OPTIONS",2,GOLD3);
+        label(91,390,"SETTINGS LAST UNTIL POWER OFF",1,0xb5c5d6);
         bar(66,404,508,36,0x273d54);
         label(100,415,"UP DOWN SELECT   A CHANGE   B BACK",2,MINT3);
         return;
@@ -1105,6 +1277,32 @@ static void hud(const Yard *y){
     int score=y->score;
     for(int i=6;i>=0;i--){digits[i]+=(score%10);score/=10;}
     digits[10]+=y->chain;label(460,36,digits,2,accent);
+    if(y->guardWarning>0){
+        bar(440,68,172,25,INK3);label(451,76,"GUARDS ALERT",2,0xff9983);
+    }
+    if(y->stamina<99.f){
+        float stamina=y->stamina<0?0:y->stamina>100?1:y->stamina*.01f;
+        bar(440,96,172,6,INK3);bar(442,98,(int)(168*stamina),2,MINT3);
+    }
+    if(y->persistenceFull){
+        bar(73,101,494,39,INK3);
+        label(88,110,"TOWN DAMAGE RECORD FULL",2,GOLD3);
+        label(88,128,"REBUILD THIS JOB TO EXPLORE FURTHER",1,PAPER3);
+    }
+    if(y->interior>=0 && y->interior<y->count && y->body[y->interior].kind==Y_ROOM && !(y->settings&Y_HIDE_HINTS)){
+        int floor=y->floor<0?0:y->floor;
+        int bay=y->interior;
+        {
+            char location[40];
+            const char *room=yard_room_name(y,bay);
+            int n=0;for(;room[n] && n<27;n++)location[n]=room[n];
+            location[n++]=' ';location[n++]='/';location[n++]=' ';location[n++]='F';
+            if(floor+1>=10)location[n++]='0'+(floor+1)/10;
+            location[n++]='0'+(floor+1)%10;location[n]=0;
+            bar(28,89,306,24,INK3);label(44,97,location,1,MINT3);
+            if(!yard_furniture_remaining(y,bay))label(269,97,"CLEARED",1,GOLD3);
+        }
+    }
     if(y->cutaway>.25f && y->cutaway<2.95f)return;
     if(arcade || rush){
         int n=arcade?2:3;
@@ -1154,6 +1352,17 @@ static void hud(const Yard *y){
     sight(320,240,13,4,INK3);sight(320,240,11,5,attached?MINT3:PAPER3);
     bar(319,239,3,3,accent);
     if(y->settings&Y_HIDE_HINTS)return;
+    if(y->targetPart>=0 && y->target>=0){
+        YardFurnishing part;
+        if(yard_furniture_at(y,y->target,y->targetPart,&part) && part.state!=Y_SPENT){
+            const char *name=yard_furniture_name(part.fixture);int n=0;
+            while(name[n])n++;
+            int width=n*6+18;if(width<162)width=162;
+            bar(320-width/2,292,width,36,INK3);
+            label(320-n*3,299,name,1,PAPER3);
+            label(253,313,part.state==Y_FIXED?"BREAK TO RELEASE":"LOOSE COMPONENT",1,MINT3);
+        }
+    }
     if(!y->tools){
         static const char *const names[Y_POWERS]={"BODY SLING","BEANS","TOWEL","SPLAT","TURBO","QUAKE","BREAKER","BURP","AIR VALVE"};
         static const char *const tips[Y_POWERS]={"HOLD X TO LAUNCH","X IN AIR FOR JET","GLIDE FURTHER",
@@ -1175,6 +1384,7 @@ static void hud(const Yard *y){
         return;
     }
     const char *hint=y->held>=0?"RELEASE X TO THROW":y->hook>=0?"WINCHING":
+        y->targetPart>=0?"X PULL PART  B BREAK":
         y->express && y->trainDown && !y->done?"HOLD X TO RECALL":
         foundry && !y->done && y->body[y->weight].state!=Y_FIXED?"HOLD X TO RECALL":
         foundry && y->target==y->weight?"HOLD X FOR WEIGHT":
