@@ -26,14 +26,18 @@ static inline int yard_construction_pitched(const Facade *g){
     int kind=yard_plan(g->plan).kind;
     return kind==YP_HOUSE||kind==YP_RETAIL;
 }
-typedef struct {float depth,length,angle;} YardRoofSlope;
+static inline int yard_construction_count_from_base(const Facade *g,int slot){
+    return yard_construction_wall(slot)||(slot==15&&yard_construction_pitched(g))?YC_PARTS:1;
+}
+typedef struct {float depth,length,angle,sine,cosine;} YardRoofSlope;
 static inline const YardRoofSlope *yard_construction_roof_slope(float depth){
     /* Every part/bay of this roof shares its depth. Cache the exact input,
        retaining the original arithmetic for arbitrary restored layouts. */
-    static YardRoofSlope cached={-1,0,0};
+    static YardRoofSlope cached={-1,0,0,0,1};
     if(cached.depth!=depth){
         cached.depth=depth;cached.length=sqrtf(depth*depth+.93f*.93f);
         cached.angle=atan2f(.93f,depth);
+        cached.sine=sinf(cached.angle);cached.cosine=cosf(cached.angle);
     }
     return &cached;
 }
@@ -44,13 +48,32 @@ static inline int yard_construction_partial(const Piece *b){
 static inline int yard_construction_count(const Facade *g,const Piece *b,int index,int slot){
     YardMember base;
     if(!g||!b||g->width<=0||!yard_member(g,b,index,slot,&base))return 0;
-    return yard_construction_wall(slot)||(slot==15&&yard_construction_pitched(g))?YC_PARTS:1;
+    return yard_construction_count_from_base(g,slot);
 }
 static inline Vec yard_construction_rotate(Vec p,float roll,float tilt){
     float sr=roll?sinf(roll):0,cr=roll?cosf(roll):1;
     float st=tilt?sinf(tilt):0,ct=tilt?cosf(tilt):1;
     float x=p.x*cr-p.y*sr,y=p.x*sr+p.y*cr;
     return (Vec){x,y*ct-p.z*st,p.z*ct+y*st};
+}
+typedef struct {float roll,tilt,sr,cr,st,ct;} YardRenderRotation;
+enum { YC_RENDER_ROTATIONS=16,YC_RENDER_ROTATION_BYTES=YC_RENDER_ROTATIONS*sizeof(YardRenderRotation) };
+static inline const YardRenderRotation *yard_construction_render_rotation(float roll,float tilt){
+    static YardRenderRotation cache[YC_RENDER_ROTATIONS];
+    static const YardRenderRotation identity={0,0,0,1,0,1};
+    if(!roll&&!tilt)return &identity;
+    union {float f;uint32_t u;} r={roll},t={tilt};
+    unsigned key=(r.u^(r.u>>13)^(r.u>>28)^t.u^(t.u>>16)^(t.u>>28))&(YC_RENDER_ROTATIONS-1);
+    YardRenderRotation *entry=cache+key;
+    if(entry->roll!=roll||entry->tilt!=tilt){
+        *entry=(YardRenderRotation){roll,tilt,roll?sinf(roll):0,roll?cosf(roll):1,
+            tilt?sinf(tilt):0,tilt?cosf(tilt):1};
+    }
+    return entry;
+}
+static inline Vec yard_construction_render_turn(Vec p,const YardRenderRotation *rotation){
+    float x=p.x*rotation->cr-p.y*rotation->sr,y=p.x*rotation->sr+p.y*rotation->cr;
+    return (Vec){x,y*rotation->ct-p.z*rotation->st,p.z*rotation->ct+y*rotation->st};
 }
 /* Box bounds deliberately enclose a trapezoid: collision broad phases may
    reject against these before using the actual six convex face planes. */
@@ -102,11 +125,14 @@ static inline void yard_construction_vertices(const YardMember *m,Vec out[8]){
         out[i]=(Vec){m->p.x+x,m->p.y+y*ct-p.z*st,m->p.z+p.z*ct+y*st};
     }
 }
-static inline int yard_construction_part(const Facade *g,const Piece *b,int index,int slot,int part,YardMember *out){
-    if(!g||!b||!out||g->width<=0||(unsigned)slot>=Y_MEMBER_COUNT||(unsigned)part>=YC_PARTS||
-       (b->layersBroken[slot]&(1u<<part)))return 0;
-    YardMember base;
-    if(!yard_member(g,b,index,slot,&base))return 0;
+/* Callers scanning all children decode the aggregate member once. This
+   preserves the same child recipe and live masks without repeated plan,
+   opening and floor calculations for each visible/contacted child. */
+static inline int yard_construction_part_from_base(const Facade *g,const Piece *b,int slot,int part,
+    const YardMember *source,YardMember *out){
+    if(!g||!b||!source||!out||g->width<=0||(unsigned)slot>=Y_MEMBER_COUNT||(unsigned)part>=YC_PARTS||
+       (b->broken&(1u<<slot))||(b->layersBroken[slot]&(1u<<part)))return 0;
+    YardMember base=*source;
     *out=base;out->fastener=YC_BOLT;
     if(yard_construction_wall(slot)){
         YardPlan plan=yard_plan(g->plan);
@@ -149,10 +175,10 @@ static inline int yard_construction_part(const Facade *g,const Piece *b,int inde
            Ridge runs along bay U, so every neighbouring bay shares its
            height. Endpoints match the browser's authored roof recipe. */
         float depth=(g->depth?g->depth:7)*.5f,top=base.p.y-base.r.y;
-        float length=0,angle=0;
+        float length=0,angle=0,sine=0,cosine=1;
         if(part<6){
             const YardRoofSlope *profile=yard_construction_roof_slope(depth);
-            length=profile->length;angle=profile->angle;
+            length=profile->length;angle=profile->angle;sine=profile->sine;cosine=profile->cosine;
         }
         int slope=(part&1)?1:-1;
         out->p=b->p;out->p.y=top+.585f;
@@ -176,12 +202,19 @@ static inline int yard_construction_part(const Facade *g,const Piece *b,int inde
         if(g->side){out->p.x-=g->side*across;out->p.z+=along;out->r=(Vec){r.z,r.y,r.x};}
         else{out->p.x+=along;out->p.z+=across;out->r=r;}
         if(part>=2&&part<6){
-            Vec below=yard_construction_rotate((Vec){0,-.0925f,0},out->roll,out->tilt);
+            Vec below=g->side?(Vec){.0925f*(g->side*slope*sine),-.0925f*cosine,0}:
+                (Vec){0,-.0925f*cosine,-.0925f*(slope*sine)};
             out->p.x+=below.x;out->p.y+=below.y;out->p.z+=below.z;
         }
         return 1;
     }
     return part==0;
+}
+static inline int yard_construction_part(const Facade *g,const Piece *b,int index,int slot,int part,YardMember *out){
+    if(!g||!b||!out||g->width<=0||(unsigned)slot>=Y_MEMBER_COUNT||(unsigned)part>=YC_PARTS||
+       (b->layersBroken[slot]&(1u<<part)))return 0;
+    YardMember base;if(!yard_member(g,b,index,slot,&base))return 0;
+    return yard_construction_part_from_base(g,b,slot,part,&base,out);
 }
 /* Remove a dependent only after its complete set of bearings is gone.
    The graph is acyclic: skins -> ridge/rafters -> primary bay frame. */
@@ -201,20 +234,23 @@ static inline uint16_t yard_construction_support(const Facade *g,const Piece *b,
 /* Intact skins hide their studs. Merge complementary halves for drawing
    while preserving their independent collision and damage identities.
    Once a skin is missing, draw the surviving actual prism and framing. */
-static inline int yard_construction_render_part(const Facade *g,const Piece *b,int index,int slot,int part,YardMember *out){
+static inline int yard_construction_render_from_base(const Facade *g,const Piece *b,int slot,int part,
+    const YardMember *base,YardMember *out){
     if(yard_construction_wall(slot)){
         unsigned broken=b->layersBroken[slot],changed=broken|b->layersHurt[slot];
         if(part>=4&&!(broken&15u))return 0;
         if(part<4&&!(changed&(3u<<(part&~1)))){
             if(part&1)return 0;
-            if(!yard_construction_part(g,b,index,slot,part,out))return 0;
-            YardMember base;
-            if(!yard_member(g,b,index,slot,&base))return 0;
-            if(base.r.x<base.r.z){out->p.z=base.p.z;out->r.z=base.r.z;}
-            else{out->p.x=base.p.x;out->r.x=base.r.x;}
+            if(!yard_construction_part_from_base(g,b,slot,part,base,out))return 0;
+            if(base->r.x<base->r.z){out->p.z=base->p.z;out->r.z=base->r.z;}
+            else{out->p.x=base->p.x;out->r.x=base->r.x;}
             out->shape=YC_BOX;return 1;
         }
     }
-    return yard_construction_part(g,b,index,slot,part,out);
+    return yard_construction_part_from_base(g,b,slot,part,base,out);
+}
+static inline int yard_construction_render_part(const Facade *g,const Piece *b,int index,int slot,int part,YardMember *out){
+    YardMember base;if(!yard_member(g,b,index,slot,&base))return 0;
+    return yard_construction_render_from_base(g,b,slot,part,&base,out);
 }
 #endif

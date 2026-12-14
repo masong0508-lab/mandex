@@ -652,6 +652,7 @@ static void emit_member_part(Yard *y,const Piece *b,int member,int part,const Ya
     float extent=axis==0?m->r.x:m->r.z;
     int count=m->layer?1:extent>2.5f?3:extent>1.5f?2:1;
     yard_furniture_reserve(y,count);
+    if(count>1)yf_begin_emission(&y->fragments);
     for(int i=0;i<count;i++){
         Vec p=center,r=m->r,shift={0};
         float offset=extent*((2.f*i+1)/count-1);
@@ -672,6 +673,7 @@ static void emit_member_part(Yard *y,const Piece *b,int member,int part,const Ya
             if(m->shape)f->invMass*=29.f/25.f; /* convex sheet area / bounding rectangle */
         }
     }
+    if(count>1)yf_end_emission(&y->fragments);
 }
 static void release_structure(Yard *y,Piece *b,Vec velocity){
     const Facade *g=&y->building[b->group];
@@ -679,6 +681,7 @@ static void release_structure(Yard *y,Piece *b,Vec velocity){
     /* Plates, columns and beams are enough to convey a structural fall
        at the Dreamcast budget. Preserve the independent glazing release. */
     static const unsigned char slots[]={0,1,2,3,4,5,6,9,10,13,14,15};
+    yf_begin_emission(&y->fragments);
     for(unsigned i=0;i<sizeof slots/sizeof *slots;i++){
         int slot=slots[i],count=yard_construction_count(g,b,index,slot);
         for(int part=0;part<count;part++){
@@ -687,6 +690,7 @@ static void release_structure(Yard *y,Piece *b,Vec velocity){
         }
         b->layersBroken[slot]=(uint16_t)((1u<<count)-1u);
     }
+    yf_end_emission(&y->fragments);
     b->broken=(1u<<Y_MEMBER_COUNT)-1;
     yard_furniture_support_changed(y,(int)(b-y->body));
 }
@@ -1912,16 +1916,17 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
     Vec inverse={reciprocal(f->v.x),reciprocal(f->v.y),reciprocal(f->v.z)};
     Vec extent=yf_cached_bounds(&y->fragments,index),start=f->p;advance(&start,f->v,-dt);
     Vec mid=start;advance(&mid,f->v,dt*.5f);
-    NavigationBounds query=navigation_bounds(mid,(Vec){extent.x+fabsf(f->v.x)*dt*.5f,
-        extent.y+fabsf(f->v.y)*dt*.5f,extent.z+fabsf(f->v.z)*dt*.5f});
+    Vec sweep={extent.x+fabsf(f->v.x)*dt*.5f,extent.y+fabsf(f->v.y)*dt*.5f,extent.z+fabsf(f->v.z)*dt*.5f};
+    int gentle=f->v.x*f->v.x+f->v.y*f->v.y+f->v.z*f->v.z<36;
+    NavigationBounds query=navigation_bounds(mid,sweep);
     uint32_t lots=supportWorld.owner==y?support_lots(&query):UINT32_MAX;
     float best=dt+.00001f,closing=0;int owner=-1,member=-1,layer=0;Vec normal={0};YardMember surface={0};
+    int firstRow=(int)floorf((mid.y-sweep.y-4.3f)/3),lastRow=(int)floorf((mid.y+sweep.y+1.6f)/3);
+    if(firstRow<0)firstRow=0;
     for(int k=0;k<y->buildingCount;k++){
         if(!(lots&(1u<<k)))continue;
         const Facade *g=y->building+k;if(!g->standing||g->width<=0)continue;
-        int low=(int)floorf((mid.y-extent.y-fabsf(f->v.y)*dt*.5f-4.3f)/3);
-        int high=(int)floorf((mid.y+extent.y+fabsf(f->v.y)*dt*.5f+1.6f)/3);
-        if(low<0)low=0;
+        int low=firstRow,high=lastRow;
         int rows=(g->end-g->first)/g->width;
         if(high>=rows)high=rows-1;
         for(int i=g->first+low*g->width;i<g->first+(high+1)*g->width;i++){
@@ -1931,10 +1936,33 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
             if(!slab(b->p.x-start.x,b->r.x+extent.x,inverse.x,&lo,&hi)||
                !slab(b->p.z-start.z,b->r.z+extent.z,inverse.z,&lo,&hi)||
                !slab(b->p.y-start.y,b->r.y+1.25f+extent.y,inverse.y,&lo,&hi))continue;
+            NavigationMembers *members=navigation_members(g,b,i);
             for(int slot=1;slot<=15;slot++){
-                int count=yard_construction_count(g,b,i,slot);
+                const YardMember *base=navigation_member(members,g,b,i,slot);
+                if(!base)continue;
+                int count=yard_construction_count_from_base(g,slot);
+                YardMember compound;int compact=0;
+                if(count>1&&yard_construction_wall(slot)){
+                    compound=*base;
+                    /* Most nearby rubble never reaches this particular
+                       wall. Reject its unchanged compound before decoding
+                       eight finite children and their rotated bounds. */
+                    if(fabsf(mid.x-compound.p.x)>sweep.x+compound.r.x||
+                       fabsf(mid.y-compound.p.y)>sweep.y+compound.r.y||
+                       fabsf(mid.z-compound.p.z)>sweep.z+compound.r.z)continue;
+                    /* Sound skins completely enclose this wall. Gentle
+                       motion cannot fracture it and can use the compound;
+                       any local opening immediately restores child contacts. */
+                    float outsideSkin=compound.r.x<compound.r.z?
+                        fabsf(start.x-compound.p.x)-compound.r.x-extent.x:
+                        fabsf(start.z-compound.p.z)-compound.r.z-extent.z;
+                    compact=gentle&&!b->layersBroken[slot]&&outsideSkin>=0;
+                    if(compact)count=1;
+                }
                 for(int part=0;part<count;part++){
-                    YardMember m;if(!yard_construction_part(g,b,i,slot,part,&m))continue;
+                    YardMember m;
+                    if(compact||count==1){m=*base;m.fastener=YC_BOLT;}
+                    else if(!yard_construction_part_from_base(g,b,slot,part,base,&m))continue;
                     Vec r=yard_construction_bounds(&m);r.x+=extent.x;r.y+=extent.y;r.z+=extent.z;
                     lo=0;hi=best;
                     if(!slab(m.p.x-start.x,r.x,inverse.x,&lo,&hi)||

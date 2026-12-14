@@ -146,6 +146,10 @@ static void wall(const Facade *g,Piece *b,int index,int slot,const YardMember *b
     float span=normalX?base->r.z:base->r.x;
     for(int p=0;p<YC_PARTS;p++){
         assert(yard_construction_part(g,b,index,slot,p,part+p));
+        YardMember decoded;assert(yard_construction_part_from_base(g,b,slot,p,base,&decoded));
+        assert(!memcmp(&decoded.p,&part[p].p,sizeof(Vec))&&!memcmp(&decoded.r,&part[p].r,sizeof(Vec)));
+        assert(decoded.color==part[p].color&&decoded.material==part[p].material&&decoded.shape==part[p].shape);
+        assert(decoded.layer==part[p].layer&&decoded.fastener==part[p].fastener);
         Vec vertices[8];yard_construction_vertices(part+p,vertices);
         for(int v=0;v<8;v++){
             Vec d=minus(vertices[v],base->p);
@@ -180,7 +184,10 @@ static void wall(const Facade *g,Piece *b,int index,int slot,const YardMember *b
     for(int broken=0;broken<8;broken++){
         b->layersBroken[slot]=(uint16_t)(1u<<broken);
         assert(yard_construction_count(g,b,index,slot)==8);
-        for(int p=0;p<8;p++)assert(yard_construction_part(g,b,index,slot,p,&drawing)==(p!=broken));
+        for(int p=0;p<8;p++){
+            assert(yard_construction_part(g,b,index,slot,p,&drawing)==(p!=broken));
+            assert(yard_construction_part_from_base(g,b,slot,p,base,&drawing)==(p!=broken));
+        }
         if(broken<4){
             draws=0;for(int p=0;p<8;p++)draws+=yard_construction_render_part(g,b,index,slot,p,&drawing);
             assert(draws==6);
@@ -243,7 +250,8 @@ int main(void){
                     assert(!yard_construction_part(&g,&b,i,slot,1,&m));
                 }
                 b.broken|=1u<<slot;assert(!yard_construction_count(&g,&b,i,slot));
-                assert(!yard_construction_part(&g,&b,i,slot,0,&m));b.broken=0;
+                assert(!yard_construction_part(&g,&b,i,slot,0,&m));
+                assert(!yard_construction_part_from_base(&g,&b,slot,0,&base,&m));b.broken=0;
                 assert(!yard_construction_part(&g,&b,i,slot,8,&m));
             }
         }

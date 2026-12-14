@@ -118,14 +118,14 @@ jobs:
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: node sequel/test/yard_surface_motion.js
       - name: Build and play the standalone HTML
+        id: browser_build
         run: |
           make -C sequel/web
           test -s sequel/web/build/gastronomical-horrors.html
           python sequel/test/browser_playthrough.py
           python sequel/test/wreck_browser.py
-      - name: Play and record the offline Midnight Salvage job
-        run: python sequel/test/salvage_browser.py --record midnight-salvage.mp4
       - name: Exercise layered construction and capture visible results
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' }}
         run: python sequel/test/construction_browser.py
       - uses: actions/upload-artifact@v7
         if: always()
@@ -135,6 +135,9 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           overwrite: true
+      - name: Play and record the offline Midnight Salvage job
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' }}
+        run: python sequel/test/salvage_browser.py --record midnight-salvage.mp4
       - uses: actions/upload-artifact@v7
         with:
           path: midnight-salvage.mp4

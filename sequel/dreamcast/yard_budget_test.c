@@ -215,7 +215,66 @@ static void wide_fragment_pair(void){
     }
     puts("YARD_WIDE_FRAGMENT_PASS actual full wall plates, roof ties and half-panels meet across old cell gaps");
 }
+static void fragment_admission_parity(void){
+    YFragmentPool scan={0},batch={0};unsigned admitted=0,rejected=0;
+    yf_focus(&scan,(Vec){0,2,0},(Vec){0,0,1});yf_focus(&batch,scan.focus,scan.forward);
+    for(int i=0;i<YF_CAP;i++){
+        Vec pos={(float)(i%9-4),2,(float)(i/9+2)};
+        int a=yf_spawn(&scan,pos,(Vec){.2f,.1f,.3f},(Vec){0},YM_WOOD,(uint32_t)i,(Vec){0});
+        int b=yf_spawn(&batch,pos,(Vec){.2f,.1f,.3f},(Vec){0},YM_WOOD,(uint32_t)i,(Vec){0});
+        assert(a==b);
+    }
+    for(int round=0;round<12;round++){
+        scan.clock+=37;batch.clock=scan.clock;
+        Vec eye={(float)(round-6),2,(float)(round*2)},aim={round&1?.7f:0,0,round&1?-.7f:1};
+        yf_focus(&scan,eye,aim);yf_focus(&batch,eye,aim);
+        int held=round%YF_CAP;scan.body[held].state=batch.body[held].state=3;
+        uint32_t serial=scan.body[held].serial;
+        yf_begin_emission(&batch);
+        for(int offer=0;offer<96;offer++){
+            Vec pos={(float)((offer*17+round)%47-23),1+(float)(offer%5),
+                (float)((offer*31+round*7)%73-30)};
+            Vec speed={1,(float)(offer%4),-2},lever={.4f,.1f,-.2f};
+            int material=offer%7;
+            int a=yf_spawn(&scan,pos,(Vec){.2f,.1f,.3f},speed,material,(uint32_t)offer,lever);
+            yf_begin_emission(&batch); /* an emitter nested in a bay release */
+            int b=yf_spawn(&batch,pos,(Vec){.2f,.1f,.3f},speed,material,(uint32_t)offer,lever);
+            yf_end_emission(&batch);
+            assert(a==b&&scan.count==batch.count&&scan.serial==batch.serial);
+            assert(!memcmp(scan.body,batch.body,sizeof scan.body));
+            assert(scan.body[held].serial==serial&&scan.body[held].state==3);
+            if(a>=0)admitted++;else rejected++;
+            if(offer==47){
+                int wake=(held+1)%YF_CAP;
+                yf_wake(&scan,wake,(Vec){1,2,3});yf_wake(&batch,wake,(Vec){1,2,3});
+            }
+        }
+        yf_end_emission(&batch);assert(!batch.admissionDepth&&!batch.admissionValid);
+        yf_wake(&scan,held,(Vec){0});yf_wake(&batch,held,(Vec){0});
+        /* Direct nearby interaction remains available after rejected
+           background emissions; it has no per-tick admission quota. */
+        int a=yf_spawn(&scan,eye,(Vec){.1f,.1f,.1f},(Vec){3,4,5},YM_TILE,0,(Vec){0});
+        int b=yf_spawn(&batch,eye,(Vec){.1f,.1f,.1f},(Vec){3,4,5},YM_TILE,0,(Vec){0});
+        assert(a>=0&&a==b&&!memcmp(scan.body,batch.body,sizeof scan.body));
+    }
+    /* Saturate either platform tier with equally fresh visible pieces,
+       then reject a whole far-behind burst without changing any identity. */
+    yf_focus(&scan,(Vec){0,2,0},(Vec){0,0,1});yf_focus(&batch,scan.focus,scan.forward);
+    for(int i=0;i<YF_CAP;i++){
+        scan.body[i].p=batch.body[i].p=(Vec){0,2,2};
+        scan.body[i].recent=batch.body[i].recent=scan.clock;
+    }
+    yf_begin_emission(&batch);
+    for(int i=0;i<128;i++){
+        assert(yf_spawn(&scan,(Vec){0,2,-20000},(Vec){.1f,.1f,.1f},(Vec){0},YM_WOOD,0,(Vec){0})<0);
+        assert(yf_spawn(&batch,(Vec){0,2,-20000},(Vec){.1f,.1f,.1f},(Vec){0},YM_WOOD,0,(Vec){0})<0);
+        assert(scan.serial==batch.serial&&!memcmp(scan.body,batch.body,sizeof scan.body));rejected++;
+    }
+    yf_end_emission(&batch);
+    assert(admitted>20&&rejected>100);
+    printf("YARD_FRAGMENT_ADMISSION_PASS %u accepted, %u rejected offers; exact scan parity, held identity and direct interaction\n",admitted,rejected);
+}
 int main(void){
-    release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();
+    release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

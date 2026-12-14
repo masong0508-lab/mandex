@@ -120,9 +120,23 @@ static void merged_rooms(void){
     classify_merged_rooms(&adjoining);
     assert(mesh->valid&&mesh->p.x==96&&mesh->p.z==1.5f&&mesh->r.x==3.5f&&mesh->r.z==3);
 }
+static void rotation_cache(void){
+    /* Roof slopes alternate signs, while falling bays share one pose.
+       Exercise warm entries and collisions with exact libc coefficients. */
+    for(int pass=0;pass<3;pass++)for(int i=0;i<257;i++){
+        float roll=i%3?(i-128)*.013f:0,tilt=i%5?(128-i)*.019f:0;
+        const YardRenderRotation *r=yard_construction_render_rotation(roll,tilt);
+        assert(r->sr==(roll?sinf(roll):0)&&r->cr==(roll?cosf(roll):1));
+        assert(r->st==(tilt?sinf(tilt):0)&&r->ct==(tilt?cosf(tilt):1));
+        Vec p={.3f,-1.2f,.7f},expected=local_rotate(p,r->sr,r->cr,r->st,r->ct);
+        Vec actual=yard_construction_render_turn(p,r);assert(!memcmp(&expected,&actual,sizeof expected));
+        assert(yard_construction_render_rotation(roll,tilt)==r);
+    }
+}
 int main(void){
     shared_faces();
     merged_rooms();
+    rotation_cache();
     unsigned visible=0,hits=0,cases=0;
     for(int i=0;i<3072;i++){
         int identity=(i*17)%97,phase=i/97,bump=phase&1;

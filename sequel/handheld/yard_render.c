@@ -398,7 +398,8 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
     int axis[3][3]={{4096,0,0},{0,4096,0},{0,0,4096}};
     int toward[3]={-center[0],-center[1],-center[2]},lighting[]={-62,99,-49};
     if(roll||tilt){
-        float sr=roll?sinf(roll):0,cr=roll?cosf(roll):1,st=tilt?sinf(tilt):0,ct=tilt?cosf(tilt):1;
+        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+        float sr=rotation->sr,cr=rotation->cr,st=rotation->st,ct=rotation->ct;
         for(int a=0;a<3;a++){
             Vec unit={a==0,a==1,a==2},v=local_rotate(unit,sr,cr,st,ct);
             axis[a][0]=fixed(v.x,12);axis[a][1]=fixed(v.y,12);axis[a][2]=fixed(v.z,12);
@@ -434,7 +435,8 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
 #else
 static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor){
     if(render.stats.faces>=(unsigned)render.limit||!visible(p,r,render.low?105:155))return;
-    float sr=roll?sinf(roll):0,cr=roll?cosf(roll):1,st=tilt?sinf(tilt):0,ct=tilt?cosf(tilt):1;
+    const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+    float sr=rotation->sr,cr=rotation->cr,st=rotation->st,ct=rotation->ct;
     Vec axis[3]={local_rotate((Vec){1,0,0},sr,cr,st,ct),local_rotate((Vec){0,1,0},sr,cr,st,ct),
         local_rotate((Vec){0,0,1},sr,cr,st,ct)};
     Vec center,projected_axis[3];
@@ -480,8 +482,8 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
    Euler rotations, which would flatten a roof on a turning storey. */
 static void construction_box(YardMember m,Vec anchor,const Piece *parent){
     int moving=parent&&(parent->roll||parent->tilt);
-    float sr=moving?sinf(parent->roll):0,cr=moving?cosf(parent->roll):1;
-    float st=moving?sinf(parent->tilt):0,ct=moving?cosf(parent->tilt):1;
+    const YardRenderRotation *rotation=yard_construction_render_rotation(moving?parent->roll:0,moving?parent->tilt:0);
+    float sr=rotation->sr,cr=rotation->cr,st=rotation->st,ct=rotation->ct;
     Vec center=m.p;
     if(moving)center=addv(parent->p,local_rotate(subv(center,parent->p),sr,cr,st,ct));
     if(m.shape==YC_BOX&&!m.restRoll&&!m.restTilt&&(!moving||(!m.roll&&!m.tilt))){
@@ -928,10 +930,11 @@ static void room(const Yard *y,int i,int pass){
     }else if(!pass||(!render.low&&pass==1)||b->broken||yard_construction_partial(b)||b->state==Y_FALL){
         for(int slot=0;slot<Y_MEMBER_COUNT&&render.stats.faces<(unsigned)render.limit;slot++){
             if(slot>=19&&slot<=22)continue; /* Actual12treads are drawn by stairs(). */
-            int count=yard_construction_count(g,b,i,slot);
+            YardMember base;if(!yard_member(g,b,i,slot,&base))continue;
+            int count=yard_construction_count_from_base(g,slot);
             for(int part=0;part<count&&render.stats.faces<(unsigned)render.limit;part++){
                 YardMember m;
-                if(!yard_construction_render_part(g,b,i,slot,part,&m))continue;
+                if(!yard_construction_render_from_base(g,b,slot,part,&base,&m))continue;
                 if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))
                     m.color=((m.color&0xfefefe)>>1)+((m.color&0xfcfcfc)>>2);
                 construction_box(m,m.p,b);
@@ -1160,7 +1163,7 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
         .bump=!(y->settings&Y_NO_BUMP),.limit=low?1150:3400};
 #endif
     render.stats.face_limit=(unsigned)render.limit;render.stats.width=(unsigned)render.w;render.stats.height=(unsigned)render.h;
-    render.stats.scratch_bytes=sizeof normals+sizeof room_band+yard_handheld_hands_scratch();
+    render.stats.scratch_bytes=sizeof normals+sizeof room_band+yard_handheld_hands_scratch()+YC_RENDER_ROTATION_BYTES;
 #ifdef GH_DS_GPU
     render.stats.scratch_bytes+=sizeof far_packet+sizeof object_packet+sizeof object_stamp+sizeof room_shell_drawn+
         sizeof far_pose+sizeof merged_facade+sizeof hud_page+sizeof hud_next+gh_ds_gpu_scratch();

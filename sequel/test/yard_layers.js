@@ -97,6 +97,19 @@ for(const distance of [2,6]){
 }
 console.log('The body kit grabs nearby fragments and preserves distant body launch.');
 
+// Match the landscape touch recall route: each 100 ms callback contains six
+// fixed steps, followed by a 48 px downward look drag on a 360 px canvas.
+// Architectural sleepers must not add a second brake to the mission proxies.
+{
+  const w=yard(()=>{},1);w.tools=true;
+  tick(w,30);w.grab();tick(w,78);w.release();tick(w,162);
+  assert(w.trainDown&&!w.delivered,'The first high throw must miss the depot');
+  w.grab();tick(w,60);assert(w.held===w.tram,'The missed wagon must remain recallable');
+  w.player.pitch-=48*2/360;tick(w,48);w.release();tick(w,144);
+  assert(w.delivered&&w.finished,'The recalled low throw must reach the depot: '+JSON.stringify({z:w.tram.z,vz:w.tram.vz}));
+}
+console.log('Touch-timed Express recall delivers through locally woken architectural debris.');
+
 {
   const w=scene(),parts=[1,2].map(i=>w.buildings[i].rows[0][0].members.find(m=>m.role==='column'));
   for(let i=0;i<parts.length;i++){

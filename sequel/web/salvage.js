@@ -1092,6 +1092,10 @@ function salvageYard(sound,job=0) {
       if(m.fixture)damageFurniture(m,amount,a.vx*share*.55,Math.max(1,a.vy*share*.55),a.vz*share*.55);
       else damageArchitecture(m,{x:a.x+nx*hx,y:a.y+ny*hy,z:a.z+nz*hz},amount,
         a.vx*share*.55,Math.max(1,a.vy*share*.55),a.vz*share*.55);
+      // Coarse cargo and room bodies already exchange momentum through
+      // their primary envelopes. They wake and push architectural pieces
+      // without counting that same rubble as a second mission-body brake.
+      if(!a.bay&&!m.fixture)return;
       const brake=1-.25*m.mass/(weight+m.mass);
       a.vx*=brake;a.vy*=brake;a.vz*=brake;
     },fixtureImpactGrid);

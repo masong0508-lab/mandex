@@ -29,6 +29,12 @@ typedef struct {
     int count;unsigned recycle;
     Vec focus,forward;
     uint32_t serial,clock;
+    /* Only synchronous emissions share this ranking. Moving, waking or
+       changing the view invalidates it; no pose is deferred or replaced
+       merely to satisfy the work budget. */
+    uint32_t admissionScore[YF_CAP];
+    unsigned admissionDepth;
+    int admissionValid,admissionIndex;
 } YFragmentPool;
 static inline unsigned yf_nearness(Vec p,Vec eye){
     int dx=(int)p.x-(int)eye.x,dy=(int)p.y-(int)eye.y,dz=(int)p.z-(int)eye.z;
@@ -42,7 +48,9 @@ static inline int yf_active(const YFragment *f,Vec eye){
     float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
     return dx*dx+dz*dz<=96*96;
 }
-static inline void yf_focus(YFragmentPool *p,Vec eye,Vec aim){p->focus=eye;p->forward=aim;}
+static inline void yf_focus(YFragmentPool *p,Vec eye,Vec aim){
+    p->focus=eye;p->forward=aim;p->admissionValid=0;
+}
 static inline int yf_visible(Vec position,Vec eye,Vec aim){
     /* A conservative forward cone, not a renderer or occlusion dependency.
        Near-hand contacts remain important even just behind the camera. */
@@ -58,8 +66,39 @@ static inline unsigned yf_priority(const YFragmentPool *p,Vec position,uint32_t 
     return (yf_visible(position,p->focus,p->forward)?1u<<20:0)+
         ((uint32_t)(p->clock-recent)<45?1u<<18:0)+(65535-distance);
 }
+/* A collapsing bay can offer dozens of finite members to a small pool.
+   Their existing ranks do not change during that synchronous emission.
+   Compute them once, preserve the original last-slot tie order, and only
+   replace the admitted slot's rank. Rejections reuse the same victim. */
+static inline void yf_begin_emission(YFragmentPool *p){
+    if(!p->admissionDepth++)p->admissionValid=0;
+}
+static inline void yf_end_emission(YFragmentPool *p){
+    if(p->admissionDepth&&!--p->admissionDepth)p->admissionValid=0;
+}
+static inline int yf_admission_victim(YFragmentPool *p,unsigned *least){
+    int cached=p->admissionDepth!=0;
+    if(cached&&!p->admissionValid){
+        for(int i=0;i<YF_CAP;i++){
+            const YFragment *f=p->body+i;
+            p->admissionScore[i]=f->state==3?UINT32_MAX:yf_priority(p,f->p,f->recent);
+        }
+        p->admissionValid=1;p->admissionIndex=-1;
+    }
+    int k=cached?p->admissionIndex:-1;
+    if(k>=0&&p->body[k].state!=3){*least=p->admissionScore[k];return k;}
+    k=-1;*least=UINT32_MAX;
+    for(int i=0;i<YF_CAP;i++){
+        const YFragment *f=p->body+i;if(f->state==3)continue;
+        unsigned score=cached?p->admissionScore[i]:yf_priority(p,f->p,f->recent);
+        if(k<0||score<=*least){*least=score;k=i;}
+    }
+    if(cached)p->admissionIndex=k;
+    return k;
+}
 static inline void yf_wake(YFragmentPool *p,int index,Vec velocity){
     if((unsigned)index>=(unsigned)p->count)return;
+    p->admissionValid=0;
     YFragment *f=p->body+index;f->state=1;f->quiet=0;f->support=0;f->v=velocity;f->recent=p->clock;
 }
 static inline float yf_clamp(float v,float lo,float hi){return v<lo?lo:v>hi?hi:v;}
@@ -87,18 +126,17 @@ static inline Vec yf_bounds(const YFragment *f){
 static inline int yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int material,uint32_t color,Vec lever){
     static const float density[]={2.4f,1.9f,1.1f,7.8f,2.5f,.65f,2.4f},bounce[]={.12f,.19f,.08f,.22f,.09f,.23f,.10f};
     if((unsigned)material>=7u)return -1;
-    float mass=yf_clamp(8*r.x*r.y*r.z*density[material],.08f,80);
     int k;
     if(p->count<YF_CAP)k=p->count++;
     else{
-        k=-1;unsigned least=UINT32_MAX;
-        for(int i=0;i<YF_CAP;i++){
-            const YFragment *f=p->body+i;if(f->state==3)continue;
-            unsigned score=yf_priority(p,f->p,f->recent);
-            if(k<0||score<=least){least=score;k=i;}
-        }
-        if(k<0||yf_priority(p,pos,p->clock)<least)return -1;
+        unsigned least; k=yf_admission_victim(p,&least);
+        if(k<0)return -1;
+        unsigned incoming=yf_priority(p,pos,p->clock);
+        if(incoming<least)return -1;
+        if(p->admissionDepth){p->admissionScore[k]=incoming;p->admissionIndex=-1;}
     }
+    /* Rejected low-priority offers need no mass or inertia arithmetic. */
+    float mass=yf_clamp(8*r.x*r.y*r.z*density[material],.08f,80);
     float scale=yf_clamp(2/(mass+.4f),.12f,1);
     Vec v={velocity.x*scale,velocity.y*scale,velocity.z*scale};
     float ir=(r.x*r.x+r.y*r.y)/3+.08f,it=(r.z*r.z+r.y*r.y)/3+.08f;
@@ -154,7 +192,7 @@ static inline Vec yf_cached_bounds(YFragmentPool *p,int index){
 }
 static inline void yf_step_supported(YFragmentPool *p,Vec eye,float dt,const void *world,
     float (*floor_at)(const void *,Vec,Vec,float,int *),int (*support_alive)(const void *,unsigned)){
-    p->focus=eye;p->clock++;
+    p->focus=eye;p->clock++;p->admissionValid=0;
     int awake=0;
     for(int i=0;i<p->count;i++){
         YFragment *f=p->body+i;if(f->state==3)continue;

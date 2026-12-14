@@ -522,15 +522,10 @@ static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int h
         float radius=r.x+r.y+r.z;
         if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
            fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
-        /* Adjacent falling bays share a floor rotation. Cache only world
-           angles, never camera-space axes. Skip the unused axis entirely. */
-        static float lastRoll,lastTilt,c=1,s,a=1,b;
-        if(roll!=lastRoll){
-            lastRoll=roll;c=roll?cosf(roll):1;s=roll?sinf(roll):0;
-        }
-        if(tilt!=lastTilt){
-            lastTilt=tilt;a=tilt?cosf(tilt):1;b=tilt?sinf(tilt):0;
-        }
+        /* Adjacent roof slopes and falling bays repeat a small set of
+           world rotations. Camera-space axes remain live every frame. */
+        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+        float c=rotation->cr,s=rotation->sr,a=rotation->ct,b=rotation->st;
         x=(Vec){c,s*a,s*b};y=(Vec){-s,c*a,c*b};z=(Vec){0,-b,a};
         dx=dot(d,x);dy=dot(d,y);dz=dot(d,z);
         x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
@@ -552,8 +547,9 @@ static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
 }
 static void construction_solid(YardMember m,const Piece *parent,int material,unsigned color){
     int moving=parent&&(parent->roll||parent->tilt);
+    const YardRenderRotation *rotation=yard_construction_render_rotation(moving?parent->roll:0,moving?parent->tilt:0);
     Vec center=m.p;
-    if(moving)center=sum(parent->p,yard_construction_rotate(sub(center,parent->p),parent->roll,parent->tilt));
+    if(moving)center=sum(parent->p,yard_construction_render_turn(sub(center,parent->p),rotation));
     if(m.shape==YC_BOX&&!m.restRoll&&!m.restTilt&&(!moving||(!m.roll&&!m.tilt))){
         solid(center,m.r,m.roll+(moving?parent->roll:0),m.tilt+(moving?parent->tilt:0),material,color,0);
         return;
@@ -563,7 +559,7 @@ static void construction_solid(YardMember m,const Piece *parent,int material,uns
        fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
     Vec point[8];yard_construction_vertices(&m,point);
     for(int i=0;i<8;i++){
-        if(moving)point[i]=sum(parent->p,yard_construction_rotate(sub(point[i],parent->p),parent->roll,parent->tilt));
+        if(moving)point[i]=sum(parent->p,yard_construction_render_turn(sub(point[i],parent->p),rotation));
         point[i]=rotate(sub(point[i],eye));
     }
     for(int faceIndex=0;faceIndex<6;faceIndex++){
@@ -748,10 +744,11 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
         /* Distant broken frames retain their floor and support silhouette. */
         if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15 &&
            !b->layersBroken[slot])continue;
-        int count=yard_construction_count(g,b,index,slot);
+        YardMember base;if(!yard_member(g,b,index,slot,&base))continue;
+        int count=yard_construction_count_from_base(g,slot);
         for(int part=0;part<count&&sceneVertices+5<=faceLimit;part++){
             YardMember m;
-            if(!yard_construction_render_part(g,b,index,slot,part,&m))continue;
+            if(!yard_construction_render_from_base(g,b,slot,part,&base,&m))continue;
             unsigned color=m.color;
             if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))color=shade(color);
             construction_solid(m,b,native_material(m.material),color);
