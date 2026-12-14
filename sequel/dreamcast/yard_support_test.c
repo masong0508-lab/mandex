@@ -151,8 +151,48 @@ static void support_test_lot_keys(void){
     }
     printf("YARD_LOT_BOUNDS_PASS %u changed-key and scoped-mask comparisons\n",cases);
 }
+static void impact_lot_boundaries(void){
+    static const float origins[]={0,-.015625f,8192,-8192,130900,-130900,180000,-180000};
+    static const float radii[]={0,.137f,1.25f,7.5f,31.99f,64,130900};
+    Yard *y=&support_test_yard;unsigned cases=0,retained=0;
+    for(int plan=0;plan<YP_COUNT;plan++)for(int side=-1;side<=1;side++)
+        for(unsigned o=0;o<sizeof origins/sizeof *origins;o++)for(int fallback=0;fallback<2;fallback++){
+            support_test_fixture(plan,side,origins[o]);
+            if(fallback)for(int k=0;k<y->buildingCount;k++)y->building[k].depth=0;
+            support_begin(y);
+            const Facade *g=y->building;
+            float half=(g->depth?g->depth:7)*.5f,width=g->width*1.5f;
+            for(unsigned ri=0;ri<sizeof radii/sizeof *radii;ri++){
+                Vec r={radii[ri],.5f,radii[(ri+2)%(sizeof radii/sizeof *radii)]};
+                for(int sx=-1;sx<=1;sx+=2)for(int sz=-1;sz<=1;sz+=2)
+                    for(int ex=-1;ex<=1;ex++)for(int ez=-1;ez<=1;ez++){
+                        Vec p={g->x+sx*(r.x+(g->side?half:width)+.5f),0,
+                            g->z+sz*(r.z+(g->side?width:half)+.5f)};
+                        if(ex)p.x=nextafterf(p.x,ex<0?-INFINITY:INFINITY);
+                        if(ez)p.z=nextafterf(p.z,ez<0?-INFINITY:INFINITY);
+                        uint32_t mask=yard_impact_lots(y,p,r);
+                        for(int k=0;k<y->buildingCount;k++){
+                            const Facade *lot=y->building+k;
+                            float h=(lot->depth?lot->depth:7)*.5f,w=lot->width*1.5f;
+                            if(lot->standing&&fabsf(p.x-lot->x)<=r.x+(lot->side?h:w)+.5f&&
+                               fabsf(p.z-lot->z)<=r.z+(lot->side?w:h)+.5f){
+                                assert(mask&(1u<<k));retained++;
+                            }
+                        }
+                        cases++;
+                    }
+            }
+            supportWorld.owner=NULL;
+            assert(yard_impact_lots(y,(Vec){0},(Vec){0})==UINT32_MAX);
+        }
+    support_begin(y);
+    assert(yard_impact_lots(y,(Vec){INFINITY,0,0},(Vec){0})==UINT32_MAX);
+    assert(yard_impact_lots(y,(Vec){0},(Vec){-1,0,0})==UINT32_MAX);
+    supportWorld.owner=NULL;
+    printf("YARD_IMPACT_LOTS_PASS %u boundary queries retain %u original lot candidates; far, zero-depth and unscoped fallbacks\n",cases,retained);
+}
 int main(void){
-    support_test_boundaries();support_test_mutations();support_test_lot_keys();
+    support_test_boundaries();support_test_mutations();support_test_lot_keys();impact_lot_boundaries();
     printf("YARD_SUPPORT_PASS %u exact height/identity cases; boundaries, live damage/state, cache aliases, far coordinates\n",support_test_cases);
     return 0;
 }

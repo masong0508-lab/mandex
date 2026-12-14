@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <float.h>
 #include <stdio.h>
 #include <string.h>
 #define GH_HANDHELD_DS 1
@@ -120,22 +121,51 @@ static void merged_rooms(void){
     classify_merged_rooms(&adjoining);
     assert(mesh->valid&&mesh->p.x==96&&mesh->p.z==1.5f&&mesh->r.x==3.5f&&mesh->r.z==3);
 }
+static void rotation_angles(int i,float *roll,float *tilt){
+    float edge=asinf(((i*29)%8191-4095)*(1.f/4096));
+    if(i%11==0)edge=(i%9-4)*1.5707963267948966f;
+    if(i%3==0)edge=nextafterf(edge,-INFINITY);
+    else if(i%3==2)edge=nextafterf(edge,INFINITY);
+    *roll=(i%257-128)*.013f;*tilt=((i*7)%257-128)*.019f;
+    switch(i%8){
+    case 0:*roll=*tilt=0;break;
+    case 1:*roll=*tilt=-0.f;break;
+    case 2:*roll=FLT_MIN;*tilt=-FLT_MIN;break;
+    case 3:*roll=edge;*tilt=0;break;
+    case 4:*roll=0;*tilt=edge;break;
+    case 5:*roll=edge;*tilt=-edge;break;
+    }
+}
 static void rotation_cache(void){
     /* Roof slopes alternate signs, while falling bays share one pose.
-       Exercise warm entries and collisions with exact libc coefficients. */
-    for(int pass=0;pass<3;pass++)for(int i=0;i<257;i++){
-        float roll=i%3?(i-128)*.013f:0,tilt=i%5?(128-i)*.019f:0;
+       Include adjacent floats at Q12 and quadrant boundaries, signed zero,
+       tiny angles, warm entries and all direct-mapped cache buckets. */
+    assert(sizeof box_axes_cache==512);
+    unsigned buckets=0;
+    for(int i=0;i<3072;i++){
+        float roll,tilt;rotation_angles(i,&roll,&tilt);
         const YardRenderRotation *r=yard_construction_render_rotation(roll,tilt);
         assert(r->sr==(roll?sinf(roll):0)&&r->cr==(roll?cosf(roll):1));
         assert(r->st==(tilt?sinf(tilt):0)&&r->ct==(tilt?cosf(tilt):1));
         Vec p={.3f,-1.2f,.7f},expected=local_rotate(p,r->sr,r->cr,r->st,r->ct);
         Vec actual=yard_construction_render_turn(p,r);assert(!memcmp(&expected,&actual,sizeof expected));
         assert(yard_construction_render_rotation(roll,tilt)==r);
+        const BoxAxes *axes=box_axes(roll,tilt);
+        for(int a=0;a<3;a++){
+            Vec unit={a==0,a==1,a==2},v=local_rotate(unit,r->sr,r->cr,r->st,r->ct);
+            int x=fixed(v.x,12),y=fixed(v.y,12),z=fixed(v.z,12);
+            assert(axes->axis[a][0]==x&&axes->axis[a][1]==y&&axes->axis[a][2]==z);
+            assert(axes->light[a]==(-x*62+y*99-z*49)>>12);
+        }
+        BoxAxes before=*axes;
+        assert(box_axes(roll,tilt)==axes&&!memcmp(&before,axes,sizeof before));
+        if(roll||tilt)buckets|=1u<<(axes-box_axes_cache);
     }
+    assert(buckets==0xffffu);
 }
 /* Keep the original generic corner/face construction as an independent
-   reference for the unrotated path, including its signed-16 rejection. */
-static void reference_unrotated_box(Vec p,Vec r,unsigned color,int material,Vec anchor){
+   reference for both paths, including their signed-16 rejection. */
+static void reference_box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor){
     render.object_slot++;
     if(render.stats.faces>=(unsigned)render.limit)return;
     int center[3],extent[]={fixed(r.x,7),fixed(r.y,7),fixed(r.z,7)};
@@ -147,7 +177,21 @@ static void reference_unrotated_box(Vec p,Vec r,unsigned color,int material,Vec 
     int ax=fixed(anchor.x,7),ay=fixed(anchor.y,7),az=fixed(anchor.z,7);
     int uoff=(((ax*9+az*3)/128)&31)*8,voff=(((ay*7+az*5)/128)&31)*8;
     int point[8][3],toward[3]={-center[0],-center[1],-center[2]},light[]={-62,99,-49};
-    for(int k=0;k<8;k++)for(int a=0;a<3;a++)
+    int axis[3][3]={{4096,0,0},{0,4096,0},{0,0,4096}};
+    if(roll||tilt){
+        float sr=roll?sinf(roll):0,cr=roll?cosf(roll):1,st=tilt?sinf(tilt):0,ct=tilt?cosf(tilt):1;
+        for(int a=0;a<3;a++){
+            Vec unit={a==0,a==1,a==2},v=local_rotate(unit,sr,cr,st,ct);
+            axis[a][0]=fixed(v.x,12);axis[a][1]=fixed(v.y,12);axis[a][2]=fixed(v.z,12);
+            toward[a]=(-axis[a][0]*center[0]-axis[a][1]*center[1]-axis[a][2]*center[2])>>12;
+            light[a]=(-axis[a][0]*62+axis[a][1]*99-axis[a][2]*49)>>12;
+        }
+        int half[3][3];
+        for(int a=0;a<3;a++)for(int j=0;j<3;j++)half[a][j]=(axis[a][j]*extent[a])>>12;
+        for(int k=0;k<8;k++)for(int a=0;a<3;a++)
+            point[k][a]=center[a]+render.eye_relative[a]+(k&1?half[0][a]:-half[0][a])+
+                (k&2?half[1][a]:-half[1][a])+(k&4?half[2][a]:-half[2][a]);
+    }else for(int k=0;k<8;k++)for(int a=0;a<3;a++)
         point[k][a]=center[a]+render.eye_relative[a]+(k&(1<<a)?extent[a]:-extent[a]);
     for(int k=0;k<8;k++)for(int a=0;a<3;a++)
         if(point[k][a]< -32768||point[k][a]>32767)return;
@@ -184,7 +228,7 @@ static unsigned unrotated_boundaries(void){
         render.stats.faces=budget>2?budget-2:0;
         render.stats.triangles=render.stats.faces*2;render.stats.boxes=7;
         Render before=render;RecordedFace expected[6];recorded_count=0;
-        reference_unrotated_box(p,r,0x713f85,shape%7,anchor);
+        reference_box(p,r,0,0,0x713f85,shape%7,anchor);
         unsigned expected_count=recorded_count;GhYardRenderStats expected_stats=render.stats;
         int expected_slot=render.object_slot;
         memcpy(expected,recorded,expected_count*sizeof *expected);
@@ -212,23 +256,23 @@ int main(void){
         Vec p={eye.x+(identity%11-5)*7.25f,1.6f+(identity%8)*3.f,eye.z+4+(identity%13)*6.1f};
         Vec r={.1f+(identity%7)*.25f,.1f+(identity%5)*.6f,.1f+(identity%9)*.3f};
         Vec anchor={(float)(identity*3),0,(float)(phase%7)};
-        float roll=i%19==0?.32f:0,tilt=i%29==0?-.21f:0;
+        float roll,tilt;rotation_angles(i,&roll,&tilt);
         unsigned color=0x723f81u+(unsigned)(phase%4)*0x111111u;
         int material=identity%7;
         view(eye,(phase%5-2)*.4f,(phase%3-1)*.12f,bump);
-        recorded_count=0;box(p,r,roll,tilt,color,material,anchor);
+        recorded_count=0;reference_box(p,r,roll,tilt,color,material,anchor);
         unsigned expected_count=recorded_count;RecordedFace expected[6];
         memcpy(expected,recorded,expected_count*sizeof *expected);
         GhYardRenderStats expected_stats=render.stats;
         if(expected_count)visible++;
-        for(int repeat=0;repeat<2;repeat++){
-            render.object_cache=identity;render.object_slot=identity%13;
+        for(int repeat=-1;repeat<2;repeat++){
+            render.object_cache=repeat<0?-1:identity;render.object_slot=identity%13;
             memset(&render.stats,0,sizeof render.stats);recorded_count=generated=0;object_stamp++;
             box(p,r,roll,tilt,color,material,anchor);
             assert(recorded_count==expected_count);
             assert(!memcmp(recorded,expected,expected_count*sizeof *expected));
             assert(render.stats.faces==expected_stats.faces&&render.stats.boxes==expected_stats.boxes);
-            if(repeat&&expected_count){assert(generated==0);hits++;}
+            if(repeat==1&&expected_count){assert(generated==0);hits++;}
             cases++;
         }
         if(i%13==0){
@@ -240,6 +284,6 @@ int main(void){
         }
     }
     assert(visible>1000&&hits>1000);
-    printf("HH_GPU_PACKETS_PASS %u exact geometry cases, %u unchanged hits, %u signed-16/UV/budget cases, camera/material/pose invalidation, covered faces, intact far meshes\n",cases,hits,boundary_cases);
+    printf("HH_GPU_PACKETS_PASS %u original-arithmetic geometry cases, %u unchanged hits, %u signed-16/UV/budget cases, 3072 Q12 basis cases, camera/material/pose invalidation, covered faces, intact far meshes\n",cases,hits,boundary_cases);
     return 0;
 }

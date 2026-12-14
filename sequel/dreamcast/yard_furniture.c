@@ -16,6 +16,20 @@ static const YFurnitureRecipe *recipe(const Yard *y,int bay){
     if((unsigned)bay>=(unsigned)y->count || y->body[bay].group<0)return NULL;
     const Facade *g=y->building+y->body[bay].group;
     if(g->width<=0)return NULL;
+#ifdef GH_HANDHELD_DS
+    /* Consecutive component queries share the complete immutable recipe,
+       not only its layout. Preserve the live owner guards above, then
+       avoid repeated signed division and soft-float depth conversion.
+       Raw depth bits and relative bay identity keep this valid through
+       town streaming, rebuilds and edits to the same facade address. */
+    static uint32_t previous[5];static const YFurnitureRecipe *cached;static int valid;
+    uint32_t key[5]={(uint32_t)(bay-g->first),(uint32_t)g->width,(uint32_t)g->plan,0,
+        (uint32_t)(bay+g->width>=g->end)};
+    memcpy(key+3,&g->depth,sizeof(float));
+    if(valid&&key[0]==previous[0]&&key[1]==previous[1]&&key[2]==previous[2]&&
+       key[3]==previous[3]&&key[4]==previous[4])return cached;
+    memcpy(previous,key,sizeof key);valid=1;cached=NULL;
+#endif
     int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
     if(col<0||col>=7||row<0)return NULL;
     if(row>11)row=11;
@@ -30,7 +44,11 @@ static const YFurnitureRecipe *recipe(const Yard *y,int bay){
             if(candidate->plan==g->plan&&candidate->width==g->width&&candidate->depth==(int)g->depth){l=last=candidate;break;}
         }
     }
-    return l?furnitureRecipes+l->recipe[(row*7+col)*2+(bay+g->width>=g->end)]:NULL;
+    const YFurnitureRecipe *result=l?furnitureRecipes+l->recipe[(row*7+col)*2+(bay+g->width>=g->end)]:NULL;
+#ifdef GH_HANDHELD_DS
+    cached=result;
+#endif
+    return result;
 }
 static const YFurniturePart *part(const Yard *y,int bay,int slot){
     const YFurnitureRecipe *r=recipe(y,bay);
@@ -144,7 +162,21 @@ int yard_furniture_remaining(const Yard *y,int bay){
 }
 static Vec furniture_bounds_uncached(const YardFurnishing *f){
     if(!f->roll&&!f->tilt)return f->r;
+#ifdef GH_HANDHELD_DS
+    /* Deferred fittings of one falling bay share angles even when their
+       dimensions differ. Reuse only the four exact trigonometric values;
+       keep the original extent arithmetic and full-pose cache unchanged. */
+    static uint32_t previous[2];static float coefficients[4];static int valid;
+    uint32_t key[2];memcpy(key,&f->roll,sizeof key);
+    if(!valid||key[0]!=previous[0]||key[1]!=previous[1]){
+        coefficients[0]=fabsf(cosf(f->roll));coefficients[1]=fabsf(sinf(f->roll));
+        coefficients[2]=fabsf(cosf(f->tilt));coefficients[3]=fabsf(sinf(f->tilt));
+        memcpy(previous,key,sizeof key);valid=1;
+    }
+    float cr=coefficients[0],sr=coefficients[1],ct=coefficients[2],st=coefficients[3];
+#else
     float cr=fabsf(cosf(f->roll)),sr=fabsf(sinf(f->roll)),ct=fabsf(cosf(f->tilt)),st=fabsf(sinf(f->tilt));
+#endif
     float y=sr*f->r.x+cr*f->r.y;return (Vec){cr*f->r.x+sr*f->r.y,ct*y+st*f->r.z,st*y+ct*f->r.z};
 }
 Vec yard_furniture_bounds(const YardFurnishing *f){
@@ -707,8 +739,9 @@ void yard_furniture_impact(Yard *y,Vec p,Vec r,Vec *velocity,float weight,int sk
     if(!impact_moving(*velocity))return;
     /* A pool-pressure settlement can reuse the incoming part's motion slot
        during this impact. Keep its impulse local until identity is checked. */
-    Vec v=*velocity;int checked=0;
+    Vec v=*velocity;int checked=0;uint32_t lots=yard_impact_lots(y,p,r);
     for(int k=0;k<y->buildingCount&&checked<24;k++){
+        if(!(lots&(1u<<k)))continue;
         const Facade *g=y->building+k;float half=(g->depth?g->depth:7)*.5f,width=g->width*1.5f;
         if(!g->standing || fabsf(p.x-g->x)>r.x+(g->side?half:width)+.5f ||
            fabsf(p.z-g->z)>r.z+(g->side?width:half)+.5f)continue;
@@ -771,26 +804,12 @@ void yard_furniture_park(Yard *y,int first){
     unsigned n=0;for(unsigned i=0;i<y->furnitureChangedCount;i++)if(y->furnitureChanged[i]/Y_FURNITURE_SLOTS<(unsigned)first)y->furnitureChanged[n++]=y->furnitureChanged[i];
     y->furnitureChangedCount=n;yard_furniture_reindex(y);
 }
-typedef struct { int32_t low[3],high[3]; } FurniturePairBounds;
+typedef YFPairBounds FurniturePairBounds;
 static inline void furniture_pair_bounds(FurniturePairBounds *q,Vec p,Vec r){
-    uint32_t pb[3],rb[3];memcpy(pb,&p,sizeof pb);memcpy(rb,&r,sizeof rb);
-    float pos[3]={p.x,p.y,p.z},radius[3]={r.x,r.y,r.z};
-    for(int axis=0;axis<3;axis++){
-        /* Invalid or distant coordinates retain the unrestricted solver.
-           Below 65536 m, four Q6 units on each side enclose truncation
-           plus float rounding in the original overlap subtraction. */
-        if((pb[axis]&0x7fffffffu)>=0x47800000u||rb[axis]>=0x47800000u){
-            q->low[axis]=INT32_MIN;q->high[axis]=INT32_MAX;
-        }else{
-            int centre=(int)(pos[axis]*64),extent=(int)(radius[axis]*64)+4;
-            q->low[axis]=centre-extent;q->high[axis]=centre+extent;
-        }
-    }
+    yf_pair_bounds(q,p,r);
 }
 static inline int furniture_pair_near(const FurniturePairBounds *a,const FurniturePairBounds *b){
-    return a->low[0]<=b->high[0]&&b->low[0]<=a->high[0]&&
-        a->low[2]<=b->high[2]&&b->low[2]<=a->high[2]&&
-        a->low[1]<=b->high[1]&&b->low[1]<=a->high[1];
+    return yf_pair_near(a,b);
 }
 void yard_furniture_step(Yard *y,float dt){
     if(!y->furnitureTickOpen)yard_furniture_begin_tick(y);

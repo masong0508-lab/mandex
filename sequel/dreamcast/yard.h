@@ -297,6 +297,7 @@ uint32_t yard_fixed_ray_mask(const Yard *y,Vec eye,Vec aim,float range);
 typedef struct {uint32_t mask;uint16_t first[Y_BUILDINGS],end[Y_BUILDINGS];} YardRayQuery;
 void yard_fixed_ray_query(const Yard *y,Vec eye,Vec aim,float range,YardRayQuery *query);
 float yard_floor_below(const Yard *y,Vec p,Vec radius,float bottom,int *support);
+uint32_t yard_impact_lots(const Yard *y,Vec p,Vec radius);
 int yard_support_alive(const Yard *y,unsigned support);
 void yard_enter(Yard *y,YardPad pad);
 void yard_enter_story(Yard *y,int job,YardPad pad);

@@ -38,7 +38,9 @@ jobs:
   browser:
     name: Gameplay and offline browser playthrough
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # Slow package mirrors have consumed 16 minutes before browser testing.
+    # Leave time for the complete unchanged route and recording assertions.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

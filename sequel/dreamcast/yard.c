@@ -311,6 +311,20 @@ static uint32_t support_lots(const NavigationBounds *q){
     for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)mask|=supportWorld.cell[navigation_hash(x,z)];
     return mask;
 }
+uint32_t yard_impact_lots(const Yard *y,Vec p,Vec r){
+    /* Furniture impacts share this tick's immutable footprint index.
+       The original broad phase expands each lot by the body's radius
+       and half a metre. Quantized bounds add enough margin for both
+       truncation and the original soft-float addition order; all live
+       standing/fixed checks and exact ordered contacts remain in place.
+       Calls outside the snapshot, or outside its safe range, retain the
+       complete original scan. */
+    if(supportWorld.owner!=y||!navigation_coordinate(p.x)||!navigation_coordinate(p.z)||
+       !navigation_coordinate(r.x)||!navigation_coordinate(r.z)||r.x<0||r.z<0)return UINT32_MAX;
+    int x=(int)(p.x*64),z=(int)(p.z*64),rx=(int)(r.x*64)+36,rz=(int)(r.z*64)+36;
+    NavigationBounds q={x-rx,x+rx,INT32_MIN,INT32_MAX,z-rz,z+rz};
+    return support_lots(&q);
+}
 static NavigationMembers *navigation_members(const Facade *g,const Piece *b,int index){
     NavigationMembers *cache=navigationMembers+navigationLast;
     if(cache->body!=b||cache->facade!=g){

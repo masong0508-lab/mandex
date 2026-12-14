@@ -209,6 +209,27 @@ static inline void yf_pair(YFragment *a,YFragment *b){
     yf_pair_extents(a,b,yf_bounds(a),yf_bounds(b));
 }
 static inline int yf_hash(int x,int z){return (int)(((uint32_t)x*73856093u^(uint32_t)z*19349663u)&(YF_BINS-1));}
+typedef struct { int32_t low[3],high[3]; } YFPairBounds;
+static inline void yf_pair_bounds(YFPairBounds *q,Vec p,Vec r){
+    uint32_t pb[3],rb[3];memcpy(pb,&p,sizeof pb);memcpy(rb,&r,sizeof rb);
+    float pos[3]={p.x,p.y,p.z},radius[3]={r.x,r.y,r.z};
+    for(int axis=0;axis<3;axis++){
+        /* Four Q6 units on either side enclose truncation and the original
+           float overlap rounding below 65536 m. Invalid or distant values
+           retain the unrestricted contact path. */
+        if((pb[axis]&0x7fffffffu)>=0x47800000u||rb[axis]>=0x47800000u){
+            q->low[axis]=INT32_MIN;q->high[axis]=INT32_MAX;
+        }else{
+            int centre=(int)(pos[axis]*64),extent=(int)(radius[axis]*64)+4;
+            q->low[axis]=centre-extent;q->high[axis]=centre+extent;
+        }
+    }
+}
+static inline int yf_pair_near(const YFPairBounds *a,const YFPairBounds *b){
+    return a->low[0]<=b->high[0]&&b->low[0]<=a->high[0]&&
+        a->low[2]<=b->high[2]&&b->low[2]<=a->high[2]&&
+        a->low[1]<=b->high[1]&&b->low[1]<=a->high[1];
+}
 static inline int yf_cell(float value){
 #if defined(GH_HANDHELD_DS) && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128
     /* Division by sixteen is exact outside underflow. Decode its integer
@@ -259,6 +280,9 @@ static inline void yf_step_supported(YFragmentPool *p,Vec eye,float dt,const voi
     if(!awake)return;
     int16_t head[YF_BINS]={0},next[YF_CAP];Vec bounds[YF_CAP],starts[YF_CAP];
     uint8_t advanced[YF_CAP]={0},quietBefore[YF_CAP];int cellX[YF_CAP],cellZ[YF_CAP];
+#ifdef GH_HANDHELD_DS
+    YFPairBounds pairBounds[YF_CAP];
+#endif
     for(int i=0;i<p->count;i++){
         YFragment *f=p->body+i;if(f->state==3)continue;
         float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
@@ -282,17 +306,29 @@ static inline void yf_step_supported(YFragmentPool *p,Vec eye,float dt,const voi
             }
         }
         bounds[i]=extent;
+#ifdef GH_HANDHELD_DS
+        yf_pair_bounds(pairBounds+i,f->p,extent);
+#endif
         int x=yf_cell(f->p.x),z=yf_cell(f->p.z),checked=0,moved=0;
         for(int dz0=-1;dz0<=1&&checked<20;dz0++)for(int dx0=-1;dx0<=1&&checked<20;dx0++){
             int cx=x+dx0,cz=z+dz0;
             for(int j=head[yf_hash(cx,cz)];j&&checked<20;j=next[j-1]){
                 YFragment *b=p->body+j-1;
                 if(cellX[j-1]!=cx||cellZ[j-1]!=cz)continue;
+                checked++;
+#ifdef GH_HANDHELD_DS
+                if(!yf_pair_near(pairBounds+i,pairBounds+j-1))continue;
+#endif
                 if(yf_pair_extents(f,b,extent,bounds[j-1])){
                     f->recent=b->recent=p->clock;
                     cellX[j-1]=yf_cell(b->p.x);cellZ[j-1]=yf_cell(b->p.z);moved=1;
+#ifdef GH_HANDHELD_DS
+                    /* A correction can move either box into the next pair.
+                       A newly woken sleeper keeps these same live bounds. */
+                    yf_pair_bounds(pairBounds+i,f->p,extent);
+                    yf_pair_bounds(pairBounds+j-1,b->p,bounds[j-1]);
+#endif
                 }
-                checked++;
             }
         }
         cellX[i]=moved?yf_cell(f->p.x):x;cellZ[i]=moved?yf_cell(f->p.z):z;

@@ -333,6 +333,30 @@ static int visible(Vec p,Vec r,float far){
 #endif
 }
 #ifdef GH_DS_GPU
+/* One falling bay supplies many boxes with the same rotation. Reuse the
+   exact Q12 basis and lighting, not just its sine/cosine coefficients.
+   Misses retain the original unit-vector expression order. */
+typedef struct { uint32_t roll,tilt;int16_t axis[3][3],light[3]; } BoxAxes;
+enum { BOX_ROTATIONS=16 };
+static BoxAxes box_axes_cache[BOX_ROTATIONS];
+static __attribute__((noinline)) const BoxAxes *box_axes(float roll,float tilt){
+    static const BoxAxes identity={.axis={{4096,0,0},{0,4096,0},{0,0,4096}},.light={-62,99,-49}};
+    union {float f;uint32_t u;} r={roll},t={tilt};
+    if(!((r.u|t.u)&0x7fffffffu))return &identity;
+    unsigned key=(r.u^(r.u>>13)^(r.u>>28)^t.u^(t.u>>16)^(t.u>>28))&(BOX_ROTATIONS-1);
+    BoxAxes *entry=box_axes_cache+key;
+    if(entry->roll!=r.u||entry->tilt!=t.u){
+        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+        for(int a=0;a<3;a++){
+            Vec unit={a==0,a==1,a==2},v=yard_construction_render_turn(unit,rotation);
+            entry->axis[a][0]=(int16_t)fixed(v.x,12);entry->axis[a][1]=(int16_t)fixed(v.y,12);
+            entry->axis[a][2]=(int16_t)fixed(v.z,12);
+            entry->light[a]=(int16_t)((-entry->axis[a][0]*62+entry->axis[a][1]*99-entry->axis[a][2]*49)>>12);
+        }
+        entry->roll=r.u;entry->tilt=t.u;
+    }
+    return entry;
+}
 /* Stable props and roof skins repeat the same quantized vertices every
    frame, including their authored rotation. Keep all six faces and the
    local axes so camera motion only changes which faces are submitted.
@@ -363,13 +387,10 @@ static int cached_static_box(int slot,const int center[3],const int extent[3],in
     if(memcmp(&cache->key,&key,sizeof key)){
         cache->key=key;
         static const uint8_t faces[6][4]={{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
-        int light[]={-62,99,-49},half[3][3],points[8][3];
-        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+        int half[3][3],points[8][3];
+        const BoxAxes *rotation=box_axes(roll,tilt);const int16_t *light=rotation->light;
+        memcpy(cache->axis,rotation->axis,sizeof cache->axis);
         for(int a=0;a<3;a++){
-            Vec unit={a==0,a==1,a==2},v=yard_construction_render_turn(unit,rotation);
-            cache->axis[a][0]=(int16_t)fixed(v.x,12);cache->axis[a][1]=(int16_t)fixed(v.y,12);
-            cache->axis[a][2]=(int16_t)fixed(v.z,12);
-            if(roll||tilt)light[a]=(-cache->axis[a][0]*62+cache->axis[a][1]*99-cache->axis[a][2]*49)>>12;
             for(int j=0;j<3;j++)half[a][j]=(cache->axis[a][j]*extent[a])>>12;
         }
         for(int k=0;k<8;k++)for(int j=0;j<3;j++){
@@ -468,18 +489,9 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
         if(cached_static_box(slot,center,extent,detail,color,material,uoff,voff,roll,tilt))return;
     }
     if(!roll&&!tilt){unrotated_box(center,extent,detail,color,material,uoff,voff);return;}
-    int axis[3][3]={{4096,0,0},{0,4096,0},{0,0,4096}};
-    int toward[3]={-center[0],-center[1],-center[2]},lighting[]={-62,99,-49};
-    if(roll||tilt){
-        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
-        float sr=rotation->sr,cr=rotation->cr,st=rotation->st,ct=rotation->ct;
-        for(int a=0;a<3;a++){
-            Vec unit={a==0,a==1,a==2},v=local_rotate(unit,sr,cr,st,ct);
-            axis[a][0]=fixed(v.x,12);axis[a][1]=fixed(v.y,12);axis[a][2]=fixed(v.z,12);
-            toward[a]=(-axis[a][0]*center[0]-axis[a][1]*center[1]-axis[a][2]*center[2])>>12;
-            lighting[a]=(-axis[a][0]*62+axis[a][1]*99-axis[a][2]*49)>>12;
-        }
-    }
+    const BoxAxes *rotation=box_axes(roll,tilt);const int16_t (*axis)[3]=rotation->axis,*lighting=rotation->light;
+    int toward[3];
+    for(int a=0;a<3;a++)toward[a]=(-axis[a][0]*center[0]-axis[a][1]*center[1]-axis[a][2]*center[2])>>12;
     int point[8][3];
     {
         int half[3][3];
@@ -1257,7 +1269,7 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     render.stats.face_limit=(unsigned)render.limit;render.stats.width=(unsigned)render.w;render.stats.height=(unsigned)render.h;
     render.stats.scratch_bytes=sizeof normals+sizeof room_band+yard_handheld_hands_scratch()+YC_RENDER_ROTATION_BYTES;
 #ifdef GH_DS_GPU
-    render.stats.scratch_bytes+=sizeof far_packet+sizeof object_packet+sizeof object_stamp+sizeof room_shell_drawn+
+    render.stats.scratch_bytes+=sizeof box_axes_cache+sizeof far_packet+sizeof object_packet+sizeof object_stamp+sizeof room_shell_drawn+
         sizeof far_pose+sizeof merged_facade+sizeof hud_page+sizeof hud_next+gh_ds_gpu_scratch();
 #endif
 #ifndef GH_DS_GPU

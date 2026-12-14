@@ -587,9 +587,221 @@ static void authored_anchor_parity(void){
         }
     printf("YARD_AUTHORED_ANCHOR_PASS %u byte-exact cache hit/key-mutation cases including signed zero\n",checks);
 }
+static const YFurnitureRecipe *reference_recipe(const Yard *y,int bay){
+    if((unsigned)bay>=(unsigned)y->count||y->body[bay].group<0)return NULL;
+    const Facade *g=y->building+y->body[bay].group;if(g->width<=0)return NULL;
+    int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
+    if(col<0||col>=7||row<0)return NULL;
+    if(row>11)row=11;
+    for(unsigned i=0;i<sizeof furnitureLayouts/sizeof *furnitureLayouts;i++){
+        const YFurnitureLayout *l=furnitureLayouts+i;
+        if(l->plan==g->plan&&l->width==g->width&&l->depth==(int)g->depth)
+            return furnitureRecipes+l->recipe[(row*7+col)*2+(bay+g->width>=g->end)];
+    }
+    return NULL;
+}
+static void recipe_lookup_parity(void){
+    memset(&world,0,sizeof world);world.count=Y_BODIES;
+    unsigned checks=0;
+    for(unsigned layout=0;layout<sizeof furnitureLayouts/sizeof *furnitureLayouts;layout++){
+        const YFurnitureLayout *l=furnitureLayouts+layout;
+        for(int row=0;row<16;row++)for(int col=0;col<l->width;col++){
+            int bay=100+row*l->width+col;
+            Facade original={.first=100,.end=bay+l->width+1,.width=l->width,.depth=l->depth,.plan=l->plan};
+            for(int change=0;change<15;change++){
+                Facade *g=world.building;*g=original;world.body[bay].group=0;
+                switch(change){
+                    case 2:g->first++;break;
+                    case 3:g->width++;break;
+                    case 4:g->plan++;break;
+                    case 5:g->depth+=.5f;break;
+                    case 6:g->depth+=1;break;
+                    case 7:g->end=bay+g->width;break;
+                    case 8:g->first=bay+1;break;
+                    case 9:g->first=bay+g->width;break;
+                    case 10:g->depth=-0.f;break;
+                    case 11:g->width=0;break;
+                    case 12:world.body[bay].group=-1;break;
+                    case 13:world.count=bay;break;
+                    case 14:world.building[1]=*g;world.body[bay].group=1;break;
+                }
+                /* First lookup visits the changed key; the second must
+                   retain the same identity on a hit, including NULL. */
+                const YFurnitureRecipe *expected=reference_recipe(&world,bay);
+                assert(recipe(&world,bay)==expected);assert(recipe(&world,bay)==expected);checks+=2;
+                world.count=Y_BODIES;world.body[bay].group=0;*g=original;
+                expected=reference_recipe(&world,bay);
+                assert(recipe(&world,bay)==expected);checks++;
+            }
+        }
+    }
+    assert(!recipe(&world,-1)&&!recipe(&world,Y_BODIES));
+    printf("YARD_RECIPE_LOOKUP_PASS %u exact authored, clamped-row, top-floor, changed-key and live-owner guard cases\n",checks+2);
+}
+static Vec reference_furniture_bounds(const YardFurnishing *f){
+    if(!f->roll&&!f->tilt)return f->r;
+    float cr=fabsf(cosf(f->roll)),sr=fabsf(sinf(f->roll)),ct=fabsf(cosf(f->tilt)),st=fabsf(sinf(f->tilt));
+    float y=sr*f->r.x+cr*f->r.y;
+    return (Vec){cr*f->r.x+sr*f->r.y,ct*y+st*f->r.z,st*y+ct*f->r.z};
+}
+static void furniture_bounds_angles_parity(void){
+    static const float angles[]={0,-0.f,1.e-8f,-1.e-8f,.17f,-.31f,1.5707963268f,-1.5707963268f,
+        3.1415926536f,-3.1415926536f,6.283185307f,100000};
+    unsigned checks=0;
+    for(unsigned a=0;a<sizeof angles/sizeof *angles;a++)for(unsigned b=0;b<sizeof angles/sizeof *angles;b++){
+        YardFurnishing f={.roll=angles[a],.tilt=angles[b]};
+        for(unsigned part=0;part<sizeof furnitureParts/sizeof *furnitureParts;part+=13){
+            const YFurniturePart *p=furnitureParts+part;
+            f.r=(Vec){p->r[0]/512.f,p->r[1]/512.f,p->r[2]/512.f};
+            Vec expected=reference_furniture_bounds(&f),actual=furniture_bounds_uncached(&f);
+            assert(!memcmp(&expected,&actual,sizeof actual));checks++;
+            /* Reusing dimensions with either adjacent angle must invalidate
+               the coefficient key, then restoring it must reproduce it. */
+            YardFurnishing changed=f;changed.roll=nextafterf(f.roll,INFINITY);
+            expected=reference_furniture_bounds(&changed);actual=furniture_bounds_uncached(&changed);
+            assert(!memcmp(&expected,&actual,sizeof actual));checks++;
+            changed=f;changed.tilt=nextafterf(f.tilt,-INFINITY);
+            expected=reference_furniture_bounds(&changed);actual=furniture_bounds_uncached(&changed);
+            assert(!memcmp(&expected,&actual,sizeof actual));checks++;
+            expected=reference_furniture_bounds(&f);actual=furniture_bounds_uncached(&f);
+            assert(!memcmp(&expected,&actual,sizeof actual));checks++;
+        }
+    }
+    printf("YARD_FURNITURE_ANGLES_PASS %u byte-exact dimensions, shared/adjacent angles, signed-zero and quadrant cases\n",checks);
+}
+/* Original unfiltered fragment step retained for differential testing. */
+static unsigned fragment_reference_candidates,fragment_reference_rejections,fragment_reference_contacts;
+static void reference_fragment_step(YFragmentPool *p,Vec eye,float dt,const void *world,
+    float (*floor_at)(const void *,Vec,Vec,float,int *),int (*support_alive)(const void *,unsigned)){
+    p->focus=eye;p->clock++;p->admissionValid=0;
+    int awake=0;
+    for(int i=0;i<p->count;i++){
+        YFragment *f=p->body+i;if(f->state==3)continue;
+        float dx=f->p.x-eye.x,dz=f->p.z-eye.z;if(dx*dx+dz*dz>96*96)continue;
+        if(f->support&&support_alive&&!support_alive(world,f->support)){
+            f->state=1;f->quiet=0;f->support=0;f->recent=p->clock;
+        }
+        awake+=f->state==1;
+    }
+    /* Static rubble needs only support validity. It performs no bounds,
+       floor, spatial-hash or pair work until an actual local wake. */
+    if(!awake)return;
+    int16_t head[YF_BINS]={0},next[YF_CAP];Vec bounds[YF_CAP],starts[YF_CAP];
+    uint8_t advanced[YF_CAP]={0},quietBefore[YF_CAP];int cellX[YF_CAP],cellZ[YF_CAP];
+    for(int i=0;i<p->count;i++){
+        YFragment *f=p->body+i;if(f->state==3)continue;
+        float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
+        if(dx*dx+dz*dz>96*96)continue;
+        Vec extent=yf_cached_bounds(p,i);
+        if(yf_active(f,eye)){
+            starts[i]=f->p;advanced[i]=1;quietBefore[i]=f->quiet;
+            float previous=f->p.y-extent.y;
+            f->v.y-=20*dt;f->p.x+=f->v.x*dt;f->p.y+=f->v.y*dt;f->p.z+=f->v.z*dt;
+            f->roll+=f->wr*dt;f->tilt+=f->wt*dt;
+            if(f->wr||f->wt)extent=yf_cached_bounds(p,i);
+            if(f->v.y<0){
+                float h=extent.y;int support=0;
+                float ground=floor_at?floor_at(world,f->p,extent,previous+.035f,&support):0;f->support=(uint16_t)support;
+                if(f->p.y<ground+h){
+                    f->p.y=ground+h;float speed=fabsf(f->v.y);
+                    f->v.y=f->v.y<-2.5f?speed*f->bounce:0;
+                    float drag=f->v.y>0?.63f:yf_clamp(1-9*dt,0,1);
+                    f->v.x*=drag;f->v.z*=drag;f->wr*=drag;f->wt*=drag;
+                }
+            }
+        }
+        bounds[i]=extent;
+        int x=yf_cell(f->p.x),z=yf_cell(f->p.z),checked=0,moved=0;
+        for(int dz0=-1;dz0<=1&&checked<20;dz0++)for(int dx0=-1;dx0<=1&&checked<20;dx0++){
+            int cx=x+dx0,cz=z+dz0;
+            for(int j=head[yf_hash(cx,cz)];j&&checked<20;j=next[j-1]){
+                YFragment *b=p->body+j-1;
+                if(cellX[j-1]!=cx||cellZ[j-1]!=cz)continue;
+                fragment_reference_candidates++;
+                YFPairBounds qa,qb;yf_pair_bounds(&qa,f->p,extent);yf_pair_bounds(&qb,b->p,bounds[j-1]);
+                fragment_reference_rejections+=!yf_pair_near(&qa,&qb);
+                if(yf_pair_extents(f,b,extent,bounds[j-1])){
+                    fragment_reference_contacts++;
+                    f->recent=b->recent=p->clock;
+                    cellX[j-1]=yf_cell(b->p.x);cellZ[j-1]=yf_cell(b->p.z);moved=1;
+                }
+                checked++;
+            }
+        }
+        cellX[i]=moved?yf_cell(f->p.x):x;cellZ[i]=moved?yf_cell(f->p.z):z;
+        int bucket=yf_hash(x,z);next[i]=head[bucket];head[bucket]=(int16_t)(i+1);
+    }
+    for(int i=0;i<p->count;i++)if(advanced[i]){
+        YFragment *f=p->body+i;if(f->state!=1)continue;
+        float dx=f->p.x-starts[i].x,dy=f->p.y-starts[i].y,dz=f->p.z-starts[i].z;
+        float energy=f->v.x*f->v.x+f->v.z*f->v.z+f->wr*f->wr+f->wt*f->wt;
+        if(energy<.045f&&fabsf(f->v.y)<.75f&&dx*dx+dy*dy+dz*dz<.000625f){
+            f->quiet=(uint8_t)(quietBefore[i]+1);
+            if(f->quiet>=8){f->state=2;f->v=(Vec){0};f->wr=f->wt=0;}
+        }else f->quiet=0;
+    }
+}
+
+static void fragment_pair_filter_parity(void){
+    static YFragmentPool reference,filtered;
+    unsigned comparisons=0,wakes=0;
+    /* More than twenty same-cell sleepers separate the moving part from
+       an early overlapping sleeper. Rejected candidates still consume the
+       original limit, so this deliberately unreachable contact stays out. */
+    memset(&reference,0,sizeof reference);yf_focus(&reference,(Vec){0,10,0},(Vec){0,0,1});
+    for(int i=0;i<23;i++){
+        Vec p=i==0?(Vec){1,10,1}:i==22?(Vec){.8f,10,1}:(Vec){12,10,12};
+        int at=yf_spawn(&reference,p,(Vec){.1f,.1f,.1f},(Vec){0},YM_WOOD,0,(Vec){0});assert(at==i);
+        reference.body[i].state=i==22?1:2;reference.body[i].v=(Vec){i==22?4:0,0,0};
+        reference.body[i].wr=reference.body[i].wt=0;
+    }
+    memcpy(&filtered,&reference,sizeof filtered);
+    reference_fragment_step(&reference,(Vec){0,10,0},1.f/60,NULL,street,NULL);
+    yf_step_supported(&filtered,(Vec){0,10,0},1.f/60,NULL,street,NULL);
+    assert(!memcmp(&reference,&filtered,sizeof filtered)&&filtered.body[0].state==2);comparisons++;
+    static const float origins[]={0,15.9921875f,-16.0078125f,65535.96875f,-65535.96875f,1000000,-1000000};
+    for(unsigned round=0;round<28;round++){
+        memset(&reference,0,sizeof reference);
+        Vec eye={origins[round%7],2,origins[(round+3)%7]};
+        yf_focus(&reference,eye,(Vec){0,0,1});
+        for(int i=0;i<32;i++){
+            Vec p={eye.x+(i%8)*.38f,1+(i%3)*.13f,eye.z+(i/8)*.38f};
+            Vec r={.15f+(i%5)*.07f,.16f+(i%3)*.09f,.17f+(i%4)*.08f};
+            if(i==7)r=(Vec){6.5f,.07f,.08f};
+            Vec v={(i%3-1)*4.f,(i%4)*.3f,(i%5-2)*1.5f};
+            int at=yf_spawn(&reference,p,r,v,i%7,(uint32_t)i,(Vec){.2f,.1f,.3f});assert(at==i);
+            YFragment *f=reference.body+i;
+            f->state=i%11==0?3:i%2==0?2:1;f->quiet=f->state==2?8:0;
+            f->roll=(i%4-2)*.17f;f->tilt=(i%3-1)*.11f;
+            if(f->state!=1){f->v=(Vec){0};f->wr=f->wt=0;}
+        }
+        memcpy(&filtered,&reference,sizeof filtered);
+        for(int tick=0;tick<120;tick++){
+            if(tick%17==0){
+                int at=(tick*7+(int)round)%32;Vec v={7,2,-4};
+                yf_wake(&reference,at,v);yf_wake(&filtered,at,v);
+            }
+            uint8_t states[32];for(int i=0;i<32;i++)states[i]=reference.body[i].state;
+            unsigned before=fragment_floor_calls;
+            reference_fragment_step(&reference,eye,1.f/60,NULL,street,NULL);
+            unsigned expected=fragment_floor_calls-before;before=fragment_floor_calls;
+            yf_step_supported(&filtered,eye,1.f/60,NULL,street,NULL);
+            assert(fragment_floor_calls-before==expected);
+            if(memcmp(&reference,&filtered,sizeof filtered)){
+                fprintf(stderr,"fragment filter mismatch round=%u tick=%d\n",round,tick);assert(0);
+            }
+            for(int i=0;i<32;i++)wakes+=states[i]==2&&filtered.body[i].state==1;
+            comparisons++;
+        }
+    }
+    assert(fragment_reference_contacts>100&&fragment_reference_rejections>1000&&wakes>10);
+    printf("YARD_FRAGMENT_FILTER_PASS %u byte-exact pool steps; %u original candidates, %u conservative rejections, %u contacts, %u late wakes; original20-candidate limit\n",
+        comparisons,fragment_reference_candidates,fragment_reference_rejections,fragment_reference_contacts,wakes);
+}
+
 int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
     pair_motion_parity();pair_bounds_mutation();authored_q9_parity();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
-    fragment_cell_parity();authored_anchor_parity();
+    fragment_cell_parity();authored_anchor_parity();recipe_lookup_parity();furniture_bounds_angles_parity();fragment_pair_filter_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }
