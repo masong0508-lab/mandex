@@ -253,4 +253,20 @@ static inline int yard_construction_render_part(const Facade *g,const Piece *b,i
     YardMember base;if(!yard_member(g,b,index,slot,&base))return 0;
     return yard_construction_render_from_base(g,b,slot,part,&base,out);
 }
+/* If the camera lies inside the wall rectangle, every ray to the far
+   skin crosses the near opaque skin. Retain both at openings/edges, in
+   the cavity, and after any local damage. The margin covers fixed-point
+   rounding of both the camera and skin rectangle on the DS. */
+static inline int yard_construction_hidden_skin(const Piece *b,int slot,const YardMember *base,Vec eye){
+    if(!yard_construction_wall(slot)||b->state!=Y_FIXED||b->roll||b->tilt||
+       b->layersBroken[slot]||b->layersHurt[slot])return -1;
+    if(fabsf(eye.y-base->p.y)>=base->r.y-.02f)return -1;
+    int normalX=base->r.x<base->r.z;
+    float along=normalX?eye.z-base->p.z:eye.x-base->p.x;
+    if(fabsf(along)>=(normalX?base->r.z:base->r.x)-.02f)return -1;
+    float normal=normalX?eye.x-base->p.x:eye.z-base->p.z;
+    if(fabsf(normal)<=(normalX?base->r.x:base->r.z)+.02f)return -1;
+    float outward=normalX?base->p.x-b->p.x:base->p.z-b->p.z;
+    return (normal<0)==(outward<0)?2:0;
+}
 #endif

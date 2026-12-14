@@ -429,9 +429,11 @@ float yard_floor_below(const Yard *y,Vec p,Vec r,float bottom,int *support){
         }
         if(yard_construction_pitched(g))for(int i=g->end-g->width;i<g->end;i++){
             const Piece *b=y->body+i;if(b->state!=Y_FIXED||b->p.y+1.6f>ceiling)continue;
+            NavigationMembers *cache=navigation_members(g,b,i);
+            const YardMember *base=navigation_member(cache,g,b,i,15);if(!base)continue;
             for(int part=0;part<YC_PARTS;part++){
                 YardMember roof;float h;
-                if(yard_construction_part(g,b,i,15,part,&roof)&&roof_surface(&roof,p,r,&h)&&h<=ceiling&&h>height){
+                if(yard_construction_part_from_base(g,b,15,part,base,&roof)&&roof_surface(&roof,p,r,&h)&&h<=ceiling&&h>height){
                     height=h;id=Y_ROOF_SUPPORT|((i*8+part)+1);
                 }
             }
@@ -498,16 +500,16 @@ int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
                 NavigationMembers *cache=navigation_members(g,bay,i);
                 for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
                     if(slot>=19)continue;
-                    if((bay->layersBroken[slot]||(slot==15&&yard_construction_pitched(g)))&&yard_construction_count(g,bay,i,slot)>1){
-                        int count=yard_construction_count(g,bay,i,slot);
+                    const YardMember *m=navigation_member(cache,g,bay,i,slot);if(!m)continue;
+                    if((bay->layersBroken[slot]||(slot==15&&yard_construction_pitched(g)))&&yard_construction_count_from_base(g,slot)>1){
+                        int count=yard_construction_count_from_base(g,slot);
                         for(int part=0;part<count;part++){
-                            YardMember layer;if(!yard_construction_part(g,bay,i,slot,part,&layer))continue;
+                            YardMember layer;if(!yard_construction_part_from_base(g,bay,slot,part,m,&layer))continue;
                             if(city_overlap(from,next,radius,layer.p,yard_construction_bounds(&layer)))return 1;
                         }
                         continue;
                     }
-                    const YardMember *m=navigation_member(cache,g,bay,i,slot);
-                    if(!m||!navigation_intersects(&query,cache->bounds+slot))continue;
+                    if(!navigation_intersects(&query,cache->bounds+slot))continue;
                     int floor=slot==0||(slot>=16&&slot<=18);
                     if(floor && m->p.y+m->r.y<=next.y+.28f)continue;
                     if(city_overlap(from,next,floor?0:radius,m->p,m->r))return 1;
@@ -558,10 +560,11 @@ static float city_ceiling(const Yard *y,Vec p,float eye){
            (fabsf(p.x-b->p.x)>hx||fabsf(p.z-b->p.z)>hz))continue;
         NavigationMembers *cache=navigation_members(g,b,i);
         for(int s=0;s<19;s++){
-            if((b->layersBroken[s]||(s==15&&yard_construction_pitched(g)))&&yard_construction_count(g,b,i,s)>1){
-                int count=yard_construction_count(g,b,i,s);
+            const YardMember *base=navigation_member(cache,g,b,i,s);if(!base)continue;
+            if((b->layersBroken[s]||(s==15&&yard_construction_pitched(g)))&&yard_construction_count_from_base(g,s)>1){
+                int count=yard_construction_count_from_base(g,s);
                 for(int part=0;part<count;part++){
-                    YardMember m;if(!yard_construction_part(g,b,i,s,part,&m))continue;
+                    YardMember m;if(!yard_construction_part_from_base(g,b,s,part,base,&m))continue;
                     Vec r=yard_construction_bounds(&m);float bottom=m.p.y-r.y-.09f;
                     if(s==15){
                         float h;if(!roof_surface(&m,p,(Vec){0},&h))continue;
@@ -571,7 +574,7 @@ static float city_ceiling(const Yard *y,Vec p,float eye){
                 }
                 continue;
             }
-            const YardMember *m=navigation_member(cache,g,y->body+i,i,s);if(!m)continue;
+            const YardMember *m=base;
             float bottom=m->p.y-m->r.y-.09f;
             if(bottom>=eye-.001f&&bottom<top&&fabsf(p.x-m->p.x)<=m->r.x&&fabsf(p.z-m->p.z)<=m->r.z)top=bottom;
         }
@@ -1118,18 +1121,19 @@ static float trace(Yard *y){
             Facade *g=&y->building[b->group];
             if(!slab(b->p.z-p.z,b->r.z+.04f,iz,&lo,&hi) || !slab(b->p.x-p.x,b->r.x+.04f,ix,&lo,&hi) ||
                !slab(b->p.y-p.y,b->r.y+1.25f,iy,&lo,&hi))continue;
+            NavigationMembers *cache=navigation_members(g,b,i);
             for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
-                int count=yard_construction_count(g,b,i,slot);
+                const YardMember *base=navigation_member(cache,g,b,i,slot);if(!base)continue;
+                int count=yard_construction_count_from_base(g,slot);
                 if(count>1&&slot!=15){
-                    YardMember envelope;if(!yard_member(g,b,i,slot,&envelope))continue;
                     lo=0;hi=best;
-                    if(!slab(envelope.p.x-p.x,envelope.r.x,ix,&lo,&hi)||
-                       !slab(envelope.p.y-p.y,envelope.r.y,iy,&lo,&hi)||
-                       !slab(envelope.p.z-p.z,envelope.r.z,iz,&lo,&hi))continue;
+                    if(!slab(base->p.x-p.x,base->r.x,ix,&lo,&hi)||
+                       !slab(base->p.y-p.y,base->r.y,iy,&lo,&hi)||
+                       !slab(base->p.z-p.z,base->r.z,iz,&lo,&hi))continue;
                 }
                 for(int part=0;part<count;part++){
                     YardMember m;
-                    if(!yard_construction_part(g,b,i,slot,part,&m))continue;
+                    if(!yard_construction_part_from_base(g,b,slot,part,base,&m))continue;
                     Vec r=yard_construction_bounds(&m);lo=0;hi=best;
                     if(!slab(m.p.x-p.x,r.x,ix,&lo,&hi)||!slab(m.p.y-p.y,r.y,iy,&lo,&hi)||
                        !slab(m.p.z-p.z,r.z,iz,&lo,&hi)||hi<=0||lo>=best)continue;
@@ -1256,11 +1260,13 @@ static int structural_strike(Yard *y,Piece *b,Vec p,float radius,float load,Vec 
     float rr=radius*radius;
     int hit=-1,layer=0;float best=rr;
     YardMember selected={0};
+    NavigationMembers *cache=navigation_members(g,b,index);
     for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
-        int count=yard_construction_count(g,b,index,slot);
+        const YardMember *base=navigation_member(cache,g,b,index,slot);if(!base)continue;
+        int count=yard_construction_count_from_base(g,slot);
         for(int part=0;part<count;part++){
             YardMember m;
-            if(!yard_construction_part(g,b,index,slot,part,&m))continue;
+            if(!yard_construction_part_from_base(g,b,slot,part,base,&m))continue;
             float d=member_distance(p,&m);
             if(d<best){hit=slot;layer=part;best=d;selected=m;}
         }
@@ -1480,12 +1486,14 @@ static Piece *overlap(Yard *y,Piece *b,int first,int end){
            fabsf(o->p.x-b->p.x)<o->r.x+b->r.x+.04f && fabsf(o->p.y-b->p.y)<o->r.y+b->r.y+1.25f){
             if(o->kind!=Y_ROOM)return o;
             const Facade *g=y->building+o->group;
+            NavigationMembers *cache=navigation_members(g,o,i);
             for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+                const YardMember *base=navigation_member(cache,g,o,i,slot);if(!base)continue;
                 int expanded=o->layersBroken[slot]||(slot==15&&yard_construction_pitched(g));
-                int count=expanded?yard_construction_count(g,o,i,slot):1;
+                int count=expanded?yard_construction_count_from_base(g,slot):1;
                 for(int part=0;part<count;part++){
-                    YardMember m;
-                    if(!(expanded?yard_construction_part(g,o,i,slot,part,&m):yard_member(g,o,i,slot,&m)))continue;
+                    YardMember m=*base;
+                    if(expanded&&!yard_construction_part_from_base(g,o,slot,part,base,&m))continue;
                     Vec r=yard_construction_bounds(&m);
                     if(fabsf(m.p.x-b->p.x)<r.x+b->r.x && fabsf(m.p.y-b->p.y)<r.y+b->r.y && fabsf(m.p.z-b->p.z)<r.z+b->r.z)return o;
                 }
@@ -1565,10 +1573,12 @@ static float piece_mass(const Yard *y,const Piece *b){
 static void wall_hit(Yard *y,Piece *b,Piece *wall,float dt){
     float best=dt+.000001f,den=1,speed=0,depthBest=0;Vec normal={0};int selected=-1,selectedPart=0;
     YardMember surface={0};int index=(int)(wall-y->body);const Facade *g=y->building+wall->group;
+    NavigationMembers *cache=navigation_members(g,wall,index);
     for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
-      int count=yard_construction_count(g,wall,index,slot);
+      const YardMember *base=navigation_member(cache,g,wall,index,slot);if(!base)continue;
+      int count=yard_construction_count_from_base(g,slot);
       for(int part=0;part<count;part++){
-        YardMember m;if(!yard_construction_part(g,wall,index,slot,part,&m))continue;
+        YardMember m;if(!yard_construction_part_from_base(g,wall,slot,part,base,&m))continue;
         Vec bound=yard_construction_bounds(&m);
         float d[]={m.p.x-b->p.x,m.p.y-b->p.y,m.p.z-b->p.z};
         float r[]={bound.x+b->r.x,bound.y+b->r.y,bound.z+b->r.z};
@@ -1774,12 +1784,14 @@ static Piece *body_contact(Yard *y){
            fabsf(b->p.x-p.x)>b->r.x+r+.04f || fabsf(b->p.y-p.y)>b->r.y+r+(b->group>=0?1.25f:0))continue;
         if(b->group>=0 && b->state==Y_FIXED){
             Facade *g=&y->building[b->group];
+            NavigationMembers *cache=navigation_members(g,b,i);
             for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+                const YardMember *base=navigation_member(cache,g,b,i,slot);if(!base)continue;
                 int expanded=b->layersBroken[slot]||(slot==15&&yard_construction_pitched(g));
-                int count=expanded?yard_construction_count(g,b,i,slot):1;
+                int count=expanded?yard_construction_count_from_base(g,slot):1;
                 for(int part=0;part<count;part++){
-                    YardMember m;
-                    if(!(expanded?yard_construction_part(g,b,i,slot,part,&m):yard_member(g,b,i,slot,&m))||member_distance(p,&m)>r*r)continue;
+                    YardMember m=*base;
+                    if((expanded&&!yard_construction_part_from_base(g,b,slot,part,base,&m))||member_distance(p,&m)>r*r)continue;
                     Vec d={m.p.x-p.x,m.p.y-p.y,m.p.z-p.z};
                     if(d.x*y->velocity.x+d.y*y->velocity.y+d.z*y->velocity.z>0)return b;
                 }

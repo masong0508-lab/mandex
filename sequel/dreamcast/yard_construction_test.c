@@ -181,8 +181,34 @@ static void wall(const Facade *g,Piece *b,int index,int slot,const YardMember *b
     int draws=0;YardMember drawing;
     for(int p=0;p<8;p++)draws+=yard_construction_render_part(g,b,index,slot,p,&drawing);
     assert(draws==2); /* Two opaque skins hide their framing. */
+    /* Every removed skin is wholly behind the retained opaque skin, even
+       at its perimeter. Edge views and exposed assemblies keep both. */
+    YardMember skin[2];
+    assert(yard_construction_render_part(g,b,index,slot,0,skin));
+    assert(yard_construction_render_part(g,b,index,slot,2,skin+1));
+    for(int side=-1;side<=1;side+=2)for(int u=-1;u<=1;u++)for(int v=-1;v<=1;v++){
+        Vec eye=base->p;eye.y+=v*base->r.y*.6f;
+        if(normalX){eye.x+=side*(base->r.x+.5f);eye.z+=u*base->r.z*.6f;}
+        else{eye.z+=side*(base->r.z+.5f);eye.x+=u*base->r.x*.6f;}
+        int hidden=yard_construction_hidden_skin(b,slot,base,eye);assert(hidden==0||hidden==2);
+        const YardMember *near=skin+(hidden?0:1),*far=skin+hidden/2;
+        Vec points[8];yard_construction_vertices(far,points);
+        float plane=(normalX?near->p.x:near->p.z)+side*(normalX?near->r.x:near->r.z);
+        float start=normalX?eye.x:eye.z;
+        for(int i=0;i<8;i++){
+            float t=(plane-start)/((normalX?points[i].x:points[i].z)-start);
+            assert(t>0&&t<1);
+            Vec hit={eye.x+t*(points[i].x-eye.x),eye.y+t*(points[i].y-eye.y),eye.z+t*(points[i].z-eye.z)};
+            assert(fabsf(hit.y-near->p.y)<=near->r.y+.00001f);
+            assert(fabsf(normalX?hit.z-near->p.z:hit.x-near->p.x)<=(normalX?near->r.z:near->r.x)+.00001f);
+        }
+    }
+    Vec edge=base->p;edge.y+=base->r.y+.01f;
+    assert(yard_construction_hidden_skin(b,slot,base,edge)==-1);
+    assert(yard_construction_hidden_skin(b,slot,base,base->p)==-1);
     for(int broken=0;broken<8;broken++){
         b->layersBroken[slot]=(uint16_t)(1u<<broken);
+        assert(yard_construction_hidden_skin(b,slot,base,base->p)==-1);
         assert(yard_construction_count(g,b,index,slot)==8);
         for(int p=0;p<8;p++){
             assert(yard_construction_part(g,b,index,slot,p,&drawing)==(p!=broken));

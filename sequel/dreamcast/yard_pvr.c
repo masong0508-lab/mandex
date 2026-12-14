@@ -746,7 +746,9 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
            !b->layersBroken[slot])continue;
         YardMember base;if(!yard_member(g,b,index,slot,&base))continue;
         int count=yard_construction_count_from_base(g,slot);
+        int hidden=yard_construction_hidden_skin(b,slot,&base,eye);
         for(int part=0;part<count&&sceneVertices+5<=faceLimit;part++){
+            if(part==hidden)continue;
             YardMember m;
             if(!yard_construction_render_from_base(g,b,slot,part,&base,&m))continue;
             unsigned color=m.color;

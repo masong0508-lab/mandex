@@ -147,9 +147,14 @@ static inline int yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int mater
       .owner=UINT16_MAX,.member=UINT8_MAX,.part=UINT8_MAX,.serial=p->serial,.born=p->clock,.recent=p->clock};
     return k;
 }
-static inline int yf_pair_extents(YFragment *a,YFragment *b,Vec ar,Vec br){
-    if(a->state==3||b->state==3||(a->state==2&&b->state==2))return 0;
-    float dx=b->p.x-a->p.x,dz=b->p.z-a->p.z,dy=b->p.y-a->p.y;
+/* Resolve only the motion needed by a contact. Furniture pairs can pass
+   their existing poses directly instead of clearing/copying two complete
+   renderable fragments for every broad-phase candidate. Return two when
+   an actual impulse also resets the individual sleep timer. */
+static inline int yf_pair_motion(Vec *ap,Vec *av,float ai,float ab,int as,
+        Vec *bp,Vec *bv,float bi,float bb,int bs,Vec ar,Vec br){
+    if(as==3||bs==3||(as==2&&bs==2))return 0;
+    float dx=bp->x-ap->x,dz=bp->z-ap->z,dy=bp->y-ap->y;
     float px=ar.x+br.x-fabsf(dx),pz=ar.z+br.z-fabsf(dz);
     if(px<=0||pz<=0)return 0;
     float ay=ar.y,by=br.y,py=ay+by-fabsf(dy);
@@ -158,20 +163,26 @@ static inline int yf_pair_extents(YFragment *a,YFragment *b,Vec ar,Vec br){
     if(py<=px&&py<=pz){n.y=dy<0?-1:1;depth=py;}
     else if(px<=pz){n.x=dx<0?-1:1;depth=px;}
     else {n.z=dz<0?-1:1;depth=pz;}
-    float closing=(a->v.x-b->v.x)*n.x+(a->v.y-b->v.y)*n.y+(a->v.z-b->v.z)*n.z;
+    float closing=(av->x-bv->x)*n.x+(av->y-bv->y)*n.y+(av->z-bv->z)*n.z;
     if(closing<=0)return 0;
-    if(closing<1.25f&&(a->state==2||b->state==2))return 0;
-    float den=a->invMass+b->invMass;
-    float J=(1+fminf(a->bounce,b->bounce))*closing/den;
-    float av=J*a->invMass,bv=J*b->invMass;
-    a->v.x-=av*n.x;a->v.y-=av*n.y;a->v.z-=av*n.z;
-    b->v.x+=bv*n.x;b->v.y+=bv*n.y;b->v.z+=bv*n.z;
+    if(closing<1.25f&&(as==2||bs==2))return 0;
+    float den=ai+bi;
+    float J=(1+fminf(ab,bb))*closing/den;
+    float impulseA=J*ai,impulseB=J*bi;
+    av->x-=impulseA*n.x;av->y-=impulseA*n.y;av->z-=impulseA*n.z;
+    bv->x+=impulseB*n.x;bv->y+=impulseB*n.y;bv->z+=impulseB*n.z;
     float correction=yf_clamp((depth-.015f)*.4f,0,.18f)/den;
-    a->p.x-=correction*a->invMass*n.x;a->p.y-=correction*a->invMass*n.y;a->p.z-=correction*a->invMass*n.z;
-    b->p.x+=correction*b->invMass*n.x;b->p.y+=correction*b->invMass*n.y;b->p.z+=correction*b->invMass*n.z;
-    if(a->p.y<ay)a->p.y=ay;
-    if(b->p.y<by)b->p.y=by;
-    if(closing>=1.25f||a->state==2||b->state==2)a->quiet=b->quiet=0;
+    ap->x-=correction*ai*n.x;ap->y-=correction*ai*n.y;ap->z-=correction*ai*n.z;
+    bp->x+=correction*bi*n.x;bp->y+=correction*bi*n.y;bp->z+=correction*bi*n.z;
+    if(ap->y<ay)ap->y=ay;
+    if(bp->y<by)bp->y=by;
+    return closing>=1.25f||as==2||bs==2?2:1;
+}
+static inline int yf_pair_extents(YFragment *a,YFragment *b,Vec ar,Vec br){
+    int response=yf_pair_motion(&a->p,&a->v,a->invMass,a->bounce,a->state,
+        &b->p,&b->v,b->invMass,b->bounce,b->state,ar,br);
+    if(!response)return 0;
+    if(response==2)a->quiet=b->quiet=0;
     a->state=b->state=1;
     return 1;
 }

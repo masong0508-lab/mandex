@@ -37,7 +37,7 @@ typedef struct {
     Vec view[3];
 #ifdef GH_DS_GPU
     int eye_fixed[3],view_fixed[3][3],origin_fixed[3],eye_relative[3];
-    int object_cache,object_slot;
+    int object_cache,object_slot,stable_packets;
 #endif
     GhYardRenderStats stats;
 } Render;
@@ -333,26 +333,27 @@ static int visible(Vec p,Vec r,float far){
 #endif
 }
 #ifdef GH_DS_GPU
-/* A static vehicle or rail section repeats the same quantized box vertices
-   every frame. Keep all six faces so moving the camera changes visibility,
-   never the object's shape. Two ways per bucket bound collisions without
-   an allocation or a search through the whole cache. */
+/* Stable props and roof skins repeat the same quantized vertices every
+   frame, including their authored rotation. Keep all six faces and the
+   local axes so camera motion only changes which faces are submitted.
+   Two ways per bucket bound collisions without allocation. */
 typedef struct {
     unsigned identity,color;
     int material,detail,bump,center[3],extent[3],origin[3],uoff,voff;
+    float roll,tilt;
 } ObjectKey;
-typedef struct { ObjectKey key;unsigned stamp;GhDsGpuPacket face[6]; } ObjectPacket;
+typedef struct { ObjectKey key;unsigned stamp;int16_t axis[3][3];GhDsGpuPacket face[6]; } ObjectPacket;
 enum { OBJECT_BUCKETS=128 };
 static ObjectPacket object_packet[OBJECT_BUCKETS][2];
 static unsigned object_stamp;
 static int cached_static_box(int slot,const int center[3],const int extent[3],int detail,
-                             unsigned color,int material,int uoff,int voff){
+                             unsigned color,int material,int uoff,int voff,float roll,float tilt){
     ObjectKey key={.identity=(unsigned)(render.object_cache*16+slot+1),.color=color,
-        .material=material,.detail=detail,.bump=render.bump,.uoff=uoff,.voff=voff};
+        .material=material,.detail=detail,.bump=render.bump,.uoff=uoff,.voff=voff,.roll=roll,.tilt=tilt};
     for(int a=0;a<3;a++){
         key.center[a]=center[a]+render.eye_fixed[a];key.extent[a]=extent[a];key.origin[a]=render.origin_fixed[a];
         int relative=key.center[a]-key.origin[a];
-        if(relative-extent[a]< -32768||relative+extent[a]>32767)return 1;
+        if(!roll&&!tilt&&(relative-extent[a]< -32768||relative+extent[a]>32767))return 1;
     }
     unsigned bucket=((unsigned)render.object_cache*13u+(unsigned)slot*37u)&(OBJECT_BUCKETS-1);
     ObjectPacket *pair=object_packet[bucket],*cache;
@@ -362,14 +363,27 @@ static int cached_static_box(int slot,const int center[3],const int extent[3],in
     if(memcmp(&cache->key,&key,sizeof key)){
         cache->key=key;
         static const uint8_t faces[6][4]={{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
-        static const int light[]={-62,99,-49};
+        int light[]={-62,99,-49},half[3][3],points[8][3];
+        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+        for(int a=0;a<3;a++){
+            Vec unit={a==0,a==1,a==2},v=yard_construction_render_turn(unit,rotation);
+            cache->axis[a][0]=(int16_t)fixed(v.x,12);cache->axis[a][1]=(int16_t)fixed(v.y,12);
+            cache->axis[a][2]=(int16_t)fixed(v.z,12);
+            if(roll||tilt)light[a]=(-cache->axis[a][0]*62+cache->axis[a][1]*99-cache->axis[a][2]*49)>>12;
+            for(int j=0;j<3;j++)half[a][j]=(cache->axis[a][j]*extent[a])>>12;
+        }
+        for(int k=0;k<8;k++)for(int j=0;j<3;j++){
+            int point=key.center[j]-key.origin[j]+(k&1?half[0][j]:-half[0][j])+
+                (k&2?half[1][j]:-half[1][j])+(k&4?half[2][j]:-half[2][j]);
+            if(point< -32768||point>32767){cache->key.identity=0;return 1;}
+            points[k][j]=point;
+        }
         for(int f=0;f<6;f++){
             int a=f/2,sign=f&1?1:-1,ua=a==0?2:0,va=a==1?2:1;
             int ru=extent[ua]*5/4,rv=extent[va]*5/4;GhDsFixedVertex v[4];
             for(int k=0;k<4;k++){
-                int q=faces[f][k],point[3];
-                for(int j=0;j<3;j++)point[j]=key.center[j]-key.origin[j]+(q&(1<<j)?extent[j]:-extent[j]);
-                v[k]=(GhDsFixedVertex){point[0],point[1],point[2],
+                int q=faces[f][k];
+                v[k]=(GhDsFixedVertex){points[q][0],points[q][1],points[q][2],
                     (q&(1<<ua)?ru:-ru)+uoff,(q&(1<<va)?rv:-rv)+voff};
             }
             gh_ds_gpu_packet(cache->face+f,v,color,material,light[ua],light[va],sign*light[a],detail,render.bump);
@@ -377,7 +391,9 @@ static int cached_static_box(int slot,const int center[3],const int extent[3],in
     }
     cache->stamp=object_stamp;
     for(int f=0;f<6&&render.stats.faces<(unsigned)render.limit;f++){
-        int a=f/2,sign=f&1?1:-1;if(-sign*center[a]<=extent[a])continue;
+        int a=f/2,sign=f&1?1:-1,toward=-center[a];
+        if(roll||tilt)toward=(-cache->axis[a][0]*center[0]-cache->axis[a][1]*center[1]-cache->axis[a][2]*center[2])>>12;
+        if(sign*toward<=extent[a])continue;
         gh_ds_gpu_submit(cache->face+f);render.stats.faces++;render.stats.triangles+=2;
     }
     render.stats.boxes++;return 1;
@@ -392,8 +408,11 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
     if(render.material_level>=0)detail=render.material_level;
     int ax=fixed(anchor.x,7),ay=fixed(anchor.y,7),az=fixed(anchor.z,7);
     int uoff=(((ax*9+az*3)/128)&31)*8,voff=(((ay*7+az*5)/128)&31)*8;
-    if(render.object_cache>=0&&slot<16&&!roll&&!tilt){
-        if(cached_static_box(slot,center,extent,detail,color,material,uoff,voff))return;
+    /* Keep a dense deferred pile from evicting every vehicle/roof packet.
+       Extra visible parts take the identical uncached drawing path. */
+    if(render.object_cache>=0&&slot<16&&
+       (render.object_cache<Y_BODIES*3||render.stable_packets++<96)){
+        if(cached_static_box(slot,center,extent,detail,color,material,uoff,voff,roll,tilt))return;
     }
     int axis[3][3]={{4096,0,0},{0,4096,0},{0,0,4096}};
     int toward[3]={-center[0],-center[1],-center[2]},lighting[]={-62,99,-49};
@@ -772,23 +791,25 @@ static void classify_rooms(const Yard *y){
 #ifndef GH_DS_GPU
     float near_limit=render.low?12.f:19.f,detail_limit=render.low?42.f:52.f;
 #endif
+    uint32_t pitched=0;
+    for(int k=0;k<y->buildingCount;k++)if(yard_construction_pitched(y->building+k))pitched|=1u<<k;
     for(int i=0;i<y->count;i++){
         const Piece *b=y->body+i;room_band[i]=255;
-        float roof=0;
-        if(b->kind==Y_ROOM&&b->group>=0&&b->group<y->buildingCount){
-            const Facade *g=y->building+b->group;
-            if(i+g->width>=g->end&&yard_construction_pitched(g))roof=1.1f;
-        }
 #ifdef GH_DS_GPU
         room_shell_drawn[i]=0;
+#endif
         if(b->kind!=Y_ROOM||b->state==Y_SPENT)continue;
+        int roof=(unsigned)b->group<(unsigned)y->buildingCount&&(pitched&(1u<<b->group))&&
+            i+y->building[b->group].width>=y->building[b->group].end;
+#ifdef GH_DS_GPU
         int center[3];relative_fixed(b->p,center);
-        if(!visible_fixed(center,fixed(b->r.x,7)+fixed(b->r.y+roof,7)+fixed(b->r.z,7),96*128))continue;
+        int halfY=roof?fixed(b->r.y+1.1f,7):fixed(b->r.y,7);
+        if(!visible_fixed(center,fixed(b->r.x,7)+halfY+fixed(b->r.z,7),96*128))continue;
         int64_t distance=(int64_t)center[0]*center[0]+(int64_t)center[1]*center[1]+(int64_t)center[2]*center[2];
         room_band[i]=(uint8_t)(i==y->interior||distance<12*12*128*128?0:distance<42*42*128*128?1:2);
 #else
-        Vec bounds=b->r;bounds.y+=roof;
-        if(b->kind!=Y_ROOM||b->state==Y_SPENT||!visible(b->p,bounds,render.low?96:144))continue;
+        Vec bounds=b->r;if(roof)bounds.y+=1.1f;
+        if(!visible(b->p,bounds,render.low?96:144))continue;
         float dx=b->p.x-y->eye.x,dy=b->p.y-y->eye.y,dz=b->p.z-y->eye.z;
         float distance=dx*dx+dy*dy+dz*dz;
         room_band[i]=(uint8_t)(i==y->interior||distance<near_limit*near_limit?0:distance<detail_limit*detail_limit?1:2);
@@ -900,6 +921,10 @@ static void distant_roof(const Yard *y,int index,int whole){
     if(!yard_construction_pitched(g))return;
     if(whole){index=g->end-g->width;b=y->body+index;}
     else if(index+g->width<g->end)return;
+#ifdef GH_DS_GPU
+    int previous=render.object_cache,previousSlot=render.object_slot;
+    render.object_cache=Y_BODIES*2+index;render.object_slot=0;
+#endif
     for(int part=0;part<2&&render.stats.faces<(unsigned)render.limit;part++){
         YardMember roof;
         if(!yard_construction_part(g,b,index,15,part,&roof))continue;
@@ -910,6 +935,9 @@ static void distant_roof(const Yard *y,int index,int whole){
         }
         member_box(roof,roof.p);
     }
+#ifdef GH_DS_GPU
+    render.object_cache=previous;render.object_slot=previousSlot;
+#endif
 }
 static void room(const Yard *y,int i,int pass){
     const Piece *b=y->body+i;const Facade *g=y->building+b->group;
@@ -932,7 +960,9 @@ static void room(const Yard *y,int i,int pass){
             if(slot>=19&&slot<=22)continue; /* Actual12treads are drawn by stairs(). */
             YardMember base;if(!yard_member(g,b,i,slot,&base))continue;
             int count=yard_construction_count_from_base(g,slot);
+            int hidden=yard_construction_hidden_skin(b,slot,&base,render.eye);
             for(int part=0;part<count&&render.stats.faces<(unsigned)render.limit;part++){
+                if(part==hidden)continue;
                 YardMember m;
                 if(!yard_construction_render_from_base(g,b,slot,part,&base,&m))continue;
                 if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))
@@ -1044,7 +1074,17 @@ static void fragments(const Yard *y){
         if(!yard_furniture_at(y,(int)(key/Y_FURNITURE_SLOTS),(int)(key%Y_FURNITURE_SLOTS),&f)||
            f.state==Y_FIXED||f.state==Y_SPENT)continue;
         unsigned before=render.stats.faces;
+#ifdef GH_DS_GPU
+        int owner=(int)(key/Y_FURNITURE_SLOTS),slot=(int)(key%Y_FURNITURE_SLOTS);
+        int stable=f.state==Y_REST||(f.state==Y_FALL&&
+            ((y->furniturePendingStored[owner]&(UINT64_C(1)<<slot))||
+             (y->body[owner].state!=Y_FALL&&y->body[owner].state!=Y_LOOSE)));
+        render.object_cache=stable?Y_BODIES*3+(int)key:-1;render.object_slot=0;
+#endif
         box(f.p,f.r,f.roll,f.tilt,f.color,f.material,f.anchor);
+#ifdef GH_DS_GPU
+        render.object_cache=-1;
+#endif
         if(render.stats.faces>before)render.stats.furniture++;
     }
     fragment_parts(y,0);

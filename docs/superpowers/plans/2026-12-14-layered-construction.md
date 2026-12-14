@@ -1,6 +1,6 @@
 # Layered Construction Implementation Plan
 
-> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [x]`) syntax for tracking.
 
 **Goal:** Add visibly layered finite buildings and interactable architectural wreckage across the current sequel ports.
 
@@ -32,10 +32,10 @@
 
 **Interfaces:** `yard_construction_count(g,b,index,slot)` returns the finite recipe count; `yard_construction_part(g,b,index,slot,part,out)` returns an attached part; `yard_construction_bounds(part)` returns conservative transformed half extents. `Piece.layersBroken[24]` and `layersHurt[24]` are the persistent finite masks. `YardMember` carries shape, layer, fastener, roll and tilt.
 
-- [ ] Add geometry assertions for layer separation, remaining framing, finite masks, correct roof bounds and unchanged openings; observe baseline failure.
-- [ ] Implement bounded wall/roof recipes, actual renderer pieces, layered trace/navigation and targeted damage.
-- [ ] Run the new construction test and existing city/navigation/trace/structure checks; inspect rendered views.
-- [ ] Commit the reviewed native construction change.
+- [x] Add geometry assertions for layer separation, remaining framing, finite masks, correct roof bounds and unchanged openings; observe baseline failure.
+- [x] Implement bounded wall/roof recipes, actual renderer pieces, layered trace/navigation and targeted damage.
+- [x] Run the new construction test and existing city/navigation/trace/structure checks; inspect rendered views.
+- [x] Commit the reviewed native construction change.
 
 ### Task 2: Native bounded activation and interactive wreckage
 
@@ -43,11 +43,11 @@
 
 **Interfaces:** `yf_spawn` returns a slot or -1. Fragments carry owner/member/part and serial; state 3 is held. `yf_active` defines common integration/contact eligibility. Furniture uses deferred finite identities for bounded collapse admissions; the exact queue API is recorded in the implementation ledger before integration.
 
-- [ ] Reproduce structural pickup failure, distant stale impacts and collapse admission overload through production functions.
-- [ ] Add fragment targeting/grab/throw/local wake, seven material profiles, held-safe recycling and near/recent/visible priority.
-- [ ] Bound furniture releases and avoid floor queries for unsupported rising/far fragments; scope the existing floor index before structural release.
-- [ ] Verify finite identities, held-pool saturation, actual support loss, journal return and operation counts; build DS memory map.
-- [ ] Commit the reviewed native lifecycle change.
+- [x] Reproduce structural pickup failure, distant stale impacts and collapse admission overload through production functions.
+- [x] Add fragment targeting/grab/throw/local wake, seven material profiles, held-safe recycling and near/recent/visible priority.
+- [x] Bound furniture releases and avoid floor queries for unsupported rising/far fragments; scope the existing floor index before structural release.
+- [x] Verify finite identities, held-pool saturation, actual support loss, journal return and operation counts; build DS memory map.
+- [x] Commit the reviewed native lifecycle change.
 
 ### Task 3: Browser construction and debris presentation
 
@@ -55,11 +55,11 @@
 
 **Interfaces:** Existing primary structure inputs and fixed-step mission behavior stay unchanged. Secondary pieces carry finite authored IDs, shape/rest pose and attachment metadata. A common physical-member path handles furniture and detached architecture. Render interpolation reads previous/current poses and never mutates simulation state.
 
-- [ ] Add tests for local layer reveal, finite secondary attachments, detached pickup and local wake; observe failures on the baseline.
-- [ ] Replace selected wall/roof recipes, add bounded prism batches, retain intact compound batching and material normal anchoring.
-- [ ] Generalize architectural interaction, correct rotated bounds and priority; add presentation interpolation if it passes state invariance checks.
-- [ ] Run construction/furniture/structure parity/render bounds and real WebGL input checks across all six missions.
-- [ ] Commit the reviewed browser change.
+- [x] Add tests for local layer reveal, finite secondary attachments, detached pickup and local wake; observe failures on the baseline.
+- [x] Replace selected wall/roof recipes, add bounded prism batches, retain intact compound batching and material normal anchoring.
+- [x] Generalize architectural interaction, correct rotated bounds and priority; add presentation interpolation if it passes state invariance checks.
+- [x] Run construction/furniture/structure parity/render bounds and real WebGL input checks across all six missions.
+- [x] Commit the reviewed browser change.
 
 ### Task 4: Integrated evidence and delivery
 
@@ -73,3 +73,9 @@
 ## Execution notes
 
 The user has repeatedly authorized implementation and all-port propagation. Proceed with the native and browser tasks in coordinated parallel ownership, without asking for a redundant design approval. Root owns shared interfaces, native interaction and integration; browser, native scheduling and native construction/rendering have disjoint agent ownership. Any interface adjustment or unverified platform is recorded in the verification report.
+
+## Verification checkpoint
+
+The layered browser/native implementation is committed in c6e4ea0f and a29e1e2. Native geometry, lifecycle, navigation, support, targeting, renderer and all-six-mission tests pass. Exact-revision SDK builds pass for DS, 3DS and Dreamcast; the complete keyboard and touch mission route passes on a29e1e2. The controlled construction capture exposed an inconsistent partial touch-release sequence in the test; the corrected capture retains its original throw-state assertion. Desktop views show actual exposed framing and roof rafters.
+
+Matched DeSmuME tests found a sustained DS slowdown in the first two candidates, so publication remains gated on another measured build. The next candidate preserves collision results while caching immutable member geometry, rotated draw packets and pending-admission scores and removing renderer-only work from physics. Controlled-time pictures and host profiles must not be presented as hardware FPS. Final measured results and artifact checksums belong in the release verification report.

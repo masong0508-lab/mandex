@@ -274,7 +274,209 @@ static void fragment_admission_parity(void){
     assert(admitted>20&&rejected>100);
     printf("YARD_FRAGMENT_ADMISSION_PASS %u accepted, %u rejected offers; exact scan parity, held identity and direct interaction\n",admitted,rejected);
 }
+/* The pre-optimization contact resolver is deliberately independent of the
+   in-place helper: compare complete fragment states, including individual
+   sleep timers, while furniture can use the same impulses without proxies. */
+static int reference_pair(YFragment *a,YFragment *b,Vec ar,Vec br){
+    if(a->state==3||b->state==3||(a->state==2&&b->state==2))return 0;
+    float dx=b->p.x-a->p.x,dz=b->p.z-a->p.z,dy=b->p.y-a->p.y;
+    float px=ar.x+br.x-fabsf(dx),pz=ar.z+br.z-fabsf(dz);
+    if(px<=0||pz<=0)return 0;
+    float ay=ar.y,by=br.y,py=ay+by-fabsf(dy);
+    if(py<=0)return 0;
+    Vec n={0};float depth;
+    if(py<=px&&py<=pz){n.y=dy<0?-1:1;depth=py;}
+    else if(px<=pz){n.x=dx<0?-1:1;depth=px;}
+    else {n.z=dz<0?-1:1;depth=pz;}
+    float closing=(a->v.x-b->v.x)*n.x+(a->v.y-b->v.y)*n.y+(a->v.z-b->v.z)*n.z;
+    if(closing<=0)return 0;
+    if(closing<1.25f&&(a->state==2||b->state==2))return 0;
+    float den=a->invMass+b->invMass;
+    float J=(1+fminf(a->bounce,b->bounce))*closing/den;
+    float av=J*a->invMass,bv=J*b->invMass;
+    a->v.x-=av*n.x;a->v.y-=av*n.y;a->v.z-=av*n.z;
+    b->v.x+=bv*n.x;b->v.y+=bv*n.y;b->v.z+=bv*n.z;
+    float correction=yf_clamp((depth-.015f)*.4f,0,.18f)/den;
+    a->p.x-=correction*a->invMass*n.x;a->p.y-=correction*a->invMass*n.y;a->p.z-=correction*a->invMass*n.z;
+    b->p.x+=correction*b->invMass*n.x;b->p.y+=correction*b->invMass*n.y;b->p.z+=correction*b->invMass*n.z;
+    if(a->p.y<ay)a->p.y=ay;
+    if(b->p.y<by)b->p.y=by;
+    if(closing>=1.25f||a->state==2||b->state==2)a->quiet=b->quiet=0;
+    a->state=b->state=1;return 1;
+}
+static uint32_t parity_seed=17;
+static float parity_float(float lo,float hi){
+    parity_seed=parity_seed*1664525u+1013904223u;
+    return lo+(hi-lo)*(float)(parity_seed>>8)*(1.f/16777216);
+}
+static void pair_motion_parity(void){
+    unsigned hits=0,slow=0,rejected=0;
+    for(int i=0;i<20000;i++){
+        YFragment original[2];memset(original,0,sizeof original);
+        for(int b=0;b<2;b++){
+            YFragment *f=original+b;
+            f->p=(Vec){parity_float(-3,3),parity_float(0,5),parity_float(-3,3)};
+            f->r=(Vec){parity_float(.1f,4),parity_float(.1f,3),parity_float(.1f,4)};
+            f->v=(Vec){parity_float(-8,8),parity_float(-8,8),parity_float(-8,8)};
+            f->invMass=parity_float(.01f,9);f->bounce=parity_float(0,.7f);
+            f->state=(uint8_t)(1+(b?i/3:i)%3);f->quiet=(uint8_t)(7+b);f->serial=(uint32_t)(2*i+b+1);
+        }
+        if(i%16==0)original[1].p.x=original[0].p.x+original[0].r.x+original[1].r.x;
+        if(i%17==0)original[1].v=original[0].v;
+        if(i%19==0)original[0].invMass=0;
+        YFragment expected[2],actual[2];memcpy(expected,original,sizeof expected);memcpy(actual,original,sizeof actual);
+        int reference=reference_pair(expected,expected+1,expected[0].r,expected[1].r);
+        FurniturePairBounds qa,qb;furniture_pair_bounds(&qa,actual[0].p,actual[0].r);furniture_pair_bounds(&qb,actual[1].p,actual[1].r);
+        int near=furniture_pair_near(&qa,&qb);rejected+=!near;
+        int response=near?yf_pair_extents(actual,actual+1,actual[0].r,actual[1].r):0;
+        assert(reference==response&&!memcmp(expected,actual,sizeof expected));
+        if(original[0].state==1&&original[1].state==1){
+            int direct=yf_pair_motion(&original[0].p,&original[0].v,original[0].invMass,original[0].bounce,1,
+                &original[1].p,&original[1].v,original[1].invMass,original[1].bounce,1,original[0].r,original[1].r);
+            assert(!!direct==reference);
+            assert(!memcmp(&expected[0].p,&original[0].p,2*sizeof(Vec)));
+            assert(!memcmp(&expected[1].p,&original[1].p,2*sizeof(Vec)));
+            slow+=direct==1;
+        }
+        hits+=(unsigned)response;
+    }
+    assert(hits>500&&slow>10&&rejected>1000);
+    printf("YARD_PAIR_MOTION_PASS 20000 exact contact comparisons; %u impulses, %u slow contacts, %u conservative integer rejections\n",hits,slow,rejected);
+}
+static void pair_bounds_mutation(void){
+    enum { COUNT=32 };YFragment expected[COUNT]={0},actual[COUNT];FurniturePairBounds bounds[COUNT];unsigned hits=0,rejected=0;
+    for(int i=0;i<COUNT;i++){
+        expected[i]=(YFragment){.p={(i%4)*.7f,1+(i%3)*.35f,(i/4)*.6f},.v={i&1?1.4f:-1.4f,-1+(i%3)*.9f,i&2?1.6f:-1.6f},
+            .r={.4f,.3f,.45f},.invMass=.5f+(i%4)*.2f,.bounce=.15f,.state=1,.serial=(uint32_t)i+1};
+        furniture_pair_bounds(bounds+i,expected[i].p,expected[i].r);
+    }
+    memcpy(actual,expected,sizeof actual);
+    for(int tick=0;tick<160;tick++){
+        if(tick%7==0){
+            int slot=(tick*13)%COUNT;expected[slot].p=(Vec){(tick%4)*.7f,1.1f,(tick%8)*.6f};
+            expected[slot].r=(Vec){.35f+(tick%3)*.2f,.4f,.45f};expected[slot].serial++;
+            expected[slot].v=(Vec){tick&1?2:-2,tick&2?1:-1,tick&4?2:-2};
+            actual[slot]=expected[slot];furniture_pair_bounds(bounds+slot,actual[slot].p,actual[slot].r);
+        }
+        for(int i=0;i<COUNT;i++){
+            /* Keep pressure on the pile so later contacts repeatedly see
+               earlier positional corrections, rather than drifting apart. */
+            expected[i].v=(Vec){(.9f-expected[i].p.x)*.7f,(1.2f-expected[i].p.y)*.7f,(2-expected[i].p.z)*.7f};
+            actual[i].v=expected[i].v;
+            expected[i].p.x+=expected[i].v.x/60;expected[i].p.y+=expected[i].v.y/60;expected[i].p.z+=expected[i].v.z/60;
+            actual[i].p.x+=actual[i].v.x/60;actual[i].p.y+=actual[i].v.y/60;actual[i].p.z+=actual[i].v.z/60;
+            furniture_pair_bounds(bounds+i,actual[i].p,actual[i].r);
+            for(int j=0;j<i&&j<20;j++){
+                int a=reference_pair(expected+i,expected+j,expected[i].r,expected[j].r),b=0;
+                if(furniture_pair_near(bounds+i,bounds+j))b=yf_pair_extents(actual+i,actual+j,actual[i].r,actual[j].r);else rejected++;
+                assert(a==b);
+                if(b){furniture_pair_bounds(bounds+i,actual[i].p,actual[i].r);furniture_pair_bounds(bounds+j,actual[j].p,actual[j].r);hits++;}
+            }
+            assert(!memcmp(expected,actual,sizeof actual));
+        }
+    }
+    const float positions[]={-65536,-65535.996f,-.015624f,0,.015624f,65535.996f,65536,1000000};
+    for(unsigned a=0;a<sizeof positions/sizeof *positions;a++)for(int axis=0;axis<3;axis++){
+        Vec p={positions[a],positions[a],positions[a]},r={.03f,.03f,.03f};FurniturePairBounds q;
+        furniture_pair_bounds(&q,p,r);float *v=axis==0?&p.x:axis==1?&p.y:&p.z;*v+=.059f;
+        furniture_pair_bounds(bounds,p,r);assert(furniture_pair_near(&q,bounds));
+    }
+    furniture_pair_bounds(bounds,(Vec){NAN,INFINITY,-INFINITY},(Vec){1,1,1});
+    furniture_pair_bounds(bounds+1,(Vec){100,200,-300},(Vec){1,1,1});assert(furniture_pair_near(bounds,bounds+1));
+    if(!(hits>100&&rejected>10000))fprintf(stderr,"pair bounds coverage: hits=%u rejected=%u\n",hits,rejected);
+    assert(hits>100&&rejected>10000);
+    printf("YARD_PAIR_BOUNDS_PASS 160 dense correction/reuse steps byte-identical; %u impulses, %u rejections, quantization/far/nonfinite boundaries\n",hits,rejected);
+}
+static void collider_decode_parity(void){
+    begin();unsigned checked=0;YardFurnitureMotion savedMotion=world.furnitureMotion[0];
+    for(int bay=0;bay<world.count;bay++){
+        const YFurnitureRecipe *q=recipe(&world,bay);if(!q)continue;
+        Piece savedBody=world.body[bay];const Facade *g=world.building+savedBody.group;
+        for(int slot=0;slot<q->count;slot++){
+            YardFurnitureState saved=world.furnishings[bay][slot];
+            uint64_t stored=world.furniturePendingStored[bay],bit=UINT64_C(1)<<slot;
+            const YFurniturePart *p=furnitureParts+furnitureIndices[q->first+slot];
+            Vec d=axis(g,(Vec){p->p[0]/512.f,p->p[1]/512.f,p->p[2]/512.f});
+            int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
+            Vec anchor={g->x+(g->side?0:3*(col-(g->width-1)*.5f)),row*3+1.5f,g->z+(g->side?3*(col-(g->width-1)*.5f):0)};
+            anchor.x+=d.x;anchor.y+=d.y;anchor.z+=d.z;
+            for(int mode=0;mode<8;mode++){
+                static const uint8_t states[]={Y_FIXED,Y_FALL,Y_FALL,Y_FALL,Y_REST,Y_SPENT,Y_LOOSE,Y_HELD};
+                YardFurnitureState *s=&world.furnishings[bay][slot];
+                s->state=states[mode];s->x=977;s->y=115;s->z=-691;s->roll=-34;s->tilt=61;s->support=mode>=6?1:0;
+                world.furniturePendingStored[bay]=mode==3?stored|bit:stored&~bit;
+                world.body[bay].roll=.23f;world.body[bay].tilt=-.37f;world.body[bay].support=0;
+                world.body[bay].state=mode==2?Y_REST:mode==1?Y_FALL:Y_FIXED;
+                world.furnitureMotion[0]=(YardFurnitureMotion){.p={7,9,-3},.v={1,-2,3},.roll=.72f,.tilt=-.84f,.owner=(uint16_t)bay,.slot=(uint8_t)slot};
+                YardFurnishing visual,collider;
+                assert(yard_furniture_at(&world,bay,slot,&visual)&&furniture_collider_at(&world,bay,slot,&collider));
+                assert(!memcmp(&visual.p,&collider.p,sizeof(Vec))&&!memcmp(&visual.r,&collider.r,sizeof(Vec)));
+                assert(visual.roll==collider.roll&&visual.tilt==collider.tilt&&visual.material==collider.material);
+                assert(visual.owner==collider.owner&&visual.slot==collider.slot&&visual.state==collider.state);
+                assert(!memcmp(&visual.anchor,&anchor,sizeof(Vec))&&visual.color==p->color&&visual.fixture==p->fixture);
+                Vec a=yard_furniture_bounds(&visual),b=yard_furniture_bounds(&collider);assert(!memcmp(&a,&b,sizeof a));checked++;
+            }
+            world.furnishings[bay][slot]=saved;world.furniturePendingStored[bay]=stored;
+        }
+        world.body[bay]=savedBody;
+    }
+    world.furnitureMotion[0]=savedMotion;assert(checked>10000);
+    printf("YARD_COLLIDER_DECODE_PASS %u poses retain exact physics and public renderer metadata across all eight state paths\n",checked);
+}
+static void reference_admit_pending(Yard *y){
+    if(!y->furniturePendingCount)return;
+    uint64_t attempted[Y_BODIES]={0};
+    while(y->furnitureAttempts<Y_FURNITURE_ADMIT){
+        int bestBay=-1,bestSlot=-1;unsigned best=0;
+        for(int bay=0;bay<y->count;bay++){
+            uint64_t mask=y->furniturePending[bay]&~attempted[bay];if(!mask)continue;
+            int slot=(int)__builtin_ctzll(mask);
+            if(y->target==bay&&y->targetPart>=0&&(mask&(UINT64_C(1)<<y->targetPart)))slot=y->targetPart;
+            if(y->hook==bay&&y->hookPart>=0&&(mask&(UINT64_C(1)<<y->hookPart)))slot=y->hookPart;
+            const YardFurnitureState *s=&y->furnishings[bay][slot];
+            Vec p=y->furniturePendingStored[bay]&(UINT64_C(1)<<slot)?(Vec){s->x/64.f,s->y/64.f,s->z/64.f}:y->body[bay].p;
+            unsigned priority=y->furnitureSupportNext[bay*Y_FURNITURE_SLOTS+slot]>>14;
+            unsigned score=furniture_priority(y,p,bay,slot,priority,y->furniturePendingBorn[bay]);
+            if(bestBay<0||score>best){best=score;bestBay=bay;bestSlot=slot;}
+        }
+        if(bestBay<0)break;
+        attempted[bestBay]|=UINT64_C(1)<<bestSlot;y->furnitureAttempts++;
+        Vec v=pending_speed(y,bestBay,bestSlot);
+        if(!(y->furniturePendingStored[bestBay]&(UINT64_C(1)<<bestSlot))&&
+           (y->body[bestBay].state==Y_FALL||y->body[bestBay].state==Y_LOOSE))v=y->body[bestBay].v;
+        YardFurnitureMotion *m=motion(y,bestBay,bestSlot,F_RELEASE);if(!m)continue;
+        m->v=v;m->wr=fc(v.y*.15f-v.x*.11f,-4,4);m->wt=fc(v.z*.13f-v.y*.08f,-4,4);
+    }
+}
+static void pending_priority_parity(void){
+    static Yard reference;begin();
+    for(int bay=0;bay<world.building[1].end;bay++){
+        world.body[bay].state=Y_FALL;world.body[bay].v=(Vec){1,-2,-1};
+        yard_furniture_release(&world,bay,world.body[bay].v);
+    }
+    assert(world.furniturePendingCount>Y_FURNITURE_ACTIVE);
+    memcpy(&reference,&world,sizeof world);unsigned admissions=0;
+    for(int tick=0;tick<80;tick++){
+        Vec eye={(float)(tick%13-6),4,(float)(tick%23-11)},aim={tick&1?.7f:0,0,tick&1?-.7f:1};
+        world.eye=reference.eye=eye;world.aim=reference.aim=aim;
+        world.time=reference.time=(float)tick/60;
+        world.target=reference.target=tick%world.building[1].end;world.targetPart=reference.targetPart=tick%3;
+        world.hook=reference.hook=(tick*3)%world.building[1].end;world.hookPart=reference.hookPart=tick%4;
+        if(tick%11==0){
+            int bay=(tick*7)%world.building[1].end;
+            yard_furniture_hold(&world,bay,0);yard_furniture_hold(&reference,bay,0);
+        }
+        yard_furniture_begin_tick(&world);yard_furniture_begin_tick(&reference);
+        reference_admit_pending(&reference);admit_pending(&world);
+        assert(!memcmp(&reference,&world,sizeof world));admissions+=world.furnitureAdmissions;
+        yard_furniture_step(&world,1.f/60);yard_furniture_step(&reference,1.f/60);
+        assert(!memcmp(&reference,&world,sizeof world));indices();
+    }
+    assert(admissions>Y_FURNITURE_ACTIVE);
+    printf("YARD_PENDING_PRIORITY_PASS 80 whole-world admission/physics comparisons; %u admissions preserve exact priority, holds and finite state\n",admissions);
+}
 int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
+    pair_motion_parity();pair_bounds_mutation();collider_decode_parity();pending_priority_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

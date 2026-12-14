@@ -20,6 +20,21 @@ from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, open_game
 def play(page, output, mobile):
     prefix = "touch" if mobile else "desktop"
     click = "tap" if mobile else "click"
+    events = []
+
+    def checkpoint(phase):
+        state = page.evaluate("""() => {
+          const w=window.constructionWorld,m=window.carried;
+          return {time:w?.time,tools:w?.tools,charging:w?.charging,
+            held:w?.held?.id??null,winching:w?.winching?.id??null,
+            carried:m?{id:m.id,state:m.state,vx:m.vx,vy:m.vy,vz:m.vz,
+              speed:Math.hypot(m.vx,m.vy,m.vz)}:null,
+            player:w?{x:w.player.x,y:w.player.y,z:w.player.z,
+              yaw:w.player.yaw,pitch:w.player.pitch}:null};
+        }""")
+        events.append({"phase":phase,**state})
+        (output/f"{prefix}-progress.json").write_text(json.dumps(events,indent=2)+"\n")
+
     getattr(page.locator("#enter-yard"), click)()
     getattr(page.locator("#day-job"), click)()
     page.evaluate("advance(1)")
@@ -48,6 +63,7 @@ def play(page, output, mobile):
     def capture(name):
         path = output / f"{prefix}-{name}.png"
         page.screenshot(path=str(path))
+        checkpoint(name)
 
     def advance(frames):
         # Avoid one oversized browser callback; the real adapter caps backlog.
@@ -114,20 +130,25 @@ def play(page, output, mobile):
     assert page.evaluate("constructionWorld.held===carried && !constructionWorld.tools && !constructionWorld.charging")
     assert "Release to throw" in page.locator("#target").text_content()
     capture("04-body-kit-grab")
+    checkpoint("before-two-finger-look" if mobile else "before-keyboard-look")
     if mobile:
         second = {"id":2,"x":page.viewport_size["width"]*.72,"y":240}
         touch.send("Input.dispatchTouchEvent", {"type":"touchStart","touchPoints":[finger,second]})
         second["y"] = 155
         touch.send("Input.dispatchTouchEvent", {"type":"touchMove","touchPoints":[finger,second]})
-        touch.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[finger]})
         advance(2)
+        checkpoint("before-fragment-release")
+        # CDP touchEnd requires an empty point list. Finish the two-finger
+        # gesture together, as the production touch mission route does.
         touch.send("Input.dispatchTouchEvent", {"type":"touchEnd","touchPoints":[]})
         touch.detach()
     else:
         page.keyboard.down("ArrowUp")
         advance(20)
         page.keyboard.up("ArrowUp")
+        checkpoint("before-fragment-release")
         page.keyboard.up("q")
+    checkpoint("after-fragment-release")
     assert page.evaluate("carried.state==='loose' && constructionWorld.held===null && Math.hypot(carried.vx,carried.vy,carried.vz)>20")
     advance(35)
     page.evaluate("wallView()")
@@ -150,8 +171,34 @@ def play(page, output, mobile):
     assert page.evaluate("roof.filter(m=>m.role==='rafter').every(m=>m.state==='fixed')")
     page.evaluate("roofView()")
     capture("07-exposed-rafters")
+    showcase = None
+    if not mobile:
+        # The existing deterministic streaming map has a two-storey cottage
+        # in Juniper Village. Stage only the camera, then let the ordinary
+        # world step stream the lot before punching its actual outer skin.
+        page.evaluate("cameraAt(288,1.86,580,288,1.86,581)")
+        advance(21)
+        showcase = page.evaluate("""() => {
+          const w=constructionWorld;
+          window.house=w.buildings.find(g=>g.remote&&g.plan===w.plans.cottage);
+          window.houseWall=house.rows[0][0].members.find(m=>m.role==='wall'&&m.h>2);
+          window.houseView=()=>{cameraAt(house.x-9,4.8,house.z+10.5,house.x,3,house.z);drawConstruction();};
+          houseView();
+          return {town:w.country.label,plan:house.plan.name,x:house.x,z:house.z};
+        }""")
+        capture("08-village-cottage-intact")
+        page.evaluate("""() => {
+          const m=houseWall;
+          cameraAt(m.x-1.8,1.86,m.z,m.x,m.y,m.z);drawConstruction();
+        }""")
+        punch()
+        assert page.evaluate("houseWall.expanded&&houseWall.layerParts.some(m=>m.role==='cladding'&&m.state!=='fixed')")
+        assert page.evaluate("houseWall.bay.state==='fixed'&&houseWall.layerParts.filter(m=>m.role==='stud').every(m=>m.state==='fixed')")
+        page.evaluate("houseView()")
+        capture("09-village-cottage-exposed")
     assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
     return {"input":prefix,"picked_member":selected,"finite_ids":page.evaluate("wall.layerParts.map(m=>m.id)"),
+            "town_showcase":showcase,
             "capture_method":"Production renderer, test-only camera staging, real fracture/grab/throw input",
             "clock":"Deterministic requestAnimationFrame with production 60 Hz simulation; no FPS measurement",
             "injected_damage":False,"injected_part_poses":False}
@@ -171,21 +218,42 @@ def main():
     assert source.count(marker)==1, "Could not expose the production draw handle"
     source=source.replace(marker,"window.drawConstruction=()=>{render(world,1,true);hud();};"+marker)
     errors=[];reports=[]
-    with tempfile.TemporaryDirectory(prefix="yard-construction-") as temporary:
-        html=Path(temporary)/"construction-harness.html";html.write_text(source,encoding="utf-8")
-        with sync_playwright() as pw:
-            browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None,args=["--enable-unsafe-swiftshader"])
-            for mobile in (False,True):
-                context=browser.new_context(offline=True,viewport={"width":540 if mobile else 1280,"height":960 if mobile else 800},
-                                            is_mobile=mobile,has_touch=mobile)
-                context.add_init_script(OBSERVE+TEST_CLOCK)
-                page=open_game(context,html,False,errors)
-                reports.append(play(page,args.output,mobile))
-                context.close()
-            browser.close()
-    assert not errors,errors
-    (args.output/"capture-method.json").write_text(json.dumps(reports,indent=2)+"\n")
-    print(json.dumps({"check":"layered construction keyboard/touch","captures":14,"reports":reports}))
+    method={"status":"running","capture_method":"Packaged production renderer with test-only camera staging",
+            "input":"Real keyboard and touch handlers for fracture, grab and throw",
+            "clock":"Deterministic requestAnimationFrame with production 60 Hz simulation; no FPS measurement",
+            "injected_damage":False,"injected_part_poses":False,"reports":reports}
+    manifest=args.output/"capture-method.json"
+    manifest.write_text(json.dumps(method,indent=2)+"\n")
+    try:
+        with tempfile.TemporaryDirectory(prefix="yard-construction-") as temporary:
+            html=Path(temporary)/"construction-harness.html";html.write_text(source,encoding="utf-8")
+            with sync_playwright() as pw:
+                browser=pw.chromium.launch(executable_path=os.environ.get("CHROMIUM") or None,args=["--enable-unsafe-swiftshader"])
+                for mobile in (False,True):
+                    context=browser.new_context(offline=True,viewport={"width":540 if mobile else 1280,"height":960 if mobile else 800},
+                                                is_mobile=mobile,has_touch=mobile)
+                    context.add_init_script(OBSERVE+TEST_CLOCK)
+                    page=open_game(context,html,False,errors)
+                    try:
+                        reports.append(play(page,args.output,mobile))
+                    except Exception as error:
+                        method["failed_input"]="touch" if mobile else "desktop"
+                        method["error"]=repr(error)
+                        try:
+                            page.screenshot(path=str(args.output/(method["failed_input"]+"-failure.png")))
+                        except Exception as capture_error:
+                            method["failure_capture_error"]=repr(capture_error)
+                        raise
+                    finally:
+                        context.close()
+                browser.close()
+        assert not errors,errors
+        method["status"]="passed"
+    finally:
+        if method["status"]!="passed":method["status"]="failed"
+        method["page_errors"]=errors
+        manifest.write_text(json.dumps(method,indent=2)+"\n")
+    print(json.dumps({"check":"layered construction keyboard/touch","captures":16,"reports":reports}))
 
 
 if __name__=="__main__":

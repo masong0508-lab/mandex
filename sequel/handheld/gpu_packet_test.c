@@ -160,8 +160,15 @@ int main(void){
             assert(recorded_count==expected_count);
             assert(!memcmp(recorded,expected,expected_count*sizeof *expected));
             assert(render.stats.faces==expected_stats.faces&&render.stats.boxes==expected_stats.boxes);
-            if(repeat&&expected_count&&!roll&&!tilt){assert(generated==0);hits++;}
+            if(repeat&&expected_count){assert(generated==0);hits++;}
             cases++;
+        }
+        if(i%13==0){
+            render.object_cache=Y_BODIES*3+identity;render.object_slot=0;render.stable_packets=96;
+            memset(&render.stats,0,sizeof render.stats);recorded_count=generated=0;
+            box(p,r,roll,tilt,color,material,anchor);
+            assert(recorded_count==expected_count&&!generated);
+            assert(!memcmp(recorded,expected,expected_count*sizeof *expected));
         }
     }
     assert(visible>1000&&hits>1000);
