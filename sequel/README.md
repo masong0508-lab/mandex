@@ -24,6 +24,12 @@ Start from **Wreck Run 3D** to pick one of six jobs. Each ticket shows the targe
 
 The browser uses mipmapped normal maps and rippled wet pavement. Dreamcast uses a 32 KiB PowerVR bump texture on nearby faces, with a limit of 32 faces per frame. The side-view arcade mode in all four editions uses small prelit RGB555 tiles for wood, metal, glass and brick. The 3D switch applies only to the six first-person jobs.
 
+### Walk upstairs in the browser edition
+
+In Midnight Salvage, walk a few steps forward from the starting point and turn toward the shop on either side. Look for the illuminated **STAIRS** sign. Use the stick or WASD to walk straight through the opening and up the steps. At the back landing, turn around and walk beside the railing to reach the next flight. To descend, face the front of the building from the rear landing and follow the steps down. The floor indicator updates as you move.
+
+A close punch can knock out a pane, shelf, desk or stair section without bringing down the entire room. A gap in a staircase can drop you onto the floor below. Watch for residents heading for the exit and vehicles braking or backing away from fallen debris. On lower-end phones, keep Performance profile on Auto or select Economy in the job menu. Both modes use the same stairs, structural damage and pedestrian logic.
+
 ### Launch Mandex
 
 Hold the sling for up to 0.6 seconds, aim and release to send Mandex flying. Tap the sling again in flight to belly slam. A jump followed by a sling tap also works. A punch reaches 3.4 metres, so get close and aim at the piece you want to knock loose. Hold Punch to keep swinging.

@@ -70,7 +70,8 @@ for(let job=0;job<6;job++){
   move(1,0,580);assert.equal(p.z,47);
   move(0,-1,400);assert.equal(p.x,-28);
   move(-1,0,560);assert.equal(p.z,-36);
-  p.x=0;p.z=12;
+  // The centre at z=12 is an open door. Aim this wall test at its jamb.
+  p.x=0;p.z=11.25;
   move(0,1,100);assert(p.x>11 && p.x<11.5);
 }
 console.log('Cumulative damage, outer debris, side walls and perimeter routes passed.');
@@ -186,27 +187,98 @@ for(const hz of [30,60,120]){
 console.log("Wall deflection, momentum transfer and roof supports passed at 30, 60 and 120 Hz.");
 
 
-// A real doorway and a central lift connect intact structural floor plates.
+// Reproduce a complete walk from the street, around an upper landing and
+// back to the pavement. After setup only movement inputs change position.
+function visit(scene,g,hz,last=g.standing-1){
+  const p=scene.player,s=g.stairs;
+  const front=-.51/s.run,back=1+.51/s.run,street=-((g.depth-s.run)*.5+.5)/s.run;
+  Object.assign(p,s.point(street),{y:1.86,vy:0});
+  scene.step(1/hz,0,0,false,false);
+  assert(!scene.interior&&scene.propertyPrompt()?.enter);
+  function move(t,side,level){
+    const {x,z}=s.point(t,side);
+    for(let n=0;n<3*hz;n++){
+      const d=Math.hypot(x-p.x,z-p.z);
+      if(d<.01)break;
+      const y=p.y;
+      p.yaw=Math.atan2(x-p.x,z-p.z);
+      scene.step(1/hz,Math.min(1,d*hz/(scene.interior?4.8:9)),0,false,false);
+      assert(Math.abs(y-p.y)<.28,"No lift, sudden drop or floor snap");
+    }
+    assert(Math.hypot(x-p.x,z-p.z)<.015&&Math.abs(p.y-1.86-level*3)<.02,
+      g.plan.name+" blocked at "+t+" / "+side+" / "+level);
+  }
+  move(front,0,0);
+  assert.equal(scene.interior,g);
+  for(let j=1;j<=last;j++){
+    move(back,0,j);
+    if(j<last){
+      move(back,-1.68,j);move(front,-1.68,j);move(front,0,j);
+    }
+  }
+  for(let j=last;j>0;j--){
+    move(front,0,j-1);
+    if(j>1){
+      move(front,-1.68,j-1);move(back,-1.68,j-1);move(back,0,j-1);
+    }
+  }
+  move(street,0,0);
+  assert(!scene.interior);
+}
+for(const hz of [30,60,120]){
+  const scene=yard(()=>{},0);
+  scene.population.configure({pedestrians:0,enemies:0});
+  for(const g of [scene.tower,scene.buildings[1],scene.buildings[4],scene.buildings[7]])visit(scene,g,hz,2);
+  const g=scene.buildings[1],s=g.stairs,p=scene.player;
+  // Solid frontage still blocks entry away from the actual opening.
+  Object.assign(p,s.point(-2.3/s.run,-2.3),{yaw:-Math.PI*.5});
+  for(let n=0;n<hz;n++)scene.step(1/hz,1,0,false,false);
+  assert(!scene.interior&&p.x>-11.51&&p.x<-11);
+  // Destroy the section currently underfoot. No support remains in the hole.
+  Object.assign(p,s.point(-2.3/s.run),{pitch:-Math.PI/2});
+  for(let n=0;n<hz*2&&s.along(p.x,p.z)<.59;n++)scene.step(1/hz,1,0,false,false);
+  const b=g.rows[0][s.bay],m=b.flight[2];
+  assert(Math.abs(p.y-3.66)<.15);
+  assert(Math.abs(scene.walkHeight(g,m.x,m.z,3)-1.875)<.001);
+  assert(scene.trace().member===m);
+  scene.pulse();
+  assert(m.state==="loose"&&b.state==="fixed");
+  for(let n=0;n<hz;n++)scene.step(1/hz,0,0,false,false);
+  assert.equal(p.y,1.86);
+}
+{
+  const scene=yard(()=>{},0);
+  Object.assign(scene.player,{x:1440,z:4});
+  scene.step(1/60,0,0,false,false);
+  const cottage=scene.buildings.find(g=>g.remote&&g.width===2);
+  visit(scene,cottage,60);
+  Object.assign(scene.player,{x:288,z:4});
+  scene.step(1/60,0,0,false,false);
+  for(const kind of ["office","shop","supermarket"]){
+    const g=scene.buildings.find(g=>g.remote&&g.plan===scene.plans[kind]);
+    visit(scene,g,60);
+  }
+}
+console.log("Street entry, landings, return paths, damaged stairs and intact walls passed.");
+
+// A shelf can be moved independently, without erasing the room holding it.
+{
+  const scene=yard(()=>{},0),g=scene.buildings[4];
+  const bay=g.rows[0][1],shelf=bay.members.find(m=>m.role==="shelf");
+  Object.assign(scene.player,{x:shelf.x-1.4,y:1.86,z:shelf.z,yaw:Math.PI/2,pitch:-.47});
+  scene.step(1/60,0,0,false,false);
+  assert(scene.trace().member===shelf);
+  scene.pulse();
+  const x=shelf.x;
+  scene.step(1/60,0,0,false,false);
+  assert(shelf.x>x&&shelf.state==="loose"&&bay.state==="fixed");
+}
+
 const occupied=yard(()=>{},0);
 occupied.population.configure({pedestrians:3,enemies:3,ragdoll:2});
 occupied.step(1/60,0,0,false,false);
 assert.equal(occupied.population.people.length,36);
 assert.equal(occupied.population.people.filter(a=>a.enemy).length,8);
-const shop=occupied.buildings.find(g=>g.side&&Math.abs(g.x)<17&&g.standing>1&&g.rows.length>1);
-assert(shop);
-const mid=(Math.floor(shop.width/2)-(shop.width-1)*.5)*3;
-const door=offset=>({x:shop.x-shop.side*shop.front*(shop.depth*.5+offset),z:shop.z+mid});
-Object.assign(occupied.player,door(.6),{y:1.86,vy:0});
-assert(occupied.propertyPrompt().enter&&occupied.useProperty());
-Object.assign(occupied.player,door(-shop.depth*.5));
-assert(occupied.useProperty());
-const floorY=occupied.player.y;
-assert(Math.abs(floorY-4.86)<.01);
-for(let i=0;i<120;i++)occupied.step(1/60,0,0,false,false);
-assert(Math.abs(occupied.player.y-floorY)<.01);
-assert(occupied.useProperty(-1));
-Object.assign(occupied.player,door(-.65));
-assert(occupied.useProperty(-1)&&!occupied.interior);
 const resident=occupied.population.people[0];
 assert(occupied.population.hit({x:resident.x,y:resident.y+.9,z:resident.z},.5,6,1,0)>0);
 assert.equal(resident.state,"down");
@@ -217,7 +289,7 @@ assert(occupied.population.people.every(a=>Number.isFinite(a.x+a.y+a.z)&&
 occupied.population.configure({pedestrians:0,enemies:0});
 occupied.step(1/60,0,0,false,false);
 assert.equal(occupied.population.people.length,0);
-console.log("Building entry, lift seams, population settings and articulated impacts passed.");
+console.log("Population settings and articulated impacts passed.");
 
 const metro=yard(()=>{},0),pop=metro.population;
 pop.configure({pedestrians:3,enemies:3,multiplier:4,ragdoll:2,ragdollCapacity:3});
@@ -321,3 +393,133 @@ assert.equal(budgetScene.population.stats().total,4608);
 assert.equal(budgetScene.population.stats().active,192);
 assert.deepEqual(budgetScene.population.people.map(a=>[a.id,a.x,a.y,a.z]),rosterBefore);
 console.log("Adaptive mobile profiles preserve simulation; crowd geometry "+geometry.join("/")+".");
+
+// Brake before a crossing, resume, reroute around a lasting blockage, and
+// keep fragment impacts on the same body in the ordinary physics pipeline.
+for(const hz of [30,60,120]){
+  const scene=yard(()=>{},0);
+  scene.population.configure({pedestrians:0,enemies:0});
+  const cab=scene.bodies.find(b=>b.kind==="van"&&b.x===5&&b.z===-17);
+  const run=n=>{for(let i=0;i<n*hz;i++)scene.step(1/hz,0,0,false,false);};
+  Object.assign(scene.player,{x:5,z:-11});
+  run(1);
+  assert(cab.z<-13.4 && cab.z>-15 && cab.brake && cab.vz===0);
+  scene.player.x=0;
+  run(.5);
+  assert(cab.vz>1 && !cab.brake);
+  const obstacle=scene.bodies.find(b=>b.kind==="crate");
+  Object.assign(obstacle,{state:"rest",x:cab.x,z:-8});
+  run(1);
+  assert(cab.brake && cab.z<obstacle.z-(obstacle.d+cab.d)*.5);
+  run(2);
+  assert(cab.vz<0 && cab.z<-11);
+  const plate=scene.tower.rows[0][1].members.find(m=>m.role==="floor");
+  Object.assign(plate,{state:"loose",x:cab.x-.35,y:1.55,z:cab.z,vx:7,vy:-6,vz:0});
+  scene.activeMembers.push(plate);
+  run(1/hz);
+  assert(cab.state==="loose"&&cab.vx>1&&plate.vx<7);
+  const before=cab.x;
+  run(.2);
+  assert(cab.x>before && scene.score===0);
+}
+console.log("Traffic braking, reversing and structural impacts passed at 30, 60 and 120 Hz.");
+
+// Residents enter and leave under their own power. A loud impact on the
+// stairs beyond contact range should cause a retreat, not a teleport.
+for(const alarm of [false,true]){
+  const scene=yard(()=>{},0),pop=scene.population;
+  pop.stats();
+  const visitor=pop.people.find(a=>a.visit&&a.visit.side===1&&a.visit.z===-11);
+  assert(visitor);
+  let highest=0,alerted=false,exited=false;
+  for(let i=0;i<900;i++){
+    const oldY=visitor.y;
+    pop.step(1/60);
+    assert(Math.abs(visitor.y-oldY)<.06);
+    highest=Math.max(highest,visitor.y);
+    if(alarm&&!alerted&&visitor.y>1.45){
+      pop.hit({x:visitor.x+2,y:visitor.y+1,z:visitor.z},.25,20);
+      alerted=true;
+    }
+    if(highest>1&&!visitor.building&&visitor.y===0){exited=true;break;}
+  }
+  assert(exited);
+  assert(alarm?highest<1.55:highest===3);
+}
+
+// Navigate around a new obstruction on an existing patrol path.
+{
+  const scene=yard(()=>{},0),pop=scene.population;
+  pop.stats();
+  const walker=pop.people[0];
+  Object.assign(walker,{x:0,z:-14,ax:0,bx:0,az:-14,bz:-10,dir:1});
+  scene.bodies.push({kind:"crate",state:"rest",x:0,y:.5,z:-12,w:1,h:1,d:1,vx:0,vy:0,vz:0});
+  let passed=false;
+  for(let i=0;i<330;i++){
+    pop.step(1/60);
+    assert(Math.abs(walker.x)>=.7||Math.abs(walker.z+12)>=.7);
+    if(walker.z>-10.25)passed=true;
+  }
+  assert(passed);
+}
+
+// A pedestrian on a collision course makes room before contact.
+{
+  const scene=yard(()=>{},0),pop=scene.population;
+  pop.stats();
+  const walker=pop.people[0];
+  Object.assign(walker,{x:0,z:-10,ax:0,bx:0,az:-10,bz:-10});
+  const van={kind:"van",state:"fixed",x:0,y:.8,z:-16,w:2.15,h:1.6,d:4.1,vx:0,vy:0,vz:6};
+  scene.bodies.push(van);
+  for(let i=0;i<60;i++){van.z+=.1;pop.step(1/60);}
+  assert.equal(walker.state,"walk");
+  assert(Math.abs(walker.x)>1.4);
+}
+// A patrol cannot drain stamina through a wall, even at point-blank range.
+{
+  const scene=yard(()=>{},0),pop=scene.population;
+  pop.stats();scene.finished=1;
+  const guard=pop.people.find(a=>a.enemy);
+  Object.assign(guard,{x:11.1,z:-14});
+  Object.assign(scene.player,{x:11.9,z:-14});
+  pop.step(1/60);
+  assert.equal(scene.stamina,100);
+  scene.player.x=10.55;
+  pop.step(1/60);
+  assert.equal(scene.stamina,90);
+}
+
+// The start of a partial collapse is visible even without an impact event.
+{
+  const scene=yard(()=>{},0),pop=scene.population;
+  pop.stats();
+  const walker=pop.people[0],shop=scene.buildings.find(g=>g.side===-1&&g.z===-11);
+  const start=walker.x;
+  shop.fall={base:3,first:1,age:.05};
+  for(let i=0;i<45;i++)pop.step(1/60);
+  assert(walker.x>start+.9);
+}
+console.log("Visitors climbed and evacuated, rounded debris and yielded to traffic. Guards respected walls.");
+// A pane can touch the road on its edge without being stable there.
+// Test each orientation of a thin panel and a tilted floor at three rates.
+for(const hz of [30,60,120]){
+  const scene=yard(()=>{},4);
+  const parts=scene.tower.rows[0].flatMap(b=>b.members).filter(m=>m.role==="glass"||m.role==="floor").slice(0,3);
+  assert.equal(parts.length,3);
+  const extent=m=>.5*(Math.abs(Math.sin(m.roll)*Math.cos(m.pitch))*m.w+
+    Math.abs(Math.cos(m.roll)*Math.cos(m.pitch))*m.h+Math.abs(Math.sin(m.pitch))*m.d);
+  for(let i=0;i<parts.length;i++){
+    const m=parts[i],[w,h,d]=[[2.4,2.1,.06],[.06,2.1,2.4],[3,.3,1.6]][i];
+    Object.assign(m,{state:"loose",x:i*6-5,z:-24,w,h,d,roll:.04,pitch:i===2?1.51:.04});
+    m.y=extent(m);
+    scene.activeMembers.push(m);
+  }
+  for(let i=0;i<hz;i++){
+    scene.step(1/hz,0,0,false,false);
+    for(const m of parts)assert(Math.abs(m.y-extent(m))<.001);
+    if(i===0)for(const m of parts)assert(m.y>.5);
+  }
+  for(const m of parts)assert(m.state==="rest"&&m.y+extent(m)<.65,"material should fall flat");
+  assert.equal(scene.activeMembers.length,0);
+}
+console.log("Loose panels tipped onto their broad faces at 30, 60 and 120 Hz.");

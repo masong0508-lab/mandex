@@ -10,21 +10,28 @@ from playwright.sync_api import sync_playwright
 
 from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, open_game
 
+# Software WebGL and per-frame JPEG readback share the release runner.
+# Use the normal fixed-step controller for the 20 fps review recording.
+RECORD_TICKS = 3
+
 
 def play(page, stream):
+    to_capture = RECORD_TICKS
+
     def advance(ticks, *keys):
+        nonlocal to_capture
         for key in keys:
             page.keyboard.down(key)
-        # Each recorded frame spans two simulation ticks. With no encoder
-        # attached, use the production catch-up controller for six at once.
+        # Never cross a key transition. Carry partial frames across commands
+        # so short taps retain their duration and the recording stays in sync.
         while ticks:
-            count = min(2 if stream else 6, ticks)
+            count = min(to_capture if stream else 6, ticks)
+            page.evaluate("n => advance(1, n * 1000/60)", count)
             if stream:
-                page.evaluate("n => advance(n)", count)
-            else:
-                page.evaluate("n => advance(1, n * 1000/60)", count)
-            if stream:
-                stream.write(page.screenshot(type="jpeg", quality=93))
+                to_capture -= count
+                if not to_capture:
+                    stream.write(page.screenshot(type="jpeg", quality=93))
+                    to_capture = RECORD_TICKS
             ticks -= count
         for key in reversed(keys):
             page.keyboard.up(key)
@@ -62,6 +69,19 @@ def play(page, stream):
     relief.check()
     corner.check()
     page.locator("#resume-job").click()
+    # Follow the ordinary movement path from spawn, with no access keys.
+    # Strafe into the west shop, climb to the landing and return outside.
+    advance(20, "w")
+    advance(115, "a")
+    assert "Stairs" in page.locator("#structure").text_content()
+    advance(34, "a")
+    assert "Floor 2" in page.locator("#structure").text_content()
+    advance(100, "d")
+    assert "Floor " not in page.locator("#structure").text_content()
+    assert page.evaluate("document.querySelector('#yard canvas').getContext('webgl2').getError()") == 0
+    page.keyboard.press("r")
+    advance(1)
+    print("Reached the upstairs landing on foot and returned to the street.")
     advance(3, "f")
     assert page.locator("#total").text_content() == "0"  # out of reach
     advance(45, "q")
@@ -357,7 +377,7 @@ def main():
                 touch(page)
             elif args.record:
                 command = ["ffmpeg", "-y", "-loglevel", "error", "-f", "image2pipe",
-                           "-framerate", "30", "-vcodec", "mjpeg", "-i", "-", "-an",
+                           "-framerate", str(60 // RECORD_TICKS), "-vcodec", "mjpeg", "-i", "-", "-an",
                            "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
                            "-movflags", "+faststart", str(args.record)]
                 with subprocess.Popen(command, stdin=subprocess.PIPE) as encoder:

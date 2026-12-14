@@ -271,10 +271,5 @@
   font:600 clamp(9px,1.3vw,12px) system-ui;white-space:nowrap;pointer-events:none;}
 #structure:empty,#salvage[data-impact] #structure,#salvage[data-quiet] #structure {display:none;}
 
-/* Only show the building controls when a usable entrance or lift is near. */
-#property-actions {position:absolute;left:50%;top:calc(50% + 64px);transform:translateX(-50%);display:flex;gap:6px;justify-content:center;pointer-events:none;white-space:nowrap}
-#property-actions[hidden],#property-actions button[hidden] {display:none}
-#property-actions button {min-height:40px;padding:8px 12px;background:#162d3bed;border:1px solid #7de6dd;color:#e8fff5;border-radius:5px;font-size:12px}
 #yard-options select {font:600 14px system-ui;color:#dff7eb;background:#173344;border:1px solid #619b9d;border-radius:5px;min-height:44px;width:110px;padding:6px;flex:none}
 .yard-option-heading {font:700 14px var(--mono);letter-spacing:.04em;color:#b6e4d5;margin:20px 2px 8px;text-transform:uppercase}
-@media(max-height:430px){#property-actions{top:calc(50% + 54px)}#property-actions button{min-height:36px;padding:6px 8px}}

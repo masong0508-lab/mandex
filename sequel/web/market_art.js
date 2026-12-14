@@ -65,9 +65,9 @@ function uploadNormals(gl){
   gl.activeTexture(gl.TEXTURE2);
   const target=gl.TEXTURE_2D_ARRAY;
   gl.bindTexture(target,gl.createTexture());
-  gl.texStorage3D(target,8,gl.RG8,128,128,27);
+  gl.texStorage3D(target,8,gl.RG8,128,128,29);
   const flat=new Uint8Array(128*128*2).fill(128);
-  for(let i=0;i<27;i++)
+  for(let i=0;i<29;i++)
     gl.texSubImage3D(target,0,0,0,i,128,128,1,gl.RG,gl.UNSIGNED_BYTE,marketNormals(i)||flat);
   gl.generateMipmap(target);
   gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
@@ -90,7 +90,7 @@ function marketTiles(gl) {
   const texture=gl.createTexture();
   gl.activeTexture(gl.TEXTURE0);
   gl.bindTexture(gl.TEXTURE_2D_ARRAY,texture);
-  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,hd?10:9,gl.RGBA8,size,size,27);
+  gl.texStorage3D(gl.TEXTURE_2D_ARRAY,hd?10:9,gl.RGBA8,size,size,29);
   const rect=(x,y,w,h,col)=>{c.fillStyle=col;c.fillRect(x,y,w,h);};
   function save(layer) {
     gl.texSubImage3D(gl.TEXTURE_2D_ARRAY,0,0,0,layer,size,size,1,gl.RGBA,gl.UNSIGNED_BYTE,canvas);
@@ -303,6 +303,14 @@ function marketTiles(gl) {
   rect(0,0,256,256,"#103748");
   rect(0,10,256,8,"#ecc47e");rect(0,238,256,8,"#ecc47e");
   print("A R C A D E",175,152,"#ffe6a8");save(26);
+  for(const label of ["STAIRS","MARKET"]){
+    rect(0,0,256,256,"#103438");
+    rect(0,4,256,8,"#e7984e");rect(0,244,256,8,"#e7984e");
+    print(label,196,190,"#ffdf95",173);
+    for(const edge of [0,218])for(let i=0;i<3;i++)
+      rect(edge+6+i*9,159-i*40,9,34+i*40,"#ffe8a9");
+    save(label==="STAIRS"?27:28);
+  }
   gl.generateMipmap(gl.TEXTURE_2D_ARRAY);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D_ARRAY,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -315,8 +323,8 @@ function marketStreet(box) {
   // Low boundary rails leave the main routes into open country clear.
   for(const side of [-1,1]){
     for(const z of [-36.6,47.6])box(0,.36,z,38,.72,.4,0x887875);
-    box(side*28.6,.36,-18,.4,.72,36,0x887875);
-    box(side*28.6,.36,27.5,.4,.72,39,0x887875);
+    for(const [a,b] of [[-36,-26.5],[-23.5,-10.5],[-7.5,0],[8,13.5],[16.5,30.5],[33.5,47]])
+      box(side*28.6,.36,(a+b)/2,.4,.72,b-a,0x887875);
   }
   for(const side of [-1,1]){
     const edge=side*7.5;
@@ -458,6 +466,72 @@ function drawStreetPeople(world,box){
     }
   }
 }
+// Only intact sections are subdivided into four treads. The same quarter
+// flight becomes a loose chunk when the surrounding frame fails.
+function stairDetail(box,m,s,side,detailed){
+  const step=s.run/16,dir=s.axis,w=s.width;
+  const part=(u,v,l,width,height,depth,color,slope=0)=>{
+    const f=dir*l;
+    box(m.x+(side?f:u),m.y+v,m.z+(side?u:f),side?depth:width,height,side?width:depth,
+        color,0,side?dir*slope:0,side?0:-dir*slope);
+  };
+  const angle=Math.atan2(3,s.run),span=Math.hypot(3,s.run)/4;
+  if(!detailed){
+    part(0,-.095,0,w,.2,span,0xa09f99,angle);
+    return;
+  }
+  for(let n=0;n<4;n++){
+    const y=(n-1)*.1875,l=(n-1.5)*step;
+    part(0,y-.157,l,w,.31,step+.002,0x686b72);
+    part(0,y-.021,l-.008,w+.012,.042,step+.024,n===3?0xffbb56:0xd9cdb2);
+  }
+  for(const edge of [-1,1]){
+    const u=edge*(w/2-.055);
+    part(u,.49,0,.052,.94,.052,0x253743);
+    part(u,.96,0,.079,.076,span+.003,0xe7a553,angle);
+    part(u,.08,0,.10,.16,span+.01,0x23444b,angle);
+  }
+}
+function lobbyDetail(box,m,g){
+  const side=g.side;
+  const part=(u,y,f,w,h,d,color,skin=0)=>{
+    const l=f*g.front;
+    box(m.x+(side?-side*l:u),y,m.z+(side?u:l),side?d:w,h,side?w:d,color,skin);
+  };
+  // Deep enamel surround and a warm transom stay attached to the lintel.
+  for(const edge of [-1,1]){
+    part(edge*.89,1.07,.13,.125,2.14,.21,0x16434a);
+    part(edge*.89,1.12,.24,.042,1.89,.025,0xffce87);
+  }
+  part(0,2.405,.18,2.47,.48,.28,0xffffff,g.rows.length>1?27:28);
+  part(0,2.135,.40,2.63,.07,.86,0x163438);
+  part(0,2.092,.41,1.63,.02,.11,0xffd092);
+  part(0,.204,-.13,1.66,.035,.64,0xcb873c);
+}
+function indoorDetail(box,m,g,b){
+  const side=g.side;
+  const part=(u,y,f,w,h,d,color,skin=0)=>{
+    const l=f*g.front;
+    box(m.x+(side?-side*l:u),m.y+y,m.z+(side?u:l),side?d:w,h,side?w:d,color,skin);
+  };
+  if(m.role==="shelf"){
+    for(let i=-1;i<=1;i++){
+      const y=i*.43;
+      part(0,y-.18,.12,1.69,.056,.37,0xd1ac79);
+      for(let k=-2;k<=2;k++)
+        part(k*.30,y,.24,.25,.29,.12,[0xf5bc6a,0xbe4e39,0x59afa3,0xdab489][(k+i+b.j+4)%4]);
+    }
+  }else if(m.role==="sofa"){
+    part(0,.04,.44,1.43,.23,.49,0x58a5a1);
+    for(const k of [-1,1])part(k*.74,.1,.32,.16,.51,.72,0x295762);
+  }else if(m.role==="desk"&&m.h<.2){
+    part(0,.22,0,.09,.35,.085,0x272732);
+    part(0,.42,0,.62,.39,.08,0x292a36);
+    part(0,.42,.05,.56,.32,.02,0x5ec3be);
+  }else if(m.role==="pallet"){
+    for(const k of [-1,1])part(k*.55,0,0,.085,1.31,1.48,0x394651);
+  }
+}
 function marketObjects(world,box) {
   drawStreetPeople(world,box);
   for(let i=0;i<world.lamps.length;i++){
@@ -500,7 +574,33 @@ function marketObjects(world,box) {
           // Sunlight and interior darkness give the windows architectural
           // depth; glazing is a thin panel, never a solid room-sized cube.
           const tone=m.damage>.4?(m.color&0xfefefe)>>1:m.color;
-          box(xx,yy,zz,m.w,m.h,m.d,tone,m.skin,b.roll,b.pitch);
+          if(b.state==="fixed"&&m.role==="stair"){
+            if(!near)continue;
+            stairDetail(box,m,g.stairs,g.side,Math.abs(yy-world.player.y)<5&&range2<15*15);
+            continue;
+          }
+          if(b.state==="fixed"&&m.role==="lintel"&&mid)lobbyDetail(box,m,g);
+          const close=range2<13*13&&Math.abs(yy-world.player.y)<4;
+          if(b.state==="fixed"&&m.detail===2&&close)indoorDetail(box,m,g,b);
+          if(b.state==="fixed"&&m.role==="floor"&&close){
+            // Nosing on the landings and a short guard above the open well.
+            if(b.flight&&(g.side?m.d:m.w)<1){
+              const edge=Math.sign(g.side?m.dz:m.dx)*(g.stairs.width*.5+.04);
+              const rx=x+(g.side?0:edge),rz=z+(g.side?edge:0),len=g.stairs.run;
+              box(rx,yy+1.03,rz,g.side?len:.064,.065,g.side?.064:len,0xd69e4a);
+              for(const k of [-1,0,1])box(rx+(g.side?k*(len*.5-.04):0),yy+.57,rz+(g.side?0:k*(len*.5-.04)),.052,.91,.052,0x273747);
+            }else if(!b.flight&&m.dy>0){
+              box(xx,yy-.18,zz,g.side?.3:1.26,.065,g.side?1.26:.3,0xffe7b1);
+            }
+          }
+          // Nearby windows reveal the working interior and the street beyond.
+          // Distant buildings use opaque glass without another draw pass.
+          const glazed=m.role==="glass"&&b.state==="fixed";
+          const clear=glazed&&(g===world.interior||range2<17*17&&Math.abs(yy-world.player.y)<6);
+          const slab=m.role==="floor"||m.role==="foundation";
+          const finish=slab?0xaeaa98:m.role==="column"?g.plan.trim:tone;
+          box(xx,yy,zz,m.w,m.h,m.d,glazed&&!clear?0xffffff:finish,
+              clear?-3:glazed?(g.plan.kind==="office"?23:22):slab?-4:m.role==="column"?0:m.skin,b.roll,b.pitch);
         }else if(range2<96*96){
           box(m.x,m.y,m.z,m.w,m.h,m.d,m.color,m.skin,m.roll,m.pitch);
         }
@@ -562,24 +662,28 @@ function marketObjects(world,box) {
       }
     }else if(b.kind==="van"){
       part(0,-.11,0,w,.81,d,color);
-      const wreck=b.state!=="fixed";
+      const wreck=b.state!=="fixed",front=b.direction||-1;
+      // The reversible cabs have a lamp bank and a screen at each end.
+      const headlight=wreck?0x524f4c:0xffedba,tail=wreck?0x4d2a30:b.brake?0xff3919:0x972431;
       part(0,wreck?.28:.42,.15,w*.89,wreck?.32:.64,d*.65,wreck?0x182132:0x354963);
       part(0,wreck?.45:.76,.15,w*.89,.12,d*.62,color);
       part(0,wreck?.29:.43,-1.21,1.82,wreck?.24:.51,.085,wreck?0x1d2933:0x708da2);
+      if(!wreck && b.direction)part(0,.43,1.51,1.82,.51,.085,0x708da2);
       if(!wreck && color===0xff9643)part(0,.91,0,.83,.21,.38,0xffde81);
       if(wreck)part(.11,.32,-1.7,1.73,.13,.87,0x403541);
       for(const j of [-1,1]){
         part(j*.94,wreck?.28:.44,.14,.08,wreck?.32:.64,.18,color);
-        part(j*.73,-.03,-2.07,.48,.23,.12,0xffe2a1);
-        part(j*.73,.01,2.07,.47,.22,.12,0xfb3347);
+        part(j*.73,-.03,front*2.07,.48,.23,.12,headlight);
+        part(j*.73,.01,-front*2.07,.47,.22,.12,tail);
+        if(!wreck && color===0xff9643)part(j*1.08,.08,0,.03,.16,3.95,0x232634);
         for(const k of [-1,1]){
           part(j*.96,-.44,k*1.24,.34,.69,.68,0x171b2c);
           part(j*1.15,-.44,k*1.24,.05,.36,.36,0x84909c);
         }
       }
-      part(0,-.33,-2.11,2.1,.14,.13,0xdab79f);
-      part(0,-.03,-2.07,.87,.28,.12,0x151e2b);
-      part(0,-.31,-2.19,.48,.16,.05,0xf8d68a);
+      part(0,-.33,front*2.11,2.1,.14,.13,0xdab79f);
+      part(0,-.03,front*2.07,.87,.28,.12,0x151e2b);
+      part(0,-.31,front*2.19,.48,.16,.05,0xf8d68a);
     }else if(b.rail){
       const marked=world.rush?!!b.mark:b===world.tram;
       const lamp=marked?(world.rush?0xffdd78:0x7bffda):0xffb75d;
