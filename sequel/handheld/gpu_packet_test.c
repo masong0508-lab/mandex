@@ -244,10 +244,45 @@ static unsigned unrotated_boundaries(void){
     assert(visible>100);
     return cases;
 }
+static void frame_residency(void){
+    Vec p={2,1,12},r={.7f,1.2f,.5f},anchor={3,0,0};
+    const unsigned color=0x92764fu;float roll=.37f,tilt=-.19f;
+    view((Vec){0,1.86f,0},0,0,1);
+    memset(object_packet,0,sizeof object_packet);object_stamp=17;
+    recorded_count=0;reference_box(p,r,roll,tilt,color,YM_WOOD,anchor);
+    RecordedFace expected[6];unsigned count=recorded_count;
+    assert(count>0);memcpy(expected,recorded,count*sizeof *expected);
+    /* These three independent identities collide in one two-way bucket.
+       The third must draw correctly without evicting either used entry. */
+    for(int i=0;i<3;i++){
+        memset(&render.stats,0,sizeof render.stats);render.object_cache=20+i*OBJECT_BUCKETS;render.object_slot=0;
+        recorded_count=generated=0;box(p,r,roll,tilt,color,YM_WOOD,anchor);
+        assert(recorded_count==count&&!memcmp(recorded,expected,count*sizeof *expected));
+        assert(generated==(i<2?6u:0u));
+    }
+    for(int i=0;i<2;i++){
+        memset(&render.stats,0,sizeof render.stats);render.object_cache=20+i*OBJECT_BUCKETS;render.object_slot=0;
+        recorded_count=generated=0;box(p,r,roll,tilt,color,YM_WOOD,anchor);
+        assert(!generated&&recorded_count==count&&!memcmp(recorded,expected,count*sizeof *expected));
+    }
+    /* A later frame may admit that third identity, and a cold entry beyond
+       the previous 96-part limit can now reuse the existing storage. */
+    object_stamp++;
+    memset(&render.stats,0,sizeof render.stats);render.object_cache=20+2*OBJECT_BUCKETS;render.object_slot=0;
+    recorded_count=generated=0;box(p,r,roll,tilt,color,YM_WOOD,anchor);
+    assert(generated==6&&recorded_count==count&&!memcmp(recorded,expected,count*sizeof *expected));
+    object_stamp++;
+    memset(&render.stats,0,sizeof render.stats);render.object_cache=Y_BODIES*3+997;render.object_slot=0;
+    render.stable_packets=OBJECT_STABLE_PACKETS-1;
+    recorded_count=generated=0;box(p,r,roll,tilt,color,YM_WOOD,anchor);
+    assert(generated==6&&recorded_count==count&&!memcmp(recorded,expected,count*sizeof *expected));
+    puts("HH_GPU_RESIDENCY_PASS same-frame collision fallback, retained warm entries, next-frame admission and expanded reuse; identical geometry");
+}
 int main(void){
     shared_faces();
     merged_rooms();
     rotation_cache();
+    frame_residency();
     unsigned boundary_cases=unrotated_boundaries();
     unsigned visible=0,hits=0,cases=0;
     for(int i=0;i<3072;i++){
@@ -276,7 +311,7 @@ int main(void){
             cases++;
         }
         if(i%13==0){
-            render.object_cache=Y_BODIES*3+identity;render.object_slot=0;render.stable_packets=96;
+            render.object_cache=Y_BODIES*3+identity;render.object_slot=0;render.stable_packets=OBJECT_STABLE_PACKETS;
             memset(&render.stats,0,sizeof render.stats);recorded_count=generated=0;
             box(p,r,roll,tilt,color,material,anchor);
             assert(recorded_count==expected_count&&!generated);

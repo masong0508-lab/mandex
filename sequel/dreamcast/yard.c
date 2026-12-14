@@ -355,10 +355,13 @@ static const YardMember *navigation_member(NavigationMembers *cache,const Facade
 }
 int yard_lot_at(const Yard *y,Vec p){
     int x=(int)p.x,z=(int)p.z;
-    uint32_t lots=UINT32_MAX;
-    if(navigationWorld.owner==y){NavigationBounds q=navigation_query(p,0);lots=navigation_world_lots(y,&q);}
-    for(int i=0;i<y->buildingCount;i++){
-        if(!(lots&(1u<<i)))continue;
+    int scoped=navigationWorld.owner==y;uint32_t lots=UINT32_MAX;
+    if(scoped){NavigationBounds q=navigation_query(p,0);lots=navigation_world_lots(y,&q);
+        if(y->buildingCount<32)lots&=y->buildingCount>0?(1u<<y->buildingCount)-1:0;}
+    /* Visit the same candidate lots in their original ascending order.
+       Public queries outside the immutable batch retain the full scan. */
+    for(int i=0;scoped?lots!=0:i<y->buildingCount;i++){
+        if(scoped){i=__builtin_ctz(lots);lots&=lots-1;}
         const Facade *g=y->building+i;if(!g->standing)continue;
         const NavigationLot *c=navigationWorld.owner==y?navigationWorld.lot+i:navigation_lot(g,i);
         if(x<c->minX||x>c->maxX||z<c->minZ||z>c->maxZ)continue;
@@ -511,9 +514,10 @@ static int navigation_motion_blocked(const Yard *y,int i,Vec from,Vec next,float
 int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
     NavigationBounds query=navigation_query(next,radius);
     int x=(int)next.x,z=(int)next.z,reach=(int)radius+1;
-    uint32_t lots=navigation_world_lots(y,&query);
-    for(int k=0;k<y->buildingCount;k++){
-        if(!(lots&(1u<<k)))continue;
+    int scoped=navigationWorld.owner==y;uint32_t lots=navigation_world_lots(y,&query);
+    if(scoped&&y->buildingCount<32)lots&=y->buildingCount>0?(1u<<y->buildingCount)-1:0;
+    for(int k=0;scoped?lots!=0:k<y->buildingCount;k++){
+        if(scoped){k=__builtin_ctz(lots);lots&=lots-1;}
         const Facade *g=y->building+k;
         if(!g->standing)continue;
         const NavigationLot *c=navigationWorld.owner==y?navigationWorld.lot+k:navigation_lot(g,k);

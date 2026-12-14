@@ -798,6 +798,40 @@ static void furniture_bounds_angles_parity(void){
     }
     printf("YARD_FURNITURE_ANGLES_PASS %u byte-exact dimensions, shared/adjacent angles, signed-zero and quadrant cases\n",checks);
 }
+static void furniture_bounds_cache_parity(void){
+    static const float angles[]={0,-0.f,.17f,-.31f,1.5707963268f,-3.1415926536f,6.283185307f,100000};
+    unsigned checks=0;
+    for(unsigned bucket=0;bucket<1024;bucket++)for(unsigned change=0;change<8;change++){
+        YardFurnishing original={.owner=bucket/Y_FURNITURE_SLOTS,.slot=bucket%Y_FURNITURE_SLOTS,
+            .r={.125f+(bucket%7)*.25f,.25f+(bucket%5)*.125f,.375f+(bucket%11)*.125f},
+            .roll=angles[bucket%8],.tilt=angles[(bucket/8)%8]};
+        YardFurnishing sequence[6]={original,original,original,original,original,original};
+        /* These identities collided in the old 512-slot table, while a
+           +1024 identity still replaces the same entry. Equal raw geometry
+           may share its result; different dimensions/angles never may. */
+        unsigned id=bucket+512;sequence[1].owner=id/Y_FURNITURE_SLOTS;sequence[1].slot=id%Y_FURNITURE_SLOTS;
+        id=bucket+1024;sequence[2].owner=id/Y_FURNITURE_SLOTS;sequence[2].slot=id%Y_FURNITURE_SLOTS;
+        sequence[2].r.y+=.125f;sequence[2].tilt=nextafterf(original.tilt,INFINITY);
+        /* Reuse the original finite identity after a collision, then edit
+           each key field in place, including adjacent and signed-zero
+           angles. The final two queries test restoration and an exact hit. */
+        switch(change){
+            case 0:sequence[3].r.x=nextafterf(original.r.x,INFINITY);break;
+            case 1:sequence[3].r.y=nextafterf(original.r.y,INFINITY);break;
+            case 2:sequence[3].r.z=nextafterf(original.r.z,INFINITY);break;
+            case 3:sequence[3].roll=nextafterf(original.roll,INFINITY);break;
+            case 4:sequence[3].tilt=nextafterf(original.tilt,-INFINITY);break;
+            case 5:sequence[3].roll=-0.f;sequence[3].tilt=.17f;break;
+            case 6:sequence[3].roll=.17f;sequence[3].tilt=-0.f;break;
+            case 7:sequence[3].roll=-0.f;sequence[3].tilt=0.f;break;
+        }
+        for(unsigned i=0;i<sizeof sequence/sizeof *sequence;i++){
+            Vec expected=reference_furniture_bounds(sequence+i),actual=yard_furniture_bounds(sequence+i);
+            assert(!memcmp(&expected,&actual,sizeof actual));checks++;
+        }
+    }
+    printf("YARD_FURNITURE_BOUNDS_CACHE_PASS %u byte-exact old/new collisions, identity reuse, key mutations and repeated hits\n",checks);
+}
 /* Original unfiltered fragment step retained for differential testing. */
 static unsigned fragment_reference_candidates,fragment_reference_rejections,fragment_reference_contacts;
 static void reference_fragment_step(YFragmentPool *p,Vec eye,float dt,const void *world,
@@ -932,6 +966,6 @@ int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
     pair_motion_parity();pair_bounds_mutation();authored_q9_parity();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
     fragment_cell_parity();authored_anchor_parity();recipe_lookup_parity();furniture_bounds_angles_parity();fragment_pair_filter_parity();
-    admission_memo_parity();
+    admission_memo_parity();furniture_bounds_cache_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

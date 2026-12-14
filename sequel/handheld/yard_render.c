@@ -367,7 +367,7 @@ typedef struct {
     float roll,tilt;
 } ObjectKey;
 typedef struct { ObjectKey key;unsigned stamp;int16_t axis[3][3];GhDsGpuPacket face[6]; } ObjectPacket;
-enum { OBJECT_BUCKETS=128 };
+enum { OBJECT_BUCKETS=128,OBJECT_STABLE_PACKETS=256 };
 static ObjectPacket object_packet[OBJECT_BUCKETS][2];
 static unsigned object_stamp;
 static int cached_static_box(int slot,const int center[3],const int extent[3],int detail,
@@ -383,7 +383,13 @@ static int cached_static_box(int slot,const int center[3],const int extent[3],in
     ObjectPacket *pair=object_packet[bucket],*cache;
     if(pair[0].key.identity==key.identity)cache=pair;
     else if(pair[1].key.identity==key.identity)cache=pair+1;
-    else cache=pair+(pair[0].stamp>pair[1].stamp);
+    else{
+        /* An entry used earlier in this draw must stay resident until the
+           next frame. Extra identities use the original uncached path;
+           a dense pile cannot churn the same two slots all frame long. */
+        if(object_stamp&&pair[0].stamp==object_stamp&&pair[1].stamp==object_stamp)return 0;
+        cache=pair+(pair[0].stamp>pair[1].stamp);
+    }
     if(memcmp(&cache->key,&key,sizeof key)){
         cache->key=key;
         static const uint8_t faces[6][4]={{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
@@ -482,10 +488,11 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
     if(render.material_level>=0)detail=render.material_level;
     int ax=fixed(anchor.x,7),ay=fixed(anchor.y,7),az=fixed(anchor.z,7);
     int uoff=(((ax*9+az*3)/128)&31)*8,voff=(((ay*7+az*5)/128)&31)*8;
-    /* Keep a dense deferred pile from evicting every vehicle/roof packet.
-       Extra visible parts take the identical uncached drawing path. */
+    /* Reuse more settled geometry within the same fixed cache. Entries
+       already used this frame are protected by cached_static_box; extra
+       visible identities still take the identical uncached drawing path. */
     if(render.object_cache>=0&&slot<16&&
-       (render.object_cache<Y_BODIES*3||render.stable_packets++<96)){
+       (render.object_cache<Y_BODIES*3||render.stable_packets++<OBJECT_STABLE_PACKETS)){
         if(cached_static_box(slot,center,extent,detail,color,material,uoff,voff,roll,tilt))return;
     }
     if(!roll&&!tilt){unrotated_box(center,extent,detail,color,material,uoff,voff);return;}

@@ -187,9 +187,9 @@ Vec yard_furniture_bounds(const YardFurnishing *f){
        a finite identity, a rebuild, or a changed pose cannot retain a stale
        collider. Moving pieces can also reuse last tick's final bounds. */
     typedef struct {uint32_t key[5];Vec result;} BoundsMemo;
-    static BoundsMemo memo[512];
+    static BoundsMemo memo[1024];
     unsigned id=(unsigned)f->owner*Y_FURNITURE_SLOTS+(unsigned)f->slot;
-    BoundsMemo *m=memo+(id&511);uint32_t key[5];
+    BoundsMemo *m=memo+(id&1023);uint32_t key[5];
     memcpy(key,&f->r,sizeof f->r);memcpy(key+3,&f->roll,2*sizeof(float));
     if(m->key[0]==key[0]&&m->key[1]==key[1]&&m->key[2]==key[2]&&m->key[3]==key[3]&&m->key[4]==key[4])return m->result;
     m->result=furniture_bounds_uncached(f);memcpy(m->key,key,sizeof key);return m->result;

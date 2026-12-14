@@ -585,10 +585,15 @@ static void walk(Yard *y,YPerson *a,float dt,int active){
     int building;float floor=yard_walk_at(y,a->p,&building);a->building=(int16_t)building;
     if(a->p.y>floor+.31f){a->fall+=20*dt;a->p.y=fmaxf(floor,a->p.y-a->fall*dt);return;}
     a->p.y=floor;a->fall=0;
-    float d=length2(a->p.x-y->eye.x,a->p.z-y->eye.z);
+    float d=0;
     int chase=active&&a->enemy&&!a->alarm&&!a->evading&&!a->brace&&
-        (y->people.x||y->people.z||y->done||a->provoked)&&
-        d<(a->memory||a->investigate?11:7)&&fabsf(y->eye.y-a->p.y-1.86f)<1.2f&&can_see(y,a,d);
+        (y->people.x||y->people.z||y->done||a->provoked);
+    /* Only pursuit uses this distance. Keep its exact arithmetic after
+       the earlier gates so civilians and unavailable guards need no root. */
+    if(chase){
+        d=length2(a->p.x-y->eye.x,a->p.z-y->eye.z);
+        chase=d<(a->memory||a->investigate?11:7)&&fabsf(y->eye.y-a->p.y-1.86f)<1.2f&&can_see(y,a,d);
+    }
     if(chase){a->memory=3.4f;a->lastSeenX=y->eye.x;a->lastSeenZ=y->eye.z;}
     int investigate=active&&a->enemy&&!a->alarm&&!a->evading&&(a->memory||a->investigate);
     Vec target=a->dir>0?a->b:a->a;float rate=1;
