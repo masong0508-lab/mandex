@@ -1,17 +1,95 @@
+// Metric finishes use tightly packed, wrapping height fields. A single
+// profile generates both the normals and the parallax/occlusion channels.
+// Layer 25 is cast concrete, 29 brick, 30 steel and 31 ceramic.
+function reliefField(layer){
+  const height=new Float32Array(128*128),field=new Uint8Array(128*128*2);
+  function bevel(d,width){
+    const a=Math.max(0,Math.min(1,d/width));
+    return a*a*(3-2*a);
+  }
+  function dist(u,n){return Math.abs(u-n*Math.round(u/n));}
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    const i=y*128+x,u=x+.5,v=y+.5;
+    let h,shade;
+    if(layer===29){
+      // A two metre repeat. Stagger the headers and round the clay edges.
+      const row=y>>4,offset=u+(row&1)*16;
+      const dx=dist(offset,32),dy=dist(v,16);
+      const face=bevel(Math.min(dx,dy)-.47,2.14);
+      const variation=((Math.floor(offset/32)%4*13+row*17)%7)/6;
+      h=face*(.9+.075*variation+.025*bevel(Math.min(dx,dy),6));
+      shade=.73+face*(.19+.08*variation);
+    }else if(layer===30){
+      // Folded steel, recessed seam, raised rim and domed fasteners.
+      const a=dist(u,64),b=dist(v,128);
+      const lip=bevel(a-1,2.7)*(1-bevel(a-4,3));
+      const rivet=Math.hypot(dist(u-32,64),Math.abs(b-10));
+      const pin=1-bevel(rivet-1.7,2.3);
+      h=.38*bevel(a,3)*bevel(b-.5,2)+.39*lip+.57*pin;
+      shade=.74+.20*bevel(Math.min(a,b),3)+.05*pin;
+    }else if(layer===31){
+      const a=dist(u,64),b=dist(v,64);
+      const face=bevel(Math.min(a,b)-.26,2.9);
+      h=face*(.88+.1*bevel(Math.min(a,b),14));
+      shade=.71+.27*face;
+    }else{
+      // Precast panels with round recessed form-tie sockets.
+      const a=dist(u,128),b=dist(v,64);
+      const bore=Math.hypot(a-12,b-12);
+      const slab=bevel(Math.min(a,b)-.38,2.3);
+      h=.22+.7*slab-.6*(1-bevel(bore-1,2.1));
+      shade=.77+.22*slab-.28*(1-bevel(bore-1,2.1));
+    }
+    height[i]=h;
+    field[i*2]=Math.round(255*h);field[i*2+1]=Math.round(255*shade);
+  }
+  return {field,normal:heightNormals(height,layer===30?2.3:layer===31?1.3:1.68)};
+}
+function heightNormals(height,scale){
+  const rg=new Uint8Array(128*128*2);
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    const i=y*128+x;
+    const dx=(height[y*128+((x+127)&127)]-height[y*128+((x+1)&127)])*scale;
+    const dy=(height[(i+16256)&16383]-height[(i+128)&16383])*scale;
+    const k=126/Math.sqrt(4+dx*dx+dy*dy);
+    rg[2*i]=128+Math.round(dx*k);rg[2*i+1]=128+Math.round(dy*k);
+  }
+  return rg;
+}
+// Periodic wave crests and small rings from raindrops. Only gradients
+// are uploaded. The same tile sampled at a second scale breaks repetition.
+function roadNormals(){
+  const h=new Float32Array(128*128);
+  const turn=Math.PI/64;
+  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
+    const u=x*turn,v=y*turn;
+    h[y*128+x]=.37*Math.sin(4*u+5*v+.82*Math.sin(u-3*v))+
+      .21*Math.cos(2*u-11*v+.8*Math.cos(3*u+v))+
+      .08*Math.sin(9*u+17*v+1.8*Math.cos(4*u-2*v));
+  }
+  for(let drop=0;drop<19;drop++){
+    const cx=(drop*57+13)&127,cy=(drop*drop*27+41*drop+11)&127;
+    const radius=5+drop%8;
+    for(let j=-radius;j<=radius;j++)for(let i=-radius;i<=radius;i++){
+      const r=Math.sqrt(i*i+j*j)/radius;
+      if(r<1)h[((cy+j)&127)*128+((cx+i)&127)]-=.72*Math.cos(11*r)*(1-r*r)**2;
+    }
+  }
+  return heightNormals(h,2);
+}
 // Sculpt relief separately from the paint so a printed letter, reflection
 // or lit window never becomes a raised edge. RG stores tangent-space XY.
 function marketNormals(layer){
+  if(layer===20)return roadNormals();
+  if(layer===25 || (layer>=29 && layer<=31))return reliefField(layer).normal;
   if(!((layer>=1 && layer<=7) || (layer>=16 && layer<=18) ||
-      layer===20 || (layer>=22 && layer<=25)))return null;
-  const height=new Uint8Array(128*128),rg=new Uint8Array(128*128*2);
-  let seed=455;
+      (layer>=22 && layer<=24)))return null;
+  const height=new Uint8Array(128*128);
   for(let y=0;y<128;y++)for(let x=0;x<128;x++){
     const i=y*128+x;
-    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
-    const grain=seed>>>30;
     let h=0;
     if(layer<=3){
-      h=y%8===7 || (x+((y>>3)&1)*8)%16===15?1:9+grain;
+      h=y%8===7 || (x+((y>>3)&1)*8)%16===15?1:9;
       if(y<9 || y>=114)h=y<7 || y>=117?3:16;
       const a=x-16,local=a%54;
       if(a>=-3 && a<99 && y>=19 && y<=102){
@@ -30,15 +108,11 @@ function marketNormals(layer){
       if(y<10 || y>116)h=16;
       if(layer>=16 && x>8 && x<119 && y>25 && y<99)h=6;
     }else if(layer===7){
-      h=y%21<2?1:11+grain;
+      h=y%21<2?1:11;
       if(x<14 || x>=114)h=15;
-    }else if(layer===20){
-      h=grain*2+((seed>>>25)&3);
-    }else if(layer===25){
-      h=4+grain;
     }else{
       const rim=layer===23?1:8;
-      h=x%32===0 || y%24===0?4:10+grain;
+      h=x%32===0 || y%24===0?4:10;
       if(x>=rim && x<128-rim && y>=11 && y<112){
         const u=(x-rim-2)%((125-2*rim)/3);
         h=u<2 || y<14 || (y>=41 && y<44)?14:3;
@@ -47,28 +121,22 @@ function marketNormals(layer){
     }
     height[i]=h;
   }
-  if(layer===25)for(let i=0;i<160;i++){
-    const x=((i*111)%256)>>1,y=((i*i*7+i*41)%256)>>1;
-    for(let row=y;row<Math.min(128,y+((3+i%17)>>1));row++)
-      height.fill(9+i%6,128*row+x,128*row+Math.min(128,x+((12+i%37)>>1)));
-  }
-  for(let y=0;y<128;y++)for(let x=0;x<128;x++){
-    const i=y*128+x;
-    const dx=height[y*128+((x+127)&127)]-height[y*128+((x+1)&127)];
-    const dy=height[(i+16256)&16383]-height[(i+128)&16383];
-    const k=126/Math.sqrt(144+dx*dx+dy*dy);
-    rg[2*i]=128+Math.round(dx*k);rg[2*i+1]=128+Math.round(dy*k);
-  }
-  return rg;
+  return heightNormals(height,1/6);
 }
 function uploadNormals(gl){
   gl.activeTexture(gl.TEXTURE2);
   const target=gl.TEXTURE_2D_ARRAY;
   gl.bindTexture(target,gl.createTexture());
-  gl.texStorage3D(target,8,gl.RG8,128,128,29);
+  gl.texStorage3D(target,8,gl.RG8,128,128,36);
   const flat=new Uint8Array(128*128*2).fill(128);
-  for(let i=0;i<29;i++)
-    gl.texSubImage3D(target,0,0,0,i,128,128,1,gl.RG,gl.UNSIGNED_BYTE,marketNormals(i)||flat);
+  const upload=(i,data)=>gl.texSubImage3D(target,0,0,0,i,128,128,1,gl.RG,gl.UNSIGNED_BYTE,data);
+  for(let i=0;i<32;i++){
+    if(i===25||i>=29){
+      const maps=reliefField(i);
+      upload(i,maps.normal);
+      upload(i===25?32:i+4,maps.field);
+    }else upload(i,marketNormals(i)||flat);
+  }
   gl.generateMipmap(target);
   gl.texParameteri(target,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(target,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
@@ -282,24 +350,7 @@ function marketTiles(gl) {
     }
     save(k);
   }
-  rect(0,0,256,256,"#736d65");
-  let rubbleTexSeed=98371;
-  const rockRand=()=>((rubbleTexSeed=(Math.imul(rubbleTexSeed,1664525)+1013904223)>>>0)/4294967296);
-  const tones=["#918a80","#b2a79a","#78746f","#d3c7b6","#9a9288","#655f5a"];
-  for(let i=0;i<370;i++){
-    const x=rockRand()*256,y=rockRand()*256,r=3+rockRand()*10;
-    const color=tones[i%tones.length];
-    for(let dx=-256;dx<=256;dx+=256)for(let dy=-256;dy<=256;dy+=256){
-      const u=x+dx,v=y+dy;
-      if(u<-r || u>256+r || v<-r || v>256+r)continue;
-      c.beginPath();c.moveTo(u-r*.85,v-r*.25);c.lineTo(u-r*.35,v-r*.86);
-      c.lineTo(u+r*.6,v-r*.63);c.lineTo(u+r*.92,v+r*.21);
-      c.lineTo(u+r*.28,v+r*.82);c.lineTo(u-r*.7,v+r*.53);c.closePath();
-      c.fillStyle=color;c.fill();c.strokeStyle="#504b4666";c.lineWidth=.65;c.stroke();
-    }
-  }
-  for(let i=0;i<1800;i++)rect(rockRand()*256,rockRand()*256,1+rockRand()*1.4,1+rockRand(),i%2?"#433f3a55":"#f0e4d355");
-  save(25);
+  rect(0,0,256,256,"#e9e6de");save(25);
   rect(0,0,256,256,"#103748");
   rect(0,10,256,8,"#ecc47e");rect(0,238,256,8,"#ecc47e");
   print("A R C A D E",175,152,"#ffe6a8");save(26);
@@ -331,11 +382,11 @@ function marketStreet(box) {
     for(let n=-9;n<13;n++){
       const z=n*4;
       if(n===0 || n===1 || n===-7 || n===11)continue;
-      box(side*28,.07,z,3,.15,3.98,0x9c8c80);
+      box(side*28,.07,z,3,.15,3.98,0x9c8c80,31);
       box(side*26.5,.14,z,.22,.27,3.98,0xe1b88f);
-      if(z>=-18 && z<=38)box(side*19,.06,z,1.3,.14,3.98,0x746477);
-      box(side*10,.06,z,5,.14,3.97,0x746477);
-      box(edge,.15,z,.28,.29,3.96,0xa6928f);
+      if(z>=-18 && z<=38)box(side*19,.06,z,1.3,.14,3.98,0x746477,31);
+      box(side*10,.06,z,5,.14,3.97,0x746477,31);
+      box(edge,.15,z,.28,.29,3.96,0xa6928f,25);
     }
     for(const z of [-19,-6,9,24,37]){
 
@@ -473,7 +524,7 @@ function stairDetail(box,m,s,side,detailed){
   const part=(u,v,l,width,height,depth,color,slope=0)=>{
     const f=dir*l;
     box(m.x+(side?f:u),m.y+v,m.z+(side?u:f),side?depth:width,height,side?width:depth,
-        color,0,side?dir*slope:0,side?0:-dir*slope);
+        color,height>.12?25:30,side?dir*slope:0,side?0:-dir*slope);
   };
   const angle=Math.atan2(3,s.run),span=Math.hypot(3,s.run)/4;
   if(!detailed){
@@ -561,6 +612,7 @@ function marketObjects(world,box) {
     if(range2>220*220)continue;
     if(b.building){
       const g=b.building,near=range2<30*30,mid=range2<75*75;
+      const wall=g.plan.kind==="office"||g.plan.kind==="industrial"?25:29;
       const cr=b.roll?Math.cos(b.roll):1,sr=b.roll?Math.sin(b.roll):0;
       const cp=b.pitch?Math.cos(b.pitch):1,sp=b.pitch?Math.sin(b.pitch):0;
       for(const m of b.members){
@@ -598,11 +650,15 @@ function marketObjects(world,box) {
           const glazed=m.role==="glass"&&b.state==="fixed";
           const clear=glazed&&(g===world.interior||range2<17*17&&Math.abs(yy-world.player.y)<6);
           const slab=m.role==="floor"||m.role==="foundation";
-          const finish=slab?0xaeaa98:m.role==="column"?g.plan.trim:tone;
+          const finish=slab?0xbdbab0:m.role==="column"?g.plan.trim:tone;
+          const surface=slab?31:m.material==="steel"?30:m.material==="masonry"?wall:m.skin;
           box(xx,yy,zz,m.w,m.h,m.d,glazed&&!clear?0xffffff:finish,
-              clear?-3:glazed?(g.plan.kind==="office"?23:22):slab?-4:m.role==="column"?0:m.skin,b.roll,b.pitch);
+              clear?-3:glazed?(g.plan.kind==="office"?23:22):surface,b.roll,b.pitch,
+              b.state==="falling"&&(surface===25||surface>=29)?2:1);
         }else if(range2<96*96){
-          box(m.x,m.y,m.z,m.w,m.h,m.d,m.color,m.skin,m.roll,m.pitch);
+          // Once released, anchor the pattern to the fragment's own axes.
+          const finish=m.material==="steel"?30:m.material==="masonry"?wall:m.skin;
+          box(m.x,m.y,m.z,m.w,m.h,m.d,m.color,finish,m.roll,m.pitch,finish===25||finish>=29?2:1);
         }
       }
       // A small rooftop plant or a chimney distinguishes office roofs
@@ -681,7 +737,7 @@ function marketObjects(world,box) {
           part(j*1.15,-.44,k*1.24,.05,.36,.36,0x84909c);
         }
       }
-      part(0,-.33,front*2.11,2.1,.14,.13,0xdab79f);
+      part(0,-.33,front*2.11,2.1,.14,.13,0xdab79f,30);
       part(0,-.03,front*2.07,.87,.28,.12,0x151e2b);
       part(0,-.31,front*2.19,.48,.16,.05,0xf8d68a);
     }else if(b.rail){
@@ -711,7 +767,7 @@ function marketObjects(world,box) {
     }else{
       part(0,0,0,w,h,d,color,b.skin);
       if(b.kind==="pier"){
-        part(0,2.21,0,2.13,.81,3.74,0xfc9053);
+        part(0,2.21,0,2.13,.81,3.74,0xfc9053,30);
         part(0,-2.1,0,1.64,1.09,3.73,0x5b4858);
         part(0,0,-1.73,.48,3.35,.1,0xffb84b);
       }

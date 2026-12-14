@@ -22,7 +22,11 @@ Start from **Wreck Run 3D** to pick one of six jobs. Each ticket shows the targe
 
 [See the first-person hands](docs/web-hands.png)
 
-The browser uses mipmapped normal maps and rippled wet pavement. Dreamcast uses a 32 KiB PowerVR bump texture on nearby faces, with a limit of 32 faces per frame. The side-view arcade mode in all four editions uses small prelit RGB555 tiles for wood, metal, glass and brick. The 3D switch applies only to the six first-person jobs.
+To compare lighting, stand beside a shop in Midnight Salvage and open **Menu → Options → Bump mapping**. Look along the brick wall, turn toward the stairs and look down at the tiled landing. In Glass Arcade, look toward the sun reflected in the road.
+
+The browser uses height-derived tangent-space normals for brick joints, concrete formwork, folded steel, ceramic tiles and water ripples. The same ripples steer reflected light and distort the street reflection. High and Balanced add close-up parallax. Economy keeps nearby surface lighting and skips parallax and the extra reflection pass.
+
+Dreamcast uses a 32 KiB PowerVR bump texture, with a limit of 32 faces per frame. Each face uses its own orientation relative to sunlight, street lamps and impacts. The side-view arcade mode in all four editions uses small prelit RGB555 tiles for wood, metal, glass and brick. The 3D switch applies only to the six first-person jobs.
 
 ### Walk upstairs in the browser edition
 

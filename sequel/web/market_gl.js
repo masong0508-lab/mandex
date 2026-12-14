@@ -62,6 +62,13 @@ function marketRenderer(canvas) {
       uv=vec2(face.z!=0.?-corner.x*face.z:corner.z*face.x,-corner.y)+.5;
       if(face.y!=0.)uv=corner.xz+.5;
       else uv.y*=1.+extra;
+      // The same metric repeat on walls, returns, railings and landings.
+      // Rotating fragments retain their own UV basis through an impact.
+      if(layer==25.||layer>=29.){
+        vec3 surface=extra>0.?v:pos;
+        float repeatScale=layer==30.?1.25:layer==31.?.625:.5;
+        uv=vec2(dot(surface,tangent),dot(surface,bitangent))*repeatScale;
+      }
       vec3 delta=pos*vec3(1.,mirror,1.)-eye;
       vec3 view=vec3(dot(delta,right),dot(delta,up),dot(delta,look));
       gl_Position=vec4(view.xy*lens,view.z*1.0008-.161,view.z);
@@ -79,17 +86,19 @@ function marketRenderer(canvas) {
     out vec4 pixel;
     void main(){
       if(layer==-3.){
-        float edge=smoothstep(.4,.5,max(abs(uv.x-.5),abs(uv.y-.5)));
-        float streak=smoothstep(.86,.99,cos(uv.x*8.+uv.y*4.));
-        pixel=vec4(tint,.15+.30*edge+.09*streak);return;
-      }
-      if(layer==-4.){
-        // World-space seams stay aligned across independently breakable slabs.
-        vec2 seam=abs(fract(pos.xz*1.25)-.5);
-        float joint=smoothstep(.475,.499,max(seam.x,seam.y));
-        vec3 tile=normal.y>.5?vec3(.89,.88,.84):normal.y<-.5?vec3(.69,.74,.78):vec3(.42,.48,.54);
-        vec3 ceramic=tile*tint*(1.-.16*joint);
-        pixel=vec4(mix(ceramic,tint*.76,smoothstep(7.,21.,distance(eye,pos))),1.);return;
+        vec2 q=uv-.5;
+        vec2 bevel=smoothstep(vec2(.472),vec2(.496),abs(q))*sign(q);
+        float rim=max(abs(bevel.x),abs(bevel.y));
+        vec3 facing=normalize(eye-pos);
+        vec3 n=normal;
+        if(relief>0.){
+          float nearPane=1.-smoothstep(.63*relief,relief,distance(eye,pos));
+          n=normalize(n+.36*nearPane*(tangent*bevel.x+bitangent*bevel.y));
+        }
+        float grazing=1.-abs(dot(n,facing));
+        float sky=.5+.5*reflect(-facing,n).y;
+        vec3 pane=mix(tint,vec3(.82,.91,1.),sky*sky);
+        pixel=vec4(pane,.14+.26*rim+.32*grazing*grazing);return;
       }
       if(layer<0.){
         vec2 q=uv*2.-1.;
@@ -107,23 +116,72 @@ function marketRenderer(canvas) {
         }
         return;
       }
-      vec3 base=tint;
-      if(layer!=0.)base*=texture(tiles,vec3(uv,layer),-.85).rgb;
-      float range=distance(eye,pos);
-      vec3 n=normal;
-      // Adjacent fragments may straddle the distance cutoff.
+      vec3 offset=eye-pos;
+      float range=max(.001,length(offset));
+      vec3 view=offset/range;
+      bool metric=layer>=29. || layer==25.;
+      bool embossed=metric || (layer>0. && layer<8.) ||
+                    (layer>=16. && layer<19.) || (layer>=22. && layer<25.);
+      bool metal=layer==30. || layer==6. || layer==4. || (layer>=16. && layer<19.);
+      bool tile=layer==31.;
       vec2 gx=dFdx(uv),gy=dFdy(uv);
-      if(relief>0. && layer>0. && range<relief){
-        vec2 slope=(textureGrad(normals,vec3(uv,layer),gx,gy).rg*255.-128.)/127.;
-        slope*=1.-smoothstep(relief*.65,relief,range);
-        n=normal*sqrt(max(0.,1.-dot(slope,slope)))+tangent*slope.x+bitangent*slope.y;
+      vec3 base=tint;
+      if(layer>0. && !metric)base*=texture(tiles,vec3(uv,layer)).rgb;
+      vec3 n=normal;
+      float cavity=1.;
+      if(embossed && relief>0. && range<relief){
+        float weight=1.-smoothstep(.63*relief,relief,range);
+        vec2 coord=uv;
+        if(metric && relief>7.){
+          // The auxiliary fields use exactly the same UV, heights and
+          // derivatives as the normals. Limit parallax at grazing angles.
+          float field=layer==25.?32.:layer+4.;
+          vec2 data=textureGrad(normals,vec3(coord,field),gx,gy).rg;
+          if(range<6.){
+            vec2 localView=vec2(dot(view,tangent),dot(view,bitangent));
+            float inset=(data.r-.68)*(tile?.006:metal?.011:.014);
+            coord+=localView*inset*(1.-smoothstep(3.,6.,range))/max(.42,dot(view,normal));
+            data=textureGrad(normals,vec3(coord,field),gx,gy).rg;
+          }
+          cavity=mix(1.,data.g,weight);
+        }
+        vec2 slope=(textureGrad(normals,vec3(coord,layer),gx,gy).rg*255.-128.)/127.;
+        slope*=weight;
+        n=normalize(normal*sqrt(max(.001,1.-dot(slope,slope)))+tangent*slope.x+bitangent*slope.y);
       }
-      float lit=max(0.,dot(n,normalize(vec3(-.65,.65,-.37))));
-      vec3 color=base*(vec3(.52,.57,.74)+lit*vec3(.65,.48,.31));
-      if(dawn)color+=base*(vec3(.23,.25,.23)+vec3(.16,.09,.04)*max(0.,n.x));
-      if((layer>=8. && layer<22.) || layer==26. || base.r>.88 && base.g>.38)color=max(color,base*1.08);
+      // Low sun, cool skylight and a close warm fill on the viewer's
+      // left. Both the sun and the local highlights respond to eye motion.
+      vec3 sunDir=normalize(vec3(-.28,.23,1.));
+      vec3 key=dawn?sunDir:normalize(vec3(-.62,.71,-.33));
+      vec3 ambient=dawn?vec3(.64,.69,.78):vec3(.44,.49,.64);
+      float lit=max(0.,dot(n,key));
+      vec3 color=base*(ambient+lit*(dawn?vec3(.55,.42,.27):vec3(.59,.46,.34)));
+      if(embossed){
+        vec3 reflection=reflect(-view,n);
+        float horizon=clamp(.5+.5*reflection.y,0.,1.);
+        float smoothness=metal?.68:tile?.40:.115;
+        // The fill is offset from the eye, so recesses and opposite bevels
+        // stay legible even when the sun is behind the wall.
+        vec3 nearLight=offset+vec3(-1.7,1.8,-.65);
+        float d2=max(.0001,dot(nearLight,nearLight));
+        nearLight*=inversesqrt(d2);
+        float light=1./(1.+.095*d2);
+        float diffuse=max(0.,dot(n,nearLight))*light;
+        vec2 glint=max(vec2(dot(reflection,key),dot(reflection,nearLight)),vec2(0.));
+        glint*=glint;glint*=glint;glint*=glint;glint*=glint;
+        if(metal||tile)glint*=glint;
+        vec3 specular=(glint.x*lit+glint.y*diffuse)*vec3(1.,.86,.64);
+        color+=base*vec3(.52,.40,.26)*diffuse;
+        color+=smoothness*(specular+.18*horizon*vec3(.58,.78,1.));
+        color*=cavity;
+      }
+      if((layer>=8. && layer<16.) || layer==19. || layer==21. ||
+         (layer>=26. && layer<29.) || (layer==0. && base.r>.88 && base.g>.38))
+        color=max(color,base*1.08);
       vec3 light=flashPoint-pos;
-      color+=vec3(1.,.57,.25)*(flash*10./(1.+dot(light,light)));
+      float r2=dot(light,light);
+      float incidence=max(0.,dot(n,light)*inversesqrt(max(.0001,r2)));
+      color+=vec3(1.,.57,.25)*(flash*10./(1.+r2))*(.15+.85*incidence);
       float fog=smoothstep(12.,105.,range);
       float height=smoothstep(0.,58.,pos.y);
       vec3 haze=dawn?mix(vec3(1.,.77,.54),vec3(.38,.66,.81),height)
@@ -204,10 +262,19 @@ function marketRenderer(canvas) {
         pixel=vec4(sky,1.);return;
       }
       vec2 p=eye.xz-ray.xz*eye.y/ray.y;
-      float grain=noise(floor(p*vec2(9.,68.)));
+      // World-space wetness stays fixed as the camera turns. Filter the
+      // normals before lighting to keep distant highlights stable.
+      float dist=length(p-eye.xz);
+      float pool=texture(clouds,vec3(p*vec2(.074,.17),20.),.85).r;
+      float wetness=smoothstep(.34,.61,pool);
       vec2 slope=vec2(0.);
-      if(relief>0.)slope=(texture(normals,vec3(p*.17,20.)).rg-.502)*.88;
-      vec3 road=vec3(.095,.105,.155)+grain*.046;
+      if(relief>0.){
+        vec2 waves=texture(normals,vec3(p*.19,20.)).rg*255.-128.;
+        if(relief>16.)waves+=(texture(normals,vec3(p.yx*.46,20.)).gr*255.-128.)*.42;
+        slope=waves*(1./127.)*mix(.31,.105,wetness)*(1.-smoothstep(.55*relief,relief,dist));
+      }
+      vec3 road=vec3(.14,.157,.205)-.043*wetness;
+      float asphalt=1.;
       if(dawn)road+=vec3(.13,.12,.13);
       float x=abs(p.x);
       float crossDist=min(abs(p.y-4.),min(abs(p.y+28.),abs(p.y-44.)));
@@ -228,21 +295,35 @@ function marketRenderer(canvas) {
         float lane=min(min(cell.x,cell.y),abs(p.x+23.));
         float lot=max(abs(mod(p.x+144.,288.)-144.),abs(mod(p.y-4.+144.,288.)-144.));
         float field=noise(floor(p/24.));
-        vec3 grass=mix(vec3(.08,.22,.15),vec3(.48,.49,.19),field)*(.8+grain*.25);
-        road=lane>4. && lot>44.?grass*(dawn?1.:.55):vec3(.16,.17,.21)+grain*.04;
+        vec3 grass=mix(vec3(.08,.22,.15),vec3(.48,.49,.19),field)*(.84+pool*.3);
+        if(lane>4. && lot>44.){road=grass*(dawn?1.:.55);asphalt=0.;}
+        else road=vec3(.18,.19,.23)-.027*wetness;
         if(abs(lane-3.8)<.09 || (lane<.09 && mod(p.x+p.y,5.)<2.))road=vec3(.94,.76,.39);
       }
-      road*=1.+dot(slope,vec2(-.47,.28));
-      vec3 c=road;
+      // Tangent axes of the roadway are world X and Z. Tilt the reflected
+      // eye ray by the same normal used for diffuse light and sun glints.
+      vec3 n=normalize(vec3(slope.x,1.,slope.y));
+      vec3 sunDir=normalize(vec3(-.28,.23,1.));
+      vec3 bounce=reflect(ray,n);
+      float facing=clamp(dot(-ray,n),0.,1.);
+      vec3 c=road*(.80+.86*max(0.,dot(n,sunDir)));
       if(reflectRoad){
-        float ripple=noise(floor(p*vec2(3.,32.)))-.5;
-        vec2 uv=clip*.5+.5+vec2(ripple*.009,ripple*.033)+slope*vec2(.015,.026);
-        vec3 reflection=texture(wet,uv).rgb;
-        float pool=texture(clouds,vec3(p*vec2(.074,.17),20.)).r;
-        float fresnel=(.13+.55*pow(1.+ray.y,3.))*(.58+.72*smoothstep(.3,.58,pool));
-        c=mix(road,reflection,fresnel*(.7+grain*.43));
+        // Reproject the perturbed reflection into the mirrored camera.
+        // Limit displacement to the guard band of the clipped mirror pass.
+        vec3 mirrored=bounce*vec3(1.,-1.,1.);
+        vec2 projected=vec2(dot(mirrored,right),dot(mirrored,up))*lens/max(.1,dot(mirrored,look));
+        vec2 warp=clamp((projected-clip)*.24,vec2(-.023,-.015),vec2(.023,.015));
+        vec3 reflection=texture(wet,clip*.5+.5+warp).rgb;
+        float rim=1.-facing;
+        float fresnel=.14+.61*rim*rim*rim;
+        c=mix(c,reflection,asphalt*fresnel*(.47+.72*wetness));
       }
-      pixel=vec4(mix(c,sky,smoothstep(36.,116.,length(p-eye.xz))),1.);
+      float shine=max(0.,dot(bounce,sunDir));
+      float glow=shine*shine;
+      glow*=glow;glow*=glow;glow*=glow;glow*=glow;glow*=glow;
+      vec3 light=dawn?vec3(1.,.72,.39):vec3(.84,.44,.28);
+      c+=light*asphalt*(.13*glow+.58*glow*glow*glow*glow)*(.49+.51*wetness);
+      pixel=vec4(mix(c,sky,smoothstep(36.,116.,dist)),1.);
     }`);
   marketTiles(gl);
   uploadNormals(gl);
@@ -529,7 +610,7 @@ function marketRenderer(canvas) {
       if(u.dawn)gl.uniform1i(u.dawn,world.daylight?1:0);
       // Skip the quarter-resolution reflections. Keep contact detail
       // on nearby surfaces when the adaptive scale is under pressure.
-      if(u.relief)gl.uniform1f(u.relief,mirror<0 || !world.bump || tier===0?0:tier===1||scale<.72?14:42);
+      if(u.relief)gl.uniform1f(u.relief,mirror<0 || !world.bump?0:tier===0?7:tier===1||scale<.72?16:38);
       gl.uniform2f(u.lens,lens*canvas.height/canvas.width,lens);
     }
     const fullBody=world.showModel && !world.tools && (world.charging || world.flying || (game.gh_sling_pose(0)>0 && world.fist<=0));
