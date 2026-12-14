@@ -168,8 +168,9 @@ static void rest_impact(void){
     YardFurnishing f;assert(yard_furniture_at(&y,bay,0,&f)&&f.state==Y_REST);
     Vec r=yard_furniture_bounds(&f),p={f.p.x-r.x-.05f,f.p.y,f.p.z},v={20,0,0};
     yard_furniture_impact(&y,p,(Vec){.2f,.2f,.2f},&v,20,-1,-1);
-    assert(y.furnishings[bay][0].state==Y_LOOSE&&y.furnishings[bay][0].damage>0);
-    assert(v.x<20&&v.x>0);puts("YARD_CITY_REST_IMPACT_PASS detached street furniture remains physical");
+    assert(y.furnishings[bay][0].state==Y_FALL&&y.furnishings[bay][0].damage>0);
+    yard_furniture_step(&y,1.f/60);assert(y.furnishings[bay][0].state==Y_LOOSE);
+    assert(v.x<20&&v.x>0);puts("YARD_CITY_REST_IMPACT_PASS detached street furniture wakes through bounded admission");
 }
 static void motion_budget(void){
     start(Y_NIGHT);int held=y.building[1].first;yard_furniture_hold(&y,held,0);
@@ -186,24 +187,22 @@ static void motion_budget(void){
     assert(released==1200&&y.furnishings[held][0].state==Y_HELD);
     int resting=0;for(unsigned k=0;k<y.furnitureChangedCount;k++){unsigned id=y.furnitureChanged[k];resting+=y.furnishings[id/Y_FURNITURE_SLOTS][id%Y_FURNITURE_SLOTS].state==Y_REST;}
     int capacity=Y_MOTION_ACTIVE-YF_CAP;if(capacity>Y_FURNITURE_ACTIVE)capacity=Y_FURNITURE_ACTIVE;
-    assert(resting>=1201-capacity);
+    assert(resting+(int)y.furniturePendingCount>=1201-capacity);
     rest_index_ok();
 #ifdef GH_HANDHELD_DS
     for(int i=0;i<y.furnitureActive;i++)if(y.furnitureMotion[i].owner!=UINT16_MAX)y.furnitureMotion[i].p=y.eye;
     int far=y.building[Y_HOME_BUILDINGS-1].first;assert(y.furnishings[far][0].state==Y_FIXED);
-    yard_furniture_throw(&y,far,0,(Vec){0,2,0});assert(y.furnishings[far][0].state==Y_REST);
+    yard_furniture_release(&y,far,(Vec){0,2,0});assert(y.furnishings[far][0].state==Y_FALL);
     assert(y.furnishings[held][0].state==Y_HELD);
-    YardFurnishing sleeping;assert(yard_furniture_at(&y,far,0,&sleeping));Vec box=yard_furniture_bounds(&sleeping);
-    Vec strike={sleeping.p.x-box.x-.05f,sleeping.p.y,sleeping.p.z},velocity={20,0,0};
-    yard_furniture_impact(&y,strike,(Vec){.2f,.2f,.2f},&velocity,20,-1,-1);
-    assert(y.furnishings[far][0].state==Y_REST&&y.furnishings[far][0].damage>0);
+    /* Direct selection immediately promotes a queued component, even when
+       nearby background motion has consumed the complete detailed pool. */
     yard_furniture_hold(&y,far,0);assert(y.furnishings[far][0].state==Y_HELD&&y.furnishings[held][0].state==Y_HELD);rest_index_ok();
     YFragmentPool pool={0};
     for(int i=0;i<YF_CAP;i++)yf_spawn(&pool,(Vec){i,1,0},(Vec){.1f,.1f,.1f},(Vec){0},YM_BRICK,0,(Vec){0});
     yf_spawn(&pool,(Vec){1000,1,0},(Vec){.1f,.1f,.1f},(Vec){0},YM_BRICK,0,(Vec){0});assert(pool.body[YF_CAP-1].p.x==YF_CAP-1);
     yf_spawn(&pool,(Vec){0,1,0},(Vec){.1f,.1f,.1f},(Vec){0},YM_BRICK,0,(Vec){0});assert(pool.body[YF_CAP-1].p.x==0);
 #endif
-    printf("YARD_CITY_MOTION_PASS combined %d budget settles identities and preserves held parts\n",Y_MOTION_ACTIVE);
+    printf("YARD_CITY_MOTION_PASS combined %d budget preserves deferred identities and held parts\n",Y_MOTION_ACTIVE);
 }
 static void rail(void){
     start(Y_NIGHT);int foot=y.railFirst;assert(y.body[foot].kind==Y_RAIL_SUPPORT);y.body[foot].state=Y_LOOSE;y.body[foot].v=(Vec){0};tick(0,2);

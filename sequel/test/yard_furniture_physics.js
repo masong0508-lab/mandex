@@ -146,17 +146,21 @@ console.log('Spent furniture retains identity and stays absent after a settlemen
   const w=probe(()=>{},0);w.population.configure({pedestrians:0,enemies:0});
   const g=w.tower,b=g.rows[1].find(b=>b.fixtureParts.length),m=b.fixtureParts.find(m=>m.fixture.mount==='floor');
   w.releaseMember(m,0,0,0);
+  const pose=[m.x,m.y,m.z,m.roll,m.pitch,m.vx,m.vy,m.vz];
   for(const owner of w.buildings)if(owner!==g)for(const bay of owner.rows[0])for(const piece of bay.fixtureParts){
     if(piece.state==='fixed')w.releaseMember(piece,0,0,0);
   }
   const released=w.buildings.reduce((n,g)=>n+g.rows.flatMap(row=>row.flatMap(b=>b.fixtureParts)).filter(m=>m.state!=='fixed').length,0);
   assert(released>768,'The test must overfill the active budget with real finite components');
   assert(w.activeMembers.length<=768&&new Set(w.activeMembers).size===w.activeMembers.length);
-  assert.equal(m.state,'rest','The evicted oldest component must become a stable sleeper');
+  assert.deepEqual([m.x,m.y,m.z,m.roll,m.pitch,m.vx,m.vy,m.vz],pose,'Saturation cannot force an upper-floor landing');
+  assert.equal(m.state,'loose');
+  for(let i=0;i<600;i++)w.step(1/60,0,0,false,false);
+  assert.equal(m.state,'rest','Scheduled motion must eventually settle on the actual support');
   assert(m.support&&m.support.state==='fixed');
   assert(Math.abs(m.y-halfY(m)-3)<.01,'Budget eviction must preserve the surviving upper floor');
 }
-console.log('Saturated active physics settles evicted pieces onto their surviving floor.');
+console.log('Saturated physics preserves poses and eventually settles pieces onto their surviving floor.');
 {
   // Rooftop equipment can brake a falling crate during the same step in
   // which it crosses the roof. The roof sweep must use its starting height.
