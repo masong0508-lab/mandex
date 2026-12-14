@@ -1,0 +1,75 @@
+# Layered Construction Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Add visibly layered finite buildings and interactable architectural wreckage across the current sequel ports.
+
+**Architecture:** Preserve the primary bay load solver and add procedural secondary construction with finite damage masks. Generalize independent debris interaction and bound collapse admissions, while batching intact construction and interpolating browser presentation where possible.
+
+**Tech Stack:** Existing C shared simulation, Dreamcast PowerVR, DS GPU, 3DS renderer, JavaScript/WebGL2 and the existing standalone HTML packer.
+
+**Spec:** `docs/superpowers/specs/2026-12-14-layered-construction.md`
+
+## Global Constraints
+
+- Preserve all six 3D missions, campaign adapter, furniture identities, doors, floor elevations and stair openings.
+- Native member assemblies have at most 16 finite secondary identities; active fragment and furniture pool caps stay unchanged.
+- Use the existing engine for browser, Dreamcast, DS/DSi and 3DS; do not claim the reference creator's frame rate or threading architecture.
+- Keep authored fixed construction cheap; do not turn every nail into a body.
+- Separate controlled-time visual evidence from real-time performance evidence.
+
+## Review Focus
+
+- A player removes an end-wall skin and expects the framing, room and remaining lining to survive.
+- A tilted rafter is grabbed far from its original bay; its shape, identity and damage must survive throwing and sleeping.
+- A whole tower releases hundreds of fittings; input and near debris must retain service without airborne pieces snapping to the ground.
+- A modified settlement is left and revisited; finite construction must not regenerate or duplicate.
+- Browser and handheld doors/stairs must remain traversable after new layers and roof geometry are introduced.
+
+### Task 1: Native finite construction and rendering
+
+**Files:** create `sequel/dreamcast/yard_construction.h`, `sequel/dreamcast/yard_construction_test.c`; modify `yard.h`, `yard.c`, `yard_pvr.c`, `sequel/handheld/yard_render.c`.
+
+**Interfaces:** `yard_construction_count(g,b,index,slot)` returns the finite recipe count; `yard_construction_part(g,b,index,slot,part,out)` returns an attached part; `yard_construction_bounds(part)` returns conservative transformed half extents. `Piece.layersBroken[24]` and `layersHurt[24]` are the persistent finite masks. `YardMember` carries shape, layer, fastener, roll and tilt.
+
+- [ ] Add geometry assertions for layer separation, remaining framing, finite masks, correct roof bounds and unchanged openings; observe baseline failure.
+- [ ] Implement bounded wall/roof recipes, actual renderer pieces, layered trace/navigation and targeted damage.
+- [ ] Run the new construction test and existing city/navigation/trace/structure checks; inspect rendered views.
+- [ ] Commit the reviewed native construction change.
+
+### Task 2: Native bounded activation and interactive wreckage
+
+**Files:** modify `yard_fragments.h`, `yard_furniture.c`, furniture fields in `yard.h`, native interaction/tick code in `yard.c`; add focused native tests.
+
+**Interfaces:** `yf_spawn` returns a slot or -1. Fragments carry owner/member/part and serial; state 3 is held. `yf_active` defines common integration/contact eligibility. Furniture uses deferred finite identities for bounded collapse admissions; the exact queue API is recorded in the implementation ledger before integration.
+
+- [ ] Reproduce structural pickup failure, distant stale impacts and collapse admission overload through production functions.
+- [ ] Add fragment targeting/grab/throw/local wake, seven material profiles, held-safe recycling and near/recent/visible priority.
+- [ ] Bound furniture releases and avoid floor queries for unsupported rising/far fragments; scope the existing floor index before structural release.
+- [ ] Verify finite identities, held-pool saturation, actual support loss, journal return and operation counts; build DS memory map.
+- [ ] Commit the reviewed native lifecycle change.
+
+### Task 3: Browser construction and debris presentation
+
+**Files:** modify `sequel/web/salvage.js`, `market_gl.js`, `market_art.js`, `midnight.js`; focused tests under `sequel/test`.
+
+**Interfaces:** Existing primary structure inputs and fixed-step mission behavior stay unchanged. Secondary pieces carry finite authored IDs, shape/rest pose and attachment metadata. A common physical-member path handles furniture and detached architecture. Render interpolation reads previous/current poses and never mutates simulation state.
+
+- [ ] Add tests for local layer reveal, finite secondary attachments, detached pickup and local wake; observe failures on the baseline.
+- [ ] Replace selected wall/roof recipes, add bounded prism batches, retain intact compound batching and material normal anchoring.
+- [ ] Generalize architectural interaction, correct rotated bounds and priority; add presentation interpolation if it passes state invariance checks.
+- [ ] Run construction/furniture/structure parity/render bounds and real WebGL input checks across all six missions.
+- [ ] Commit the reviewed browser change.
+
+### Task 4: Integrated evidence and delivery
+
+**Files:** build outputs and verification report; update relevant build/test manifests only as necessary.
+
+- [ ] Review the integrated diff independently against the spec and fix important findings with focused regression cases.
+- [ ] Build browser, DS/DSi, 3DS and Dreamcast from the same revision, inspect exact-revision workflow results, and check open PR state without merging drafts.
+- [ ] Record actual rendered intact/exposed/debris views and a playable input sequence; run real-clock performance separately if available.
+- [ ] Package the new HTML/console set with exact revision, checksums and honest limits; publish authorized repository changes and provide the files.
+
+## Execution notes
+
+The user has repeatedly authorized implementation and all-port propagation. Proceed with the native and browser tasks in coordinated parallel ownership, without asking for a redundant design approval. Root owns shared interfaces, native interaction and integration; browser, native scheduling and native construction/rendering have disjoint agent ownership. Any interface adjustment or unverified platform is recorded in the verification report.

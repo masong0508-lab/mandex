@@ -38,7 +38,7 @@ jobs:
   browser:
     name: Gameplay and offline browser playthrough
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -100,6 +100,9 @@ jobs:
           node sequel/test/yard_reactions.js
           node sequel/test/yard_render_budget.js
           node sequel/test/yard_damage.js
+          node sequel/test/yard_layers.js
+          node sequel/test/yard_layer_render.js
+          node sequel/test/yard_interpolation.js
           node sequel/test/yard_normals.js
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/wreck_relief_test.c -o /tmp/gh-relief
           /tmp/gh-relief
@@ -122,6 +125,16 @@ jobs:
           python sequel/test/wreck_browser.py
       - name: Play and record the offline Midnight Salvage job
         run: python sequel/test/salvage_browser.py --record midnight-salvage.mp4
+      - name: Exercise layered construction and capture visible results
+        run: python sequel/test/construction_browser.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: layered-construction-evidence
+          path: sequel/test/output/construction
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - uses: actions/upload-artifact@v7
         with:
           path: midnight-salvage.mp4

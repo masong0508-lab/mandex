@@ -86,6 +86,29 @@ enum { Y_A=1, Y_B=2, Y_X=4, Y_Y=8, Y_START=16, Y_UP=32, Y_DOWN=64,
        Y_LEFT=128, Y_RIGHT=256, Y_FOCUS=512, Y_PULSE=1024 };
 typedef struct { int connected,x,y; unsigned keys; } YardPad;
 typedef struct { float x,y,z; } Vec;
+typedef struct { Vec x,y,z; } YardBasis;
+static inline Vec yard_basis_vector(const YardBasis *b,Vec p){
+    return (Vec){b->x.x*p.x+b->y.x*p.y+b->z.x*p.z,
+        b->x.y*p.x+b->y.y*p.y+b->z.y*p.z,b->x.z*p.x+b->y.z*p.y+b->z.z*p.z};
+}
+/* Keep authored member orientation separate from a moving bay/body pose.
+   Multiplying the two bases preserves roof pitch through a falling turn. */
+static inline YardBasis yard_pose_basis(float roll,float tilt,float restRoll,float restTilt){
+    float sr=roll?sinf(roll):0,cr=roll?cosf(roll):1;
+    float st=tilt?sinf(tilt):0,ct=tilt?cosf(tilt):1;
+    YardBasis moving={{cr,sr*ct,sr*st},{-sr,cr*ct,cr*st},{0,-st,ct}};
+    if(!restRoll&&!restTilt)return moving;
+    sr=restRoll?sinf(restRoll):0;cr=restRoll?cosf(restRoll):1;
+    st=restTilt?sinf(restTilt):0;ct=restTilt?cosf(restTilt):1;
+    YardBasis rest={{cr,sr*ct,sr*st},{-sr,cr*ct,cr*st},{0,-st,ct}};
+    return (YardBasis){yard_basis_vector(&moving,rest.x),yard_basis_vector(&moving,rest.y),
+        yard_basis_vector(&moving,rest.z)};
+}
+static inline Vec yard_basis_bounds(const YardBasis *b,Vec r){
+    return (Vec){fabsf(b->x.x)*r.x+fabsf(b->y.x)*r.y+fabsf(b->z.x)*r.z,
+        fabsf(b->x.y)*r.x+fabsf(b->y.y)*r.y+fabsf(b->z.y)*r.z,
+        fabsf(b->x.z)*r.x+fabsf(b->y.z)*r.y+fabsf(b->z.z)*r.z};
+}
 typedef struct Yard Yard;
 #include "yard_people.h"
 #include "yard_fragments.h"
@@ -97,6 +120,7 @@ typedef struct {
     float strain;
     int support; /* one-based supporting bay, zero for street */
     uint32_t broken; uint8_t memberDamage[24];
+    uint16_t layersBroken[24],layersHurt[24]; /* finite secondary construction identities */
     int railSupport[3]; /* one-based support identities; zero means foundation */
 } Piece;
 typedef struct {
@@ -108,14 +132,23 @@ typedef struct {
    two sills, two glazed/roller-door panels, lintels, end walls and roof.
    Recreate static geometry on demand; persist only fracture state. */
 enum { Y_MEMBER_COUNT=24, Y_COLUMN_MASK=0x001e };
-typedef struct { Vec p,r; unsigned color; int material; } YardMember;
+enum { Y_ROOF_SUPPORT=0x8000 };
+static inline unsigned yard_support_owner(unsigned id){
+    if(!id)return UINT32_MAX;
+    return id&Y_ROOF_SUPPORT?((id&~Y_ROOF_SUPPORT)-1)/8:(id-1)/Y_MEMBER_COUNT;
+}
+enum { YC_BOX, YC_PANEL_LEFT, YC_PANEL_RIGHT, YC_PANEL_LEFT_REV, YC_PANEL_RIGHT_REV };
+enum { YC_NAIL, YC_SCREW, YC_BOLT };
+typedef struct { Vec p,r; unsigned color; int material;
+    uint8_t shape,layer,fastener; float roll,tilt,restRoll,restTilt;
+} YardMember;
 int yard_member(const Facade *g,const Piece *b,int index,int slot,YardMember *m);
 /* Parts are authored once by stable bay/slot identity. Fixed geometry is
    procedural; only changed transforms and damage occupy persistent state. */
 #ifndef Y_FURNITURE_LIMIT
 #ifdef GH_HANDHELD_DS
-/* ARM9 timing tier; finite authored parts remain in persistent REST state
-   outside this detailed-motion pool. Held interactions retain priority. */
+/* ARM9 timing tier; finite authored parts retain their deferred or resting
+   state outside this detailed-motion pool. Held interactions retain priority. */
 #define Y_FURNITURE_LIMIT 48
 #else
 #define Y_FURNITURE_LIMIT 768
@@ -130,6 +163,11 @@ int yard_member(const Facade *g,const Piece *b,int index,int slot,YardMember *m)
 #endif
 enum { Y_FURNITURE_SLOTS=40, Y_FURNITURE_ACTIVE=Y_FURNITURE_LIMIT,
        Y_MOTION_ACTIVE=Y_MOTION_LIMIT, Y_FURNITURE_RADIUS=2, Y_FURNITURE_BINS=128 };
+#ifdef GH_HANDHELD_DS
+enum { Y_FURNITURE_ADMIT=12, Y_FURNITURE_DEPEND=8 };
+#else
+enum { Y_FURNITURE_ADMIT=64, Y_FURNITURE_DEPEND=32 };
+#endif
 typedef struct {
     Vec p,r,anchor; float roll,tilt; uint32_t color;
     int material,owner,slot,state,fixture;
@@ -137,12 +175,13 @@ typedef struct {
 typedef struct {
     int32_t x,z; int16_t y;
     int8_t roll,tilt;
-    uint16_t support; /* floor bay*Y_MEMBER_COUNT+slot+1, or active slot+1 */
+    uint16_t support; /* floor identity, active slot+1, or deferred X/Z velocity */
     uint8_t state,damage;
 } YardFurnitureState;
 typedef struct {
     Vec p,v; float roll,tilt,wr,wt;
     uint16_t owner; uint8_t slot,quiet;
+    uint16_t recent;uint8_t priority;
 } YardFurnitureMotion;
 typedef struct {
     int x,z; unsigned offset,length;
@@ -181,18 +220,31 @@ struct Yard {
     YardFurnitureState furnishings[Y_BODIES][Y_FURNITURE_SLOTS];
     YardFurnitureMotion furnitureMotion[Y_FURNITURE_ACTIVE];
     int furnitureActive,furnitureCursor;
-#ifdef GH_HANDHELD_DS
     int furniturePriorityIndex,furniturePriorityValid;
-    unsigned furniturePriorityDistance;
+    unsigned furniturePriorityScore;
     float furniturePriorityTime;
-#endif
     uint16_t furnitureChanged[Y_BODIES*Y_FURNITURE_SLOTS];
     unsigned furnitureChangedCount;
     uint16_t furnitureRest[Y_BODIES*Y_FURNITURE_SLOTS];
     uint16_t furnitureRestHead[Y_FURNITURE_BINS];
     unsigned furnitureRestCount,furnitureRestRevision; /* sorted changed-rank links, rank+1 */
     uint8_t furnitureDirty[Y_BODIES];
+    /* Changed-rank lookup avoids quadratic insertion during a collapse.
+       Support links contain only sleepers on that bay. Deferred parts use
+       their state support field and reverse-link entry for compact velocity. */
+    uint16_t furnitureRank[Y_BODIES*Y_FURNITURE_SLOTS];
+    uint16_t furnitureSupportNext[Y_BODIES*Y_FURNITURE_SLOTS];
+    uint16_t furnitureSupportHead[Y_BODIES];
+    uint32_t furnitureSupportDirty[(Y_BODIES+31)/32];
+    uint64_t furniturePending[Y_BODIES],furniturePendingStored[Y_BODIES];
+    uint16_t furniturePendingBorn[Y_BODIES];
+    unsigned furniturePendingCount,furnitureTick;
+    unsigned furnitureAdmissions,furnitureAttempts,furnitureDependencyWork,furnitureWakeWork;
+    int furnitureTickOpen,furnitureDependencyCursor;
     int targetPart,targetMember,heldPart,hookPart;
+    int targetLayer,targetFragment,heldFragment,hookFragment;
+    uint32_t targetFragmentSerial,heldFragmentSerial,hookFragmentSerial;
+    float targetDistance;
     int interior,floor;
     int railFirst,railEnd;
     YardTownRecord townRecord[Y_TOWN_CACHE];
@@ -225,6 +277,7 @@ const char *yard_furniture_name(int fixture);
 int yard_furniture_remaining(const Yard *y,int bay);
 int yard_furniture_damage(Yard *y,int bay,int slot,float amount,Vec velocity);
 void yard_furniture_release(Yard *y,int bay,Vec velocity);
+void yard_furniture_begin_tick(Yard *y);
 void yard_furniture_step(Yard *y,float dt);
 void yard_furniture_support_changed(Yard *y,int bay);
 void yard_furniture_impact(Yard *y,Vec p,Vec radius,Vec *velocity,float mass,int skipBay,int skipSlot);
@@ -243,6 +296,7 @@ uint32_t yard_fixed_ray_mask(const Yard *y,Vec eye,Vec aim,float range);
 typedef struct {uint32_t mask;uint16_t first[Y_BUILDINGS],end[Y_BUILDINGS];} YardRayQuery;
 void yard_fixed_ray_query(const Yard *y,Vec eye,Vec aim,float range,YardRayQuery *query);
 float yard_floor_below(const Yard *y,Vec p,Vec radius,float bottom,int *support);
+int yard_support_alive(const Yard *y,unsigned support);
 void yard_enter(Yard *y,YardPad pad);
 void yard_enter_story(Yard *y,int job,YardPad pad);
 void yard_update(Yard *y,YardPad pad,unsigned steps);

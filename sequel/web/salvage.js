@@ -71,6 +71,12 @@ function yardStructureSolve(width,floors,cells){
     }
   }return result;
 }
+// Two complementary, closed trapezoid prisms. Shape 3/4 turn the same
+// section onto an end wall. The split belongs to the recipe, not a hit RNG.
+function yardPanelPolygon(shape){
+  return shape===1||shape===3?[[-.5,-.5],[.224137931,-.5],[.5,.5],[-.5,.5]]:
+    [[-.5,-.5],[.5,-.5],[.5,.5],[-.224137931,.5]];
+}
 function salvageYard(sound,job=0) {
   const express=job===1 || job===true,foundry=job===2,docks=job===3;
   const arcade=job===4,rush=job===5,railJob=express || rush;
@@ -183,7 +189,7 @@ function salvageYard(sound,job=0) {
         linkFurniture(old);
         for(const row of old.rows)for(const bay of row){
           bodies.push(bay);
-          for(const m of bay.members)if(m.state==="loose")activate(m);
+          for(const m of bay.viewMembers||bay.members)if(m.state==="loose")activate(m);
         }
       }else{
         const g=block(lot.x,lot.z,lot.plan.width,lot.floors,0,lot.plan.wall,lot.skin,lot.plan,lot.front);
@@ -229,17 +235,52 @@ function salvageYard(sound,job=0) {
   const fixtureGrid=new Map(),fixtureImpactGrid=new Map();
   let fixtureQuery=0;
   const memberMaterial={concrete:{density:2.4,strength:1.5,bounce:.12},steel:{density:7.8,strength:3.2,bounce:.22},
-    masonry:{density:1.9,strength:.85,bounce:.12},glass:{density:1.1,strength:.18,bounce:.08},wood:{density:.65,strength:.65,bounce:.23}};
+    masonry:{density:1.9,strength:.85,bounce:.12},glass:{density:1.1,strength:.18,bounce:.08},wood:{density:.65,strength:.65,bounce:.23},
+    plaster:{density:.85,strength:.28,bounce:.08}};
+  const fixings=Object.freeze({nail:.42,screw:.72,bolt:1.8});
+  world.fixings=fixings;
   function makeMembers(b,g,top){
     const a=[],D=g.depth,plan=g.plan,front=g.front;
     const axis=(u,l)=>g.side?{x:-g.side*l,z:u}:{x:u,z:l};
     function part(role,u,v,l,w,h,d,material,color,detail=0){
       const q=axis(u,l),p=memberMaterial[material],width=g.side?d:w,depth=g.side?w:d;
-      a.push({bay:b,role,material,p,u,l,x:b.x+q.x,y:b.y+v,z:b.z+q.z,dx:q.x,dy:v,dz:q.z,
+      a.push({bay:b,id:g.x+","+g.z+":"+b.i+","+b.j+":"+a.length,role,material,p,u,l,x:b.x+q.x,y:b.y+v,z:b.z+q.z,dx:q.x,dy:v,dz:q.z,
         mapX:b.x+q.x,mapY:b.y+v,mapZ:b.z+q.z,
         w:width,h,d:depth,color,detail,skin:material==="concrete"?25:0,state:"fixed",damage:0,
-        mass:Math.max(.035,w*h*d*p.density),vx:0,vy:0,vz:0,roll:0,pitch:0,wr:0,wp:0});
+        mass:Math.max(.035,w*h*d*p.density),vx:0,vy:0,vz:0,roll:0,pitch:0,wr:0,wp:0,
+        fastener:material==="wood"?"nail":"bolt",jointDamage:0});
       return a[a.length-1];
+    }
+    function layers(m){
+      const end=m.w<m.d,W=end?m.d:m.w,H=m.h,T=end?m.w:m.d;
+      const outward=Math.sign(end?m.dx:m.dz)||1,wood=plan.kind!=="industrial"&&plan.kind!=="office";
+      const exterior=Math.min(.022,T*.18),interior=Math.min(.014,T*.12);
+      const frameDepth=Math.max(.025,T-exterior-interior-.024),plate=Math.min(.075,H*.22);
+      const parts=m.layerParts=[];
+      function layer(role,u,v,n,w,h,d,material,color,shape,fastener){
+        const p=memberMaterial[material],x=m.x+(end?n:u),z=m.z+(end?u:n);
+        const item={bay:b,parent:m,id:m.id+"/"+parts.length,role,material,p,x,y:m.y+v,z,
+          dx:x-b.x,dy:m.dy+v,dz:z-b.z,mapX:x,mapY:m.y+v,mapZ:z,
+          w:end?d:w,h,d:end?w:d,color,skin:0,detail:0,shape,state:"fixed",damage:0,
+          mass:Math.max(.012,w*h*d*p.density*(shape?1/1.16:1)),fastener,jointDamage:0,
+          vx:0,vy:0,vz:0,roll:0,pitch:0,wr:0,wp:0};
+        parts.push(item);return item;
+      }
+      for(let side=0;side<2;side++)layer("cladding",(side?1:-1)*W*.21,0,
+        outward*(T-exterior)*.5,W*.58,H,exterior,wood?"wood":"steel",m.color,
+        (end?3:1)+side,wood?"nail":"screw");
+      for(let side=0;side<2;side++){
+        const inside=layer("plaster",(side?1:-1)*W*.21,0,
+          -outward*(T-interior)*.5,W*.58,H,interior,"plaster",0xe5dcc6,(end?3:1)+side,"screw");
+        // Reverse the inside seam so both layers cannot leave the same
+        // clean crack. It is a rest-basis flip of the shared prism mesh.
+        inside.restRoll=end?Math.PI:0;inside.restPitch=end?0:Math.PI;
+      }
+      for(const u of [-.4,0,.4])layer("stud",u*W,-plate*.5,0,Math.min(.075,W*.16),H-plate,frameDepth,
+        wood?"wood":"steel",wood?0xb4864c:0x808e91,0,wood?"screw":"bolt");
+      layer("wallPlate",0,(H-plate)*.5,0,W,plate,frameDepth,wood?"wood":"steel",wood?0x987040:0x7b8589,0,"bolt");
+      for(let i=0;i<4;i++)parts[i].supports=i&1?[parts[5],parts[6],parts[7]]:[parts[4],parts[5],parts[7]];
+      m.mass=parts.reduce((sum,p)=>sum+p.mass,0);
     }
     // The centre bay has two landings and side strips around a real
     // stairwell. Four breakable, four-tread sections span the opening.
@@ -289,9 +330,33 @@ function salvageYard(sound,job=0) {
     // End walls are thin exterior masonry panels. The interior is open,
     // with an actual service partition and fixtures instead of solid cells.
     if(b.i===0 || b.i===g.width-1)part("wall",b.i===0?-1.46:1.46,-.1,0,.18,2.8,D-.36,"masonry",plan.wall);
-    if(top){
+    const pitched=top&&(plan.kind==="house"||plan.kind==="retail");
+    if(top&&!pitched){
       for(const side of [-1,1])part("parapet",0,1.67,side*(D/2-.13),2.99,.43,.22,"masonry",plan.roof);
       if(b.i===0 || b.i===g.width-1)part("parapet",b.i===0?-1.4:1.4,1.67,0,.22,.43,D,"masonry",plan.roof,1);
+    }
+    // Existing wall envelopes remain intact until the first local failure.
+    // The eight parts already exist; revealing them never creates stock.
+    for(const m of a)if((m.role==="wall"||m.role==="lintel")&&Math.min(m.w,m.d)<.25)layers(m);
+    if(pitched){
+      const roof=b.roofParts=[],rise=.93,run=D*.5,span=Math.hypot(run,rise),slope=Math.atan2(rise,run);
+      function roofPart(role,u,v,l,w,h,d,material,color,angle=0){
+        const m=part(role,u,v,l,w,h,d,material,color);
+        m.restRoll=g.side?g.side*angle:0;m.restPitch=g.side?0:angle;
+        m.secondary=true;m.fastener=role==="roofSkin"?"nail":role==="ridge"?"bolt":"screw";
+        roof.push(m);return m;
+      }
+      for(const side of [-1,1])roofPart("roofSkin",0,2.085,side*D*.25,3.06,.045,span,"wood",plan.roof,side*slope);
+      for(const u of [-.95,.95])for(const side of [-1,1]){
+        const m=roofPart("rafter",u,2.005,side*D*.25,.10,.14,span,"wood",0xb78d52,side*slope);
+        m.hiddenBy=[roof[side<0?0:1]];
+      }
+      roofPart("ridge",0,2.55,0,3.06,.12,.12,"wood",0x9d743f);
+      roofPart("roofTie",0,1.68,0,.10,.10,D,"wood",0x95703f);
+      roof[6].hiddenBy=roof[7].hiddenBy=roof.slice(0,2);
+      roof[0].supports=[roof[2],roof[4],roof[6]];roof[1].supports=[roof[3],roof[5],roof[6]];
+      const plates=a.filter(m=>m.role==="floor");
+      for(const m of roof.slice(2))m.supports=plates.filter(p=>Math.abs(p.dz-m.dz)<p.d*.5+.01&&Math.abs(p.dx-m.dx)<p.w*.5+.01);
     }
     yardFurnishRoom(b,g,part,top);
     return a;
@@ -514,7 +579,7 @@ function salvageYard(sound,job=0) {
   function fixtureBlocked(x,z,foot,radius=.2,origin=null){
     let furnishing=false;
     const blocks=m=>{
-      if(!m.fixture||m.state==="spent"||m.state==="fixed")return;
+      if(!m.bay||m.state==="spent"||m.state==="fixed"||m.state==="split")return;
       if(m.y+memberHalfY(m)<=foot+.11||m.y-memberHalfY(m)>=foot+1.94)return;
       const hx=memberHalfX(m)+radius,hz=memberHalfZ(m)+radius;
       const dx=Math.abs(m.x-x),dz=Math.abs(m.z-z);
@@ -551,7 +616,7 @@ function salvageYard(sound,job=0) {
       }
       for(const b of g.rows[j]){
         if(b.state!=="fixed"||Math.abs(x-b.x)>b.w*.5+radius+.1||Math.abs(z-b.z)>b.d*.5+radius+.1)continue;
-        for(const m of b.members){
+        for(const m of b.viewMembers||b.members){
           if(m.state!=="fixed"||m.role==="foundation"||m.role==="stair")continue;
           const floor=m.role==="floor",pad=floor?0:radius;
           if(m.y+m.h*.5<=foot+(floor?.28:.11)||m.y-m.h*.5>=foot+1.94)continue;
@@ -570,7 +635,7 @@ function salvageYard(sound,job=0) {
         const bottom=3*(j+t)-.26;
         if(bottom>=eye-.001)ceiling=Math.min(ceiling,bottom);
       }
-      for(const b of g.rows[j])if(b.state==="fixed")for(const m of b.members){
+      for(const b of g.rows[j])if(b.state==="fixed")for(const m of b.viewMembers||b.members){
         if(m.state!=="fixed"||m.role==="stair"||m.role==="foundation")continue;
         const bottom=m.y-m.h*.5-.09;
         if(bottom>=eye-.001&&Math.abs(x-m.x)<=m.w*.5+.006&&Math.abs(z-m.z)<=m.d*.5+.006)
@@ -813,13 +878,22 @@ function salvageYard(sound,job=0) {
     }
   }
   function memberBounds(m){
-    const r=m.roll,t=m.pitch,w=m.w,h=m.h,d=m.d,old=m.bounds;
-    if(old&&old[0]===r&&old[1]===t&&old[2]===w&&old[3]===h&&old[4]===d)return old;
+    const r=m.roll,t=m.pitch,w=m.w,h=m.h,d=m.d,rr=m.restRoll||0,rt=m.restPitch||0,old=m.bounds;
+    if(old&&old[0]===r&&old[1]===t&&old[2]===w&&old[3]===h&&old[4]===d&&old[8]===rr&&old[9]===rt)return old;
     const sr=Math.sin(r),cr=Math.cos(r),sp=Math.sin(t),cp=Math.cos(t),b=old||(m.bounds=[]);
     b[0]=r;b[1]=t;b[2]=w;b[3]=h;b[4]=d;
-    b[5]=.5*(Math.abs(cr)*w+Math.abs(sr)*h);
-    b[6]=.5*(Math.abs(sr*cp)*w+Math.abs(cr*cp)*h+Math.abs(sp)*d);
-    b[7]=.5*(Math.abs(sp*sr)*w+Math.abs(sp*cr)*h+Math.abs(cp)*d);
+    b[8]=rr;b[9]=rt;
+    const a=Math.cos(rr),e=Math.sin(rr),c=Math.cos(rt),s=Math.sin(rt);
+    // Columns of R(pitch) R(roll) R(restPitch) R(restRoll). The same
+    // rest basis drives the prism shader, contact bounds and ray clipping.
+    for(let i=0;i<3;i++){
+      const x=i===0?a:i===1?-e:0,y=i===0?c*e:i===1?c*a:-s,z=i===0?s*e:i===1?s*a:c;
+      const xx=cr*x-sr*y,yy=sr*x+cr*y;
+      b[10+i*3]=xx;b[11+i*3]=cp*yy-sp*z;b[12+i*3]=sp*yy+cp*z;
+    }
+    b[5]=.5*(Math.abs(b[10])*w+Math.abs(b[13])*h+Math.abs(b[16])*d);
+    b[6]=.5*(Math.abs(b[11])*w+Math.abs(b[14])*h+Math.abs(b[17])*d);
+    b[7]=.5*(Math.abs(b[12])*w+Math.abs(b[15])*h+Math.abs(b[18])*d);
     return b;
   }
   function memberHalfX(m){return memberBounds(m)[5];}
@@ -840,7 +914,7 @@ function salvageYard(sound,job=0) {
     m.fixtureCells=m.fixtureRange=null;
   }
   function addFixtureCollider(m){
-    if(!m.fixture||m.bay.building.furnitureActive===false||m.state==="spent"||m.state==="held"||
+    if(!m.bay||m.bay.building.furnitureActive===false||m.state==="spent"||m.state==="split"||m.state==="held"||
       m.state==="fixed"&&m.bay.state!=="fixed"){removeFixtureCollider(m);return;}
     const bounds=memberBounds(m),hx=bounds[5],hy=bounds[6],hz=bounds[7],solid=m.state==="fixed"||m.state==="rest";
     const x0=Math.floor((m.x-hx)/4),x1=Math.floor((m.x+hx)/4),y0=Math.floor((m.y-hy)/4),
@@ -873,12 +947,12 @@ function salvageYard(sound,job=0) {
   }
   function parkFurniture(g){
     g.furnitureActive=false;
-    for(const row of g.rows)for(const b of row)for(const m of b.fixtureParts||[])removeFixtureCollider(m);
+    for(const row of g.rows)for(const b of row)for(const m of b.viewMembers||b.members)removeFixtureCollider(m);
   }
   function linkFurniture(g){
     g.furnitureActive=true;
     if(g.furnitureLinked){
-      for(const row of g.rows)for(const b of row)for(const m of b.fixtureParts||[])addFixtureCollider(m);
+      for(const row of g.rows)for(const b of row)for(const m of b.viewMembers||b.members)addFixtureCollider(m);
       return;
     }
     g.furnitureLinked=true;
@@ -904,6 +978,10 @@ function salvageYard(sound,job=0) {
         for(const support of parents)(support.supportedParts??=[]).push(m);
         addFixtureCollider(m);
       }
+      for(const m of b.members)if(!m.fixture){
+        for(const support of m.supports||[])(support.supportedParts??=[]).push(m);
+        if(m.role!=="foundation")addFixtureCollider(m);
+      }
     }
   }
   function clearMemberSupport(m){
@@ -911,7 +989,7 @@ function salvageYard(sound,job=0) {
   }
   function wakeMember(m){
     if(m.state==="spent")return;
-    clearMemberSupport(m);m.tip=null;m.state="loose";activate(m);
+    clearMemberSupport(m);m.tip=null;m.state="loose";m.recent=world.time+1.2;activate(m);
   }
   function loseMemberSupport(m){
     for(const child of m.supportedParts||[])if(child.state==="fixed")releaseMember(child,m.vx*.5,Math.min(0,m.vy),m.vz*.5);
@@ -954,11 +1032,52 @@ function salvageYard(sound,job=0) {
     population.react?.(m,"furnishing",amount);
     return true;
   }
+  function expandPanel(m){
+    if(!m.layerParts||m.expanded)return;
+    m.expanded=true;m.state="split";removeFixtureCollider(m);
+    const b=m.bay,list=b.viewMembers||(b.viewMembers=b.members.slice()),at=list.indexOf(m);
+    if(at>=0)list.splice(at,1,...m.layerParts);
+    for(const child of m.layerParts){
+      for(const support of child.supports||[])(support.supportedParts??=[]).push(child);
+      addFixtureCollider(child);
+    }
+  }
+  function closestLayer(m,hit){
+    let best=null,distance=Infinity;
+    for(const part of m.layerParts){
+      if(part.state!=="fixed")continue;
+      const d=Math.max(0,Math.abs(hit.x-part.x)-part.w*.5)**2+
+        Math.max(0,Math.abs(hit.y-part.y)-part.h*.5)**2+
+        Math.max(0,Math.abs(hit.z-part.z)-part.d*.5)**2;
+      if(d<distance){best=part;distance=d;}
+    }
+    return best;
+  }
+  function damageArchitecture(m,hit,energy,vx,vy,vz){
+    if(m.layerParts){expandPanel(m);m=closestLayer(m,hit);if(!m)return false;}
+    if(m.state==="spent"||m.state==="split"||m.role==="foundation")return false;
+    if(m.fixture)return damageFurniture(m,energy,vx,vy,vz);
+    if(m.state==="fixed"){
+      // Fasteners fail independently of the material. A nailed skin can
+      // peel away while its screwed lining and bolted frame keep carrying.
+      const resistance=(fixings[m.fastener]||fixings.bolt)+m.p.strength*.12;
+      m.jointDamage=(m.jointDamage||0)+energy/resistance;
+      m.damage=Math.min(.98,m.damage+energy*.16/m.p.strength);
+      if(m.jointDamage<1)return false;
+      releaseMember(m,vx,vy,vz);
+    }else{
+      wakeMember(m);m.vx=clamp(m.vx+vx,-24,24);m.vy=clamp(m.vy+vy,-24,24);m.vz=clamp(m.vz+vz,-24,24);
+    }
+    return true;
+  }
   function impactFixtures(a){
     if(a.vx*a.vx+a.vy*a.vy+a.vz*a.vz<9||!fixtureImpactGrid.size)return;
     const bounds=memberBounds(a),hx=bounds[5],hy=bounds[6],hz=bounds[7];
     nearbyFixtures(a.x,a.y,a.z,hx,hy,hz,m=>{
       if(m===a||!(m.state==="fixed"||m.state==="rest"))return;
+      // Mission envelopes already handle cargo against intact buildings.
+      // Independent members contact the real construction at every range.
+      if(!m.fixture&&m.state==="fixed"&&(!a.bay||!(m.layerParts||m.parent||m.secondary)))return;
       const dx=m.x-a.x,dy=m.y-a.y,dz=m.z-a.z;
       const b=m.bounds,px=hx+b[5]-Math.abs(dx),py=hy+b[6]-Math.abs(dy),pz=hz+b[7]-Math.abs(dz);
       if(px<=0||py<=0||pz<=0)return;
@@ -970,7 +1089,9 @@ function salvageYard(sound,job=0) {
       const weight=a.mass??a.material?.mass??mass[a.kind]??1;
       const amount=Math.min(.72,.14+closing*.045*Math.sqrt(Math.min(8,weight)));
       const share=Math.min(1,weight/(m.mass+.2));
-      damageFurniture(m,amount,a.vx*share*.55,Math.max(1,a.vy*share*.55),a.vz*share*.55);
+      if(m.fixture)damageFurniture(m,amount,a.vx*share*.55,Math.max(1,a.vy*share*.55),a.vz*share*.55);
+      else damageArchitecture(m,{x:a.x+nx*hx,y:a.y+ny*hy,z:a.z+nz*hz},amount,
+        a.vx*share*.55,Math.max(1,a.vy*share*.55),a.vz*share*.55);
       const brake=1-.25*m.mass/(weight+m.mass);
       a.vx*=brake;a.vy*=brake;a.vz*=brake;
     },fixtureImpactGrid);
@@ -983,8 +1104,8 @@ function salvageYard(sound,job=0) {
     if(support)(support.riders??=new Set()).add(m);
     const edge=m.d<Math.min(m.w,m.h),end=m.w<m.h&&!edge;
     const near=(a,offset)=>offset+Math.PI*Math.round((a-offset)/Math.PI);
-    const r=edge?m.roll:near(m.roll,end?Math.PI/2:0)+.045*Math.sin(m.x*6+m.z);
-    const t=near(m.pitch,edge?Math.PI/2:0)+.045*Math.sin(m.z*5+m.x);
+    const r=(edge?m.roll:near(m.roll,end?Math.PI/2:0))-(m.restRoll||0)+.045*Math.sin(m.x*6+m.z);
+    const t=near(m.pitch,edge?Math.PI/2:0)-(m.restPitch||0)+.045*Math.sin(m.z*5+m.x);
     m.tip={r:m.roll,t:m.pitch,dr:r-m.roll,dt:t-m.pitch,time:0};
     m.vx=m.vy=m.vz=m.wr=m.wp=0;
   }
@@ -1006,7 +1127,17 @@ function salvageYard(sound,job=0) {
     // Reuse a settling slot first. A sustained collapse must never leave
     // evicted pieces suspended in mid-air or starve the same slot.
     const ready=activeMembers.findIndex(p=>p.tip);
-    const i=ready<0?recycle++%MAX_MEMBERS:ready,old=activeMembers[i];
+    let i=ready;
+    if(i<0){
+      let rank=-Infinity;
+      for(let k=0;k<activeMembers.length;k++){
+        const p=activeMembers[k],dx=p.x-player.x,dz=p.z-player.z;
+        const value=dx*dx+dz*dz+(p.recent<world.time?1600:0)+((k+recycle)%MAX_MEMBERS)*.0001;
+        if(value>rank){rank=value;i=k;}
+      }
+      recycle++;
+    }
+    const old=activeMembers[i];
     tipToGround(old,floorBelow(old,old.y-memberHalfY(old)));
     finishTip(old,1);
     activeMembers[i]=m;
@@ -1019,9 +1150,16 @@ function salvageYard(sound,job=0) {
     m.roll=b.roll;m.pitch=b.pitch;
   }
   function releaseMember(m,vx,vy,vz){
+    if(m.parent&&!m.parent.expanded)expandPanel(m.parent);
+    if(m.layerParts){
+      expandPanel(m);
+      for(const child of m.layerParts)releaseMember(child,vx,vy,vz);
+      return;
+    }
     if(m.state!=="fixed")return;
     memberPosition(m);
-    m.state="loose";m.vx=vx;m.vy=vy;m.vz=vz;
+    m.state="loose";m.vx=vx;m.vy=vy;m.vz=vz;m.recent=world.time+1.2;
+    m.prevX=m.x;m.prevY=m.y;m.prevZ=m.z;m.prevRoll=m.roll;m.prevPitch=m.pitch;m.poseAt=world.time;m.poseDt=1/60;
     // Off-centre impulses generate angular acceleration about the
     // approximate box inertia, rather than arbitrary spinning blocks.
     const inertiaR=(m.w*m.w+m.h*m.h)/12+.06,inertiaP=(m.d*m.d+m.h*m.h)/12+.06;
@@ -1035,7 +1173,7 @@ function salvageYard(sound,job=0) {
     if(!b.building || b.state!=="fixed" || energy<=0)return;
     // Select the actual element nearest the contact, not the entire bay.
     let nearest=null,dist=Infinity;
-    for(const m of b.members){
+    for(const m of b.viewMembers||b.members){
       if(m.state!=="fixed" || m.detail===2 || m.role==="foundation")continue;
       const dx=Math.max(0,Math.abs(hit.x-m.x)-m.w*.5),dy=Math.max(0,Math.abs(hit.y-m.y)-m.h*.5),dz=Math.max(0,Math.abs(hit.z-m.z)-m.d*.5);
       const q=dx*dx+dy*dy+dz*dz+.001*(Math.abs(hit.x-m.x)+Math.abs(hit.y-m.y)+Math.abs(hit.z-m.z));
@@ -1043,11 +1181,14 @@ function salvageYard(sound,job=0) {
     }
     if(!nearest&&!b.fixtureParts?.length)return;
     const reach=energy>2?1.2:.45;
-    for(const m of b.members){
+    for(const m of b.viewMembers||b.members){
       if(m.state==="spent"||m.role==="foundation"||m.state!=="fixed"&&!m.fixture)continue;
       const d=Math.hypot(Math.max(0,Math.abs(hit.x-m.x)-m.w*.5),Math.max(0,Math.abs(hit.y-m.y)-m.h*.5),Math.max(0,Math.abs(hit.z-m.z)-m.d*.5));
       if(m!==nearest && d>reach)continue;
       if(m.fixture){damageFurniture(m,Math.min(.7,energy*.2)*Math.max(0,1-d/reach),vx,vy,vz);continue;}
+      if(m.layerParts||m.parent||m.secondary){
+        damageArchitecture(m,hit,energy*(m===nearest?1:Math.max(0,1-d/reach)*.64),vx,vy,vz);continue;
+      }
       const resistance=m.p.strength*(m.role==="column"?1.8:m.role==="floor"?1.5:1);
       m.damage+=energy*(m===nearest?1:Math.max(0,1-d/reach)*.64)/resistance;
       if(m.damage>=1){
@@ -1067,7 +1208,7 @@ function salvageYard(sound,job=0) {
     const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
     // stepMembers computes both poses before inserting them into its grid.
     // Pair impulses alter velocity and position, not the current box extent.
-    const px=(a.w+b.w)*.5-Math.abs(dx),py=a.bounds[6]+b.bounds[6]-Math.abs(dy),pz=(a.d+b.d)*.5-Math.abs(dz);
+    const px=a.bounds[5]+b.bounds[5]-Math.abs(dx),py=a.bounds[6]+b.bounds[6]-Math.abs(dy),pz=a.bounds[7]+b.bounds[7]-Math.abs(dz);
     if(px<=0 || py<=0 || pz<=0)return;
     let nx=0,ny=0,nz=0,depth;
     if(py<=px && py<=pz){ny=dy<0?-1:1;depth=py;}
@@ -1089,12 +1230,23 @@ function salvageYard(sound,job=0) {
   }
   function stepMembers(dt){
     const grid=new Map();
+    const stats=world.debrisStats||(world.debrisStats={});
+    stats.active=activeMembers.length;stats.integrated=stats.coarse=stats.pairs=0;
     for(let i=activeMembers.length-1;i>=0;i--){
       const m=activeMembers[i];if(m.state!=="loose"){activeMembers.splice(i,1);continue;}
-      if(m.tip){if(finishTip(m,dt))activeMembers.splice(i,1);continue;}
+      const dx=m.x-player.x,dz=m.z-player.z,distance=dx*dx+dz*dz;
+      const forward=dx*Math.sin(player.yaw)+dz*Math.cos(player.yaw);
+      const priority=distance<24*24||m.recent>world.time||forward>0&&forward*forward>distance*.16;
+      m.coarseClock=(m.coarseClock||0)+dt;
+      if(!priority&&distance>48*48&&m.coarseClock<1/15-1e-6){stats.coarse++;continue;}
+      const elapsed=m.coarseClock;m.coarseClock=0;
+      m.prevX=m.x;m.prevY=m.y;m.prevZ=m.z;m.prevRoll=m.roll;m.prevPitch=m.pitch;
+      m.poseAt=world.time;m.poseDt=elapsed;stats.integrated++;
+      const step=elapsed;
+      if(m.tip){if(finishTip(m,step))activeMembers.splice(i,1);continue;}
       const oldBottom=m.y-memberHalfY(m);
-      m.vy-=20*dt;m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt;
-      m.roll+=m.wr*dt;m.pitch+=m.wp*dt;
+      m.vy-=20*step;m.x+=m.vx*step;m.y+=m.vy*step;m.z+=m.vz*step;
+      m.roll+=m.wr*step;m.pitch+=m.wp*step;
       impactFixtures(m);
       if(m.state!=="loose")continue;
       const hy=memberHalfY(m);
@@ -1107,7 +1259,7 @@ function salvageYard(sound,job=0) {
         if(speed>7 && (m.material==="masonry" || m.material==="concrete"))
           billow(m.x,floor,m.z,m.vx,m.vz,Math.min(.85,speed*.04));
         m.vy=speed>2?speed*m.p.bounce:0;
-        const friction=Math.max(0,1-(speed>2?.38:7*dt));
+        const friction=Math.max(0,1-(speed>2?.38:7*step));
         m.vx*=friction;m.vz*=friction;m.wr*=friction;m.wp*=friction;
         if(speed<2 && m.vx*m.vx+m.vz*m.vz+m.wr*m.wr+m.wp*m.wp<.08){
           tipToGround(m,support);continue;
@@ -1119,13 +1271,13 @@ function salvageYard(sound,job=0) {
       let checked=0;
       for(let dx=-1;dx<=1 && checked<24;dx++)for(let dy=-1;dy<=1 && checked<24;dy++)for(let dz=-1;dz<=1 && checked<24;dz++){
         const list=grid.get((ix+dx)+","+(iy+dy)+","+(iz+dz));if(!list)continue;
-        for(const other of list){memberCollision(m,other);if(++checked>=24)break;}
+        for(const other of list){memberCollision(m,other);stats.pairs++;if(++checked>=24)break;}
       }
       const key=ix+","+iy+","+iz;let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(m);
     }
     // Collision correction can also move an earlier piece. Refresh only
     // changed cell ranges once, after the bounded active pass has finished.
-    for(const m of activeMembers)if(m.fixture)addFixtureCollider(m);
+    for(const m of activeMembers)addFixtureCollider(m);
   }
   function detach(b,vx,vy,vz) {
     if(b.kind==="slab"){tip(b,Math.abs(vz),b.y);return;}
@@ -1141,7 +1293,7 @@ function salvageYard(sound,job=0) {
         const g=b.building,dx=-g.side*g.front,dz=g.side?0:g.front;
         const force=b.state==="falling"?Math.min(1.45,.85+(b.oy-b.y)*.04):.65;
         billow(b.x+dx*g.depth*.5,b.y-1.5,b.z+dz*g.depth*.5,dx*4+vx*.3,dz*4+vz*.3,force);
-        for(const m of b.members){
+        for(const m of b.viewMembers||b.members){
           if(m.role==="foundation")continue;
           const scale=Math.min(1,2/(m.mass+.3));
           releaseMember(m,vx*scale,vy*scale,vz*scale);
@@ -1166,6 +1318,28 @@ function salvageYard(sound,job=0) {
     const alongX=Math.abs(v.x)>=.00001,alongY=Math.abs(v.y)>=.00001,alongZ=Math.abs(v.z)>=.00001;
     function intersect(b,bay){
       let near=0,far=best;
+      if(b.bay&&!b.fixture){
+        const a=memberBounds(b),dx=p.x-b.x,dy=p.y-b.y,dz=p.z-b.z;
+        const local=[dx*a[10]+dy*a[11]+dz*a[12],dx*a[13]+dy*a[14]+dz*a[15],dx*a[16]+dy*a[17]+dz*a[18]];
+        const ray=[v.x*a[10]+v.y*a[11]+v.z*a[12],v.x*a[13]+v.y*a[14]+v.z*a[15],v.x*a[16]+v.y*a[17]+v.z*a[18]];
+        const extent=[b.w*.5,b.h*.5,b.d*.5];
+        function clip(distance,speed){
+          if(Math.abs(speed)<1e-7)return distance>=-1e-7;
+          const at=distance/speed;
+          if(speed>0)far=Math.min(far,at);else near=Math.max(near,at);
+          return near<=far;
+        }
+        for(let axis=0;axis<3;axis++)if(!clip(extent[axis]-local[axis],ray[axis])||!clip(extent[axis]+local[axis],-ray[axis]))return;
+        if(b.shape){
+          const polygon=yardPanelPolygon(b.shape),u=b.shape>2?2:0,w=extent[u]*2,h=b.h;
+          for(let i=0;i<polygon.length;i++){
+            const a=polygon[i],c=polygon[(i+1)%polygon.length],nx=c[1]-a[1],ny=a[0]-c[0];
+            if(!clip(nx*a[0]+ny*a[1]-nx*local[u]/w-ny*local[1]/h,nx*ray[u]/w+ny*ray[1]/h))return;
+          }
+        }
+        if(near<best&&far>0){best=near;target=bay;member=b;}
+        return;
+      }
       const turned=b.fixture&&(b.state!=="fixed"||bay.state!=="fixed");
       const dz=b.z-p.z,rz=turned?memberHalfZ(b):b.d*.5;
       if(alongZ){
@@ -1191,12 +1365,12 @@ function salvageYard(sound,job=0) {
       const g=bay.building;
       const precise=g&&bay.state==="fixed"&&(g.remote||g===world.interior||
         Math.abs(p.x-bay.x)<bay.w*.5+3.5&&Math.abs(p.z-bay.z)<bay.d*.5+3.5);
-      const candidates=precise?bay.members:g&&bay.state!=="fixed"&&bay.fixtureParts?.length?bay.fixtureParts:[bay];
+      const candidates=precise?(bay.viewMembers||bay.members):g&&bay.state!=="fixed"&&bay.fixtureParts?.length?bay.fixtureParts:[bay];
       for(const b of candidates){
         if(b===world.held||b.state==="held")continue;
         if(b!==bay && (b.state==="spent"||b.state!=="fixed"&&!b.fixture||b.role==="foundation"||
             b.detail===2&&!b.fixture&&g!==world.interior))continue;
-        if(b.fixture&&b.state==="fixed"&&bay.state==="falling")memberPosition(b);
+        if(b.bay&&b.state==="fixed"&&bay.state==="falling")memberPosition(b);
         intersect(b,bay);
       }
     }
@@ -1375,6 +1549,11 @@ function salvageYard(sound,job=0) {
       if(!damageFurniture(m,.56,v.x*5,2+v.y*5,v.z*5))return true;
       population.hit(hit,1.1,8,v.x,v.z);sound("crack");return true;
     }
+    if(m&&(m.layerParts||m.parent||m.secondary||m.state!=="fixed")){
+      const v=hit.v;
+      damageArchitecture(m,hit,.58,v.x*6,2+v.y*6,v.z*6);
+      burst(hit.x,hit.y,hit.z,m.color,.28);sound("crack");return true;
+    }
     if(!m||!(m.detail===2||m.role==="glass"||m.role==="mullion"||m.role==="stair"))return false;
     const v=hit.v,force=m.role==="stair"?3:7;
     // A desk is two pieces. A pane and its narrow centre frame share a
@@ -1418,11 +1597,23 @@ function salvageYard(sound,job=0) {
       });
       return;
     }
+    if(hit.member&&(hit.member.layerParts||hit.member.parent||hit.member.secondary||hit.member.state!=="fixed")){
+      damageArchitecture(hit.member,hit,1.3,hit.v.x*9,3+hit.v.y*9,hit.v.z*9);
+      burst(hit.x,hit.y,hit.z,hit.member.color,.45);return;
+    }
     for(const b of bodies)kick(b,hit,3.9);
     burst(hit.x,hit.y,hit.z,0xffb153,1.4);
   }
+  function fragmentTarget(hit=trace()){
+    if(world.flying||world.held||world.winching||player.y>1.9+walkHeight(world.interior,player.x,player.z,player.y-1.86))return null;
+    const m=hit?.member;
+    return m&&(m.state==="loose"||m.state==="rest")&&Math.hypot(hit.x-player.x,hit.y-player.y,hit.z-player.z)<=4?m:null;
+  }
   function grab() {
-    if(!world.tools){
+    let hit=null,local=null;
+    if(!world.tools){hit=trace();local=fragmentTarget(hit);}
+    if(!world.tools&&!local){
+      if(world.held||world.winching)return;
       if(world.flying)dive();
       else if(player.y>1.9+walkHeight(world.interior,player.x,player.z,player.y-1.86)){
         world.flying=world.diving=true;world.airMove="";flight=0;
@@ -1433,9 +1624,10 @@ function salvageYard(sound,job=0) {
     if(world.held || world.winching)return;
     // After a miss the magnetic tag stays paired until delivery. Even
     // a car buried in rubble or behind the depot can be recovered.
-    const hit=trace();
-    const b=foundry && !world.finished && weight.state!=="fixed"?weight:
-      express && world.trainDown && !world.delivered?tram:hit.member?.fixture?hit.member:hit.target;
+    hit=hit||trace();
+    let b=local||(foundry && !world.finished && weight.state!=="fixed"?weight:
+      express && world.trainDown && !world.delivered?tram:hit.member||hit.target);
+    if(b?.layerParts){expandPanel(b);b=closestLayer(b,hit);}
     if(!b || b.kind==="bell" || b.kind==="slab")return;
     world.winching=b;pull=0;
     sound("pull");
@@ -1451,7 +1643,7 @@ function salvageYard(sound,job=0) {
       const v=aim();
       const speed=cancel?0:34;
       const vy=cancel?0:v.y*speed+((express && b===tram) || b===weight?8:4);
-      if(b.fixture){
+      if(b.bay){
         clearMemberSupport(b);b.tip=null;b.state="loose";
         b.vx=v.x*speed;b.vy=vy;b.vz=v.z*speed;activate(b);
       }else detach(b,v.x*speed,vy,v.z*speed);
@@ -1467,7 +1659,7 @@ function salvageYard(sound,job=0) {
       if(pull>=(world.winching.state==="fixed"?.34:.06)){
         const b=world.held=world.winching;
         world.winching=null;
-        if(b.fixture){
+        if(b.bay){
           // Pull the actual component. Its original bay remains a sound room.
           releaseMember(b,0,0,0);clearMemberSupport(b);b.tip=null;
           const i=activeMembers.indexOf(b);if(i>=0)activeMembers.splice(i,1);
@@ -1480,6 +1672,7 @@ function salvageYard(sound,job=0) {
     }
     if(world.held){
       const b=world.held,v=aim();
+      if(b.bay){b.prevX=b.x;b.prevY=b.y;b.prevZ=b.z;b.prevRoll=b.roll;b.prevPitch=b.pitch;b.poseAt=world.time;b.poseDt=dt;}
       const range=4+Math.max(b.w,b.d)*.5;
       // Offset the carried body below the sight line to leave the target visible.
       b.x+=(player.x+v.x*range-b.x)*dt*9;
@@ -1906,7 +2099,7 @@ function salvageYard(sound,job=0) {
       docks?world.lanes===3 && world.towerDown:foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
     if(complete && !world.finished){world.finished=world.time;sound("win");}
   }
-  return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells,slabs,fronts,piers,deck,cars});
+  return Object.assign(world,{step,trace,fragmentTarget,pulse,grab,release,cycle,tower,tram,weight,bells,slabs,fronts,piers,deck,cars});
 }
 
 // Furnish a room once. Every visible component has a finite member identity,

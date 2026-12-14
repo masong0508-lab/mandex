@@ -518,8 +518,13 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     const property=w.propertyPrompt();
     const contact=grip || w.flying?null:w.trace();
     const sight=contact?.target,fixture=contact?.member?.fixture;
+    const piece=contact?.member,local=w.fragmentTarget(contact);
+    const pieceName=piece?({cladding:"Painted cladding",plaster:"Plaster lining",stud:"Wall stud",wallPlate:"Wall plate",
+      roofSkin:"Roof panel",rafter:"Rafter",ridge:"Ridge beam",roofTie:"Roof tie",column:"Column",beam:"Beam",
+      floor:"Floor slab",glass:"Glass panel",mullion:"Window frame",wall:"Wall panel",lintel:"Lintel",stair:"Stair section"})[piece.role]||"Building fragment":"";
     const structure=sight?.material && sight.state==="fixed";
     write("structure",fixture?fixture.label+" · "+(contact.member.state==="fixed"?"Breakable":"Loose piece"):
+      piece&&(piece.parent||piece.secondary||piece.state!=="fixed")?pieceName+" · "+(piece.state==="fixed"?"Breakable":"Loose piece"):
       property?.enter?property.name+" · Walk in":property&&w.interior?
       (property.climbing?"Stairs":property.room)+" · Floor "+(property.floor+1)+
       (property.totalFurnishings&&!property.furnishings?" · Cleared":""):w.guardWarning>0?"Guard nearby · Energy "+Math.round(w.stamina):structure?
@@ -530,15 +535,16 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     if(storyJob>=0 && w.finished)write("order","Route secured · Continue story to return to the campaign.");
     if(!tools){
       const action=touch?"Sling":"Q";
-      write("target",w.charging?Math.round(100*w.charge)+"%  ·  Release":w.diving?"Belly slam":
+      write("target",w.held?"Release to throw":w.winching?"Pulling…":w.charging?Math.round(100*w.charge)+"%  ·  Release":w.diving?"Belly slam":
         w.flying?action+" · "+(w.airMove || "Belly slam"):w.fist>0?"Punch":
+        local?action+" · Grab fragment":
         property?.more?"Walk around to climb again":property?.climbing?"Follow the steps":
         tips[w.power] || action+" · Hold to launch");
-      write("pull3d",w.flying?(w.airMove || "Dive"):"Sling");
+      write("pull3d",w.held?"Throw":w.winching||local?"Grab":w.flying?(w.airMove || "Dive"):"Sling");
       return;
     }
     const target=grip?null:recall?w.weight:recovery?w.tram:sight;
-    const name=target?.mark?"Gold car":target===sight&&fixture?fixture.label:target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:target.beam?"Beam":"Bay",pier:"Pier","rail-support":"Railway support","rail-span":"Railway span","parked-tram":"Parked tram",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    const name=target?.mark?"Gold car":target===sight&&fixture?fixture.label:target===sight&&piece?pieceName:target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:target.beam?"Beam":"Bay",pier:"Pier","rail-support":"Railway support","rail-span":"Railway span","parked-tram":"Parked tram",crate:"Cargo",deck:"Track"})[target.kind]:"";
     write("target",aiming || (w.foundry && w.held && !w.finished)?"":w.held?"Release to throw":target?.kind==="slab"?blast+" · Tip slab":w.winching?"Pulling…":name?grab+" · "+name:"");
   }
   function frame(ms) {
@@ -570,9 +576,10 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     // At 120/144 Hz many callbacks fall between simulation ticks.
     // Their time still counts toward presentation rate and render scale.
     interval+=ms;
-    if(!steps && !dirty)return;
+    if(!steps && !dirty && !world.activeMembers.length && !world.held?.bay)return;
     dirty=false;
     world.renderTier=perf.tier;
+    world.renderAlpha=Math.max(0,Math.min(1,elapsed/(1000/60)));
     try {render(world,perf.scale,reduced.matches);hud();}catch(e){fail(e);return;}
     if(ms>0){frames++;workMs+=Math.max(0,performance.now()-started);}
     if(interval>=1250){

@@ -100,14 +100,42 @@ static void overwritten_pages(void){
     for(int p=0;p<2;p++)for(unsigned i=0;i<256*192;i++)pages[p].pixels[i]=(uint16_t)(i*23+17);
     yard_handheld_display_reset();compare_pages();
 }
+static void fragment_labels(void){
+    int bay=0;while(bay<yard.count&&yard.body[bay].kind!=Y_ROOM)bay++;
+    assert(bay<yard.count);
+    yard.tools=1;yard.target=bay;yard.targetPart=-1;yard.targetMember=7;yard.targetLayer=0;
+    compare_pages();
+    /* Attached and detached cladding have the same name but different
+       controls. The cached overlay must invalidate that transition. */
+    yard.fragments.count=1;
+    YFragment *f=yard.fragments.body;
+    *f=(YFragment){.state=2,.serial=71,.member=7,.part=0};
+    yard.target=-1;yard.targetMember=yard.targetLayer=-1;
+    yard.targetFragment=0;yard.targetFragmentSerial=71;compare_pages();
+    f->part=2;compare_pages();f->part=4;compare_pages();
+    yard.tools=0;yard.targetDistance=3.99f;compare_pages();
+    yard.targetDistance=4.01f;compare_pages();yard.targetDistance=3.99f;compare_pages();
+    yard.vy=1;compare_pages();yard.vy=0;compare_pages();
+    yard.flying=1;compare_pages();yard.flying=0;compare_pages();
+    yard.hookFragment=0;yard.hookFragmentSerial=71;compare_pages();
+    yard.hookFragment=-1;yard.heldFragment=0;yard.heldFragmentSerial=71;compare_pages();
+    /* Reusing an index must not leave an old highlight or throw prompt. */
+    f->serial=72;compare_pages();
+    yard.targetFragmentSerial=yard.heldFragmentSerial=72;compare_pages();
+    f->state=0;compare_pages();f->state=3;compare_pages();
+    yard.targetFragment=yard.heldFragment=2;compare_pages();
+    yard.targetFragment=yard.heldFragment=yard.hookFragment=-1;
+    yard.targetFragmentSerial=yard.heldFragmentSerial=yard.hookFragmentSerial=0;
+    yard.fragments.count=0;yard.tools=0;compare_pages();
+}
 int main(void){
     render.low=1;
     for(int p=0;p<2;p++){pages[p].before=0x13579bdfu;pages[p].after=0x2468ace0u;}
     for(int job=0;job<Y_JOBS;job++){
         memset(&yard,0,sizeof yard);yard_enter_story(&yard,job,(YardPad){.connected=1});
-        yard_handheld_display_reset();compare_pages();labels();fields();overwritten_pages();
+        yard_handheld_display_reset();compare_pages();labels();fields();fragment_labels();overwritten_pages();
     }
     assert(reused==comparisons);
-    printf("HH_HUD_PASS %u exact alternating-page comparisons and reuse checks; labels, fields, poses, options, board/reset\n",comparisons);
+    printf("HH_HUD_PASS %u exact alternating-page comparisons and reuse checks; labels, fragment serials, controls, fields, poses, options, board/reset\n",comparisons);
     return 0;
 }

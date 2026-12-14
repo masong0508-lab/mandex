@@ -63,7 +63,9 @@ static void shared_faces(void){
     assert(!covered_room_face(&adjoining,1,2,-1,center,extent));
     adjoining.body[0].broken=1;
     assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
-    adjoining.body[0].broken=0;adjoining.body[0].state=Y_FALL;
+    adjoining.body[0].broken=0;adjoining.body[0].layersBroken[7]=1;
+    assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
+    adjoining.body[0].layersBroken[7]=0;adjoining.body[0].state=Y_FALL;
     assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
     adjoining.body[0].state=Y_FIXED;adjoining.body[0].r.z=3.4f;
     far_packet[0].extent[2]=fixed(3.4f,7);
@@ -97,7 +99,9 @@ static void merged_rooms(void){
     classify_merged_rooms(&adjoining);assert(mesh->valid);
     adjoining.body[2].broken=1;
     classify_merged_rooms(&adjoining);assert(!mesh->valid);
-    adjoining.body[2].broken=0;adjoining.body[2].state=Y_FALL;
+    adjoining.body[2].broken=0;adjoining.body[2].layersBroken[7]=1;
+    classify_merged_rooms(&adjoining);assert(!mesh->valid);
+    adjoining.body[2].layersBroken[7]=0;adjoining.body[2].state=Y_FALL;
     classify_merged_rooms(&adjoining);assert(!mesh->valid);
     adjoining.body[2].state=Y_FIXED;room_band[3]=1;
     classify_merged_rooms(&adjoining);assert(mesh->valid&&mesh->draw_pass==1&&mesh->first_visible==3);

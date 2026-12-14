@@ -11,7 +11,7 @@ static float reference_floor(const Yard *y,Vec p,Vec r,float bottom,int *support
     for(int k=0;k<y->buildingCount;k++){
         const Facade *g=y->building+k;if(!g->standing)continue;
         float hx=g->side?g->depth*.5f:g->width*1.5f,hz=g->side?g->width*1.5f:g->depth*.5f;
-        if(fabsf(p.x-g->x)>hx+r.x||fabsf(p.z-g->z)>hz+r.z)continue;
+        if(fabsf(p.x-g->x)>hx+r.x+.04f||fabsf(p.z-g->z)>hz+r.z+.04f)continue;
         int top=(int)floorf((bottom+.035f)/3)-1;if(top>=g->standing)top=g->standing-1;
         for(int row=top;row>=0&&(row+1)*3>height;row--)
             for(int i=g->first+row*g->width;i<g->first+(row+1)*g->width;i++){
@@ -25,6 +25,18 @@ static float reference_floor(const Yard *y,Vec p,Vec r,float bottom,int *support
                     }
                 }
             }
+        /* Same authored surfaces, deliberately without candidate masks,
+           cached footprints or row rejection. The separate roof/debris
+           tests check the geometric plane and per-skin wake behavior. */
+        if(yard_construction_pitched(g))for(int i=g->end-g->width;i<g->end;i++){
+            if(y->body[i].state!=Y_FIXED)continue;
+            for(int part=0;part<YC_PARTS;part++){
+                YardMember roof;float h;
+                if(yard_construction_part(g,y->body+i,i,15,part,&roof)&&roof_surface(&roof,p,r,&h)&&h<=bottom+.035f&&h>height){
+                    height=h;*support=Y_ROOF_SUPPORT|((i*8+part)+1);
+                }
+            }
+        }
     }
     return height;
 }

@@ -3,6 +3,7 @@
 #include <kos.h>
 #include <math.h>
 #include "yard.h"
+#include "yard_construction.h"
 #include "../core/scene_text.h"
 
 enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY, BRICK, PLATE, WOOD, TILE, CONCRETE };
@@ -464,6 +465,48 @@ static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
 static unsigned shade(unsigned color){
     return ((color&0xfefefe)>>1)+((color&0xfcfcfc)>>2);
 }
+/* A cut panel is a convex prism, not its enclosing box. Clip its actual
+   face before perspective division; the same four/five-vertex strips and
+   bounded bump list as ordinary boxes remain in use. */
+static void construction_face(const Corner source[4],int material,unsigned color){
+    if(faceLimit&&sceneVertices+5>faceLimit)return;
+    unsigned outside=31;
+    Vec mid={0};
+    for(int i=0;i<4;i++){
+        Vec p=source[i].p;mid=sum(mid,scale(p,.25f));
+        outside&=(p.z<nearZ?1u:0)|(p.x< -p.z*halfX?2u:0)|(p.x>p.z*halfX?4u:0)|
+            (p.y< -p.z*halfY?8u:0)|(p.y>p.z*halfY?16u:0);
+    }
+    if(outside)return;
+    Corner clipped[6],previous=source[3];int n=0;
+    for(int i=0;i<4;i++){
+        Corner current=source[i];
+        if((current.p.z>=nearZ)!=(previous.p.z>=nearZ)){
+            float t=(nearZ-previous.p.z)/(current.p.z-previous.p.z);
+            Vec p=sum(previous.p,scale(sub(current.p,previous.p),t));p.z=nearZ;
+            clipped[n++]=(Corner){p,previous.u+t*(current.u-previous.u),previous.v+t*(current.v-previous.v)};
+        }
+        if(current.p.z>=nearZ)clipped[n++]=current;
+        previous=current;
+    }
+    if(n<3)return;
+    if(used+n>=512)flush();
+    UV uv=coords[material];int first=used;
+    for(int i=0;i<n;i++){
+        Corner c=clipped[strip_index(i,n)];
+        project(c.p,uv.l+(uv.r-uv.l)*c.u,uv.t+(uv.b-uv.t)*c.v,color,i==n-1);
+    }
+    if(bumpEnabled&&mid.z<32){
+        float u=source[1].u-source[0].u,v=source[1].v-source[0].v;
+        float a=source[3].u-source[0].u,b=source[3].v-source[0].v,den=u*b-v*a;
+        if(fabsf(den)>.0001f){
+            Vec x=sub(source[1].p,source[0].p),y=sub(source[3].p,source[0].p);
+            Vec right=scale(sub(scale(x,b),scale(y,v)),.5f/den);
+            Vec up=scale(sub(scale(y,u),scale(x,a)),-.5f/den);
+            queue_bump(batch+first,n,material,mid,right,up,clipped);
+        }
+    }
+}
 static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int hidden){
     Vec d=sub(p,eye),mid=rotate(d);
     float dx,dy,dz;
@@ -506,6 +549,36 @@ static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int h
 }
 static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
     solid(p,r,roll,tilt,mat,color,0);
+}
+static void construction_solid(YardMember m,const Piece *parent,int material,unsigned color){
+    int moving=parent&&(parent->roll||parent->tilt);
+    Vec center=m.p;
+    if(moving)center=sum(parent->p,yard_construction_rotate(sub(center,parent->p),parent->roll,parent->tilt));
+    if(m.shape==YC_BOX&&!m.restRoll&&!m.restTilt&&(!moving||(!m.roll&&!m.tilt))){
+        solid(center,m.r,m.roll+(moving?parent->roll:0),m.tilt+(moving?parent->tilt:0),material,color,0);
+        return;
+    }
+    Vec mid=rotate(sub(center,eye));float radius=m.r.x+m.r.y+m.r.z;
+    if(mid.z+radius<nearZ||fabsf(mid.x)>mid.z*halfX+radius*1.37f||
+       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
+    Vec point[8];yard_construction_vertices(&m,point);
+    for(int i=0;i<8;i++){
+        if(moving)point[i]=sum(parent->p,yard_construction_rotate(sub(point[i],parent->p),parent->roll,parent->tilt));
+        point[i]=rotate(sub(point[i],eye));
+    }
+    for(int faceIndex=0;faceIndex<6;faceIndex++){
+        const uint8_t *indices=yard_construction_faces[faceIndex];
+        Vec a=point[indices[0]],u=sub(point[indices[1]],a),v=sub(point[indices[2]],a);
+        Vec normal={u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
+        if(dot(normal,a)>=0)continue;
+        int axis=faceIndex/2,ua=axis==0?2:0,va=axis==1?2:1;
+        float extent[]={m.r.x,m.r.y,m.r.z};Corner q[4];
+        for(int k=0;k<4;k++){
+            Vec local=yard_construction_corner(&m,indices[k]);float coordinate[]={local.x,local.y,local.z};
+            q[k]=(Corner){point[indices[k]],.5f+.5f*coordinate[ua]/extent[ua],.5f-.5f*coordinate[va]/extent[va]};
+        }
+        construction_face(q,material,axis==0||(axis==1&&!(faceIndex&1))?shade(color):color);
+    }
 }
 /* Rooms share their inner walls. Only omit the camera-facing side if
    its adjacent room is still attached and flush with the same grid. */
@@ -641,7 +714,7 @@ static int structural_band(const Piece *b){
     if(dist>180.f*180.f)return -1;
     if(b->state!=Y_FIXED && b->state!=Y_FALL && b->broken)return -1;
     Vec mid=rotate(sub(b->p,eye));
-    float radius=b->r.x+b->r.y+b->r.z+.4f;
+    float radius=b->r.x+b->r.y+b->r.z+1.1f;
     if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
        fabsf(mid.y)>mid.z*halfY+radius*1.23f)return -1;
     return dist<28.f*28.f?0:dist<52.f*52.f?1:2;
@@ -656,32 +729,33 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
         if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,STONE,b->color);
         return;
     }
-    if(b->state==Y_FIXED && !b->broken &&
+    if(b->state==Y_FIXED && !b->broken && !yard_construction_partial(b) &&
        (dist>36.f*36.f || (dist>12.f*12.f && allowance<100))){
         solid(b->p,b->r,0,0,WINDOW,b->color,covered(y,b));
+        if(index+g->width>=g->end&&yard_construction_pitched(g))for(int part=0;part<2;part++){
+            YardMember roof;
+            if(yard_construction_part(g,b,index,15,part,&roof))
+                construction_solid(roof,NULL,native_material(roof.material),roof.color);
+        }
         return;
     }
     /* Cull once for the complete storey before member submission. */
     Vec mid=rotate(sub(b->p,eye));
-    float radius=b->r.x+b->r.y+b->r.z+.4f;
+    float radius=b->r.x+b->r.y+b->r.z+1.1f;
     if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
        fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
-    float c=b->roll?cosf(b->roll):1,s=b->roll?sinf(b->roll):0;
-    float a=b->tilt?cosf(b->tilt):1,t=b->tilt?sinf(b->tilt):0;
     for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
         /* Distant broken frames retain their floor and support silhouette. */
-        if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15)continue;
-        YardMember m;
-        if(!yard_member(g,b,index,slot,&m))continue;
-        Vec offset=sub(m.p,b->p);
-        float u=offset.x*s+offset.y*c;
-        m.p.x=b->p.x+offset.x*c-offset.y*s;
-        m.p.y=b->p.y+u*a-offset.z*t;
-        m.p.z=b->p.z+u*t+offset.z*a;
-        int mat=native_material(m.material);
-        unsigned color=m.color;
-        if(b->memberDamage[slot]>128)color=shade(color);
-        solid(m.p,m.r,b->roll,b->tilt,mat,color,0);
+        if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15 &&
+           !b->layersBroken[slot])continue;
+        int count=yard_construction_count(g,b,index,slot);
+        for(int part=0;part<count&&sceneVertices+5<=faceLimit;part++){
+            YardMember m;
+            if(!yard_construction_render_part(g,b,index,slot,part,&m))continue;
+            unsigned color=m.color;
+            if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))color=shade(color);
+            construction_solid(m,b,native_material(m.material),color);
+        }
     }
     /* Fixed parts use the authored room recipe. Detached parts have their
        own world positions and are submitted separately, including pieces
@@ -958,7 +1032,7 @@ static void population(const Yard *y,int limit){
     }
 }
 static int coarse_reservation(const Yard *y,const Piece *b){
-    if(b->state!=Y_FIXED || b->broken)return 15;
+    if(b->state!=Y_FIXED || b->broken||yard_construction_partial(b))return 15;
     Vec d=sub(b->p,eye);int hidden=covered(y,b),faces=0;
     if(!(hidden&1) && fabsf(d.x)>b->r.x)faces++;
     if(!(hidden&2) && fabsf(d.y)>b->r.y)faces++;
@@ -966,7 +1040,23 @@ static int coarse_reservation(const Yard *y,const Piece *b){
     /* A floor in the middle of a facade usually exposes one face, not
        three. Over-reserving all three for hundreds of distant bays can
        otherwise starve the actual room the player is standing in. */
-    return faces*5;
+    const Facade *g=y->building+b->group;
+    int roof=(int)(b-y->body)+g->width>=g->end&&yard_construction_pitched(g);
+    return faces*5+(roof?30:0);
+}
+static const YFragment *selected_fragment(const Yard *y,int index,uint32_t serial){
+    if((unsigned)index>=(unsigned)y->fragments.count||!serial)return NULL;
+    const YFragment *f=y->fragments.body+index;
+    return f->state&&f->serial==serial?f:NULL;
+}
+static int fragment_solid(const YFragment *f){
+    if(!f||!f->state)return 0;
+    Vec d=sub(f->p,eye);if(dot(d,d)>52*52)return 0;
+    int before=sceneVertices;
+    YardMember member={.p=f->p,.r=f->r,.roll=f->roll,.tilt=f->tilt,.shape=f->shape,
+        .restRoll=f->restRoll,.restTilt=f->restTilt};
+    construction_solid(member,NULL,native_material(f->material),f->color);
+    return sceneVertices>before;
 }
 static void architecture(const Yard *y){
     DrawCandidate rooms[Y_BODIES];int remaining=0,reserve=0;
@@ -977,6 +1067,16 @@ static void architecture(const Yard *y){
         reserve+=coarse_reservation(y,b);
     }
     int count=remaining,urgent=0;
+    const YFragment *held=selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
+    const YFragment *hook=selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
+    /* Protect visible carry feedback as well as the underlying identity.
+       Charge these faces to the existing fragment/world budget. */
+    int priorityStart=sceneVertices;
+    faceLimit=sceneVertices+60;
+    if(faceLimit>Y_WORLD_VERTEX_LIMIT)faceLimit=Y_WORLD_VERTEX_LIMIT;
+    int priorityDrawn=fragment_solid(held);
+    if(hook!=held)priorityDrawn+=fragment_solid(hook);
+    int priorityVertices=sceneVertices-priorityStart;
     /* The occupied bay and adjacent interaction rooms must never lose
        their collidable furniture to a reservation for distant scenery. */
     for(int pass=0;pass<2;pass++)for(int i=0;i<count && urgent<4;i++){
@@ -1000,13 +1100,11 @@ static void architecture(const Yard *y){
     if(spare>0)population(y,sceneVertices+(spare>1000?1000:spare));
     spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
     if(spare>0){
-        faceLimit=sceneVertices+(spare>Y_FRAGMENT_VERTEX_LIMIT?Y_FRAGMENT_VERTEX_LIMIT:spare);
-        for(int i=y->fragments.count-1,drawn=0;i>=0 && drawn<110 && sceneVertices+5<=faceLimit;i--){
-            const YFragment *f=y->fragments.body+i;Vec d=sub(f->p,eye);
-            if(dot(d,d)>52*52)continue;
-            int before=sceneVertices;
-            box(f->p,f->r,f->roll,f->tilt,native_material(f->material),f->color);
-            drawn+=sceneVertices>before;
+        int available=Y_FRAGMENT_VERTEX_LIMIT-priorityVertices;
+        faceLimit=sceneVertices+(spare>available?available:spare);
+        for(int i=y->fragments.count-1,drawn=priorityDrawn;i>=0 && drawn<110 && sceneVertices+5<=faceLimit;i--){
+            const YFragment *f=y->fragments.body+i;
+            if(f!=held&&f!=hook)drawn+=fragment_solid(f);
         }
     }
     for(int i=0;i<count;i++){
@@ -1337,7 +1435,9 @@ static void hud(const Yard *y){
         Vec p=rotate(sub(y->body[y->bell+i].p,eye));
         if(p.z>nearZ)sight(320+lens*p.x/p.z,240-lens*p.y/p.z,18,12,i?MINT3:GOLD3);
     }
-    int attached=y->held>=0 || y->hook>=0;
+    int held=y->held>=0||selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
+    int hooked=y->hook>=0||selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
+    int attached=held||hooked;
     if(y->tools)serving_fork(y,attached);else if(!y->cutaway || y->cutaway>2.95f || y->cutaway<.25f)fists(y);
     if(y->tools && (attached || y->flash>0)){
         for(int j=0;j<14;j++)bar(330+j*12,250+j*10,7,5,attached?MINT3:GOLD3);
@@ -1352,7 +1452,15 @@ static void hud(const Yard *y){
     sight(320,240,13,4,INK3);sight(320,240,11,5,attached?MINT3:PAPER3);
     bar(319,239,3,3,accent);
     if(y->settings&Y_HIDE_HINTS)return;
-    if(y->targetPart>=0 && y->target>=0){
+    const YFragment *fragment=selected_fragment(y,y->targetFragment,y->targetFragmentSerial);
+    if(fragment||(y->targetLayer>=0&&y->targetMember>=0&&y->target>=0&&y->target<y->count)){
+        const char *name=fragment?yard_construction_name(fragment->member,fragment->part):
+            yard_construction_name(y->targetMember,y->targetLayer);
+        int n=0;while(name[n])n++;
+        int width=n*6+18;if(width<162)width=162;
+        bar(320-width/2,292,width,36,INK3);label(320-n*3,299,name,1,PAPER3);
+        label(253,313,fragment?"LOOSE COMPONENT":"BREAK TO RELEASE",1,MINT3);
+    }else if(y->targetPart>=0 && y->target>=0){
         YardFurnishing part;
         if(yard_furniture_at(y,y->target,y->targetPart,&part) && part.state!=Y_SPENT){
             const char *name=yard_furniture_name(part.fixture);int n=0;
@@ -1368,23 +1476,26 @@ static void hud(const Yard *y){
         static const char *const tips[Y_POWERS]={"HOLD X TO LAUNCH","X IN AIR FOR JET","GLIDE FURTHER",
             "GOO ON IMPACT","FASTER LAUNCH","DIVE FOR QUAKE","PIERCE ONE WALL","X IN AIR TO BURP","WIDER BODY HIT"};
         int mode=y->flying?y->flight:y->power;
-        const char *prompt=y->diving?"BELLY SLAM":y->flying?
+        int grab=fragment&&y->targetDistance<=4&&!y->flying&&!y->charging&&fabsf(y->vy)<.5f;
+        const char *prompt=held?"RELEASE X TO THROW":hooked?"HOLD X TO CATCH":grab?"HOLD X TO GRAB":
+            y->diving?"BELLY SLAM":y->flying?
             (!y->airAction && mode==Y_BEANS?"X FART JET":!y->airAction && mode==Y_BURP?"X BURP":"X BELLY SLAM"):
             y->charging?(y->charge>=1?"FULL   RELEASE X":
                 y->express && !y->trainDown?"CHARGE TO FULL":"RELEASE X TO FLY"):
             y->done && !mode?"Y OPEN JOB MENU":tips[mode];
         panel(213,357,214,61,5,INK3,0x22283f);
-        label(229,367,names[mode],2,GOLD3);
+        label(229,367,held?"CARRYING PART":hooked?"GRABBING PART":grab?"LOOSE COMPONENT":names[mode],2,GOLD3);
         label(223,392,prompt,2,PAPER3);
         if(y->charge>0)bar(213,413,(int)(214*y->charge),5,MINT3);
         bar(75,424,490,30,INK3);
-        label(90,432,y->charging?"B CANCEL   R POWER   L SLOW   Y JOBS":
+        label(90,432,attached?"RELEASE X THROW   A JUMP   Y JOBS":
+             y->charging?"B CANCEL   R POWER   L SLOW   Y JOBS":
              y->flying?"PAD STEER   X AIR MOVE   L SLOW   Y JOBS":
              "A JUMP  B PUNCH  R POWER  L SLOW  Y JOBS",2,PAPER3);
         return;
     }
-    const char *hint=y->held>=0?"RELEASE X TO THROW":y->hook>=0?"WINCHING":
-        y->targetPart>=0?"X PULL PART  B BREAK":
+    const char *hint=held?"RELEASE X TO THROW":hooked?"WINCHING":
+        fragment?"HOLD X TO PULL":y->targetPart>=0||y->targetLayer>=0?"X PULL PART  B BREAK":
         y->express && y->trainDown && !y->done?"HOLD X TO RECALL":
         foundry && !y->done && y->body[y->weight].state!=Y_FIXED?"HOLD X TO RECALL":
         foundry && y->target==y->weight?"HOLD X FOR WEIGHT":
@@ -1396,7 +1507,7 @@ static void hud(const Yard *y){
         while(hint[len])len++;
         int top=foundry?339:270;
         bar(312-len*6,top,len*12+16,26,INK3);label(321-len*6,top+6,hint,2,accent);
-        if(y->hook>=0)bar(264,top+26,(int)(y->pull*325),4,MINT3);
+        if(hooked)bar(264,top+26,(int)(y->pull*325),4,MINT3);
     }
     bar(75,424,490,30,INK3);
     label(90,432,"PAD MOVE   STICK LOOK   L FOCUS   Y JOBS",2,PAPER3);

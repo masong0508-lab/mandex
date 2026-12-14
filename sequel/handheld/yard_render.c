@@ -5,6 +5,7 @@
 #include "yard_render.h"
 #include "yard_ui.h"
 #include "yard_hands.h"
+#include "../dreamcast/yard_construction.h"
 #include <math.h>
 #include <string.h>
 #include <limits.h>
@@ -54,11 +55,9 @@ static uint32_t render_clock(void){
 static float clampf(float x,float a,float b){return x<a?a:x>b?b:x;}
 static int clampi(int x,int a,int b){return x<a?a:x>b?b:x;}
 static Vec addv(Vec a,Vec b){return (Vec){a.x+b.x,a.y+b.y,a.z+b.z};}
-#ifndef GH_DS_GPU
-static Vec subv(Vec a,Vec b){return (Vec){a.x-b.x,a.y-b.y,a.z-b.z};}
-static Vec mulv(Vec a,float k){return (Vec){a.x*k,a.y*k,a.z*k};}
-static float dotv(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
-#endif
+static inline Vec subv(Vec a,Vec b){return (Vec){a.x-b.x,a.y-b.y,a.z-b.z};}
+static inline Vec mulv(Vec a,float k){return (Vec){a.x*k,a.y*k,a.z*k};}
+static inline float dotv(Vec a,Vec b){return a.x*b.x+a.y*b.y+a.z*b.z;}
 #ifndef GH_DS_GPU
 static Vec camera(Vec p){
     p=subv(p,render.eye);
@@ -475,7 +474,82 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
     render.stats.boxes++;
 }
 #endif
-static void member_box(YardMember m,Vec anchor){box(m.p,m.r,0,0,m.color,m.material,anchor);}
+/* Damaged skins and loose panels keep their authored diagonal cut. The
+   intact path still uses the existing cached/axis-aligned box fast paths.
+   Apply a falling bay after a member's rest pose, rather than adding two
+   Euler rotations, which would flatten a roof on a turning storey. */
+static void construction_box(YardMember m,Vec anchor,const Piece *parent){
+    int moving=parent&&(parent->roll||parent->tilt);
+    float sr=moving?sinf(parent->roll):0,cr=moving?cosf(parent->roll):1;
+    float st=moving?sinf(parent->tilt):0,ct=moving?cosf(parent->tilt):1;
+    Vec center=m.p;
+    if(moving)center=addv(parent->p,local_rotate(subv(center,parent->p),sr,cr,st,ct));
+    if(m.shape==YC_BOX&&!m.restRoll&&!m.restTilt&&(!moving||(!m.roll&&!m.tilt))){
+        box(center,m.r,m.roll+(moving?parent->roll:0),m.tilt+(moving?parent->tilt:0),m.color,m.material,anchor);
+        return;
+    }
+    if(render.stats.faces>=(unsigned)render.limit||!visible(center,m.r,render.low?105:155))return;
+    Vec world[8];yard_construction_vertices(&m,world);
+#ifdef GH_DS_GPU
+    int points[8][3],relative[3];relative_fixed(center,relative);
+    int64_t distance=(int64_t)relative[0]*relative[0]+(int64_t)relative[1]*relative[1]+(int64_t)relative[2]*relative[2];
+    int detail=distance>48*48*128*128?3:distance>30*30*128*128?2:distance>18*18*128*128?1:0;
+    if(render.material_level>=0)detail=render.material_level;
+    int ax=fixed(anchor.x,7),ay=fixed(anchor.y,7),az=fixed(anchor.z,7);
+    int uoff=(((ax*9+az*3)/128)&31)*8,voff=(((ay*7+az*5)/128)&31)*8;
+#else
+    Vec points[8];
+    int uoff=((int)(anchor.x*9+anchor.z*3))&31,voff=((int)(anchor.y*7+anchor.z*5))&31;
+#endif
+    for(int i=0;i<8;i++){
+        if(moving)world[i]=addv(parent->p,local_rotate(subv(world[i],parent->p),sr,cr,st,ct));
+#ifdef GH_DS_GPU
+        points[i][0]=fixed(world[i].x,7)-render.origin_fixed[0];
+        points[i][1]=fixed(world[i].y,7)-render.origin_fixed[1];
+        points[i][2]=fixed(world[i].z,7)-render.origin_fixed[2];
+        for(int a=0;a<3;a++)if(points[i][a]< -32768||points[i][a]>32767)return;
+#else
+        points[i]=camera(world[i]);
+#endif
+    }
+    const Vec sun={-.49f,.78f,-.39f};
+    YardBasis basis=yard_pose_basis(m.roll,m.tilt,m.restRoll,m.restTilt);
+    for(int f=0;f<6&&render.stats.faces<(unsigned)render.limit;f++){
+        const uint8_t *indices=yard_construction_faces[f];
+        Vec a=world[indices[0]],u=subv(world[indices[1]],a),v=subv(world[indices[2]],a);
+        Vec normal={u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
+        if(dotv(normal,subv(render.eye,a))<=0)continue;
+        int axis=f/2,ua=axis==0?2:0,va=axis==1?2:1;
+        Vec du={ua==0,ua==1,ua==2},dv={va==0,va==1,va==2};
+        du=yard_basis_vector(&basis,du);dv=yard_basis_vector(&basis,dv);
+        if(moving){du=local_rotate(du,sr,cr,st,ct);dv=local_rotate(dv,sr,cr,st,ct);}
+        int lu=(int)(127*dotv(du,sun)),lv=(int)(127*dotv(dv,sun));
+        int ln=(int)(127*dotv(normal,sun)/sqrtf(dotv(normal,normal)));
+#ifdef GH_DS_GPU
+        GhDsFixedVertex q[4];
+#else
+        Vertex q[4];
+#endif
+        for(int k=0;k<4;k++){
+            int index=indices[k];Vec local=yard_construction_corner(&m,index);
+            float coordinate[]={local.x,local.y,local.z};
+#ifdef GH_DS_GPU
+            q[k]=(GhDsFixedVertex){points[index][0],points[index][1],points[index][2],
+                fixed(coordinate[ua],7)*5/4+uoff,fixed(coordinate[va],7)*5/4+voff};
+#else
+            Vec p=points[index];q[k]=(Vertex){p.x,p.y,p.z,coordinate[ua]*20+uoff,coordinate[va]*20+voff};
+#endif
+        }
+#ifdef GH_DS_GPU
+        gh_ds_gpu_fixed_quad(q,m.color,m.material,lu,lv,ln,detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+#else
+        polygon(q,4,m.color,m.material,lu,lv,ln);
+#endif
+    }
+    render.stats.boxes++;
+}
+static void member_box(YardMember m,Vec anchor){construction_box(m,anchor,NULL);}
 static void ribbon(Vec from,Vec to,float width,unsigned color){
 #ifdef GH_DS_GPU
     int a[3],b[3];relative_fixed(from,a);relative_fixed(to,b);
@@ -656,7 +730,7 @@ static void classify_merged_rooms(const Yard *y){
         int eligible=1,first=-1,draw_pass=3;
         for(int i=g->first;i<g->end;i++){
             const Piece *b=y->body+i;const FarPose *pose=far_pose+i;
-            if(b->kind!=Y_ROOM||b->state!=Y_FIXED||b->broken||room_band[i]==0){eligible=0;break;}
+            if(b->kind!=Y_ROOM||b->state!=Y_FIXED||b->broken||yard_construction_partial(b)||room_band[i]==0){eligible=0;break;}
             if(room_band[i]<draw_pass){first=i;draw_pass=room_band[i];}
             if(!changed&&(!same_vec_bits(b->p,pose->p)||!same_vec_bits(b->r,pose->r)||
                 !same_float_bits(b->roll,pose->roll)||!same_float_bits(b->tilt,pose->tilt)))changed=1;
@@ -698,15 +772,21 @@ static void classify_rooms(const Yard *y){
 #endif
     for(int i=0;i<y->count;i++){
         const Piece *b=y->body+i;room_band[i]=255;
+        float roof=0;
+        if(b->kind==Y_ROOM&&b->group>=0&&b->group<y->buildingCount){
+            const Facade *g=y->building+b->group;
+            if(i+g->width>=g->end&&yard_construction_pitched(g))roof=1.1f;
+        }
 #ifdef GH_DS_GPU
         room_shell_drawn[i]=0;
         if(b->kind!=Y_ROOM||b->state==Y_SPENT)continue;
         int center[3];relative_fixed(b->p,center);
-        if(!visible_fixed(center,fixed(b->r.x,7)+fixed(b->r.y,7)+fixed(b->r.z,7),96*128))continue;
+        if(!visible_fixed(center,fixed(b->r.x,7)+fixed(b->r.y+roof,7)+fixed(b->r.z,7),96*128))continue;
         int64_t distance=(int64_t)center[0]*center[0]+(int64_t)center[1]*center[1]+(int64_t)center[2]*center[2];
         room_band[i]=(uint8_t)(i==y->interior||distance<12*12*128*128?0:distance<42*42*128*128?1:2);
 #else
-        if(b->kind!=Y_ROOM||b->state==Y_SPENT||!visible(b->p,b->r,render.low?96:144))continue;
+        Vec bounds=b->r;bounds.y+=roof;
+        if(b->kind!=Y_ROOM||b->state==Y_SPENT||!visible(b->p,bounds,render.low?96:144))continue;
         float dx=b->p.x-y->eye.x,dy=b->p.y-y->eye.y,dz=b->p.z-y->eye.z;
         float distance=dx*dx+dy*dy+dz*dz;
         room_band[i]=(uint8_t)(i==y->interior||distance<near_limit*near_limit?0:distance<detail_limit*detail_limit?1:2);
@@ -746,7 +826,7 @@ static int covered_room_face(const Yard *y,int neighbor,int axis,int sign,const 
     /* Only an already completed opaque shell can cover this face. An
        unsubmitted, near, damaged or falling neighbour never qualifies. */
     const Piece *other=y->body+adjacent;
-    if(other->state!=Y_FIXED||other->broken)return 0;
+    if(other->state!=Y_FIXED||other->broken||yard_construction_partial(other))return 0;
     const FarPacket *completed=far_packet+(adjacent&(FAR_PACKETS-1));
     if(completed->key!=neighbor)return 0;
     const int *p=completed->center,*r=completed->extent;
@@ -813,6 +893,22 @@ static void cached_room(const Yard *y,int index,int pass,int windows_only){
     render.stats.boxes++;
 }
 #endif
+static void distant_roof(const Yard *y,int index,int whole){
+    const Piece *b=y->body+index;const Facade *g=y->building+b->group;
+    if(!yard_construction_pitched(g))return;
+    if(whole){index=g->end-g->width;b=y->body+index;}
+    else if(index+g->width<g->end)return;
+    for(int part=0;part<2&&render.stats.faces<(unsigned)render.limit;part++){
+        YardMember roof;
+        if(!yard_construction_part(g,b,index,15,part,&roof))continue;
+        if(whole){
+            const Piece *last=y->body+g->end-1;
+            if(g->side){roof.p.z=(b->p.z+last->p.z)*.5f;roof.r.z=g->width*1.5f+.03f;}
+            else{roof.p.x=(b->p.x+last->p.x)*.5f;roof.r.x=g->width*1.5f+.03f;}
+        }
+        member_box(roof,roof.p);
+    }
+}
 static void room(const Yard *y,int i,int pass){
     const Piece *b=y->body+i;const Facade *g=y->building+b->group;
     /* The current bay and nearby collidable parts receive the face budget
@@ -827,12 +923,19 @@ static void room(const Yard *y,int i,int pass){
             if(render.stats.faces>before)render.stats.furniture++;
         }
     }
-    if(b->state!=Y_FIXED){
-        if(b->broken!=((1u<<Y_MEMBER_COUNT)-1))box(b->p,b->r,b->roll,b->tilt,b->color,b->material,(Vec){i*2.f,0,0});
-    }else if(!pass||(!render.low&&pass==1)||b->broken){
+    if(b->state!=Y_FIXED&&b->state!=Y_FALL){
+        if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,b->color,b->material,(Vec){i*2.f,0,0});
+    }else if(!pass||(!render.low&&pass==1)||b->broken||yard_construction_partial(b)||b->state==Y_FALL){
         for(int slot=0;slot<Y_MEMBER_COUNT&&render.stats.faces<(unsigned)render.limit;slot++){
             if(slot>=19&&slot<=22)continue; /* Actual12treads are drawn by stairs(). */
-            YardMember m;if(yard_member(g,b,i,slot,&m))member_box(m,m.p);
+            int count=yard_construction_count(g,b,i,slot);
+            for(int part=0;part<count&&render.stats.faces<(unsigned)render.limit;part++){
+                YardMember m;
+                if(!yard_construction_render_part(g,b,i,slot,part,&m))continue;
+                if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))
+                    m.color=((m.color&0xfefefe)>>1)+((m.color&0xfcfcfc)>>2);
+                construction_box(m,m.p,b);
+            }
         }
     }else{
         /* DS distant intact rooms use a shell and actual window plane.
@@ -844,6 +947,7 @@ static void room(const Yard *y,int i,int pass){
         box(b->p,b->r,0,0,yard_plan(g->plan).wall,YM_BRICK,b->p);
         if(pass==1)distant_window(g,b);
 #endif
+        distant_roof(y,i,0);
     }
 }
 static void rooms(const Yard *y,int pass){
@@ -855,6 +959,7 @@ static void rooms(const Yard *y,int pass){
                 render.object_cache=Y_BODIES+y->body[i].group;render.object_slot=0;render.material_level=3;
                 box(merged->p,merged->r,0,0,merged->color,YM_BRICK,merged->p);
                 render.object_cache=-1;render.material_level=-1;
+                distant_roof(y,i,1);
             }
             /* Window positions preserve each building's readable scale.
                Close interaction bays retain the full authored structure. */
@@ -903,6 +1008,31 @@ static void population(const Yard *y){
         if(render.stats.faces>before)render.stats.people++;
     }
 }
+static const YFragment *selected_fragment(const Yard *y,int index,uint32_t serial){
+    if((unsigned)index>=(unsigned)y->fragments.count||!serial)return NULL;
+    const YFragment *f=y->fragments.body+index;
+    return f->state&&f->serial==serial?f:NULL;
+}
+static void fragment_part(const YFragment *f,int index){
+    if(!f||!f->state||render.stats.faces>=(unsigned)render.limit||
+       fabsf(f->p.x-render.eye.x)>36||fabsf(f->p.z-render.eye.z)>36)return;
+    YardMember member={.p=f->p,.r=f->r,.roll=f->roll,.tilt=f->tilt,.color=f->color,
+        .material=f->material,.shape=f->shape,.restRoll=f->restRoll,.restTilt=f->restTilt};
+    construction_box(member,(Vec){index*3.f,0,0},NULL);
+}
+static void fragment_parts(const Yard *y,int priority){
+    const YFragment *held=selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
+    const YFragment *hook=selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
+    if(priority){
+        fragment_part(held,y->heldFragment);
+        if(hook!=held)fragment_part(hook,y->hookFragment);
+        return;
+    }
+    for(int i=0;i<y->fragments.count&&render.stats.faces<(unsigned)render.limit;i++){
+        const YFragment *f=y->fragments.body+i;
+        if(f!=held&&f!=hook)fragment_part(f,i);
+    }
+}
 static void fragments(const Yard *y){
     /* A thrown chair may have left its owner's visible room. Iterate the
        compact changed-part list so it remains visible and targetable. */
@@ -914,21 +1044,25 @@ static void fragments(const Yard *y){
         box(f.p,f.r,f.roll,f.tilt,f.color,f.material,f.anchor);
         if(render.stats.faces>before)render.stats.furniture++;
     }
-    for(int i=0;i<y->fragments.count&&render.stats.faces<(unsigned)render.limit;i++){
-        const YFragment *f=y->fragments.body+i;
-        if(fabsf(f->p.x-y->eye.x)>36||fabsf(f->p.z-y->eye.z)>36)continue;
-        box(f->p,f->r,f->roll,f->tilt,f->color,f->material,(Vec){i*3.f,0,0});
-    }
+    fragment_parts(y,0);
     for(int i=0;i<Y_CHIPS&&render.stats.faces<(unsigned)render.limit;i++){
         const Chip *c=y->chips+i;if(c->life<=0)continue;
         box(c->p,(Vec){.055f,.055f,.055f},0,0,c->color,YM_CONCRETE,(Vec){0});
     }
 }
 typedef struct {const char *fixture,*room;} HudLabels;
+static int can_grab_fragment(const Yard *y){
+    return selected_fragment(y,y->targetFragment,y->targetFragmentSerial)&&y->targetDistance<=4&&
+        !y->flying&&!y->charging&&fabsf(y->vy)<.5f;
+}
 static HudLabels hud_labels(const Yard *y){
     HudLabels labels={0};
-    if(y->targetPart>=0&&y->target>=0){
+    const YFragment *fragment=selected_fragment(y,y->targetFragment,y->targetFragmentSerial);
+    if(fragment)labels.fixture=yard_construction_name(fragment->member,fragment->part);
+    else if(y->targetPart>=0&&y->target>=0){
         YardFurnishing f;if(yard_furniture_at(y,y->target,y->targetPart,&f))labels.fixture=yard_furniture_name(f.fixture);
+    }else if(y->targetLayer>=0&&y->targetMember>=0&&y->target>=0&&y->target<y->count){
+        labels.fixture=yard_construction_name(y->targetMember,y->targetLayer);
     }
     if(y->interior>=0&&y->interior<y->count)labels.room=yard_room_name(y,y->interior);
     return labels;
@@ -936,7 +1070,8 @@ static HudLabels hud_labels(const Yard *y){
 #ifdef GH_DS_GPU
 typedef struct {
     int job,score,chain,done,held,hook,interior,floor,persistence,guard,tools,charging,flying,power,stamina,diving;
-    unsigned settings,charge,inflate,reserved; /* Explicit word keeps the key free of pointer-alignment padding. */
+    int heldFragment,hookFragment;
+    unsigned settings,charge,inflate,targetMode; /* Explicit word keeps the key free of pointer-alignment padding. */
     HudLabels labels;
 } HudKey;
 typedef struct {uint16_t *destination;int valid;HudKey key;} HudPage;
@@ -954,7 +1089,9 @@ static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
     snprintf(line,sizeof line,"%07d  X%d",y->score,y->chain);ghh_text(dst,177,4,line,0x91ead5,1);
     ghh_text(dst,5,14,y->done?"JOB CLEARED - Y MENU / START NEXT":ghh_objectives[y->job],0xd7e5df,1);
     yard_handheld_hands(dst,y,render.low);
-    unsigned cross=y->held>=0||y->hook>=0?0x78eed3:0xffeed4;
+    int held=y->held>=0||selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
+    int hooked=y->hook>=0||selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
+    unsigned cross=held||hooked?0x78eed3:0xffeed4;
     ghh_rect(dst,119,95,5,1,cross);ghh_rect(dst,132,95,5,1,cross);
     ghh_rect(dst,127,87,1,5,cross);ghh_rect(dst,127,99,1,5,cross);
     if(labels.fixture){
@@ -968,7 +1105,10 @@ static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
     if(y->guardWarning>0){ghh_rect(dst,53,44,150,12,0x643d40);ghh_text(dst,59,47,"GUARDS ARE WATCHING YOU",0xffd199,1);}
     if(!(y->settings&Y_HIDE_HINTS)){
         ghh_rect(dst,0,170,256,22,0x182a3b);
-        const char *hint=y->tools?(y->held>=0?"RELEASE X TO THROW":y->hook>=0?"HOLD X - WINCHING":"X PULL / B PULSE / Y JOBS"):
+        const char *hint=held?"RELEASE X TO THROW":hooked?"HOLD X TO CATCH":y->tools?(
+            selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?"HOLD X TO PULL / RELEASE TO THROW":
+            y->targetLayer>=0?"X PULL PART / B BREAK":"X PULL / B PULSE / Y JOBS"):
+            can_grab_fragment(y)?"HOLD X TO GRAB / RELEASE TO THROW":
             y->charging?"HOLD X TO CHARGE - RELEASE TO FLY":y->flying?"PAD STEER / X AIR POWER OR DIVE":"A JUMP  B PUNCH  X SLING  Y JOBS";
         ghh_text(dst,5,175,hint,0xe0e8db,1);
         if(y->charge>0)ghh_rect(dst,5,186,(int)(246*y->charge),3,0x8aebd3);
@@ -984,6 +1124,10 @@ static void hud_direct(uint16_t *dst,const Yard *y){hud_paint(dst,y,hud_labels(y
 static void hud_cached(uint16_t *dst,const Yard *y){
     union {float f;unsigned u;} charge={y->charge},inflate={y->pose.inflate};
     HudKey key={.job=y->job,.score=y->score,.chain=y->chain,.done=y->done,.held=y->held,.hook=y->hook,
+        .heldFragment=!!selected_fragment(y,y->heldFragment,y->heldFragmentSerial),
+        .hookFragment=!!selected_fragment(y,y->hookFragment,y->hookFragmentSerial),
+        .targetMode=(selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?2u:y->targetLayer>=0?1u:0u)|
+            (can_grab_fragment(y)?4u:0u),
         .interior=y->interior,.floor=y->floor,.persistence=y->persistenceFull,.guard=y->guardWarning>0,
         .tools=y->tools,.charging=y->charging,.flying=y->flying,.power=y->power,.stamina=(int)y->stamina,
         .diving=y->flying?y->diving:0,.settings=y->settings,.charge=charge.u,
@@ -1056,6 +1200,9 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
 #endif
     classify_rooms(y);
     uint32_t now=render_clock();render.stats.stages[0]=now-stage;stage=now;
+    /* A carried or reeled-in part must reach the GPU before nearby rooms
+       and background debris consume the unchanged scene face budget. */
+    fragment_parts(y,1);
     if(y->interior>=0&&y->interior<y->count&&room_band[y->interior]==0)room(y,y->interior,0);
     stairs(y);rooms(y,0);now=render_clock();render.stats.stages[1]=now-stage;stage=now;
     fragments(y);now=render_clock();render.stats.fragments_ticks=now-stage;

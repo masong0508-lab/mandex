@@ -583,15 +583,28 @@ function marketObjects(world,box) {
       const wall=g.plan.kind==="office"||g.plan.kind==="industrial"?25:29;
       const cr=b.roll?Math.cos(b.roll):1,sr=b.roll?Math.sin(b.roll):0;
       const cp=b.pitch?Math.cos(b.pitch):1,sp=b.pitch?Math.sin(b.pitch):0;
-      for(const m of b.members){
-        if(m.state==="spent")continue;
+      for(const m of b.viewMembers||b.members){
+        if(m.state==="spent"||m.state==="split")continue;
         if(m.state==="fixed"){
           if(range2>220*220 || !m.fixture&&(m.detail===2&&!near || m.detail===1&&!mid))continue;
           if(b.state!=="fixed" && b.state!=="falling" && m.role!=="foundation")continue;
+          if(m.hiddenBy?.every(part=>part.state==="fixed")&&g!==world.interior)continue;
           const v=sr*m.dx+cr*m.dy;
           const xx=b.state==="loose"||b.state==="rest"?m.x:b.x+cr*m.dx-sr*m.dy;
           const yy=b.state==="loose"||b.state==="rest"?m.y:b.y+v*cp-m.dz*sp;
           const zz=b.state==="loose"||b.state==="rest"?m.z:b.z+v*sp+m.dz*cp;
+          if(m.layerParts&&!m.expanded){
+            // Merge each intact face, retaining the actual cavity and two
+            // distinct finishes. Hidden studs add no static draw instances.
+            const end=m.w<m.d;
+            for(const piece of [m.layerParts[0],m.layerParts[2]]){
+              const n=end?piece.dx-m.dx:piece.dz-m.dz;
+              box(xx+(end?cr*n:0),yy+(end?sr*cp:-sp)*n,zz+(end?sr*sp:cp)*n,
+                end?piece.w:m.w,m.h,end?m.d:piece.d,piece.color,piece.material==="steel"?30:0,
+                b.roll,b.pitch,1,m,end?n:0,0,end?0:n);
+            }
+            continue;
+          }
           if(m.fixture){
             const roof=m.fixture.mount==="roof",fx=xx-px,fz=zz-pz,fy=yy-world.player.y;
             // Roof silhouettes retain the old middle-distance visibility.
@@ -635,7 +648,11 @@ function marketObjects(world,box) {
           const slab=m.role==="floor"||m.role==="foundation";
           const finish=slab?31:m.material==="steel"?30:m.material==="masonry"?wall:m.skin;
           const tint=slab?0xbdbab0:m.role==="column"?g.plan.trim:m.color;
-          box(m.x,m.y,m.z,m.w,m.h,m.d,tint,finish,m.roll,m.pitch,1,m);
+          const alpha=m.state==="rest"||m.prevX===undefined||world.renderAlpha===undefined?1:
+            Math.max(0,Math.min(1,((world.time-m.poseAt)+world.renderAlpha/60)/(m.poseDt||1/60)));
+          const mix=(old,current)=>old===undefined?current:old+(current-old)*alpha;
+          box(mix(m.prevX,m.x),mix(m.prevY,m.y),mix(m.prevZ,m.z),m.w,m.h,m.d,tint,finish,
+            mix(m.prevRoll,m.roll),mix(m.prevPitch,m.pitch),1,m);
         }
       }
       // Roof plant and chimneys are finite fixtures in the same member list.
