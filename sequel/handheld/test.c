@@ -214,7 +214,7 @@ static void scenes(const char *dir){
             assert(frame.before==0x13579bdf&&frame.after==0x2468ace0);
             char name[64];snprintf(name,sizeof name,"%s-job-%d",low?"ds":"3ds",job+1);write_image(dir,name);
             if(!low)job_hash[job]=hash(frame.image);
-            printf("HH_SCENE job=%d profile=%s faces=%u furniture=%u people=%u pixels=%u scratch=%u\n",job,low?"DS":"3DS",s.faces,s.furniture,s.people,s.pixels,s.scratch_bytes);
+            printf("HH_SCENE job=%d profile=%s faces=%u furniture=%u people=%u pixels=%u scratch=%u\n",job,low?"CPU-low":"3DS-CPU",s.faces,s.furniture,s.people,s.pixels,s.scratch_bytes);
         }
     }
     for(int a=0;a<Y_JOBS;a++)for(int b=a+1;b<Y_JOBS;b++)assert(job_hash[a]!=job_hash[b]);

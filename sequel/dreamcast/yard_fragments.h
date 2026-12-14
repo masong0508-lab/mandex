@@ -3,7 +3,7 @@
 /* Independent compact structural rubble. Uses Vec and YM_* from yard.h. */
 #ifndef Y_FRAGMENT_LIMIT
 #ifdef GH_HANDHELD_DS
-#define Y_FRAGMENT_LIMIT 96
+#define Y_FRAGMENT_LIMIT 32
 #else
 #define Y_FRAGMENT_LIMIT 384
 #endif

@@ -9,15 +9,22 @@ static float fc(float v,float a,float b){return v<a?a:v>b?b:v;}
 static const YFurnitureRecipe *recipe(const Yard *y,int bay){
     if((unsigned)bay>=(unsigned)y->count || y->body[bay].group<0)return NULL;
     const Facade *g=y->building+y->body[bay].group;
+    if(g->width<=0)return NULL;
     int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
     if(col<0||col>=7||row<0)return NULL;
     if(row>11)row=11;
-    for(unsigned i=0;i<sizeof furnitureLayouts/sizeof *furnitureLayouts;i++){
-        const YFurnitureLayout *l=furnitureLayouts+i;
-        if(l->plan==g->plan && l->width==g->width && l->depth==(int)g->depth)
-            return furnitureRecipes+l->recipe[(row*7+col)*2+(bay+g->width>=g->end)];
+    /* Consecutive parts normally share a plan. This immutable-key cache
+       remains valid across worlds, resets and town changes. */
+    static const YFurnitureLayout *last;
+    const YFurnitureLayout *l=last;
+    if(!l||l->plan!=g->plan||l->width!=g->width||l->depth!=(int)g->depth){
+        l=NULL;
+        for(unsigned i=0;i<sizeof furnitureLayouts/sizeof *furnitureLayouts;i++){
+            const YFurnitureLayout *candidate=furnitureLayouts+i;
+            if(candidate->plan==g->plan&&candidate->width==g->width&&candidate->depth==(int)g->depth){l=last=candidate;break;}
+        }
     }
-    return NULL;
+    return l?furnitureRecipes+l->recipe[(row*7+col)*2+(bay+g->width>=g->end)]:NULL;
 }
 static const YFurniturePart *part(const Yard *y,int bay,int slot){
     const YFurnitureRecipe *r=recipe(y,bay);
@@ -170,6 +177,7 @@ typedef struct {
     uint16_t bucket[Y_FURNITURE_BINS],next[Y_FURNITURE_BINS];
     unsigned count,after,limit,revision;
     int64_t minX,maxX,minY,maxY,minZ,maxZ;
+    const YFurniturePart *part;
 } RestQuery;
 static void rest_query(const Yard *y,RestQuery *q,Vec p,Vec r){
     int64_t px=(int64_t)(p.x*64),py=(int64_t)(p.y*64),pz=(int64_t)(p.z*64);
@@ -191,20 +199,38 @@ static int rest_next(const Yard *y,RestQuery *q){
         }
         q->revision=y->furnitureRestRevision;
     }
-    unsigned best=0,selected=0;
+    unsigned best=0,selected=0;const YFurniturePart *bestPart=NULL;
     for(unsigned i=0;i<q->count;i++){
-        unsigned node=q->next[i];
+        unsigned node=q->next[i];const YFurniturePart *candidate=NULL;
         while(node&&node<=q->limit){
             unsigned id=y->furnitureChanged[node-1];const YardFurnitureState *s=&y->furnishings[id/Y_FURNITURE_SLOTS][id%Y_FURNITURE_SLOTS];
-            if(s->state==Y_REST&&s->x>=q->minX&&s->x<=q->maxX&&s->y>=q->minY&&s->y<=q->maxY&&s->z>=q->minZ&&s->z<=q->maxZ)break;
+            if(s->state==Y_REST&&s->x>=q->minX&&s->x<=q->maxX&&s->y>=q->minY&&s->y<=q->maxY&&s->z>=q->minZ&&s->z<=q->maxZ){
+                candidate=part(y,id/Y_FURNITURE_SLOTS,id%Y_FURNITURE_SLOTS);
+                if(candidate){
+                    /* Replace the universal two-metre component radius
+                       with this authored box's rotation-safe Q6 sphere.
+                       No trigonometry or float reconstruction is needed. */
+                    int trim=(int)(Y_FURNITURE_RADIUS*64)-candidate->radius;
+                    if(s->x>=q->minX+trim&&s->x<=q->maxX-trim&&s->y>=q->minY+trim&&s->y<=q->maxY-trim&&s->z>=q->minZ+trim&&s->z<=q->maxZ-trim)break;
+                }
+            }
             node=y->furnitureRest[node-1];
         }
         if(node>q->limit)node=0;
         q->next[i]=(uint16_t)node;
-        if(node&&(!best||node<best)){best=node;selected=i;}
+        if(node&&(!best||node<best)){best=node;selected=i;bestPart=candidate;}
     }
     if(!best)return -1;
-    q->after=best;q->next[selected]=y->furnitureRest[best-1];return y->furnitureChanged[best-1];
+    q->after=best;q->part=bestPart;q->next[selected]=y->furnitureRest[best-1];return y->furnitureChanged[best-1];
+}
+/* Physics only needs the current pose and material. Keep renderer anchors,
+   colors and original world transforms out of repeated sleeping contacts. */
+static void rest_collider(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f){
+    const YardFurnitureState *s=&y->furnishings[bay][slot];const Facade *g=y->building+y->body[bay].group;
+    Vec r={p->r[0]/512.f,p->r[1]/512.f,p->r[2]/512.f};if(g->side){float x=r.x;r.x=r.z;r.z=x;}
+    *f=(YardFurnishing){.p={s->x/64.f,s->y/64.f,s->z/64.f},.r=r,
+        .roll=s->roll*(3.14159265f/128),.tilt=s->tilt*(3.14159265f/128),
+        .material=p->material,.owner=bay,.slot=slot,.state=s->state};
 }
 int yard_furniture_rest_blocked(const Yard *y,Vec from,Vec next,float radius){
     if(!y->furnitureRestCount)return 0;
@@ -212,7 +238,8 @@ int yard_furniture_rest_blocked(const Yard *y,Vec from,Vec next,float radius){
     RestQuery q;rest_query(y,&q,centre,(Vec){radius,.915f,radius});int id;
     while((id=rest_next(y,&q))>=0){
         YardFurnishing f;int bay=id/Y_FURNITURE_SLOTS,slot=id%Y_FURNITURE_SLOTS;
-        if(yard_furniture_at(y,bay,slot,&f)&&walk_box(from,next,radius,f.p,yard_furniture_bounds(&f),1.94f,.11f,.00001f))return 1;
+        rest_collider(y,bay,slot,q.part,&f);
+        if(walk_box(from,next,radius,f.p,yard_furniture_bounds(&f),1.94f,.11f,.00001f))return 1;
     }
     return 0;
 }
@@ -440,8 +467,17 @@ static int impact_part(Yard *y,int bay,int slot,const YardFurnishing *f,Vec p,Ve
     }
     return 1;
 }
+static int impact_moving(Vec v){
+    /* Contact normals are coordinate axes and require closing speed >=3.
+       An integer magnitude test avoids soft-float squares, and proves that
+       a sufficiently braked body cannot affect any later candidate. */
+    uint32_t bits[3];memcpy(bits,&v,sizeof bits);
+    return (bits[0]&0x7fffffffu)>=0x40400000u||
+           (bits[1]&0x7fffffffu)>=0x40400000u||
+           (bits[2]&0x7fffffffu)>=0x40400000u;
+}
 void yard_furniture_impact(Yard *y,Vec p,Vec r,Vec *velocity,float weight,int skipBay,int skipSlot){
-    float speed2=velocity->x*velocity->x+velocity->y*velocity->y+velocity->z*velocity->z;if(speed2<9)return;
+    if(!impact_moving(*velocity))return;
     /* A pool-pressure settlement can reuse the incoming part's motion slot
        during this impact. Keep its impulse local until identity is checked. */
     Vec v=*velocity;int checked=0;
@@ -468,7 +504,8 @@ void yard_furniture_impact(Yard *y,Vec p,Vec r,Vec *velocity,float weight,int sk
                     if(dx< -rx-part->r[0]||dx>rx+part->r[0]||dz< -rz-part->r[2]||dz>rz+part->r[2]||dy< -ry-part->r[1]||dy>ry+part->r[1])continue;
                 }
                 YardFurnishing f;furnishing_at(y,i,a,part,&f);
-                checked+=impact_part(y,i,a,&f,p,r,&v,weight);
+                int hit=impact_part(y,i,a,&f,p,r,&v,weight);checked+=hit;
+                if(hit&&!impact_moving(v))goto finished;
             }
         }
     }
@@ -479,9 +516,12 @@ void yard_furniture_impact(Yard *y,Vec p,Vec r,Vec *velocity,float weight,int sk
         while(checked<24&&(id=rest_next(y,&q))>=0){
             int bay=id/Y_FURNITURE_SLOTS,slot=id%Y_FURNITURE_SLOTS;
             if(bay==skipBay&&slot==skipSlot)continue;
-            YardFurnishing f;if(yard_furniture_at(y,bay,slot,&f))checked+=impact_part(y,bay,slot,&f,p,r,&v,weight);
+            YardFurnishing f;rest_collider(y,bay,slot,q.part,&f);
+            int hit=impact_part(y,bay,slot,&f,p,r,&v,weight);checked+=hit;
+            if(hit&&!impact_moving(v))break;
         }
     }
+finished:
     if(skipBay>=0){
         const YardFurnitureState *s=&y->furnishings[skipBay][skipSlot];
         if(s->state!=Y_LOOSE || !s->support || &y->furnitureMotion[s->support-1].v!=velocity)return;

@@ -24,11 +24,12 @@ build/%.o: %.c | build
 
 -include $(OBJECTS:.o=.d)
 
-test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test
+test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_support_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test
 	./build/adapter_test
 	./build/yard_test
 	./build/yard_city_test
 	./build/yard_navigation_test
+	./build/yard_support_test
 	./build/yard_trace_test
 	./build/yard_people_test
 	./build/yard_people_ds_test
@@ -47,13 +48,16 @@ build/yard_people_test: yard_people_test.c $(CITY_SOURCES) $(CITY_HEADERS) | bui
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_people_test.c $(CITY_SOURCES) -lm -o $@
 
 build/yard_people_ds_test: yard_people_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
-	$(CC) -std=c11 -O2 -Wall -Wextra -Werror yard_people_test.c $(CITY_SOURCES) -lm -o $@
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS yard_people_test.c $(CITY_SOURCES) -lm -o $@
 
 build/yard_city_test: yard_city_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_city_test.c $(CITY_SOURCES) -lm -o $@
 
 build/yard_navigation_test: yard_navigation_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_navigation_test.c $(CITY_SOURCES) -lm -o $@
+
+build/yard_support_test: yard_support_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_support_test.c yard_furniture.c yard_people.c -lm -o $@
 
 build/yard_trace_test: yard_trace_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_trace_test.c yard_furniture.c yard_people.c -lm -o $@

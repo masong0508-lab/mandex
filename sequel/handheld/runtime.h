@@ -22,6 +22,7 @@ typedef struct {
     int32_t fixture_state;
     uint32_t simulation_ticks,stage_prepare,stage_near,stage_props,stage_ground,stage_far,stage_ui;
     uint32_t gpu_vertices,gpu_polygons,gpu_overflow;
+    uint32_t stage_fragments,stage_population,stage_objects;
 } GhHandheldProbe;
 static inline void ghh_observe(const GhHandheld *h,volatile GhHandheldProbe *p,unsigned ticks){
     const Yard *y=&h->yard;

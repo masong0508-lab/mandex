@@ -3,11 +3,12 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror
 SOURCES := test.c yard_hands.c ../dreamcast/yard.c ../dreamcast/yard_furniture.c ../dreamcast/yard_people.c ../core/market.c ../core/scene.c
 ENGINE_HEADERS := $(wildcard ../core/*.h ../dreamcast/yard*.h)
 .PHONY: test clean
-test: build/handheld-test build/adapter-test build/hands-test build/gpu-math-test build/gpu-packet-test
+test: build/handheld-test build/adapter-test build/hands-test build/hud-test build/gpu-math-test build/gpu-packet-test
 	mkdir -p build/images
 	./build/handheld-test build/images
 	./build/adapter-test
 	./build/hands-test
+	./build/hud-test
 	./build/gpu-math-test
 	./build/gpu-packet-test
 build/gpu-packet-test: gpu_packet_test.c yard_render.c yard_render.h ../ds/yard_gpu.h $(ENGINE_HEADERS)
@@ -25,5 +26,8 @@ build/adapter-test: adapter_test.c ../3ds/main.c ../3ds/display.h ../3ds/clock.h
 build/hands-test: hands_test.c yard_hands.c yard_hands.h yard_ui.h ../core/sling_hands.h ../core/sling_model.h ../core/sling_pose.h ../dreamcast/yard.h
 	mkdir -p build
 	$(CC) $(CFLAGS) hands_test.c -lm -o $@
+build/hud-test: hud_test.c yard_render.c yard_render.h yard_hands.c yard_hands.h yard_ui.h ../ds/yard_gpu.h $(ENGINE_HEADERS) $(filter-out test.c ../core/market.c,$(SOURCES))
+	mkdir -p build
+	$(CC) $(CFLAGS) -DGH_HANDHELD_DS -ffunction-sections -fdata-sections hud_test.c $(filter-out test.c ../core/market.c,$(SOURCES)) -Wl,--gc-sections -lm -o $@
 clean:
 	rm -rf build

@@ -61,6 +61,7 @@ int main(void){
         if(!!handheld.yard.active!=gpu){
             gpu=!!handheld.yard.active;
             if(gpu)gh_ds_gpu_enter();else gh_ds_gpu_leave();
+            yard_handheld_display_reset();
             phase=0;previous_time=ds_time();handheld.dirty=1;show=1;
         }
         if(!show){swiWaitForVBlank();continue;}
@@ -84,6 +85,8 @@ int main(void){
         gh_handheld_probe.stage_far=stats.stages[4];gh_handheld_probe.stage_ui=stats.stages[5];
         gh_handheld_probe.gpu_vertices=stats.hardware_vertices;gh_handheld_probe.gpu_polygons=stats.hardware_polygons;
         gh_handheld_probe.gpu_overflow=stats.hardware_overflow;
+        gh_handheld_probe.stage_fragments=stats.fragments_ticks;gh_handheld_probe.stage_population=stats.population_ticks;
+        gh_handheld_probe.stage_objects=stats.objects_ticks;
         gh_ds_cache_clean_range((const void *)&gh_handheld_probe,sizeof gh_handheld_probe);
         unsigned line=SCANLINE;
         if(line<192||line>=260||ds_time()-last_swap<GH_DS_TIMER_HZ/120)swiWaitForVBlank();

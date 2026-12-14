@@ -135,6 +135,8 @@ static int navigation_intersects(const NavigationBounds *a,const NavigationBound
 typedef struct { uint32_t p,r;int low,high; } NavigationAxis;
 typedef struct { NavigationAxis x,z,y;unsigned valid; } NavigationBody;
 static NavigationBody navigationBodies[128];
+typedef struct { NavigationAxis x,z;unsigned valid; } SupportFootprint;
+static SupportFootprint supportFootprints[128];
 static void navigation_axis_refresh(NavigationAxis *c,uint32_t pb,uint32_t rb){
     float p,r;memcpy(&p,&pb,sizeof p);memcpy(&r,&rb,sizeof r);c->p=pb;c->r=rb;
     if(navigation_coordinate(p)&&navigation_coordinate(r)){
@@ -255,6 +257,33 @@ static void navigation_world_candidates(const NavigationBounds *q,NavigationCand
         for(int i=0;i<NAV_MOTION_WORDS;i++)out->motion[i]|=c->motion[i];
     }
 }
+static struct {
+    const Yard *owner;
+    uint32_t cell[NAV_CELLS],wide;
+    NavigationLot lot[Y_BUILDINGS];
+} supportWorld;
+static void support_begin(const Yard *y){
+    /* Only the fragment/furnishing pass uses this snapshot. Those passes
+       may remove or wake supports, but cannot move building footprints or
+       stream a new town. Include every building, even one with no current
+       fixed bays; live state and member damage still decide each result. */
+    supportWorld.owner=NULL;supportWorld.wide=0;
+    memset(supportWorld.cell,0,sizeof supportWorld.cell);
+    for(int k=0;k<y->buildingCount;k++){
+        const Facade *g=y->building+k;const NavigationLot *c=navigation_lot(g,k);supportWorld.lot[k]=*c;
+        NavigationBounds q=navigation_bounds((Vec){g->x,0,g->z},(Vec){c->halfX,0,c->halfZ});
+        int x0,x1,z0,z1;
+        if(!navigation_cells(&q,&x0,&x1,&z0,&z1)){supportWorld.wide|=1u<<k;continue;}
+        for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)supportWorld.cell[navigation_hash(x,z)]|=1u<<k;
+    }
+    supportWorld.owner=y;
+}
+static uint32_t support_lots(const NavigationBounds *q){
+    int x0,x1,z0,z1;if(!navigation_cells(q,&x0,&x1,&z0,&z1))return UINT32_MAX;
+    uint32_t mask=supportWorld.wide;
+    for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)mask|=supportWorld.cell[navigation_hash(x,z)];
+    return mask;
+}
 static NavigationMembers *navigation_members(const Facade *g,const Piece *b,int index){
     NavigationMembers *cache=navigationMembers+navigationLast;
     if(cache->body!=b||cache->facade!=g){
@@ -328,27 +357,45 @@ int yard_stair(const Yard *y,int building,int floor,int step,YardMember *m){
     m->color=0xc1b6a6;m->material=YM_CONCRETE;return 1;
 }
 float yard_floor_below(const Yard *y,Vec p,Vec r,float bottom,int *support){
+    float ceiling=bottom+.035f;
+    int top=(int)floorf(ceiling/3)-1;
+    if(top<0){if(support)*support=0;return 0;}
     float height=0;int id=0;
     int x=(int)p.x,z=(int)p.z,rx=(int)r.x+1,rz=(int)r.z+1;
-    uint32_t lots=UINT32_MAX;
-    if(navigationWorld.owner==y){NavigationBounds q=navigation_query(p,fmaxf(r.x,r.z));lots=navigation_world_lots(y,&q);}
+    uint32_t lots=UINT32_MAX;NavigationBounds footprint;int footprintReady=0;
+    if(supportWorld.owner==y||navigationWorld.owner==y){
+        footprint=navigation_query(p,fmaxf(r.x,r.z));footprintReady=1;
+        lots=supportWorld.owner==y?support_lots(&footprint):navigation_world_lots(y,&footprint);
+    }
     for(int k=0;k<y->buildingCount;k++){
         if(!(lots&(1u<<k)))continue;
         const Facade *g=y->building+k;if(!g->standing)continue;
-        const NavigationLot *c=navigationWorld.owner==y?navigationWorld.lot+k:navigation_lot(g,k);
+        const NavigationLot *c=supportWorld.owner==y?supportWorld.lot+k:
+            navigationWorld.owner==y?navigationWorld.lot+k:navigation_lot(g,k);
         if(x<c->minX-rx||x>c->maxX+rx||z<c->minZ-rz||z>c->maxZ+rz)continue;
         float hx=g->side?g->depth*.5f:g->width*1.5f,hz=g->side?g->width*1.5f:g->depth*.5f;
         if(fabsf(p.x-g->x)>hx+r.x || fabsf(p.z-g->z)>hz+r.z)continue;
-        int top=(int)floorf((bottom+.035f)/3)-1;if(top>=g->standing)top=g->standing-1;
-        for(int row=top;row>=0 && (row+1)*3>height;row--){
+        if(!footprintReady){footprint=navigation_query(p,fmaxf(r.x,r.z));footprintReady=1;}
+        float depth=(g->depth?g->depth:7)*.5f,halfX=g->side?depth:1.5f,halfZ=g->side?1.5f:depth;
+        int first=top;if(first>=g->standing)first=g->standing-1;
+        for(int row=first;row>=0 && (row+1)*3>height;row--){
             for(int i=g->first+row*g->width;i<g->first+(row+1)*g->width;i++){
-                if(y->body[i].state!=Y_FIXED)continue;
-                NavigationMembers *cache=navigation_members(g,y->body+i,i);
+                const Piece *b=y->body+i;if(b->state!=Y_FIXED)continue;
+                /* Every slab/landing/strip has this same top. Keep both
+                   float additions in the original member evaluation order. */
+                float plane=b->p.y+1.36f,h=plane+.14f;
+                if(!(h<=ceiling&&h>height))continue;
+                /* The whole authored slab footprint is conservative even
+                   for the core's stair opening. Exact members still decide
+                   holes, edge contacts and the first supporting identity. */
+                SupportFootprint *bounds=supportFootprints+((unsigned)i&127);
+                if(!navigation_axis(&bounds->x,&bounds->valid,1,b->p.x,halfX,footprint.minX,footprint.maxX)||
+                   !navigation_axis(&bounds->z,&bounds->valid,2,b->p.z,halfZ,footprint.minZ,footprint.maxZ))continue;
+                NavigationMembers *cache=navigation_members(g,b,i);
                 for(int a=0;a<4;a++){
-                    int slot=a?15+a:0;const YardMember *m=navigation_member(cache,g,y->body+i,i,slot);
+                    int slot=a?15+a:0;const YardMember *m=navigation_member(cache,g,b,i,slot);
                     if(!m)continue;
-                    float h=m->p.y+m->r.y;
-                    if(h<=bottom+.035f && h>height && fabsf(p.x-m->p.x)<=m->r.x+r.x && fabsf(p.z-m->p.z)<=m->r.z+r.z){height=h;id=i*Y_MEMBER_COUNT+slot+1;}
+                    if(h>height && fabsf(p.x-m->p.x)<=m->r.x+r.x && fabsf(p.z-m->p.z)<=m->r.z+r.z){height=h;id=i*Y_MEMBER_COUNT+slot+1;}
                 }
             }
         }
@@ -1696,11 +1743,13 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
     if(moving){
     moving_contacts(y);
     }
+    if(y->fragments.count||y->furnitureActive)support_begin(y);
     yf_step_supported(&y->fragments,y->eye,dt,y,fragment_floor,fragment_supported);
     for(int i=0;i<y->fragments.count;i++)if(y->fragments.body[i].state==1){
         YFragment *f=y->fragments.body+i;yard_furniture_impact(y,f->p,f->r,&f->v,1/f->invMass,-1,-1);
     }
     yard_furniture_step(y,dt);
+    supportWorld.owner=NULL;
     yp_step(y,dt);
     y->interior=yard_room_at(y,(Vec){y->eye.x,y->eye.y-1.86f,y->eye.z});
     y->floor=y->interior<0?0:(int)fmaxf(0,floorf((y->eye.y-1.825f)/3));

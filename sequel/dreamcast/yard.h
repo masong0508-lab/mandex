@@ -114,7 +114,9 @@ int yard_member(const Facade *g,const Piece *b,int index,int slot,YardMember *m)
    procedural; only changed transforms and damage occupy persistent state. */
 #ifndef Y_FURNITURE_LIMIT
 #ifdef GH_HANDHELD_DS
-#define Y_FURNITURE_LIMIT 128
+/* ARM9 timing tier; finite authored parts remain in persistent REST state
+   outside this detailed-motion pool. Held interactions retain priority. */
+#define Y_FURNITURE_LIMIT 48
 #else
 #define Y_FURNITURE_LIMIT 768
 #endif

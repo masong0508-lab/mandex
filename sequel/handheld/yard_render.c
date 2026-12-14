@@ -102,7 +102,14 @@ static int visible_fixed(const int p[3],int radius,int far){
     int bound=2*far+radius;
     for(int a=0;a<3;a++)if(p[a]< -bound||p[a]>bound)return 0;
     int c[3];
-    for(int a=0;a<3;a++)c[a]=(int)(((int64_t)render.view_fixed[0][a]*p[0]+(int64_t)render.view_fixed[1][a]*p[1]+(int64_t)render.view_fixed[2][a]*p[2])>>12);
+    /* View coefficients are normalized and bounded by4096. The range
+       rejection makes ordinary scene products provably fit signed32bit;
+       retain wide arithmetic for exceptionally large enclosing bounds. */
+    if((unsigned)bound<=INT_MAX/(3u*4096u)){
+        for(int a=0;a<3;a++)c[a]=(render.view_fixed[0][a]*p[0]+render.view_fixed[1][a]*p[1]+render.view_fixed[2][a]*p[2])>>12;
+    }else{
+        for(int a=0;a<3;a++)c[a]=(int)(((int64_t)render.view_fixed[0][a]*p[0]+(int64_t)render.view_fixed[1][a]*p[1]+(int64_t)render.view_fixed[2][a]*p[2])>>12);
+    }
     if(c[2]+radius<=23||c[2]-radius>=far)return 0;
     int x=c[0]<0?-c[0]:c[0],y=c[1]<0?-c[1]:c[1];
     return x-radius<(c[2]*2498>>12)&&y-radius<(c[2]*1873>>12);
@@ -622,6 +629,68 @@ static void objects(const Yard *y){
 static uint8_t room_band[Y_BODIES];
 #ifdef GH_DS_GPU
 static uint8_t room_shell_drawn[Y_BODIES];
+typedef struct { Vec p,r;float roll,tilt; } FarPose;
+typedef struct {
+    const Yard *owner;
+    int valid,first_visible,draw_pass,first,end,width,side;
+    unsigned color;
+    Vec p,r;
+} MergedFacade;
+static FarPose far_pose[Y_BODIES];
+static MergedFacade merged_facade[Y_BUILDINGS];
+static inline int same_float_bits(float a,float b){
+    union {float f;uint32_t u;} x={a},y={b};return x.u==y.u;
+}
+static inline int same_vec_bits(Vec a,Vec b){
+    return same_float_bits(a.x,b.x)&&same_float_bits(a.y,b.y)&&same_float_bits(a.z,b.z);
+}
+static void classify_merged_rooms(const Yard *y){
+    for(int group=0;group<y->buildingCount;group++){
+        const Facade *g=y->building+group;MergedFacade *cache=merged_facade+group;
+        cache->first_visible=-1;
+        if(g->first<0||g->end>y->count||g->width<=0||g->first>=g->end||
+           (g->end-g->first)%g->width){cache->valid=0;continue;}
+        unsigned color=yard_plan(g->plan).wall;
+        int changed=!cache->valid||cache->owner!=y||cache->first!=g->first||cache->end!=g->end||
+            cache->width!=g->width||cache->side!=g->side||cache->color!=color;
+        int eligible=1,first=-1,draw_pass=3;
+        for(int i=g->first;i<g->end;i++){
+            const Piece *b=y->body+i;const FarPose *pose=far_pose+i;
+            if(b->kind!=Y_ROOM||b->state!=Y_FIXED||b->broken||room_band[i]==0){eligible=0;break;}
+            if(room_band[i]<draw_pass){first=i;draw_pass=room_band[i];}
+            if(!changed&&(!same_vec_bits(b->p,pose->p)||!same_vec_bits(b->r,pose->r)||
+                !same_float_bits(b->roll,pose->roll)||!same_float_bits(b->tilt,pose->tilt)))changed=1;
+        }
+        if(!eligible||first<0){cache->valid=0;continue;}
+        if(changed){
+            const Piece *start=y->body+g->first;int along=g->side?2:0;
+            int base[]={fixed(start->p.x,7),fixed(start->p.y,7),fixed(start->p.z,7)};
+            int extent[]={fixed(start->r.x,7),fixed(start->r.y,7),fixed(start->r.z,7)};
+            /* Only a complete, touching grid has the same exterior as a
+               single cuboid. Validate every authored transform before
+               caching it, including direct test/restore mutations. */
+            if(extent[along]!=192||extent[1]!=192)eligible=0;
+            for(int i=g->first;i<g->end&&eligible;i++){
+                const Piece *b=y->body+i;int local=i-g->first;
+                int p[]={fixed(b->p.x,7),fixed(b->p.y,7),fixed(b->p.z,7)};
+                int r[]={fixed(b->r.x,7),fixed(b->r.y,7),fixed(b->r.z,7)};
+                if(b->roll||b->tilt){eligible=0;break;}
+                for(int a=0;a<3;a++){
+                    int expected=base[a]+(a==along?(local%g->width)*384:a==1?(local/g->width)*384:0);
+                    if(p[a]!=expected||r[a]!=extent[a])eligible=0;
+                }
+                far_pose[i]=(FarPose){b->p,b->r,b->roll,b->tilt};
+            }
+            if(!eligible){cache->valid=0;continue;}
+            int span[3]={0,((g->end-g->first)/g->width-1)*384,0};span[along]=(g->width-1)*384;
+            cache->p=(Vec){(base[0]+span[0]/2)*(1.f/128),(base[1]+span[1]/2)*(1.f/128),(base[2]+span[2]/2)*(1.f/128)};
+            cache->r=(Vec){(extent[0]+span[0]/2)*(1.f/128),(extent[1]+span[1]/2)*(1.f/128),(extent[2]+span[2]/2)*(1.f/128)};
+            cache->owner=y;cache->first=g->first;cache->end=g->end;cache->width=g->width;
+            cache->side=g->side;cache->color=color;cache->valid=1;
+        }
+        cache->first_visible=first;cache->draw_pass=draw_pass;
+    }
+}
 #endif
 static void classify_rooms(const Yard *y){
 #ifndef GH_DS_GPU
@@ -643,6 +712,9 @@ static void classify_rooms(const Yard *y){
         room_band[i]=(uint8_t)(i==y->interior||distance<near_limit*near_limit?0:distance<detail_limit*detail_limit?1:2);
 #endif
     }
+#ifdef GH_DS_GPU
+    classify_merged_rooms(y);
+#endif
 }
 #ifndef GH_DS_GPU
 static void distant_window(const Facade *g,const Piece *b){
@@ -662,33 +734,28 @@ static void distant_window(const Facade *g,const Piece *b){
    material mode, so rebuilds, streamed towns and changing LOD invalidate it.
    Damaged members and nearby collidable fixtures always take the exact path. */
 typedef struct {
-    int key,center[3],extent[3],origin[3],side,detail,bump;
+    int key,center[3],extent[3],origin[3],side,detail,bump,first,end,width,neighbor[6];
     unsigned color;
     GhDsGpuPacket face[8];
 } FarPacket;
 enum { FAR_PACKETS=512 };
 static FarPacket far_packet[FAR_PACKETS];
-static int covered_room_face(const Yard *y,int index,int axis,int sign,const int center[3],const int extent[3]){
-    const Facade *g=y->building+y->body[index].group;int adjacent;
-    if(axis==1)adjacent=index+sign*g->width;
-    else if(axis==(g->side?2:0)){
-        int column=(index-g->first)%g->width;
-        if(column+sign<0||column+sign>=g->width)return 0;
-        adjacent=index+sign;
-    }else return 0;
-    if(adjacent<g->first||adjacent>=g->end||!room_shell_drawn[adjacent])return 0;
+static int covered_room_face(const Yard *y,int neighbor,int axis,int sign,const int center[3],const int extent[3]){
+    if(!neighbor)return 0;
+    int adjacent=neighbor-1;if(!room_shell_drawn[adjacent])return 0;
     /* Only an already completed opaque shell can cover this face. An
        unsubmitted, near, damaged or falling neighbour never qualifies. */
     const Piece *other=y->body+adjacent;
     if(other->state!=Y_FIXED||other->broken)return 0;
-    int p[]={fixed(other->p.x,7),fixed(other->p.y,7),fixed(other->p.z,7)};
-    int r[]={fixed(other->r.x,7),fixed(other->r.y,7),fixed(other->r.z,7)};
+    const FarPacket *completed=far_packet+(adjacent&(FAR_PACKETS-1));
+    if(completed->key!=neighbor)return 0;
+    const int *p=completed->center,*r=completed->extent;
     if(p[axis]-sign*r[axis]!=center[axis]+sign*extent[axis])return 0;
     for(int a=0;a<3;a++)if(a!=axis&&
         (p[a]-r[a]>center[a]-extent[a]||p[a]+r[a]<center[a]+extent[a]))return 0;
     return 1;
 }
-static void cached_room(const Yard *y,int index,int pass){
+static void cached_room(const Yard *y,int index,int pass,int windows_only){
     const Piece *b=y->body+index;const Facade *g=y->building+b->group;
     int center[]={fixed(b->p.x,7),fixed(b->p.y,7),fixed(b->p.z,7)};
     int extent[]={fixed(b->r.x,7),fixed(b->r.y,7),fixed(b->r.z,7)};
@@ -697,9 +764,11 @@ static void cached_room(const Yard *y,int index,int pass){
     int detail=distance>48*48*128*128?3:distance>30*30*128*128?2:distance>18*18*128*128?1:0;
     unsigned color=yard_plan(g->plan).wall;FarPacket *cache=far_packet+(index&(FAR_PACKETS-1));
     if(cache->key!=index+1||cache->color!=color||cache->detail!=detail||cache->bump!=render.bump||cache->side!=g->side||
+       cache->first!=g->first||cache->end!=g->end||cache->width!=g->width||
        memcmp(cache->center,center,sizeof center)||memcmp(cache->extent,extent,sizeof extent)||
        memcmp(cache->origin,render.origin_fixed,sizeof cache->origin)){
         cache->key=index+1;cache->color=color;cache->detail=detail;cache->bump=render.bump;cache->side=g->side;
+        cache->first=g->first;cache->end=g->end;cache->width=g->width;
         memcpy(cache->center,center,sizeof center);memcpy(cache->extent,extent,sizeof extent);
         memcpy(cache->origin,render.origin_fixed,sizeof cache->origin);
         int point[8][3];
@@ -707,8 +776,12 @@ static void cached_room(const Yard *y,int index,int pass){
         int uoff=(((center[0]*9+center[2]*3)/128)&31)*8,voff=(((center[1]*7+center[2]*5)/128)&31)*8;
         static const uint8_t faces[6][4]={{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
         static const int light[]={-62,99,-49};
+        int column=(index-g->first)%g->width;
         for(int f=0;f<6;f++){
             int a=f/2,sign=f&1?1:-1,ua=a==0?2:0,va=a==1?2:1;
+            int adjacent=a==1?index+sign*g->width:
+                a==(g->side?2:0)&&column+sign>=0&&column+sign<g->width?index+sign:-1;
+            cache->neighbor[f]=adjacent>=g->first&&adjacent<g->end?adjacent+1:0;
             GhDsFixedVertex v[4];
             for(int k=0;k<4;k++){
                 int q=faces[f][k];v[k]=(GhDsFixedVertex){point[q][0],point[q][1],point[q][2],
@@ -727,16 +800,16 @@ static void cached_room(const Yard *y,int index,int pass){
             gh_ds_gpu_packet(cache->face+6+s,v,0x7396a0,YM_GLASS,g->side?-49:-62,99,sign*(g->side?-62:-49),3,render.bump);
         }
     }
-    for(int f=0;f<6&&render.stats.faces<(unsigned)render.limit;f++){
+    for(int f=0;!windows_only&&f<6&&render.stats.faces<(unsigned)render.limit;f++){
         int a=f/2,sign=f&1?1:-1;if(-sign*rel[a]<=extent[a])continue;
-        if(covered_room_face(y,index,a,sign,center,extent))continue;
+        if(covered_room_face(y,cache->neighbor[f],a,sign,center,extent))continue;
         gh_ds_gpu_submit(cache->face+f);render.stats.faces++;render.stats.triangles+=2;
     }
     if(pass==1)for(int s=0;s<2&&render.stats.faces<(unsigned)render.limit;s++){
         int sign=s?1:-1,a=g->side?0:2;if(-sign*rel[a]<=extent[a]+3)continue;
         gh_ds_gpu_submit(cache->face+6+s);render.stats.faces++;render.stats.triangles+=2;
     }
-    room_shell_drawn[index]=(uint8_t)(render.stats.faces<(unsigned)render.limit);
+    room_shell_drawn[index]=(uint8_t)(!windows_only&&render.stats.faces<(unsigned)render.limit);
     render.stats.boxes++;
 }
 #endif
@@ -766,7 +839,7 @@ static void room(const Yard *y,int i,int pass){
            Entering their interaction range restores every authored member;
            a damaged bay always retains its exact surviving silhouette. */
 #ifdef GH_DS_GPU
-        cached_room(y,i,pass);
+        cached_room(y,i,pass,0);
 #else
         box(b->p,b->r,0,0,yard_plan(g->plan).wall,YM_BRICK,b->p);
         if(pass==1)distant_window(g,b);
@@ -774,7 +847,23 @@ static void room(const Yard *y,int i,int pass){
     }
 }
 static void rooms(const Yard *y,int pass){
-    for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++)if(room_band[i]==pass&&i!=y->interior)room(y,i,pass);
+    for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++)if(room_band[i]==pass&&i!=y->interior){
+#ifdef GH_DS_GPU
+        const MergedFacade *merged=merged_facade+y->body[i].group;
+        if(pass>0&&merged->valid&&merged->first_visible>=0){
+            if(i==merged->first_visible&&pass==merged->draw_pass){
+                render.object_cache=Y_BODIES+y->body[i].group;render.object_slot=0;render.material_level=3;
+                box(merged->p,merged->r,0,0,merged->color,YM_BRICK,merged->p);
+                render.object_cache=-1;render.material_level=-1;
+            }
+            /* Window positions preserve each building's readable scale.
+               Close interaction bays retain the full authored structure. */
+            if(pass==1)cached_room(y,i,pass,1);
+            continue;
+        }
+#endif
+        room(y,i,pass);
+    }
 }
 static void stairs(const Yard *y){
     for(int i=0;i<y->buildingCount&&render.stats.faces<(unsigned)render.limit;i++){
@@ -835,7 +924,31 @@ static void fragments(const Yard *y){
         box(c->p,(Vec){.055f,.055f,.055f},0,0,c->color,YM_CONCRETE,(Vec){0});
     }
 }
-static void hud(uint16_t *dst,const Yard *y){
+typedef struct {const char *fixture,*room;} HudLabels;
+static HudLabels hud_labels(const Yard *y){
+    HudLabels labels={0};
+    if(y->targetPart>=0&&y->target>=0){
+        YardFurnishing f;if(yard_furniture_at(y,y->target,y->targetPart,&f))labels.fixture=yard_furniture_name(f.fixture);
+    }
+    if(y->interior>=0&&y->interior<y->count)labels.room=yard_room_name(y,y->interior);
+    return labels;
+}
+#ifdef GH_DS_GPU
+typedef struct {
+    int job,score,chain,done,held,hook,interior,floor,persistence,guard,tools,charging,flying,power,stamina,diving;
+    unsigned settings,charge,inflate,reserved; /* Explicit word keeps the key free of pointer-alignment padding. */
+    HudLabels labels;
+} HudKey;
+typedef struct {uint16_t *destination;int valid;HudKey key;} HudPage;
+static HudPage hud_page[2];
+static unsigned hud_next;
+#endif
+void yard_handheld_display_reset(void){
+#ifdef GH_DS_GPU
+    hud_page[0].valid=hud_page[1].valid=0;
+#endif
+}
+static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
     char line[48];
     ghh_rect(dst,0,0,256,23,0x172639);ghh_text(dst,5,4,ghh_jobs[y->job],0xffd18a,1);
     snprintf(line,sizeof line,"%07d  X%d",y->score,y->chain);ghh_text(dst,177,4,line,0x91ead5,1);
@@ -844,14 +957,11 @@ static void hud(uint16_t *dst,const Yard *y){
     unsigned cross=y->held>=0||y->hook>=0?0x78eed3:0xffeed4;
     ghh_rect(dst,119,95,5,1,cross);ghh_rect(dst,132,95,5,1,cross);
     ghh_rect(dst,127,87,1,5,cross);ghh_rect(dst,127,99,1,5,cross);
-    if(y->targetPart>=0&&y->target>=0){
-        YardFurnishing f;
-        if(yard_furniture_at(y,y->target,y->targetPart,&f)){
-            ghh_rect(dst,39,108,179,12,0x20344c);ghh_text(dst,45,111,yard_furniture_name(f.fixture),0xffd391,1);
-        }
+    if(labels.fixture){
+        ghh_rect(dst,39,108,179,12,0x20344c);ghh_text(dst,45,111,labels.fixture,0xffd391,1);
     }
-    if(y->interior>=0&&y->interior<y->count){
-        ghh_text(dst,5,28,yard_room_name(y,y->interior),0xffe6ad,1);
+    if(labels.room){
+        ghh_text(dst,5,28,labels.room,0xffe6ad,1);
         snprintf(line,sizeof line,"FLOOR %d",y->floor+1);ghh_text(dst,5,39,line,0xd4e3d5,1);
     }
     if(y->persistenceFull){ghh_rect(dst,4,123,248,24,0x342d40);ghh_text(dst,10,127,"THIS JOB'S TOWNS ARE FULL",0xffd28b,1);ghh_text(dst,10,138,"REBUILD OR PICK A NEW JOB TO TRAVEL",0xe4dfd1,1);}
@@ -869,6 +979,25 @@ static void hud(uint16_t *dst,const Yard *y){
         }
     }
 }
+static void hud_direct(uint16_t *dst,const Yard *y){hud_paint(dst,y,hud_labels(y));}
+#ifdef GH_DS_GPU
+static void hud_cached(uint16_t *dst,const Yard *y){
+    union {float f;unsigned u;} charge={y->charge},inflate={y->pose.inflate};
+    HudKey key={.job=y->job,.score=y->score,.chain=y->chain,.done=y->done,.held=y->held,.hook=y->hook,
+        .interior=y->interior,.floor=y->floor,.persistence=y->persistenceFull,.guard=y->guardWarning>0,
+        .tools=y->tools,.charging=y->charging,.flying=y->flying,.power=y->power,.stamina=(int)y->stamina,
+        .diving=y->flying?y->diving:0,.settings=y->settings,.charge=charge.u,
+        .inflate=y->flying&&!(y->settings&Y_HIDE_MODEL)?inflate.u:0,.labels=hud_labels(y)};
+    HudPage *page=hud_page;
+    if(page->destination!=dst){
+        page++;
+        if(page->destination!=dst){page=hud_page+(hud_next++&1);page->destination=dst;page->valid=0;}
+    }
+    if(page->valid&&!memcmp(&page->key,&key,sizeof key))return;
+    for(unsigned i=0;i<256*192/2;i++)((uint32_t *)dst)[i]=0;
+    hud_direct(dst,y);page->key=key;page->valid=1;
+}
+#endif
 void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     uint32_t stage=render_clock();
     make_materials();
@@ -877,7 +1006,7 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
 #elif defined(GH_HANDHELD_DS)
     low=1;
 #endif
-    if(y->board){memset(&render.stats,0,sizeof render.stats);ghh_draw_board(dst,y);return;}
+    if(y->board){yard_handheld_display_reset();memset(&render.stats,0,sizeof render.stats);ghh_draw_board(dst,y);return;}
 #ifdef GH_DS_GPU
     render=(Render){.pixels=dst,.w=256,.h=192,.low=1,
         .bump=!(y->settings&Y_NO_BUMP),.limit=GH_DS_FACE_LIMIT,.material_level=-1,.object_cache=-1};
@@ -889,7 +1018,8 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     render.stats.face_limit=(unsigned)render.limit;render.stats.width=(unsigned)render.w;render.stats.height=(unsigned)render.h;
     render.stats.scratch_bytes=sizeof normals+sizeof room_band+yard_handheld_hands_scratch();
 #ifdef GH_DS_GPU
-    render.stats.scratch_bytes+=sizeof far_packet+sizeof object_packet+sizeof object_stamp+sizeof room_shell_drawn+gh_ds_gpu_scratch();
+    render.stats.scratch_bytes+=sizeof far_packet+sizeof object_packet+sizeof object_stamp+sizeof room_shell_drawn+
+        sizeof far_pose+sizeof merged_facade+sizeof hud_page+sizeof hud_next+gh_ds_gpu_scratch();
 #endif
 #ifndef GH_DS_GPU
     render.stats.scratch_bytes+=sizeof depth+sizeof small_image;
@@ -928,18 +1058,21 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     uint32_t now=render_clock();render.stats.stages[0]=now-stage;stage=now;
     if(y->interior>=0&&y->interior<y->count&&room_band[y->interior]==0)room(y,y->interior,0);
     stairs(y);rooms(y,0);now=render_clock();render.stats.stages[1]=now-stage;stage=now;
-    fragments(y);population(y);objects(y);now=render_clock();render.stats.stages[2]=now-stage;stage=now;
+    fragments(y);now=render_clock();render.stats.fragments_ticks=now-stage;
+    uint32_t part=now;population(y);now=render_clock();render.stats.population_ticks=now-part;
+    part=now;objects(y);now=render_clock();render.stats.objects_ticks=now-part;
+    render.stats.stages[2]=now-stage;stage=now;
     ground(y);now=render_clock();render.stats.stages[3]=now-stage;stage=now;
     rooms(y,1);rooms(y,2);now=render_clock();render.stats.stages[4]=now-stage;stage=now;
 #ifdef GH_DS_GPU
-    for(unsigned i=0;i<256*192/2;i++)((uint32_t *)dst)[i]=0;
+    hud_cached(dst,y);
 #else
     if(low)for(int row=0;row<96;row++)for(int x=0;x<128;x++){
         uint16_t c=small_image[row*128+x];int off=row*512+x*2;
         dst[off]=dst[off+1]=dst[off+256]=dst[off+257]=c;
     }
+    hud_direct(dst,y);
 #endif
-    hud(dst,y);
 #ifdef GH_DS_GPU
     gh_ds_gpu_end();GhDsGpuStats hardware=gh_ds_gpu_stats();
     render.stats.hardware_vertices=hardware.vertices;render.stats.hardware_polygons=hardware.polygons;

@@ -59,7 +59,8 @@ def benchmark(rom, address, seconds, output, job=0):
             if value("frames") != last_frame:
                 samples.append({name: value(name)*1000/TIMER_HZ for name in
                                 ("render_ticks", "simulation_ticks", "stage_prepare", "stage_near",
-                                 "stage_props", "stage_ground", "stage_far", "stage_ui")})
+                                 "stage_props", "stage_ground", "stage_far", "stage_ui",
+                                 "stage_fragments", "stage_population", "stage_objects")})
                 last_frame = value("frames")
         duration = frames/DS_HZ
         result = {"job": job, "seconds": round(duration, 3), "frames": value("frames")-begin_frames,

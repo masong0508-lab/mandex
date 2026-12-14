@@ -53,6 +53,7 @@ static void shared_faces(void){
     adjoining.building[0]=(Facade){.first=0,.end=4,.width=2,.standing=2};
     for(int i=0;i<4;i++)adjoining.body[i]=(Piece){.p={(i%2)*3.f,1.5f+(i/2)*3.f,0},
         .r={1.5f,1.5f,3.5f},.kind=Y_ROOM,.state=Y_FIXED};
+    far_packet[0]=(FarPacket){.key=1,.center={0,192,0},.extent={192,192,448}};
     int center[]={384,192,0},extent[]={192,192,448};
     memset(room_shell_drawn,0,sizeof room_shell_drawn);
     assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
@@ -65,16 +66,59 @@ static void shared_faces(void){
     adjoining.body[0].broken=0;adjoining.body[0].state=Y_FALL;
     assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
     adjoining.body[0].state=Y_FIXED;adjoining.body[0].r.z=3.4f;
+    far_packet[0].extent[2]=fixed(3.4f,7);
     assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
     adjoining.body[0].r.z=3.5f;adjoining.body[0].p.x=.01f;
+    far_packet[0].extent[2]=448;far_packet[0].center[0]=fixed(.01f,7);
     assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
-    adjoining.body[0].p.x=0;center[0]=0;center[1]=576;
-    assert(covered_room_face(&adjoining,2,1,-1,center,extent));
+    adjoining.body[0].p.x=0;far_packet[0].center[0]=0;center[0]=0;center[1]=576;
+    assert(covered_room_face(&adjoining,1,1,-1,center,extent));
+    far_packet[0].key=513;
+    assert(!covered_room_face(&adjoining,1,1,-1,center,extent));
+    far_packet[0].key=1;
     room_shell_drawn[0]=0;
-    assert(!covered_room_face(&adjoining,2,1,-1,center,extent));
+    assert(!covered_room_face(&adjoining,1,1,-1,center,extent));
+}
+static void merged_rooms(void){
+    for(int i=0;i<4;i++){
+        adjoining.body[i]=(Piece){.p={(i%2)*3.f,1.5f+(i/2)*3.f,0},
+            .r={1.5f,1.5f,3.5f},.kind=Y_ROOM,.state=Y_FIXED};
+        room_band[i]=2;
+    }
+    adjoining.building[0]=(Facade){.first=0,.end=4,.width=2,.standing=2};
+    classify_merged_rooms(&adjoining);
+    MergedFacade *mesh=merged_facade;
+    assert(mesh->valid&&mesh->first_visible==0&&mesh->p.x==1.5f&&mesh->p.y==3);
+    assert(mesh->r.x==3&&mesh->r.y==3&&mesh->r.z==3.5f);
+    classify_merged_rooms(&adjoining);assert(mesh->valid);
+    adjoining.body[1].p.x+=.1f;
+    classify_merged_rooms(&adjoining);assert(!mesh->valid);
+    adjoining.body[1].p.x=3;
+    classify_merged_rooms(&adjoining);assert(mesh->valid);
+    adjoining.body[2].broken=1;
+    classify_merged_rooms(&adjoining);assert(!mesh->valid);
+    adjoining.body[2].broken=0;adjoining.body[2].state=Y_FALL;
+    classify_merged_rooms(&adjoining);assert(!mesh->valid);
+    adjoining.body[2].state=Y_FIXED;room_band[3]=1;
+    classify_merged_rooms(&adjoining);assert(mesh->valid&&mesh->draw_pass==1&&mesh->first_visible==3);
+    room_band[3]=0;
+    classify_merged_rooms(&adjoining);assert(!mesh->valid);
+    room_band[3]=2;adjoining.body[3].roll=.01f;
+    classify_merged_rooms(&adjoining);assert(!mesh->valid);
+    adjoining.body[3].roll=0;adjoining.body[3].r.z=3.6f;
+    classify_merged_rooms(&adjoining);assert(!mesh->valid);
+    adjoining.body[3].r.z=3.5f;
+    for(int i=0;i<4;i++){
+        adjoining.body[i].p.x=96;adjoining.body[i].p.z=(i%2)*3.f;
+        adjoining.body[i].r.x=3.5f;adjoining.body[i].r.z=1.5f;
+    }
+    adjoining.building[0].side=1;
+    classify_merged_rooms(&adjoining);
+    assert(mesh->valid&&mesh->p.x==96&&mesh->p.z==1.5f&&mesh->r.x==3.5f&&mesh->r.z==3);
 }
 int main(void){
     shared_faces();
+    merged_rooms();
     unsigned visible=0,hits=0,cases=0;
     for(int i=0;i<3072;i++){
         int identity=(i*17)%97,phase=i/97,bump=phase&1;
@@ -103,6 +147,6 @@ int main(void){
         }
     }
     assert(visible>1000&&hits>1000);
-    printf("HH_GPU_PACKETS_PASS %u exact geometry cases, %u unchanged hits, camera/material/pose invalidation, covered shell faces\n",cases,hits);
+    printf("HH_GPU_PACKETS_PASS %u exact geometry cases, %u unchanged hits, camera/material/pose invalidation, covered faces, intact far meshes\n",cases,hits);
     return 0;
 }

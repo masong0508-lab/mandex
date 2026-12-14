@@ -22,9 +22,11 @@ DeSmuME ROM tests and the existing GitHub release pipeline.
 - Share gameplay code across native ports; no browser wrapper or fake 3D entry.
 - Fifteen home buildings, all 14 authored plan families, finite component IDs.
 - At most 768 moving furnishing members and 12 active reaction events.
-- DS uses a smaller motion tier: 128 furniture motions plus 96 structural
+- DS uses a smaller motion tier: 48 furniture motions plus 32 structural
   fragments, with finite identities preserved and nearby motion prioritized.
 - DS active crowd48; Dreamcast/3DS192; up to4,608 resident identities.
+- DS Low/default home district: four civilians plus two guards, retaining
+  full update cadence and the existing Normal/High/multiplier choices.
 - Confirm ARM9 RAM fit, bounded geometry and explicit journal exhaustion.
 - Report actual build/emulator evidence without asserting device FPS.
 
@@ -84,8 +86,8 @@ host adapter/renderer tests and packaged-ROM 3D playthrough.
 - [x] Preserve input timing through slow frames, transitions and resume.
 - [x] Replace the impractically slow DS software drawing path with native GPU
       submission and measure the packaged ROM before release.
-- [ ] Meet the release gate in default DS scenes: at least 15 displayed FPS,
-      50 simulation ticks/second, and bounded input latency. A diagnostic run
+- [ ] Meet the release gate in default DS scenes: at least one displayed frame per four
+      hardware refreshes (nominal 15 FPS), 50 simulation ticks/second, and bounded input latency. A diagnostic run
       cannot approve a release. Measure large destruction separately.
 - [ ] Verify every job, stairs, furniture damage and return through actual ROM input.
 
@@ -111,4 +113,16 @@ host adapter/renderer tests and packaged-ROM 3D playthrough.
 - [x] Port the integer rules to browser and every native simulation target.
 - [x] Preserve all six existing native mission controller routes.
 - [x] Verify mirrored load transfer, C/JS vectors and independent kernel bounds.
-- [ ] Inspect current rendered collapse footage and rebuild behavior.
+- [x] Inspect current rendered collapse footage and rebuild behavior.
+
+### Verified checkpoint
+
+Revision `8bd99706b198b808fa45c3d661ae56935c9b7c85` passed the host workflow,
+native DS/3DS and Dreamcast builds, and the complete offline browser keyboard
+and touch playthrough. The recorded six-job browser route and Glass Arcade
+collapse frames were inspected. The recording uses a driven simulation clock
+and is visual/functional evidence, not a frame-rate benchmark.
+
+The same revision failed its actual DS release gate at 11.3 displayed FPS and
+43.872 simulation ticks/second. Its all-platform release remains blocked while
+the later measured rendering, navigation and collision changes are integrated.

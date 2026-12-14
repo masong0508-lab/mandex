@@ -194,7 +194,15 @@ static int home_list(const Yard *y,int out[Y_BUILDINGS]){
 }
 static void spawn_zone(Yard *y){
     YardCrowd *c=&y->people;int homes[Y_BUILDINGS],lots=home_list(y,homes);
-    static const int civilians[]={0,8,16,28},guards[]={0,2,5,8},scale[]={1,4,16,64,128};
+    /* The DS light preset leaves room for full-cadence reactions and
+       movement. Normal/High densities and the selectable population
+       multiplier remain the same authored populations on every port. */
+#ifdef GH_HANDHELD_DS
+    static const int civilians[]={0,4,16,28};
+#else
+    static const int civilians[]={0,8,16,28};
+#endif
+    static const int guards[]={0,2,5,8},scale[]={1,4,16,64,128};
     uint32_t seed;int tier=yard_town_tier(c->x,c->z,&seed);
     int cap=tier==2?128:tier==1?16:4,mult=scale[c->prefs.multiplier];if(mult>cap)mult=cap;
     c->civilians=lots?civilians[c->prefs.pedestrians]*mult:0;

@@ -40,7 +40,11 @@ static YPerson *prepare(int hz){
         y.building[i]=(Facade){.x=15,.z=40,.side=1,.standing=3,.width=3,.front=-1};
     for(int i=0;i<Y_FURNITURE_ACTIVE;i++)y.furnitureMotion[i].owner=UINT16_MAX;
     yp_defaults(&y);yp_configure(&y,3,0);yp_begin(&y);y.stamina=100;
-    assert(y.people.count==10);
+#ifdef GH_HANDHELD_DS
+    assert(y.people.count==6&&y.people.civilians==4&&y.people.enemies==2);
+#else
+    assert(y.people.count==10&&y.people.civilians==8&&y.people.enemies==2);
+#endif
     for(int i=0;i<y.people.count;i++)position(y.people.active+i,1000+i,1000);
     position(y.people.active,3,0);position(y.people.active+1,28,0);
     YPerson *guard=NULL;
