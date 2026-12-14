@@ -12,13 +12,15 @@ Start from **Wreck Run 3D** to pick one of six jobs. Each ticket shows the targe
 
 **Dreamcast** — Press **Start** in the campaign and choose **Wreck Run 3D**. Use **Up / Down** to preview each job and **A** to start. **Y** or **Start** reopens the board. Press **Left / Right** to switch between Jobs, Options and Controls. On Jobs, press **A** to resume or switch, **X** to rebuild or **B** to return to the campaign. After a clear, use the **left trigger** on Jobs to play the next one. All six jobs run locally at 640×480 using PowerVR. Use **L** on the campaign pause screen to toggle game audio.
 
+**DS / DSi and 3DS** — Press **Start** in the campaign, choose **Wreck Run 3D**, then select any of the six jobs. No unlock or hidden button combination is required. DS uses the D-pad to walk and a touch drag to look; hold **Select** with the D-pad for button-only looking. On 3DS, use the Circle Pad to walk and the D-pad or touch drag to look. **A** jumps, **B** punches, **X** charges/releases the sling, **R** changes power and **L** slows time. **Y** or **Start** opens the job board. The board also provides Options, Controls, rebuild and return to the suspended campaign. DSi uses the same `.nds` compatibility build. The 3DS edition uses the `.3dsx` build.
+
 ![Dreamcast job selection and illustrated briefing](docs/dc-board.png)
 
 **Browser** — Click **Wreck Run 3D** or tap **3D** on a phone. Choose a card to play it. You can also browse with the arrow keys and press **Enter** to start. During a job, press **J** or tap **Menu** to pause. After a clear, **Next job** goes straight to the next street. The offline HTML needs WebGL 2 for these six jobs. The campaign and side-view Wreck Run remain playable without it.
 
 ![Six job tickets in the browser](docs/web-board.png)
 
-**Options** — Switch **Corner model** off to keep first-person hands during a launch. Turn off **Impact camera** to stay behind the sight when a tower falls. **Control hints** toggles the button strip. **Bump mapping** adds surface lighting to masonry, steel and window frames. It starts on. Turn it off for a flatter look or to reduce rendering work. The browser also has a **Frame rate** readout. Dreamcast keeps these choices until shutdown. The browser remembers them when local storage is available.
+**Options** — Switch **Corner model** off to keep first-person hands during a launch. Turn off **Impact camera** to stay behind the sight when a tower falls. **Control hints** toggles the button strip. **Bump mapping** adds surface lighting to masonry, steel, wood and tiles. It starts on. Turn it off for a flatter look or to reduce rendering work. Native consoles also expose pedestrian and guard density, crowd detail, ragdoll quality, population multiplier and ragdoll capacity. Scroll down through the ten options. The browser also has a **Frame rate** readout. Native consoles keep these choices until shutdown. The browser remembers them when local storage is available.
 
 [See the first-person hands](docs/web-hands.png)
 
@@ -28,15 +30,15 @@ The browser uses height-derived tangent-space normals for brick joints, concrete
 
 Material patterns stay attached to walls, floors and rubble as they break loose, fall and turn. Tiled slabs retain their finish after release. Reflected highlights use the viewpoint below the road, while the nearby fill light stays above it.
 
-Dreamcast uses a 32 KiB PowerVR bump texture, with a limit of 32 faces per frame. Each face uses its own orientation relative to sunlight, street lamps and impacts. The side-view arcade mode in all four editions uses small prelit RGB555 tiles for wood, metal, glass and brick. The 3D switch applies only to the six first-person jobs.
+Dreamcast uses a 128 KiB PowerVR bump texture with ten material profiles and a limit of 32 faces per frame. Each face uses its orientation relative to sunlight, street lamps and impacts; horizontal slabs and moved furniture retain their relief. The handheld software renderer derives normals from small height maps and filters them as surfaces recede. DS renders the 3D scene at 128×96 and expands it into its 256×192 display; 3DS renders at 256×192 before fitting its top screen. Native detail and draw budgets are bounded. The browser's additional parallax and reflection pass remain browser effects. The side-view arcade mode in all four editions retains its prelit RGB555 tiles.
 
-### Walk upstairs in the browser edition
+### Walk upstairs
 
-In Midnight Salvage, walk a few steps forward from the starting point and turn toward the shop on either side. Look for the illuminated **STAIRS** sign. Use the stick or WASD to walk straight through the opening and up the steps. At the back landing, turn around and walk beside the railing to reach the next flight. To descend, face the front of the building from the rear landing and follow the steps down. The floor indicator updates as you move.
+In Midnight Salvage, walk a few steps forward from the starting point and turn toward the shop on either side. Walk through its doorway and along the clear stairwell. The browser also marks the entrance with an illuminated **STAIRS** sign. At the back landing, turn around and walk beside the railing to reach the next flight. To descend, face the front of the building from the rear landing and follow the steps down. The floor indicator updates as you move. Stairs, landings and surviving floors are traversable in all four editions.
 
 A close punch can knock out a pane, shelf, desk or stair section without bringing down the entire room. A gap in a staircase can drop you onto the floor below. Watch for residents heading for the exit and vehicles braking or backing away from fallen debris. On lower-end phones, keep Performance profile on Auto or select Economy in the job menu. Both modes use the same stairs, structural damage and pedestrian logic.
 
-### Furnished rooms and finite destruction — browser
+### Furnished rooms and finite destruction — all editions
 
 The starting district now includes shops, offices, apartments, a hotel and a workshop within its existing street layout. Enter the apartments on the west side just beyond the railway, or the hotel farther along the east side. The west outer street has the workshop. The existing **STAIRS** entrances and return paths remain open.
 
@@ -48,7 +50,11 @@ The purple side viaduct supports, their spans and the parked trams now respond t
 
 People now brace and flee from nearby damage. Guards investigate destructive noise, pursue a visible provoking player and briefly search the last place they saw them. Walls block sight, and an approaching projectile or collapsing building takes priority over pursuit. People recover their ordinary movement after the danger passes.
 
-Physics retains its 768-active-member limit. Sleeping pieces on upper floors retain the floor beneath them and wake if it breaks. The renderer retains its fixed 12,000-instance main and reflection buffers; in an extreme district-wide collapse it prioritizes nearby, larger wreckage. These features use the browser's walkable-building simulation. The native console editions retain their current content and destruction implementations.
+The native editions reproduce the authored room layouts with stable component identities. They share one C simulation for furniture, stairs, railways, crowds and the six job rules. Furniture can rest on another building's surviving floor and wake if that floor breaks. Structural fragments also use the surviving floors. Static furniture stays compact until disturbed, with at most 768 furniture motion records. DS keeps at most 48 people in the detailed simulation; Dreamcast and 3DS keep up to 192, selected from a compact roster of up to 4,608 identities. These limits bound memory and work; they are not measured frame-rate claims.
+
+Native town damage uses a 256 KiB journal with room for at most 64 changed settlements. Visiting an untouched settlement does not consume a damage record. If that journal fills, the game preserves the damage already made and stops crossing into another settlement, with a message to rebuild the job before exploring farther. It does not silently restore damaged buildings to free space. All editions reset the current scene on rebuild or a new job; native destruction is not saved across power-off.
+
+The browser retains its 768-active-member simulation and fixed 12,000-instance main/reflection buffers. Both browser and native renderers prioritize nearby visible detail during large collapses. Native renderer resolutions, lighting effects and detailed crowd budgets differ by platform while the furnishing identities and destruction rules are shared.
 
 ### Launch Mandex
 

@@ -12,7 +12,7 @@ BUILD := build
 ARM9 := -mcpu=arm946e-s -marm -DARM9 -DGH_DS_VRAM -DGH_HANDHELD_DS
 ARM7 := -mcpu=arm7tdmi -marm
 CFLAGS := -std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -I$(BARE) -MMD -MP
-GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o yard.o yard_furniture.o yard_people.o yard_render.o)
+GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o heap.o yard.o yard_furniture.o yard_people.o yard_render.o)
 
 .PHONY: all clean
 all: $(TARGET).nds
@@ -27,8 +27,8 @@ $(BUILD)/%.o: %.c | $(BUILD)
 $(BUILD)/crt0_9.o: $(BARE)/crt0_9.S | $(BUILD)
 	$(CC) $(ARM9) -c $< -o $@
 
-$(BUILD)/arm9.elf: $(GAME) $(BARE)/arm9.ld
-	$(CC) $(ARM9) -nostartfiles -specs=nosys.specs -T $(BARE)/arm9.ld \
+$(BUILD)/arm9.elf: $(GAME) arm9.ld
+	$(CC) $(ARM9) -nostartfiles -specs=nosys.specs -T arm9.ld \
 		-Wl,--gc-sections $(GAME) -o $@ -lm -lc -lgcc
 
 # Match the original game's pre-VBlank poll. A background DMA started

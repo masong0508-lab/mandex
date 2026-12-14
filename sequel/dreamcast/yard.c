@@ -654,7 +654,7 @@ static float trace(Yard *y){
     for(int i=0;i<y->count;i++){
         Piece *b=&y->body[i];
         float lo=0,hi=best;
-        if(b->kind==Y_SLAB && b->state!=Y_FIXED)continue;
+        if((b->kind==Y_SLAB && b->state!=Y_FIXED) || (b->kind==Y_ROOM && b->broken && b->state!=Y_FIXED && b->state!=Y_FALL))continue;
         if(i!=y->held && b->group>=0 && b->state==Y_FIXED){
             Facade *g=&y->building[b->group];
             if(!slab(b->p.z-p.z,b->r.z,iz,&lo,&hi) || !slab(b->p.x-p.x,b->r.x,ix,&lo,&hi) ||
@@ -866,7 +866,13 @@ static Piece *overlap(Yard *y,Piece *b,int first,int end){
     for(int i=first;i<end;i++){
         Piece *o=&y->body[i];
         if(o->state==Y_FIXED && fabsf(o->p.z-b->p.z)<o->r.z+b->r.z &&
-           fabsf(o->p.x-b->p.x)<o->r.x+b->r.x && fabsf(o->p.y-b->p.y)<o->r.y+b->r.y)return o;
+           fabsf(o->p.x-b->p.x)<o->r.x+b->r.x && fabsf(o->p.y-b->p.y)<o->r.y+b->r.y){
+            if(o->kind!=Y_ROOM)return o;
+            for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+                YardMember m;if(!yard_member(y->building+o->group,o,i,slot,&m))continue;
+                if(fabsf(m.p.x-b->p.x)<m.r.x+b->r.x && fabsf(m.p.y-b->p.y)<m.r.y+b->r.y && fabsf(m.p.z-b->p.z)<m.r.z+b->r.z)return o;
+            }
+        }
     }
     return NULL;
 }
@@ -939,35 +945,39 @@ static float piece_mass(const Yard *y,const Piece *b){
 /* Latest face entered this tick. Compare penetration / speed by cross
    multiplication so glancing and receding hits need no SH-4 divides. */
 static void wall_hit(Yard *y,Piece *b,Piece *wall,float dt){
-    float best=dt+.000001f,den=1,speed=0;
-    int axis=-1;
-    float d[]={wall->p.x-b->p.x,wall->p.y-b->p.y,wall->p.z-b->p.z};
-    float r[]={wall->r.x+b->r.x,wall->r.y+b->r.y,wall->r.z+b->r.z};
-    float v[]={b->v.x,b->v.y,b->v.z};
-    for(int k=0;k<3;k++){
-        float depth=r[k]-fabsf(d[k]),closing=fabsf(v[k]);
-        if(d[k]*v[k]>0 && depth*den<=best*closing){
-            axis=k;best=depth;den=speed=closing;
+    float best=dt+.000001f,den=1,speed=0,depthBest=0;Vec normal={0};int selected=-1;
+    YardMember surface={0};int index=(int)(wall-y->body);const Facade *g=y->building+wall->group;
+    for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
+        YardMember m;if(!yard_member(g,wall,index,slot,&m))continue;
+        float d[]={m.p.x-b->p.x,m.p.y-b->p.y,m.p.z-b->p.z};
+        float r[]={m.r.x+b->r.x,m.r.y+b->r.y,m.r.z+b->r.z};
+        float v[]={b->v.x,b->v.y,b->v.z};
+        if(fabsf(d[0])>=r[0]||fabsf(d[1])>=r[1]||fabsf(d[2])>=r[2])continue;
+        for(int k=0;k<3;k++){
+            float before=d[k]+v[k]*dt,closing=fabsf(v[k]);if(before*v[k]<=0||closing<.001f)continue;
+            float sign=before<0?-1:1,depth=r[k]-d[k]*sign;
+            if(depth>=0 && depth*den<=best*closing){
+                selected=slot;surface=m;best=depth;depthBest=depth;den=speed=closing;
+                normal=(Vec){0};if(!k)normal.x=sign;else if(k==1)normal.y=sign;else normal.z=sign;
+            }
         }
     }
-    if(axis<0)return;
-    Vec n={0};
-    float sign=d[axis]<0?-1:1;
-    if(axis==0)n.x=sign;else if(axis==1)n.y=sign;else n.z=sign;
+    if(selected<0)return;
     float m=piece_mass(y,b),load=m*speed*speed*(1.f/600);
-    if(load<.015f || chipped(y,wall,load)){
-        advance(&b->p,n,-best);
-        advance(&b->v,n,-speed*(1+profile[wall->material].bounce));
-        if(load>=.1f)cue(y,Y_IMPACT,b->p.x,b->p.z);
-    }else{
-        float mw=profile[wall->material].mass,k=1.1f*speed/(m+mw);
-        Vec transfer={0};
-        advance(&transfer,n,k*m);
-        detach(y,wall,transfer);
-        wall->thrown=b->thrown;
-        advance(&b->v,n,-k*mw);
+    /* The bay's aggregate load path still drives the original objectives;
+       collision normals and local breakage come from the contacted member. */
+    if(selected>=1&&selected<=4 && load>=.015f && !chipped(y,wall,load)){
+        float mw=profile[wall->material].mass,k=1.1f*speed/(m+mw);Vec transfer={0};advance(&transfer,normal,k*m);
+        detach(y,wall,transfer);wall->thrown=b->thrown;advance(&b->v,normal,-k*mw);return;
     }
+    if(load>=.015f && damage_member(y,wall,selected,&surface,load,b->v)){
+        b->v.x*=.94f;b->v.y*=.94f;b->v.z*=.94f;return;
+    }
+    advance(&b->p,normal,-depthBest);
+    advance(&b->v,normal,-speed*(1+profile[surface.material].bounce));
+    if(load>=.1f)cue(y,Y_IMPACT,b->p.x,b->p.z);
 }
+
 /* Moving salvage can meet in flight. Use the shallowest overlap as
    the contact normal. Only the normal component changes, so a glancing
    hit keeps its lateral momentum. Masses are relative to one crate. */
@@ -1011,7 +1021,7 @@ static void moving_contacts(Yard *y){
     int16_t head[64]={0},next[Y_BODIES];
     for(int i=0;i<y->count;i++){
         Piece *a=&y->body[i];
-        if(a->state!=Y_LOOSE || a->age<=.065f)continue;
+        if(a->state!=Y_LOOSE || a->age<=.065f || (a->kind==Y_ROOM&&a->broken))continue;
         int lane=(int)floorf(a->p.z*.2f);
         for(int j=lane-1;j<=lane+1;j++)
             for(int k=head[(unsigned)j&63];k;k=next[k-1])collide(y,a,&y->body[k-1]);
@@ -1023,7 +1033,7 @@ static void integrate(Yard *y,Piece *b,float dt){
     int express=y->express && b->kind==Y_TRAM;
     float front=b->p.z+b->r.z;
     b->age+=dt;b->v.y-=20*dt;advance(&b->p,b->v,dt);
-    yard_furniture_impact(y,b->p,b->r,&b->v,b->kind==Y_ROOM?4:8,-1,-1);
+    if(b->kind!=Y_ROOM || !b->broken)yard_furniture_impact(y,b->p,b->r,&b->v,piece_mass(y,b),-1,-1);
     b->roll+=b->spin*dt;b->tilt+=b->v.z*dt*.12f;
     if(express && !y->delivered && b->v.z>4 && front<26 && b->p.z+b->r.z>=26){
         float back=(b->p.z+b->r.z-26)/b->v.z;
@@ -1137,10 +1147,10 @@ static Piece *body_contact(Yard *y){
     for(int i=0;i<y->count;i++){
         Piece *b=y->body+i;
         /* Loose floor fragments should not cancel a rising launch. */
-        if(b->kind==Y_ROOM && b->state==Y_REST && y->velocity.y>0)continue;
+        if(b->kind==Y_ROOM && ((b->state==Y_REST && y->velocity.y>0) || (b->broken&&b->state!=Y_FIXED&&b->state!=Y_FALL)))continue;
         if(b->state==Y_LOOSE || (b->kind==Y_SLAB && b->state!=Y_FIXED) || fabsf(b->p.z-p.z)>b->r.z+r ||
            fabsf(b->p.x-p.x)>b->r.x+r || fabsf(b->p.y-p.y)>b->r.y+r)continue;
-        if(b->group>=Y_HOME_BUILDINGS && b->state==Y_FIXED){
+        if(b->group>=0 && b->state==Y_FIXED){
             Facade *g=&y->building[b->group];
             for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
                 YardMember m;
@@ -1330,12 +1340,13 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     sling_step(&y->pose,dt,(p->x-start.x)*rate,y->flying?y->velocity.y:y->vy,(p->z-start.z)*rate,
         sy,cy,gliding?6:20,p->y>1.86f,y->charging,y->flying,y->diving,
         y->flying?(y->flight==Y_VALVE):y->power==Y_VALVE?y->charge:0);
+    float targetRange=trace(y);
     if(y->tools){
-        float range=trace(y);
+        float range=targetRange;
         winch(y,dt,keys,pressed);
         if((keys&(Y_PULSE|Y_B)) && y->cool<=0 && y->held<0 && y->hook<0)pulse(y,range);
     }else if(!y->flying && !y->charging && (keys&Y_B) && y->cool<=0){
-        float range=trace(y);
+        float range=targetRange;
         y->fist=y->cool=.28f;
         if(y->target>=0 && range<=3.4f){
             Vec punch=*p;advance(&punch,y->aim,range);

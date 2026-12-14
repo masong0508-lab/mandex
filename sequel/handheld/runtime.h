@@ -19,6 +19,7 @@ typedef struct {
     uint32_t polls,charge,flying,spent;
     int32_t door_x,door_z,stair_x,stair_z,landing_x,landing_z;
     int32_t fixture_x,fixture_y,fixture_z,fixture_bay,fixture_slot;
+    int32_t fixture_state;
 } GhHandheldProbe;
 static inline void ghh_observe(const GhHandheld *h,volatile GhHandheldProbe *p,unsigned ticks){
     const Yard *y=&h->yard;
@@ -43,6 +44,12 @@ static inline void ghh_observe(const GhHandheld *h,volatile GhHandheldProbe *p,u
     p->spent=0;
     if(p->fixture_bay>=0&&p->fixture_bay<y->count)
         for(int i=0;i<Y_FURNITURE_SLOTS;i++)p->spent+=y->furnishings[p->fixture_bay][i].state==Y_SPENT;
+    if(y->active&&p->fixture_slot>=0){
+        YardFurnishing f;
+        if(yard_furniture_at(y,p->fixture_bay,p->fixture_slot,&f)){
+            p->fixture_x=(int)(f.p.x*1000);p->fixture_y=(int)(f.p.y*1000);p->fixture_z=(int)(f.p.z*1000);p->fixture_state=f.state;
+        }
+    }
 }
 static inline unsigned ghh_campaign_keys(GhHandheldInput in){
     unsigned k=ghh_navigation(in),a=0;

@@ -14,7 +14,13 @@ static inline float yf_clamp(float v,float lo,float hi){return v<lo?lo:v>hi?hi:v
 static inline float yf_half_y(const YFragment *f){
     float sr=f->roll?sinf(f->roll):0,cr=f->roll?cosf(f->roll):1;
     float st=f->tilt?sinf(f->tilt):0,ct=f->tilt?cosf(f->tilt):1;
-    return fabsf(sr)*f->r.x+fabsf(cr*ct)*f->r.y+fabsf(cr*st)*f->r.z;
+    return fabsf(sr*ct)*f->r.x+fabsf(cr*ct)*f->r.y+fabsf(st)*f->r.z;
+}
+static inline Vec yf_bounds(const YFragment *f){
+    float sr=fabsf(sinf(f->roll)),cr=fabsf(cosf(f->roll));
+    float st=fabsf(sinf(f->tilt)),ct=fabsf(cosf(f->tilt));
+    float y=sr*f->r.x+cr*f->r.y;
+    return (Vec){cr*f->r.x+sr*f->r.y,ct*y+st*f->r.z,st*y+ct*f->r.z};
 }
 static inline void yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int material,uint32_t color,Vec lever){
     static const float density[]={2.4f,1.9f,1.1f,7.8f,2.5f},bounce[]={.12f,.19f,.08f,.22f,.09f};
@@ -36,7 +42,8 @@ static inline void yf_spawn(YFragmentPool *p,Vec pos,Vec r,Vec velocity,int mate
 static inline void yf_pair(YFragment *a,YFragment *b){
     if(a->state==2&&b->state==2)return;
     float dx=b->p.x-a->p.x,dz=b->p.z-a->p.z,dy=b->p.y-a->p.y;
-    float px=a->r.x+b->r.x-fabsf(dx),pz=a->r.z+b->r.z-fabsf(dz);
+    Vec ar=yf_bounds(a),br=yf_bounds(b);
+    float px=ar.x+br.x-fabsf(dx),pz=ar.z+br.z-fabsf(dz);
     if(px<=0||pz<=0)return;
     float ay=yf_half_y(a),by=yf_half_y(b),py=ay+by-fabsf(dy);
     if(py<=0)return;
@@ -76,7 +83,7 @@ static inline void yf_step_supported(YFragmentPool *p,Vec eye,float dt,const voi
             f->v.y-=20*dt;f->p.x+=f->v.x*dt;f->p.y+=f->v.y*dt;f->p.z+=f->v.z*dt;
             f->roll+=f->wr*dt;f->tilt+=f->wt*dt;
             float h=yf_half_y(f);int support=0;
-            float ground=floor_at?floor_at(world,f->p,f->r,previous+.035f,&support):0;
+            float ground=floor_at?floor_at(world,f->p,yf_bounds(f),previous+.035f,&support):0;
             if(f->p.y<ground+h && f->v.y<0){
                 f->p.y=ground+h;f->support=(uint16_t)support;float speed=fabsf(f->v.y);
                 f->v.y=f->v.y<-2.5f?speed*f->bounce:0;

@@ -57,7 +57,7 @@ const char *yard_room_name(const Yard *y,int bay){const YFurnitureRecipe *r=reci
 const char *yard_furniture_name(int fixture){return (unsigned)fixture<sizeof furnitureLabels/sizeof *furnitureLabels?furnitureLabels[fixture]:"Furnishing";}
 int yard_furniture_remaining(const Yard *y,int bay){
     const YFurnitureRecipe *r=recipe(y,bay);if(!r)return 0;uint64_t seen=0;
-    for(int i=0;i<r->count;i++){const YFurniturePart *p=part(y,bay,i);if(y->furnishings[bay][i].state!=Y_SPENT && p->mount!=1)seen|=UINT64_C(1)<<p->pad;}
+    for(int i=0;i<r->count;i++){const YFurniturePart *p=part(y,bay,i);if(y->furnishings[bay][i].state!=Y_SPENT && p->mount!=1)seen|=UINT64_C(1)<<p->assembly;}
     int n=0;while(seen){seen&=seen-1;n++;}return n;
 }
 Vec yard_furniture_bounds(const YardFurnishing *f){

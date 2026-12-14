@@ -19,7 +19,7 @@ FIELDS = (
     "active job board menu ticks frames x y z yaw pitch interior floor target "
     "part held done render_ticks faces people furniture polls charge flying spent "
     "door_x door_z stair_x stair_z landing_x landing_z fixture_x fixture_y "
-    "fixture_z fixture_bay fixture_slot"
+    "fixture_z fixture_bay fixture_slot fixture_state"
 ).split()
 TIMER_HZ = 523656
 DS_HZ = 59.826
@@ -186,14 +186,22 @@ def run(rom, address, output, walk_rooms=True):
             # The western shop is approached from the east. Staying inside
             # the doorway edge avoids its intact outside glazing.
             walk(sx, fz, .3)
-            walk(min(fx + 2.1, sx), fz, .3)
+            walk(min(fx + 2.1, sx + 1), fz, .3)
             horizontal = math.hypot(fx-value("x")/1000, fz-value("z")/1000)
             turn(math.atan2(fx-value("x")/1000, fz-value("z")/1000),
                  math.atan2(fy-value("y")/1000, horizontal), .022)
             before = value("spent")
             start_ticks = value("ticks")
-            until(lambda: value("spent") > before, masks["B"], limit=1800,
-                  label="finite furnishing component breaking")
+            for _ in range(10):
+                fx, fy, fz = (value("fixture_" + axis) / 1000 for axis in "xyz")
+                horizontal = math.hypot(fx-value("x")/1000, fz-value("z")/1000)
+                turn(math.atan2(fx-value("x")/1000, fz-value("z")/1000),
+                     math.atan2(fy-value("y")/1000, horizontal), .022)
+                poll(masks["B"])
+                poll(0, 8)
+                if value("spent") > before:
+                    break
+            assert value("spent") > before, f"The component was not exhausted: {state()}"
             assert value("ticks") > start_ticks
             capture("native-furniture-broken")
             poll(0, 2)

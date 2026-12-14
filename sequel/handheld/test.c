@@ -5,6 +5,7 @@
 #include <time.h>
 #include "runtime.h"
 #include "../ds/clock.h"
+#include "../ds/heap_bounds.h"
 /* Exercise private raster primitives with controlled occlusion geometry as
    well as the public native scene renderer. No alternative renderer is used. */
 #include "yard_render.c"
@@ -46,6 +47,11 @@ static void controls(void){
     unsigned phase=0;assert(gh_ds_clock_steps32(&phase,GH_DS_TIMER_HZ/2)==4);
     assert(phase==4u*GH_DS_TIMER_HZ);
     assert(gh_ds_clock_steps32(&phase,UINT32_MAX)==4);assert(phase==4u*GH_DS_TIMER_HZ);
+    uintptr_t brk=0;
+    assert(gh_ds_heap_adjust(&brk,0x2000000,0x2010000,8)==(void *)(uintptr_t)0x2000000&&brk==0x2000008);
+    assert(gh_ds_heap_adjust(&brk,0x2000000,0x2010000,0x10000)==(void *)UINTPTR_MAX&&brk==0x2000008);
+    assert(gh_ds_heap_adjust(&brk,0x2000000,0x2010000,-8)==(void *)(uintptr_t)0x2000008&&brk==0x2000000);
+    assert(gh_ds_heap_adjust(&brk,0x2000000,0x2010000,PTRDIFF_MIN)==(void *)UINTPTR_MAX&&brk==0x2000000);
     /* A half-second interval spans four old timer wraps and remains visible
        to the32bit clock instead of becoming a near-zero elapsed sample. */
     puts("HH_CONTROLS_PASS DS move/look/touch, CirclePad separation,32bit timing");
@@ -117,11 +123,18 @@ static void rooms_through_controls(void){
     assert(hh.yard.interior>=0);walk_control(lx,lz,.3f);assert(hh.yard.eye.y>4.3f);
     walk_control(sx,sz,.3f);assert(hh.yard.eye.y<2.4f);
     float fx=probe.fixture_x/1000.f,fy=probe.fixture_y/1000.f,fz=probe.fixture_z/1000.f;
-    walk_control(sx,fz,.3f);walk_control(fminf(fx+2.1f,sx),fz,.3f);
+    walk_control(sx,fz,.3f);walk_control(fminf(fx+2.1f,sx+1.f),fz,.3f);
     float vx=fx-hh.yard.eye.x,vz=fz-hh.yard.eye.z;
     aim_control(atan2f(vx,vz),atan2f(fy-hh.yard.eye.y,sqrtf(vx*vx+vz*vz)),.022f);
     assert(hh.yard.targetPart>=0);
-    for(int i=0;i<200&&!probe.spent;i++){update(HH_B,4);ghh_observe(&hh,&probe,0);}
+    for(int i=0;i<10&&!probe.spent;i++){
+        ghh_observe(&hh,&probe,0);
+        fx=probe.fixture_x/1000.f;fy=probe.fixture_y/1000.f;fz=probe.fixture_z/1000.f;
+        vx=fx-hh.yard.eye.x;vz=fz-hh.yard.eye.z;
+        aim_control(atan2f(vx,vz),atan2f(fy-hh.yard.eye.y,sqrtf(vx*vx+vz*vz)),.022f);
+        update(HH_B,4);for(int j=0;j<8;j++)update(0,4);ghh_observe(&hh,&probe,0);
+    }
+    if(!probe.spent)fprintf(stderr,"fixture wanted%d/%d state%d,aimtarget%d/%d eye %.3f %.3f %.3f yaw%.3f pitch%.3f\n",probe.fixture_bay,probe.fixture_slot,hh.yard.furnishings[probe.fixture_bay][probe.fixture_slot].state,hh.yard.target,hh.yard.targetPart,hh.yard.eye.x,hh.yard.eye.y,hh.yard.eye.z,hh.yard.yaw,hh.yard.pitch);
     assert(probe.spent>0);
     printf("HH_ROOM_CONTROLS_PASS publicmenu,doorway,stairs,finitefurniture spent=%u\n",probe.spent);
 }
