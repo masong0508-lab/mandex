@@ -604,7 +604,7 @@ function marketObjects(world,box) {
   for(const p of world.rubble){
     const dx=p.x-px,dz=p.z-pz;
     if(dx*dx+dz*dz>48*48 || rubbleDraw>=220)continue;
-    box(p.x,p.y,p.z,p.w,p.h,p.d,p.color,p.skin,p.roll,p.pitch);rubbleDraw++;
+    box(p.x,p.y,p.z,p.w,p.h,p.d,p.color,p.skin,p.roll,p.pitch,1,p);rubbleDraw++;
   }
   for(const b of world.bodies){
     const {x,y,z,w,h,d,color,roll,pitch}=b;
@@ -654,11 +654,13 @@ function marketObjects(world,box) {
           const surface=slab?31:m.material==="steel"?30:m.material==="masonry"?wall:m.skin;
           box(xx,yy,zz,m.w,m.h,m.d,glazed&&!clear?0xffffff:finish,
               clear?-3:glazed?(g.plan.kind==="office"?23:22):surface,b.roll,b.pitch,
-              b.state==="falling"&&(surface===25||surface>=29)?2:1);
+              1,m);
         }else if(range2<96*96){
-          // Once released, anchor the pattern to the fragment's own axes.
-          const finish=m.material==="steel"?30:m.material==="masonry"?wall:m.skin;
-          box(m.x,m.y,m.z,m.w,m.h,m.d,m.color,finish,m.roll,m.pitch,finish===25||finish>=29?2:1);
+          // Keep the finish and its original phase while the piece moves.
+          const slab=m.role==="floor"||m.role==="foundation";
+          const finish=slab?31:m.material==="steel"?30:m.material==="masonry"?wall:m.skin;
+          const tint=slab?0xbdbab0:m.role==="column"?g.plan.trim:m.color;
+          box(m.x,m.y,m.z,m.w,m.h,m.d,tint,finish,m.roll,m.pitch,1,m);
         }
       }
       // A small rooftop plant or a chimney distinguishes office roofs
@@ -674,7 +676,7 @@ function marketObjects(world,box) {
     const cy=pitch?Math.cos(pitch):1,sy=pitch?Math.sin(pitch):0;
     const part=(u,v,l,a,e,f,t,skin=0)=>{
       const vy=sn*u+cs*v;
-      box(x+cs*u-sn*v,y+vy*cy-l*sy,z+vy*sy+l*cy,a,e,f,t,skin,roll,pitch);
+      box(x+cs*u-sn*v,y+vy*cy-l*sy,z+vy*sy+l*cy,a,e,f,t,skin,roll,pitch,1,b,u,v,l);
     };
     if(b.kind==="slab"){
       // Steel base stays planted. The illuminated bands rotate with

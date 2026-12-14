@@ -26,6 +26,8 @@ To compare lighting, stand beside a shop in Midnight Salvage and open **Menu →
 
 The browser uses height-derived tangent-space normals for brick joints, concrete formwork, folded steel, ceramic tiles and water ripples. The same ripples steer reflected light and distort the street reflection. High and Balanced add close-up parallax. Economy keeps nearby surface lighting and skips parallax and the extra reflection pass.
 
+Material patterns stay attached to walls, floors and rubble as they break loose, fall and turn. Tiled slabs retain their finish after release. Reflected highlights use the viewpoint below the road, while the nearby fill light stays above it.
+
 Dreamcast uses a 32 KiB PowerVR bump texture, with a limit of 32 faces per frame. Each face uses its own orientation relative to sunlight, street lamps and impacts. The side-view arcade mode in all four editions uses small prelit RGB555 tiles for wood, metal, glass and brick. The 3D switch applies only to the six first-person jobs.
 
 ### Walk upstairs in the browser edition

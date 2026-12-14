@@ -98,9 +98,14 @@ jobs:
       - name: Install the WebAssembly toolchain and browser
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends clang lld ffmpeg
+          sudo apt-get install -y --no-install-recommends clang lld ffmpeg libegl1 libgles2 libgl1-mesa-dri
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+      - name: Verify surface anchors and reflected lighting in GLES
+        env:
+          EGL_PLATFORM: surfaceless
+          LIBGL_ALWAYS_SOFTWARE: '1'
+        run: node sequel/test/yard_surface_motion.js
       - name: Build and play the standalone HTML
         run: |
           make -C sequel/web

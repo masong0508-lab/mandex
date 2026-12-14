@@ -33,6 +33,7 @@ function marketRenderer(canvas) {
     layout(location=3) in vec3 extent;
     layout(location=4) in vec4 paint;
     layout(location=5) in vec2 angles;
+    layout(location=6) in vec3 origin;
     out vec3 normal,pos,tint;
     flat out vec3 tangent,bitangent;
     out vec2 uv;
@@ -48,6 +49,10 @@ function marketRenderer(canvas) {
       // These axes follow the actual UV winding on each box face.
       tangent=face.y!=0.?vec3(1.,0.,0.):vec3(-face.z,0.,face.x);
       bitangent=face.y!=0.?vec3(0.,0.,1.):vec3(0.,-1.,0.);
+      // Keep the authored world alignment in the material's rest frame.
+      // Geometry and lighting axes rotate; the same point keeps its UV.
+      vec3 surface=v+origin;
+      vec2 metricUV=vec2(dot(surface,tangent),dot(surface,bitangent));
       if(layer==-1.||layer==-2.){
         v=right*v.x+up*v.y;
         normal=vec3(angles,extent.z);
@@ -65,9 +70,8 @@ function marketRenderer(canvas) {
       // The same metric repeat on walls, returns, railings and landings.
       // Rotating fragments retain their own UV basis through an impact.
       if(layer==25.||layer>=29.){
-        vec3 surface=extra>0.?v:pos;
         float repeatScale=layer==30.?1.25:layer==31.?.625:.5;
-        uv=vec2(dot(surface,tangent),dot(surface,bitangent))*repeatScale;
+        uv=metricUV*repeatScale;
       }
       vec3 delta=pos*vec3(1.,mirror,1.)-eye;
       vec3 view=vec3(dot(delta,right),dot(delta,up),dot(delta,look));
@@ -75,7 +79,7 @@ function marketRenderer(canvas) {
     }`,`
     uniform highp sampler2DArray tiles;
     uniform vec3 eye,flashPoint;
-    uniform float flash;
+    uniform float flash,mirror;
     uniform bool dawn;
     in vec3 normal,pos,tint;
     flat in vec3 tangent,bitangent;
@@ -85,14 +89,17 @@ function marketRenderer(canvas) {
     flat in float layer;
     out vec4 pixel;
     void main(){
+      // Shade reflected geometry from the virtual camera below the road.
+      // The nearby fill lamp stays at its physical position above it.
+      vec3 viewingEye=eye*vec3(1.,mirror,1.);
       if(layer==-3.){
         vec2 q=uv-.5;
         vec2 bevel=smoothstep(vec2(.472),vec2(.496),abs(q))*sign(q);
         float rim=max(abs(bevel.x),abs(bevel.y));
-        vec3 facing=normalize(eye-pos);
+        vec3 facing=normalize(viewingEye-pos);
         vec3 n=normal;
         if(relief>0.){
-          float nearPane=1.-smoothstep(.63*relief,relief,distance(eye,pos));
+          float nearPane=1.-smoothstep(.63*relief,relief,distance(viewingEye,pos));
           n=normalize(n+.36*nearPane*(tangent*bevel.x+bitangent*bevel.y));
         }
         float grazing=1.-abs(dot(n,facing));
@@ -116,7 +123,7 @@ function marketRenderer(canvas) {
         }
         return;
       }
-      vec3 offset=eye-pos;
+      vec3 offset=viewingEye-pos;
       float range=max(.001,length(offset));
       vec3 view=offset/range;
       bool metric=layer>=29. || layer==25.;
@@ -162,7 +169,7 @@ function marketRenderer(canvas) {
         float smoothness=metal?.68:tile?.40:.115;
         // The fill is offset from the eye, so recesses and opposite bevels
         // stay legible even when the sun is behind the wall.
-        vec3 nearLight=offset+vec3(-1.7,1.8,-.65);
+        vec3 nearLight=eye-pos+vec3(-1.7,1.8,-.65);
         float d2=max(.0001,dot(nearLight,nearLight));
         nearLight*=inversesqrt(d2);
         float light=1./(1.+.095*d2);
@@ -354,7 +361,7 @@ function marketRenderer(canvas) {
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(indices),gl.STATIC_DRAW);
   function batch(capacity) {
     const vao=gl.createVertexArray(),buffer=gl.createBuffer();
-    const data=new Float32Array(capacity*12);
+    const data=new Float32Array(capacity*15);
     let count=0;
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
@@ -366,19 +373,20 @@ function marketRenderer(canvas) {
     gl.bindBuffer(gl.ARRAY_BUFFER,geometry);
     attribute(0,3,6,0);attribute(1,3,6,3);
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-    attribute(2,3,12,0);attribute(3,3,12,3);attribute(4,4,12,6);attribute(5,2,12,10);
-    function box(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0,floors=1) {
+    attribute(2,3,15,0);attribute(3,3,15,3);attribute(4,4,15,6);attribute(5,2,15,10);attribute(6,3,15,12);
+    function box(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0,floors=1,anchor=null,ox=0,oy=0,oz=0) {
       if(count===capacity)throw Error("Market instance buffer full");
-      let n=count++*12;
+      let n=count++*15;
       data[n++]=x;data[n++]=y;data[n++]=z;
       data[n++]=w;data[n++]=h;data[n++]=d;
       data[n++]=((color>>16)&255)/255;data[n++]=((color>>8)&255)/255;
-      data[n++]=(color&255)/255;data[n++]=skin+32*(floors-1);data[n++]=roll;data[n]=pitch;
+      data[n++]=(color&255)/255;data[n++]=skin+32*(floors-1);data[n++]=roll;data[n++]=pitch;
+      data[n++]=(anchor?.mapX??x)+ox;data[n++]=(anchor?.mapY??y)+oy;data[n]=(anchor?.mapZ??z)+oz;
     }
     return {box,get count(){return count;},clear(){count=0;},upload(){
       if(!count)return;
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-      gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*12);
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*15);
     },draw(vertices=36){
       if(!count)return;
       gl.bindVertexArray(vao);gl.drawElementsInstanced(gl.TRIANGLES,vertices,gl.UNSIGNED_BYTE,0,count);
@@ -552,15 +560,15 @@ function marketRenderer(canvas) {
       }
     }
     main.clear();wetMain.clear();smoke.clear();windows.clear();
-    marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors)=>{
+    marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz)=>{
       const mask=boxView(x,y,z,w,h,d,roll,pitch);
       if(skin===-3){
         if(mask&1)windows.box(x,y,z,w,h,d,color,skin,roll,pitch);
         if(mask&2)wetMain.box(x,y,z,w,h,d,color);
         return;
       }
-      if(mask&1)main.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
-      if(mask&2)wetMain.box(x,y,z,w,h,d,color,skin,roll,pitch,floors);
+      if(mask&1)main.box(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz);
+      if(mask&2)wetMain.box(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz);
     });
     main.upload();wetMain.upload();windows.upload();
     chips.clear();

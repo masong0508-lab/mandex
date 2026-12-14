@@ -136,7 +136,7 @@ function salvageYard(sound,job=0) {
   }
   let chainLeft=0, cool=0, pull=0, lean=0;
   function body(x,y,z,w,h,d,color,kind,skin=0) {
-    const b={x,y,z,w,h,d,color,skin,kind,roll:0,pitch:0,vx:0,vy:0,vz:0,spin:0,
+    const b={x,y,z,w,h,d,color,skin,kind,mapX:x,mapY:y,mapZ:z,roll:0,pitch:0,vx:0,vy:0,vz:0,spin:0,
              state:"fixed",hits:0,thrown:false,age:0,rail:false,offset:0,building:null};
     bodies.push(b);
     return b;
@@ -160,6 +160,7 @@ function salvageYard(sound,job=0) {
     function part(role,u,v,l,w,h,d,material,color,detail=0){
       const q=axis(u,l),p=memberMaterial[material],width=g.side?d:w,depth=g.side?w:d;
       a.push({bay:b,role,material,p,x:b.x+q.x,y:b.y+v,z:b.z+q.z,dx:q.x,dy:v,dz:q.z,
+        mapX:b.x+q.x,mapY:b.y+v,mapZ:b.z+q.z,
         w:width,h,d:depth,color,detail,skin:material==="concrete"?25:0,state:"fixed",damage:0,
         mass:Math.max(.035,w*h*d*p.density),vx:0,vy:0,vz:0,roll:0,pitch:0,wr:0,wp:0});
     }
@@ -646,6 +647,7 @@ function salvageYard(sound,job=0) {
         vx:vx*.66+(rubbleRand()-.5)*7,vy:Math.max(0,vy*.45)+rubbleRand()*5,
         vz:vz*.66+(rubbleRand()-.5)*7,roll:rubbleRand()*2-1,pitch:rubbleRand()*2-1,
         spin:rubbleRand()*5-2.5,color:tint,skin:b.beam?0:25,rest:false});
+      p.mapX=p.x;p.mapY=p.y;p.mapZ=p.z;
     }
   }
   function settleRubble(dt){
