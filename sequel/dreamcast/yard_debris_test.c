@@ -224,6 +224,30 @@ static void conservative_bay_rejection(void){
     assert(accepted>1000&&rejected>1000);
     printf("YARD_FRAGMENT_BROADPHASE_PASS %u cases, %u old slab contacts retained, %u distant candidates rejected\n",cases,accepted,rejected);
 }
+static void contact_snapshot_lifetime(void){
+    fresh();unsigned cases=0;
+    for(int pass=0;pass<12;pass++){
+        /* Reuse one world and aliased legacy-cache indices with new poses,
+           as rebuilding or streaming a town does between contact passes. */
+        for(int i=0;i<world.count;i++){
+            world.body[i].p=(Vec){(float)(i%17)*3+pass*17000.f,(float)(i%11)*3,-(float)(i%23)*3-pass*17000.f};
+            world.body[i].r=(Vec){.03f+(i%7),.2f+(i%3),.05f+(i%5)};
+        }
+        support_begin(&world);
+        for(int repeat=0;repeat<3;repeat++)for(int i=0;i<world.count;i++){
+            Piece *b=world.body+i;
+            Vec p=b->p;p.x+=repeat?b->r.x+repeat*.08f:0;
+            NavigationBounds query=fragment_bay_query(navigation_bounds(p,(Vec){.03f,.03f,.03f}));
+            int expected=navigation_body_intersects(b,i,&query);
+            assert(support_body_intersects(&world,b,i,&query)==expected);cases++;
+        }
+        supportWorld.owner=NULL;
+        Piece *b=world.body;NavigationBounds query=fragment_bay_query(navigation_bounds(b->p,(Vec){.03f,.03f,.03f}));
+        b->p.x+=100;
+        assert(support_body_intersects(&world,b,0,&query)==navigation_body_intersects(b,0,&query));cases++;
+    }
+    printf("YARD_CONTACT_SNAPSHOT_PASS %u same-scope, rebuilt, aliased and out-of-scope comparisons\n",cases);
+}
 static void sloped_roof_support(void){
     fresh();
     int index=world.building[1].end-world.building[1].width;
@@ -264,7 +288,7 @@ static void journal_layers(void){
     assert(world.body[index].layersBroken[13]==1&&world.body[index].layersHurt[13]==5);
 }
 int main(void){
-    conservative_bay_rejection();low_energy_prop_rebound();hook_survives_emission();pickup_throw();local_wake();body_kit_grip();finite_layers();shaped_selection();slow_wall_contact();actual_support();sloped_roof_support();journal_layers();
+    conservative_bay_rejection();contact_snapshot_lifetime();low_energy_prop_rebound();hook_survives_emission();pickup_throw();local_wake();body_kit_grip();finite_layers();shaped_selection();slow_wall_contact();actual_support();sloped_roof_support();journal_layers();
     puts("YARD_DEBRIS_PASS finite layers, shaped rays, pickup/throw, held/hook-safe pool, seven-material contacts, support and town return");
     return 0;
 }

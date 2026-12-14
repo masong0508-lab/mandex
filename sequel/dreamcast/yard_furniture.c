@@ -4,6 +4,7 @@
 #include "yard_furniture.h"
 #include <string.h>
 #include <limits.h>
+#include <float.h>
 
 static float fc(float v,float a,float b){return v<a?a:v>b?b:v;}
 void yard_furniture_begin_tick(Yard *y){
@@ -49,12 +50,28 @@ static Vec rotated(Vec d,float roll,float tilt){
     }
     float u=sr*d.x+cr*d.y;return (Vec){cr*d.x-sr*d.y,u*ct-d.z*st,d.z*ct+u*st};
 }
+static inline float authored_q9(int16_t value){
+#if defined(GH_HANDHELD_DS) && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128
+    /* Every signed 16-bit recipe coordinate is exactly representable as
+       binary32, including after the power-of-two Q9 scale. Construct that
+       same representation with ARM9 integer operations instead of a
+       software int-to-float conversion followed by float multiplication. */
+    if(!value)return 0;
+    uint32_t magnitude=value<0?(uint32_t)(-(int32_t)value):(uint32_t)value;
+    unsigned top=31u-(unsigned)__builtin_clz(magnitude);
+    uint32_t bits=(value<0?UINT32_C(0x80000000):0)|((top+118u)<<23)|
+        ((magnitude<<(23u-top))&UINT32_C(0x7fffff));
+    float result;memcpy(&result,&bits,sizeof result);return result;
+#else
+    return value/512.f;
+#endif
+}
 static inline void decode_furnishing(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f,int visual){
     const Piece *b=y->body+bay;const Facade *g=y->building+b->group;
     const YardFurnitureState *s=&y->furnishings[bay][slot];
     int attached=s->state==Y_FIXED||(s->state==Y_FALL&&!(y->furniturePendingStored[bay]&(UINT64_C(1)<<slot)));
-    Vec d={0};if(visual||attached)d=axis(g,(Vec){p->p[0]/512.f,p->p[1]/512.f,p->p[2]/512.f});
-    Vec r={p->r[0]/512.f,p->r[1]/512.f,p->r[2]/512.f};if(g->side){float a=r.x;r.x=r.z;r.z=a;}
+    Vec d={0};if(visual||attached)d=axis(g,(Vec){authored_q9(p->p[0]),authored_q9(p->p[1]),authored_q9(p->p[2])});
+    Vec r={authored_q9(p->r[0]),authored_q9(p->r[1]),authored_q9(p->r[2])};if(g->side){float a=r.x;r.x=r.z;r.z=a;}
     *f=(YardFurnishing){.r=r,.material=p->material,.owner=bay,.slot=slot,.state=s->state};
     if(visual){
         int col=(bay-g->first)%g->width,row=(bay-g->first)/g->width;
@@ -292,7 +309,7 @@ static int rest_next(const Yard *y,RestQuery *q){
    colors and original world transforms out of repeated sleeping contacts. */
 static void rest_collider(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f){
     const YardFurnitureState *s=&y->furnishings[bay][slot];const Facade *g=y->building+y->body[bay].group;
-    Vec r={p->r[0]/512.f,p->r[1]/512.f,p->r[2]/512.f};if(g->side){float x=r.x;r.x=r.z;r.z=x;}
+    Vec r={authored_q9(p->r[0]),authored_q9(p->r[1]),authored_q9(p->r[2])};if(g->side){float x=r.x;r.x=r.z;r.z=x;}
     *f=(YardFurnishing){.p={s->x/64.f,s->y/64.f,s->z/64.f},.r=r,
         .roll=s->roll*(3.14159265f/128),.tilt=s->tilt*(3.14159265f/128),
         .material=p->material,.owner=bay,.slot=slot,.state=s->state};

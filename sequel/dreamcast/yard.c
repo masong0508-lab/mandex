@@ -270,6 +270,8 @@ static struct {
     const Yard *owner;
     uint32_t cell[NAV_CELLS],wide;
     NavigationLot lot[Y_BUILDINGS];
+    NavigationBounds body[Y_BODIES];
+    uint32_t bodyReady[(Y_BODIES+31)/32];
 } supportWorld;
 static void support_begin(const Yard *y){
     /* Only the fragment/furnishing pass uses this snapshot. Those passes
@@ -278,6 +280,7 @@ static void support_begin(const Yard *y){
        fixed bays; live state and member damage still decide each result. */
     supportWorld.owner=NULL;supportWorld.wide=0;
     memset(supportWorld.cell,0,sizeof supportWorld.cell);
+    memset(supportWorld.bodyReady,0,sizeof supportWorld.bodyReady);
     for(int k=0;k<y->buildingCount;k++){
         const Facade *g=y->building+k;const NavigationLot *c=navigation_lot(g,k);supportWorld.lot[k]=*c;
         NavigationBounds q=navigation_bounds((Vec){g->x,0,g->z},(Vec){c->halfX,0,c->halfZ});
@@ -286,6 +289,19 @@ static void support_begin(const Yard *y){
         for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)supportWorld.cell[navigation_hash(x,z)]|=1u<<k;
     }
     supportWorld.owner=y;
+}
+static int support_body_intersects(const Yard *y,const Piece *b,int index,const NavigationBounds *q){
+    if(supportWorld.owner!=y||(unsigned)index>=Y_BODIES)return navigation_body_intersects(b,index,q);
+    unsigned word=(unsigned)index>>5,bit=1u<<((unsigned)index&31);
+    if(!(supportWorld.bodyReady[word]&bit)){
+        /* Fixed bays cannot move during this support/contact scope. Their
+           live state is checked by the caller before this snapshot is used;
+           fracture can remove a support but cannot create a new fixed pose.
+           Cache lazily by full identity, avoiding hashed axis-cache churn. */
+        supportWorld.body[index]=navigation_bounds(b->p,b->r);
+        supportWorld.bodyReady[word]|=bit;
+    }
+    return navigation_intersects(q,supportWorld.body+index);
 }
 static uint32_t support_lots(const NavigationBounds *q){
     int x0,x1,z0,z1;if(!navigation_cells(q,&x0,&x1,&z0,&z1))return UINT32_MAX;
@@ -2001,7 +2017,7 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
         for(int i=g->first+low*g->width;i<g->first+(high+1)*g->width;i++){
             Piece *b=y->body+i;if(b->state!=Y_FIXED)continue;
             if(f->owner==i&&(uint32_t)(y->fragments.clock-f->born)<6)continue;
-            if(!navigation_body_intersects(b,i,&bayQuery))continue;
+            if(!support_body_intersects(y,b,i,&bayQuery))continue;
             float lo=0,hi=dt;
             if(!slab(b->p.x-start.x,b->r.x+extent.x,inverse.x,&lo,&hi)||
                !slab(b->p.z-start.z,b->r.z+extent.z,inverse.z,&lo,&hi)||

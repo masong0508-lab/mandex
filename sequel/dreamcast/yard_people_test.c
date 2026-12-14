@@ -118,11 +118,21 @@ static void stationary_and_falling(int hz){
     y.count=1;y.body[0]=(Piece){.kind=Y_ROOM,.state=Y_FIXED,.group=0,
         .p={0,.85f,0},.r={.2f,.2f,.2f},.v={-0.f,0,-0.f}};
     yp_step(&y,1.f/hz);assert(a->state==YP_STANDING);
+    /* An attached structural room has no independent motion. Retained
+       velocity metadata cannot turn it into a projectile; fixed-state
+       vehicles still have authoritative moving velocities. */
+    y.body[0].v.x=8;
+    yp_step(&y,1.f/hz);assert(a->state==YP_STANDING);
+    y.body[0].v=(Vec){0};
     /* Each detached section now has its own physical velocity. An old
        facade clock must not make a newly released section hit early. */
     y.body[0].state=Y_FALL;y.building[0].age=1;
     yp_step(&y,1.f/hz);assert(a->state==YP_STANDING);
     y.body[0].v.y=-20;
+    yp_step(&y,1.f/hz);assert(a->state==YP_FALLEN);
+    a=prepare(hz);position(a,0,0);y.eye=(Vec){6,1.86f,0};
+    y.count=1;y.body[0]=(Piece){.kind=Y_VAN,.state=Y_FIXED,
+        .p={0,.85f,0},.r={.2f,.2f,.2f},.v={8,0,0}};
     yp_step(&y,1.f/hz);assert(a->state==YP_FALLEN);
 }
 static void bounds_and_recovery(int hz){

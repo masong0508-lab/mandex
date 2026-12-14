@@ -423,6 +423,14 @@ static void collider_decode_parity(void){
     world.furnitureMotion[0]=savedMotion;assert(checked>10000);
     printf("YARD_COLLIDER_DECODE_PASS %u poses retain exact physics and public renderer metadata across all eight state paths\n",checked);
 }
+static void authored_q9_parity(void){
+    for(int value=INT16_MIN;value<=INT16_MAX;value++){
+        volatile int16_t original=(int16_t)value;
+        float expected=original/512.f,actual=authored_q9((int16_t)value);
+        assert(!memcmp(&expected,&actual,sizeof expected));
+    }
+    puts("YARD_AUTHORED_Q9_PASS all 65536 signed recipe coordinates retain exact float representation");
+}
 static void reference_admit_pending(Yard *y){
     if(!y->furniturePendingCount)return;
     uint64_t attempted[Y_BODIES]={0};
@@ -524,6 +532,6 @@ static void dependency_cursor_parity(void){
 }
 int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
-    pair_motion_parity();pair_bounds_mutation();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
+    pair_motion_parity();pair_bounds_mutation();authored_q9_parity();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

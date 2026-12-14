@@ -33,7 +33,28 @@ static uint8_t pack_expiry(float now,float duration){
 static float remaining(const YPResident *r,int timer,float now){
     return r->timer[timer]?fmaxf(0,(floorf(r->updated*10+.0001f)+r->timer[timer])*.1f-now):0;
 }
-static int16_t pack_pos(float p,float origin){return (int16_t)clampf(roundf((p-origin)*64),-32768,32767);}
+static int16_t pack_pos(float p,float origin){
+#if defined(GH_HANDHELD_DS) && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128
+    /* The Q6 product is an exact power-of-two scale. Round its binary32
+       significand directly, avoiding eight roundf/compare/conversion chains
+       per resident on ARM9. The subtraction still rounds as before. */
+    float delta=p-origin;uint32_t bits;memcpy(&bits,&delta,sizeof bits);
+    unsigned exponent=(bits>>23)&255u;
+    if(exponent<120u)return 0; /* Magnitude below one half of a Q6 unit. */
+    if(exponent>=136u){
+        /* Keep the original nonfinite path, including its NaN behavior. */
+        if(exponent==255u)return (int16_t)clampf(roundf(delta*64),-32768,32767);
+        return bits>>31?INT16_MIN:INT16_MAX;
+    }
+    unsigned shift=144u-exponent; /* 9..24: discard Q6 fractional bits. */
+    uint32_t magnitude=(((bits&UINT32_C(0x7fffff))|UINT32_C(0x800000))+
+        (UINT32_C(1)<<(shift-1)))>>shift;
+    if(bits>>31)return (int16_t)-(int32_t)magnitude;
+    return magnitude>INT16_MAX?INT16_MAX:(int16_t)magnitude;
+#else
+    return (int16_t)clampf(roundf((p-origin)*64),-32768,32767);
+#endif
+}
 static float origin_x(const YardCrowd *c){return c->x*96.f;}
 static float origin_z(const YardCrowd *c){return c->z*96.f+4;}
 static void clear_rig(YardCrowd *c,YPerson *a){
@@ -477,10 +498,15 @@ static void threats(const Yard *y,ThreatGrid *grid){
     const int first[]={0,Y_BODIES,Y_BODIES+YF_CAP};
     const int count[]={y->count,y->fragments.count,y->furnitureActive};
     for(int kind=0;kind<3;kind++)for(int id=first[kind];id<first[kind]+count[kind];id++){
-        /* Keep the overwhelmingly common stationary-body path in this
-           compact loop, outside the three-kind shape decoder. Falling
-           newly falling rooms must enter the grid on their first tick. */
-        if(!kind&&y->body[id].state!=Y_FALL&&!velocity_nonzero(y->body[id].v))continue;
+        /* Attached structural bays cannot move independently. Reject them
+           using adjacent metadata before loading their velocity cache line;
+           old motion metadata must not turn a fixed wall into a projectile.
+           Moving fixed vehicles and newly falling rooms remain eligible. */
+        if(!kind){
+            const Piece *b=y->body+id;
+            if(b->state==Y_FIXED&&b->kind==Y_ROOM)continue;
+            if(b->state!=Y_FALL&&!velocity_nonzero(b->v))continue;
+        }
         Threat t;if(!threat_data(y,id,&t,0))continue;
         if(fabsf(t.p.x-y->eye.x)>68||fabsf(t.p.z-y->eye.z)>68)continue;
         int x=(int)floorf(t.p.x/TP_CELL),z=(int)floorf(t.p.z/TP_CELL);unsigned b=threat_hash(x,z);

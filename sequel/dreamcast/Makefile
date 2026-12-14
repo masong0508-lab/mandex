@@ -24,7 +24,7 @@ build/%.o: %.c | build
 
 -include $(OBJECTS:.o=.d)
 
-test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_support_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test build/yard_construction_test build/yard_construction_gpu_test build/yard_debris_test build/yard_debris_ds_test build/yard_layer_pull_test build/yard_layer_pull_ds_test build/yard_budget_test build/yard_detach_pose_test build/yard_detach_pose_ds_test
+test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_support_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_people_packing_test build/yard_people_packing_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test build/yard_construction_test build/yard_construction_gpu_test build/yard_debris_test build/yard_debris_ds_test build/yard_layer_pull_test build/yard_layer_pull_ds_test build/yard_budget_test build/yard_detach_pose_test build/yard_detach_pose_ds_test
 	./build/adapter_test
 	./build/yard_test
 	./build/yard_city_test
@@ -33,6 +33,8 @@ test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigat
 	./build/yard_trace_test
 	./build/yard_people_test
 	./build/yard_people_ds_test
+	./build/yard_people_packing_test
+	./build/yard_people_packing_ds_test
 	./build/yard_furniture_index_test
 	./build/structure_load_test
 	./build/yard_structure_test
@@ -58,6 +60,12 @@ build/yard_people_test: yard_people_test.c $(CITY_SOURCES) $(CITY_HEADERS) | bui
 
 build/yard_people_ds_test: yard_people_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS yard_people_test.c $(CITY_SOURCES) -lm -o $@
+
+build/yard_people_packing_test: yard_people_packing_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_people_packing_test.c yard.c yard_furniture.c -lm -o $@
+
+build/yard_people_packing_ds_test: yard_people_packing_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS yard_people_packing_test.c yard.c yard_furniture.c -lm -o $@
 
 build/yard_city_test: yard_city_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_city_test.c $(CITY_SOURCES) -lm -o $@

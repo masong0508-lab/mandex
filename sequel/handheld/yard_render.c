@@ -398,6 +398,57 @@ static int cached_static_box(int slot,const int center[3],const int extent[3],in
     }
     render.stats.boxes++;return 1;
 }
+/* The unrotated corners contain only six distinct coordinates. Check
+   those endpoints once and emit the same face order directly, avoiding
+   24 corner-component builds/checks and indexed per-vertex extraction. */
+static void unrotated_box(const int center[3],const int extent[3],int detail,
+                          unsigned color,int material,int uoff,int voff){
+    int x=center[0]+render.eye_relative[0],y=center[1]+render.eye_relative[1],z=center[2]+render.eye_relative[2];
+    int x0=x-extent[0],x1=x+extent[0],y0=y-extent[1],y1=y+extent[1],z0=z-extent[2],z1=z+extent[2];
+    if((unsigned)x0+32768u>65535u||(unsigned)x1+32768u>65535u||
+       (unsigned)y0+32768u>65535u||(unsigned)y1+32768u>65535u||
+       (unsigned)z0+32768u>65535u||(unsigned)z1+32768u>65535u)return;
+    int tx=extent[0]*5/4,ty=extent[1]*5/4,tz=extent[2]*5/4;
+    int ux0=uoff-tx,ux1=uoff+tx,uz0=uoff-tz,uz1=uoff+tz;
+    int vy0=voff-ty,vy1=voff+ty,vz0=voff-tz,vz1=voff+tz;
+    if(center[0]>extent[0]&&render.stats.faces<(unsigned)render.limit){
+        GhDsFixedVertex v[4]={{x0,y0,z0,uz0,vy0},{x0,y0,z1,uz1,vy0},
+            {x0,y1,z1,uz1,vy1},{x0,y1,z0,uz0,vy1}};
+        gh_ds_gpu_fixed_quad(v,color,material,-49,99,62,detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+    }
+    if(-center[0]>extent[0]&&render.stats.faces<(unsigned)render.limit){
+        GhDsFixedVertex v[4]={{x1,y0,z0,uz0,vy0},{x1,y1,z0,uz0,vy1},
+            {x1,y1,z1,uz1,vy1},{x1,y0,z1,uz1,vy0}};
+        gh_ds_gpu_fixed_quad(v,color,material,-49,99,-62,detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+    }
+    if(center[1]>extent[1]&&render.stats.faces<(unsigned)render.limit){
+        GhDsFixedVertex v[4]={{x0,y0,z0,ux0,vz0},{x1,y0,z0,ux1,vz0},
+            {x1,y0,z1,ux1,vz1},{x0,y0,z1,ux0,vz1}};
+        gh_ds_gpu_fixed_quad(v,color,material,-62,-49,-99,detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+    }
+    if(-center[1]>extent[1]&&render.stats.faces<(unsigned)render.limit){
+        GhDsFixedVertex v[4]={{x0,y1,z0,ux0,vz0},{x0,y1,z1,ux0,vz1},
+            {x1,y1,z1,ux1,vz1},{x1,y1,z0,ux1,vz0}};
+        gh_ds_gpu_fixed_quad(v,color,material,-62,-49,99,detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+    }
+    if(center[2]>extent[2]&&render.stats.faces<(unsigned)render.limit){
+        GhDsFixedVertex v[4]={{x0,y0,z0,ux0,vy0},{x0,y1,z0,ux0,vy1},
+            {x1,y1,z0,ux1,vy1},{x1,y0,z0,ux1,vy0}};
+        gh_ds_gpu_fixed_quad(v,color,material,-62,99,49,detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+    }
+    if(-center[2]>extent[2]&&render.stats.faces<(unsigned)render.limit){
+        GhDsFixedVertex v[4]={{x0,y0,z1,ux0,vy0},{x1,y0,z1,ux1,vy0},
+            {x1,y1,z1,ux1,vy1},{x0,y1,z1,ux0,vy1}};
+        gh_ds_gpu_fixed_quad(v,color,material,-62,99,-49,detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+    }
+    render.stats.boxes++;
+}
 static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor){
     int slot=render.object_slot++;
     if(render.stats.faces>=(unsigned)render.limit)return;
@@ -414,6 +465,7 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
        (render.object_cache<Y_BODIES*3||render.stable_packets++<96)){
         if(cached_static_box(slot,center,extent,detail,color,material,uoff,voff,roll,tilt))return;
     }
+    if(!roll&&!tilt){unrotated_box(center,extent,detail,color,material,uoff,voff);return;}
     int axis[3][3]={{4096,0,0},{0,4096,0},{0,0,4096}};
     int toward[3]={-center[0],-center[1],-center[2]},lighting[]={-62,99,-49};
     if(roll||tilt){
@@ -427,9 +479,7 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
         }
     }
     int point[8][3];
-    if(!roll&&!tilt){
-        for(int k=0;k<8;k++)for(int j=0;j<3;j++)point[k][j]=center[j]+render.eye_relative[j]+(k&(1<<j)?extent[j]:-extent[j]);
-    }else{
+    {
         int half[3][3];
         for(int a=0;a<3;a++)for(int j=0;j<3;j++)half[a][j]=(axis[a][j]*extent[a])>>12;
         for(int k=0;k<8;k++)for(int j=0;j<3;j++)point[k][j]=center[j]+render.eye_relative[j]+(k&1?half[0][j]:-half[0][j])+

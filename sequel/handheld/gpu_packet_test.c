@@ -133,10 +133,78 @@ static void rotation_cache(void){
         assert(yard_construction_render_rotation(roll,tilt)==r);
     }
 }
+/* Keep the original generic corner/face construction as an independent
+   reference for the unrotated path, including its signed-16 rejection. */
+static void reference_unrotated_box(Vec p,Vec r,unsigned color,int material,Vec anchor){
+    render.object_slot++;
+    if(render.stats.faces>=(unsigned)render.limit)return;
+    int center[3],extent[]={fixed(r.x,7),fixed(r.y,7),fixed(r.z,7)};
+    relative_fixed(p,center);
+    if(!visible_fixed(center,extent[0]+extent[1]+extent[2],105*128))return;
+    int64_t distance=(int64_t)center[0]*center[0]+(int64_t)center[1]*center[1]+(int64_t)center[2]*center[2];
+    int detail=distance>48*48*128*128?3:distance>30*30*128*128?2:distance>18*18*128*128?1:0;
+    if(render.material_level>=0)detail=render.material_level;
+    int ax=fixed(anchor.x,7),ay=fixed(anchor.y,7),az=fixed(anchor.z,7);
+    int uoff=(((ax*9+az*3)/128)&31)*8,voff=(((ay*7+az*5)/128)&31)*8;
+    int point[8][3],toward[3]={-center[0],-center[1],-center[2]},light[]={-62,99,-49};
+    for(int k=0;k<8;k++)for(int a=0;a<3;a++)
+        point[k][a]=center[a]+render.eye_relative[a]+(k&(1<<a)?extent[a]:-extent[a]);
+    for(int k=0;k<8;k++)for(int a=0;a<3;a++)
+        if(point[k][a]< -32768||point[k][a]>32767)return;
+    static const uint8_t face[6][4]={{0,4,6,2},{1,3,7,5},{0,1,5,4},{2,6,7,3},{0,2,3,1},{4,5,7,6}};
+    for(int f=0;f<6&&render.stats.faces<(unsigned)render.limit;f++){
+        int a=f/2,sign=f&1?1:-1;if(sign*toward[a]<=extent[a])continue;
+        int ua=a==0?2:0,va=a==1?2:1,ru=extent[ua]*5/4,rv=extent[va]*5/4;
+        GhDsFixedVertex v[4];
+        for(int k=0;k<4;k++){
+            int q=face[f][k];
+            v[k]=(GhDsFixedVertex){point[q][0],point[q][1],point[q][2],
+                (q&(1<<ua)?ru:-ru)+uoff,(q&(1<<va)?rv:-rv)+voff};
+        }
+        gh_ds_gpu_fixed_quad(v,color,material,light[ua],light[va],sign*light[a],detail,render.bump);
+        render.stats.faces++;render.stats.triangles+=2;
+    }
+    render.stats.boxes++;
+}
+static unsigned unrotated_boundaries(void){
+    const Vec shapes[]={{.79f,.45f,1.77f},{0,0,0},{-.79f,.45f,1.77f},
+        {210.f,.45f,1.77f},{.79f,-.45f,-1.77f}};
+    unsigned cases=0,visible=0;
+    for(int axis=0;axis<3;axis++)for(int side=0;side<2;side++)for(int endpoint=0;endpoint<2;endpoint++)
+    for(int delta=-1;delta<=1;delta++)for(unsigned shape=0;shape<sizeof shapes/sizeof *shapes;shape++)
+    for(int budget=0;budget<=6;budget++){
+        Vec eye={96,0,-96},p={100,3,-84},r=shapes[shape],anchor={-13.375f,4.625f,7.875f};
+        view(eye,0,0,budget&1);
+        int center[3],extent[]={fixed(r.x,7),fixed(r.y,7),fixed(r.z,7)};
+        relative_fixed(p,center);
+        int edge=(side?32767:-32768)+delta;
+        render.eye_relative[axis]=edge-center[axis]-(endpoint?extent[axis]:-extent[axis]);
+        render.origin_fixed[axis]=render.eye_fixed[axis]-render.eye_relative[axis];
+        render.limit=budget;render.material_level=budget%5-1;
+        render.stats.faces=budget>2?budget-2:0;
+        render.stats.triangles=render.stats.faces*2;render.stats.boxes=7;
+        Render before=render;RecordedFace expected[6];recorded_count=0;
+        reference_unrotated_box(p,r,0x713f85,shape%7,anchor);
+        unsigned expected_count=recorded_count;GhYardRenderStats expected_stats=render.stats;
+        int expected_slot=render.object_slot;
+        memcpy(expected,recorded,expected_count*sizeof *expected);
+        render=before;recorded_count=0;
+        box(p,r,0,0,0x713f85,shape%7,anchor);
+        assert(recorded_count==expected_count);
+        assert(!memcmp(recorded,expected,expected_count*sizeof *expected));
+        assert(!memcmp(&render.stats,&expected_stats,sizeof expected_stats));
+        assert(render.object_slot==expected_slot);
+        if(expected_count)visible++;
+        cases++;
+    }
+    assert(visible>100);
+    return cases;
+}
 int main(void){
     shared_faces();
     merged_rooms();
     rotation_cache();
+    unsigned boundary_cases=unrotated_boundaries();
     unsigned visible=0,hits=0,cases=0;
     for(int i=0;i<3072;i++){
         int identity=(i*17)%97,phase=i/97,bump=phase&1;
@@ -172,6 +240,6 @@ int main(void){
         }
     }
     assert(visible>1000&&hits>1000);
-    printf("HH_GPU_PACKETS_PASS %u exact geometry cases, %u unchanged hits, camera/material/pose invalidation, covered faces, intact far meshes\n",cases,hits);
+    printf("HH_GPU_PACKETS_PASS %u exact geometry cases, %u unchanged hits, %u signed-16/UV/budget cases, camera/material/pose invalidation, covered faces, intact far meshes\n",cases,hits,boundary_cases);
     return 0;
 }
