@@ -57,6 +57,13 @@ static int frames,uploads,vertices,strip,peak,headers,dustPass,translucent;
 static unsigned cues;
 static uint16_t vram[256*256],relief[128*128];
 static int bumpUploads,bumped,bumpFrame,bumpPeak,isBump;
+static int inspect;
+static unsigned coeff[128],profiles;
+static int morton(int x,int y){
+    int t=0;
+    for(int i=0;i<7;i++)t|=((y>>i&1)|((x>>i&1)<<1))<<(2*i);
+    return t;
+}
 
 void gh_text(uint16_t *dst,int x,int y0,const char *label,uint16_t c,int scale){
     (void)dst;(void)c;
@@ -78,7 +85,15 @@ void pvr_txr_load(const void *src,pvr_ptr_t dst,uint32 bytes){
         }
         assert(raised>500 && flat>500);
         /* y=4 sits on the upper cornice step (twiddled index 16). */
-        assert((((const uint16_t*)src)[16]>>8)<255);
+        const uint16_t *height=src;
+        assert((height[16]>>8)<255);
+        /* Opposing slopes of a recessed brick joint must differ by half
+           a turn. Smooth glass and concrete faces must stay flat. */
+        unsigned l=height[morton(64+14,32+4)],r=height[morton(64+18,32+4)];
+        assert((l>>8)<240 && (r>>8)==(l>>8));
+        assert(((l-r)&255)>=127 && ((l-r)&255)<=129);
+        assert((height[morton(64+10,16)]>>8)==255);
+        assert((height[morton(64+7,64+5)]>>8)==255);
         return;
     }
     assert(!uploads++ && dst==vram && src && bytes==sizeof vram);
@@ -130,6 +145,17 @@ int pvr_prim(void *data,int size){
         assert(v->u>=0 && v->u<=1 && v->v>=0 && v->v<=1);
         if(isBump){
             assert(v->oargb && !y.board && !(y.settings&Y_NO_BUMP));
+            if(inspect){
+                unsigned k1=v->oargb>>24,k2=(v->oargb>>16)&255,k3=(v->oargb>>8)&255;
+                /* K2 and K3 are projections of the same light budget. */
+                assert(abs((int)(k2*k2+k3*k3)-(int)((255-k1)*(255-k1)))<=225);
+                assert(bumpFrame<128);
+                coeff[bumpFrame]=v->oargb;
+                int u=(int)(128*v->u),t=(int)(128*v->v);
+                int id=u<64?(t<64?0:3):t<32?1:t<64?2:t<80?4:t<96?5:6;
+                profiles|=1u<<id;
+                if(strip)assert(coeff[bumpFrame-1]==v->oargb);
+            }
             assert(++bumpFrame<=32*4);bumped++;
             if(bumpFrame>bumpPeak)bumpPeak=bumpFrame;
         }else if(translucent){assert((v->argb>>24)<255);dustPass++;}
@@ -519,7 +545,36 @@ static void country_return_trip(void){
     assert(y.body[home].state!=Y_FIXED);
     y=(Yard){0};
 }
+static void lighting_test(void){
+    y=(Yard){0};body_job(Y_NIGHT);
+    inspect=1;
+    unsigned lit[128];int count,changed=0;
+    y.eye=(Vec){0,1.86f,-14};y.yaw=0;y.pitch=0;
+    yard_draw(&y);count=bumpFrame;
+    assert(count>=8 && (profiles&(1u<<2)));
+    for(int i=0;i<count;i++)lit[i]=coeff[i];
+    for(int j=0;j<Y_LAMPS;j++)y.lamp[j]=1.5f;
+    yard_draw(&y);
+    assert(count==bumpFrame);
+    int different=0;
+    for(int i=0;i<count;i++){
+        changed|=lit[i]!=coeff[i];
+        different|=(coeff[0]&255)!=(coeff[i]&255);
+        lit[i]=coeff[i];
+    }
+    assert(changed && different);
+    y.flash=.14f;yard_draw(&y);
+    assert(count==bumpFrame);
+    changed=0;
+    for(int i=0;i<count;i++)changed|=lit[i]!=coeff[i];
+    assert(changed);
+    y.settings|=Y_NO_BUMP;yard_draw(&y);assert(!bumpFrame);
+    printf("GH_BUMP_LIGHT_PASS material gradients, face orientation, lights, flash and toggle\n");
+    inspect=0;
+    y=(Yard){0};
+}
 int main(void){
+    lighting_test();
     fragment_response();
     country_return_trip();
     material_response();

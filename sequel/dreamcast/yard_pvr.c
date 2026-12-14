@@ -5,13 +5,13 @@
 #include "yard.h"
 #include "../core/scene_text.h"
 
-enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY };
+enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY, BRICK, PLATE };
 enum { INK3=0x10192c, GOLD3=0xffca61, MINT3=0x64fff0, PAPER3=0xfff6de };
 typedef struct { int x,y,w,h; } Tile;
 static const Tile tile[]={
     {0,0,1,1},{64,0,64,64},{128,0,64,64},{192,0,64,64},
     {0,64,64,64},{64,64,64,64},{128,64,64,32},{192,64,64,32},
-    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9},{0,24,16,4},{128,96,64,32},{192,96,64,32}
+    {0,128,128,40},{128,128,128,40},{0,192,256,64},{0,12,64,12},{0,28,64,12},{0,42,64,12},{2,2,60,9},{0,55,64,9},{0,24,16,4},{128,96,64,32},{192,96,64,32},{0,0,1,1},{0,0,1,1}
 };
 typedef struct { float l,r,t,b; } UV;
 static UV coords[sizeof tile/sizeof *tile];
@@ -23,7 +23,7 @@ static void paint(int x,int y,int w,int h,unsigned color){
     uint16_t c=rgb(color);
     for(int j=y;j<y+h;j++)for(int i=x;i<x+w;i++)atlas[256*j+i]=c;
 }
-/* Four 64-square materials in one twiddled PowerVR bump texture.
+/* Seven material profiles in one twiddled PowerVR bump texture.
    S (high byte) is elevation, R (low byte) is the tangent azimuth.
    Reuse the staging atlas once the colour upload is complete. */
 static pvr_ptr_t bumpTexture;
@@ -33,23 +33,45 @@ static unsigned spread6(unsigned v){
     v=(v|(v<<2))&0x3333;
     return (v|(v<<1))&0x5555;
 }
+enum { B_WINDOW, B_GLASS, B_BRICK, B_CARGO, B_STONE, B_STEEL, B_ROAD, B_COUNT };
+static const Tile bumpTile[B_COUNT]={
+    {0,0,64,64},{64,0,64,32},{64,32,64,32},{0,64,64,64},
+    {64,64,64,16},{64,80,64,16},{64,96,64,32}
+};
 static int surface_height(int mat,int x,int y){
-    x&=63;y&=63;
-    if(mat==0){
+    Tile t=bumpTile[mat];
+    x&=t.w-1;y&=t.h-1;
+    switch(mat){
+    case B_WINDOW:
         if(y<8 || y>=54)return y<5 || (y>=54 && y<58)?6:2;
         if(x>=5 && x<59 && y>=12){
-            int u=(x-8)%25,v=(y-15)%18;
-            return u<0 || v<0 || u>=22 || v==17?6:1;
+            int u=x-8,v=y-15;
+            return u<0 || v<0 || u>=47 || v>=35 || u%25>=22 || v%18==17?6:1;
         }
         return y%6==0 || (x+((y/6)&1)*8)%16==2?0:4;
+    case B_GLASS:
+        /* One mullion per painted frame. The reflected skyline is flat. */
+        return x%21<2 || x%21>=20 || y<3 || y==9 || y>=25?6:1;
+    case B_BRICK:{
+        int u=(x+(y&8))&15,v=y&7;
+        if(!u || !v)return 0;
+        return u==1 || u==15 || v==1 || v==7?3:5;
     }
-    if(mat==1){
-        int u=x%21,v=y%32;
-        return u<2 || u>19 || v<3 || v==9 || v>=25?6:1;
+    case B_CARGO:
+        if(x<4 || x>59 || y<3 || y>60)return 1;
+        if(x>=16 && x<48 && y>=14 && y<49)return 5;
+        return (x-4)%9>=2 && (x-4)%9<5?1:5;
+    case B_STONE:
+        return x%12==0 || !y?1:5;
+    case B_STEEL:
+        if(y<=1 || y>=14 || x%32<2)return 1;
+        return (y==4 || y==11) && (x%32==5 || x%32==28)?6:4;
+    default:{
+        /* Shallow waves with continuous crests, no random per-pixel grit. */
+        int wave=(y+(x<32?x:63-x)/8)&15;
+        return wave<3?2:wave<6?3:wave<9?5:wave<12?4:3;
     }
-    if(mat==2)return x%9<3?1:6;
-    if(y==0 || y==30 || y==31 || x%12==0)return 1;
-    return 4+((x*29+y*11+x*y)%3);
+    }
 }
 static void make_bump(void){
     bumpTexture=pvr_mem_malloc(128*128*2);
@@ -63,11 +85,13 @@ static void make_bump(void){
         int s=255-(int)(atanf(sqrtf(x*x+y*y)*.21f)*162.338f);
         polar[y+6][x+6]=(uint16_t)((s<<8)|(int)(q*40.5845f));
     }
-    for(int y=0;y<128;y++)for(int x=0;x<128;x++){
-        int m=(x>>6)+2*(y>>6);
-        int u=surface_height(m,x-1,y)-surface_height(m,x+1,y);
-        int v=surface_height(m,x,y-1)-surface_height(m,x,y+1);
-        atlas[spread6(y)|(spread6(x)<<1)]=polar[v+6][u+6];
+    for(int m=0;m<B_COUNT;m++){
+        Tile t=bumpTile[m];
+        for(int y=0;y<t.h;y++)for(int x=0;x<t.w;x++){
+            int u=surface_height(m,x-1,y)-surface_height(m,x+1,y);
+            int v=surface_height(m,x,y-1)-surface_height(m,x,y+1);
+            atlas[spread6(t.y+y)|(spread6(t.x+x)<<1)]=polar[v+6][u+6];
+        }
     }
     pvr_txr_load(atlas,bumpTexture,128*128*2);
     pvr_poly_cxt_t c;
@@ -180,15 +204,17 @@ static void make_atlas(void){
     unsigned seed=37;
     for(int j=0;j<64;j++)for(int i=0;i<256;i++){
         seed=seed*1664525u+1013904223u;
-        int v=seed>>28,lane=i%64;
-        int light=(lane>13 && lane<37 && v>10)?v*3:0;
-        unsigned c=0x21283e + v*0x10101+light*0x20100;
+        int v=seed>>30,lane=i%64;
+        int offset=lane-25+((j>>2)&1);
+        int light=14-(offset<0?-offset:offset);
+        if(light<0)light=0;
+        unsigned c=0x242b41 + v*0x10101+light*0x20101;
         if((i==126 || i==130) && j<43)c=0xc0764a;
         if((i<27 || i>228))c=0x554359+(v/2)*0x10101;
         if(i==27 || i==228)c=0xb78575;
         if(i>29 && i<226 && j>=6 && j<10 && i%12<7)c=0xc9c2b8;
         if((i==95 || i==160) && j%31<14)c=0xcbbfa8;
-        if(((i>30 && i<80) || (i>180 && i<225)) && j>11 && (i+(v>>2))%18<8)c+=0x182028;
+        if(((i>30 && i<80) || (i>180 && i<225)) && j>11 && i%18<8)c+=0x0b1113;
         paint(i,192+j,1,1,c);
     }
     pvr_txr_load(atlas,texture,sizeof atlas);
@@ -245,34 +271,128 @@ static inline void project(Vec p,float u,float v,unsigned color,int last){
     float z=1/p.z;
     vertex(320+lens*p.x*z,240-lens*p.y*z,z,u,v,color,last);
 }
-/* Reuse the four projected vertices, including the exact opaque depth.
-   Cap both geometry and fill. Distant and near-clipped faces use colour. */
-static _Alignas(32) pvr_vertex_t raised[32*4];
-static int nRaised,bumpEnabled;
-static float reliefArea;
-static unsigned bumpLight;
-static void add_bump(const pvr_vertex_t *v,int material){
-    int tile;
+typedef struct {Vec p;float u,v;} Corner;
+static inline int strip_index(int i,int n){return i&1?(i+1)/2:(i?n-i/2:0);}
+/* Reuse opaque strip positions and reciprocal depths. Reserve the budget
+   for nearby visible surfaces, independent of mesh submission order. */
+enum { B_FACES=32, B_VERTS=128 };
+static _Alignas(32) pvr_vertex_t raised[B_VERTS];
+typedef struct {
+    pvr_vertex_t v[5];
+    Vec mid,right,up;
+    float area,priority;
+    int count,profile;
+} BumpFace;
+static BumpFace candidates[B_FACES];
+static int nRaised,bumpEnabled,nCandidates,weakest;
+static void queue_bump(const pvr_vertex_t *v,int n,int material,Vec mid,Vec right,Vec up,const Corner *clip){
+    int profile;
     switch(material){
-        case WINDOW:case DARK:case STORE:tile=0;break;
-        case GLASS:case OPEN_BAY:tile=1;break;
-        case CARGO:case PIER:case FREIGHT:tile=2;break;
-        case STONE:tile=3;break;
+        case WINDOW:case DARK:case STORE:profile=B_WINDOW;break;
+        case GLASS:profile=B_GLASS;break;
+        case CARGO:case PIER:case FREIGHT:profile=B_CARGO;break;
+        case STONE:profile=B_STONE;break;
+        case BRICK:profile=B_BRICK;break;
+        case PLATE:profile=B_STEEL;break;
+        case ROAD:profile=B_ROAD;break;
         default:return;
     }
-    float area=.5f*fabsf((v[3].x-v[0].x)*(v[2].y-v[1].y)-(v[3].y-v[0].y)*(v[2].x-v[1].x));
-    if(area<700 || area+reliefArea>132000)return;
-    reliefArea+=area;
-    for(int i=0;i<4;i++){
-        pvr_vertex_t *out=&raised[nRaised++];
+    float x0=640,x1=0,y0=480,y1=0,area=0;
+    for(int i=0;i<n;i++){
+        float x=v[i].x,y=v[i].y;
+        if(x<x0)x0=x;
+        if(x>x1)x1=x;
+        if(y<y0)y0=y;
+        if(y>y1)y1=y;
+        if(i>=2)area+=.5f*fabsf((v[i-1].x-x)*(v[i-2].y-y)-(v[i-2].x-x)*(v[i-1].y-y));
+    }
+    if(x1<=x0 || y1<=y0)return;
+    float box=(x1-x0)*(y1-y0);
+    if(area>box)area=box;
+    if(area<700)return;
+    float priority=profile==B_ROAD?(area>60000?550.f:fminf(1800.f,area*.25f)):area;
+    int slot=nCandidates;
+    if(slot==B_FACES){
+        if(priority<=candidates[weakest].priority)return;
+        slot=weakest;
+    }else ++nCandidates;
+    BumpFace *f=candidates+slot;
+    f->count=n;f->profile=profile;f->area=area;f->priority=priority;
+    f->mid=mid;f->right=right;f->up=up;
+    if(slot==weakest){
+        for(int j=0;j<nCandidates;j++)if(candidates[j].priority<candidates[weakest].priority)weakest=j;
+    }else if(priority<candidates[weakest].priority)weakest=slot;
+    Tile t=bumpTile[profile];
+    for(int i=0;i<n;i++){
+        pvr_vertex_t *out=f->v+i;
         *out=v[i];
-        out->u=(tile&1)*.5f+(i&1?63.5f:.5f)/128;
-        out->v=(tile>>1)*.5f+(i>=2?63.5f:.5f)/128;
+        float s=clip?clip[strip_index(i,n)].u:(float)(i&1);
+        float r=clip?clip[strip_index(i,n)].v:(float)(i>=2);
+        out->u=(t.x+.5f+s*(t.w-1))/128;
+        out->v=(t.y+.5f+r*(t.h-1))/128;
         out->argb=0xffffffff;
-        out->oargb=bumpLight;
     }
 }
-typedef struct {Vec p;float u,v;} Corner;
+/* Offset colour bytes K1, K2, K3, Q drive the PVR's polar bump unit.
+   Both axes and lights are in camera space. Increasing texture V is down.
+   A fixed world light therefore stays put as the view turns, while a
+   tumbling beam turns through it. Avoid inverse trig for the elevation. */
+static unsigned bump_coefficients(const BumpFace *f,Vec light){
+    Vec u=f->right,v=scale(f->up,-1);
+    float x=dot(light,u)/sqrtf(dot(u,u)+1.e-12f);
+    float y=dot(light,v)/sqrtf(dot(v,v)+1.e-12f);
+    Vec normal={u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
+    float z=dot(light,normal)/sqrtf(dot(normal,normal)+1.e-12f);
+    if(dot(normal,f->mid)>0)z=-z;
+    /* Sky fill on the shaded side, then project the incident light onto
+       the UV plane. The unit's multiplicative pass cannot add radiance. */
+    z=z>0?.42f+z:.42f;
+    float grazing=sqrtf(x*x+y*y);
+    int weight=f->profile==B_ROAD?102:154;
+    if(f->area<2400)weight=(int)(weight*f->area/2400);
+    float scaleK=weight/sqrtf(z*z+grazing*grazing);
+    float q=atan2f(y,x);
+    if(q<0)q+=6.28318531f;
+    return ((255u-weight)<<24)|((unsigned)(scaleK*z+.5f)<<16)|
+           ((unsigned)(scaleK*grazing+.5f)<<8)|(unsigned)(q*40.58451f+.5f);
+}
+static void light_faces(const Yard *y,int day,Vec sun){
+    Vec lamps[Y_LAMPS];int count=0;
+    if(!day)for(int i=0;i<Y_LAMPS;i++)if(!y->lamp[i]){
+        Vec lamp=yard_lamp(i);
+        lamp.x+=lamp.x<0?1.45f:-1.45f;lamp.y=5.76f;
+        lamps[count++]=rotate(sub(lamp,eye));
+    }
+    Vec key=day?scale(sun,.79f):rotate((Vec){.36f,.43f,-.26f});
+    Vec pulseOrigin=rotate(sub(y->eye,eye));
+    float area=0;
+    for(int k=0;k<nCandidates && nRaised+3<=B_VERTS;k++){
+        int best=0;
+        for(int i=1;i<nCandidates;i++)if(candidates[i].priority>candidates[best].priority)best=i;
+        BumpFace *f=candidates+best;
+        f->priority=-1;
+        /* Allow a single close-up to fill the screen. Smaller faces share
+           the original budget of 132,000 projected pixels. */
+        if(nRaised+f->count>B_VERTS || (nRaised && area+f->area>132000))continue;
+        area+=f->area;
+        Vec light=key;
+        for(int i=0;i<count;i++){
+            Vec d=sub(lamps[i],f->mid);
+            float d2=dot(d,d);
+            if(d2<144)light=sum(light,scale(d,8.f*(1-d2/144)/(8.f+d2)));
+        }
+        if(y->flash>0){
+            Vec d=sub(pulseOrigin,f->mid);
+            light=sum(light,scale(d,110.f*y->flash/(4.f+dot(d,d))));
+        }
+        unsigned coefficients=bump_coefficients(f,light);
+        for(int i=0;i<f->count;i++){
+            raised[nRaised]=f->v[i];
+            raised[nRaised++].oargb=coefficients;
+        }
+        if(area>=132000)break;
+    }
+}
 static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
     /* Never truncate a triangle strip. Clipping can emit five vertices. */
     if(faceLimit && sceneVertices+5>faceLimit)return;
@@ -297,11 +417,11 @@ static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
         int first=used;
         project(sub(top,right),l,a,color,0);project(sum(top,right),r,a,color,0);
         project(sub(bottom,right),l,b,color,0);project(sum(bottom,right),r,b,color,1);
-        if(bumpEnabled && mid.z<32 && nRaised<128)add_bump(batch+first,material);
+        if(bumpEnabled && mid.z<32)queue_bump(batch+first,4,material,mid,right,up,NULL);
         return;
     }
-    Corner quad[4]={{sub(top,right),l,a},{sum(top,right),r,a},
-                    {sum(bottom,right),r,b},{sub(bottom,right),l,b}};
+    Corner quad[4]={{sub(top,right),0,0},{sum(top,right),1,0},
+                    {sum(bottom,right),1,1},{sub(bottom,right),0,1}};
     /* Clip before division, interpolating texture coordinates at
        the new vertices. A cut quad can have three to five corners. */
     Corner q[6],prev=quad[3];
@@ -317,10 +437,13 @@ static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
         prev=next;
     }
     if(n<3)return;
+    if(used+n>=512)flush();
+    int start=used;
     for(int i=0;i<n;i++){
-        Corner c=q[i&1?(i+1)/2:(i?n-i/2:0)];
-        project(c.p,c.u,c.v,color,i==n-1);
+        Corner c=q[strip_index(i,n)];
+        project(c.p,l+(r-l)*c.u,a+(b-a)*c.v,color,i==n-1);
     }
+    if(bumpEnabled && mid.z<32)queue_bump(batch+start,n,material,mid,right,up,q);
 }
 static unsigned shade(unsigned color){
     return ((color&0xfefefe)>>1)+((color&0xfcfcfc)>>2);
@@ -532,7 +655,7 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
         m.p.x=b->p.x+offset.x*c-offset.y*s*a+offset.z*s*t;
         m.p.y=b->p.y+offset.x*s+offset.y*c*a-offset.z*c*t;
         m.p.z=b->p.z+offset.y*t+offset.z*a;
-        int mat=m.material==YM_GLASS?GLASS:m.material==YM_CONCRETE?STONE:WHITE;
+        int mat=m.material==YM_GLASS?GLASS:m.material==YM_CONCRETE?STONE:m.material==YM_BRICK?BRICK:PLATE;
         unsigned color=m.color;
         if(b->memberDamage[slot]>128)color=shade(color);
         solid(m.p,m.r,b->roll,b->tilt,mat,color,0);
@@ -723,7 +846,7 @@ static void architecture(const Yard *y){
             float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
             if(dx*dx+dz*dz>52*52)continue;
             int before=sceneVertices;
-            box(f->p,f->r,f->roll,f->tilt,f->material==YM_GLASS?GLASS:f->material==YM_STEEL?WHITE:STONE,f->color);
+            box(f->p,f->r,f->roll,f->tilt,f->material==YM_GLASS?GLASS:f->material==YM_STEEL?PLATE:f->material==YM_BRICK?BRICK:STONE,f->color);
             drawn+=sceneVertices>before;
         }
     }
@@ -1101,13 +1224,11 @@ void yard_draw(const Yard *y){
         int x=(i*281)%640,h=(i*i*49)%300;
         panel(x,h,2,2,.002f,0xfadabc,PAPER3);
     }
-    nRaised=0;reliefArea=0;
+    nRaised=nCandidates=weakest=0;
     bumpEnabled=bumpTexture && !y->board && !(y->settings&Y_NO_BUMP);
-    /* Ambient, elevation, grazing response and azimuth in K1/K2/K3/Q.
-       The warm dawn light and night shop lights strike opposite sides. */
-    bumpLight=day?0x78856f9fu:0x907080deu;
     street(y);
     architecture(y);
+    if(nCandidates)light_faces(y,day,sun);
     if(y->board)board(y);
     else hud(y);
     flush();

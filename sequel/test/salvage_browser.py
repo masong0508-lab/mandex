@@ -74,6 +74,28 @@ def play(page, stream):
     advance(20, "w")
     advance(115, "a")
     assert "Stairs" in page.locator("#structure").text_content()
+    # Render the same landing twice without advancing the simulation.
+    # This catches a dead toggle, missing surface IDs and empty normal maps.
+    lit_pixels = page.evaluate("""() => {
+      const box = document.getElementById("yard-bump");
+      const gl = document.querySelector("#yard canvas").getContext("webgl2");
+      function sample() {
+        box.click();
+        advance(1, 0);
+        const w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+        const rgba = new Uint8Array(w*h*4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+        return rgba;
+      }
+      const off = sample(), on = sample();
+      if (!box.checked || off.length !== on.length) return 0;
+      let changed = 0;
+      for (let i = 0; i < off.length; i += 4)
+        if (Math.abs(on[i+1] - off[i+1]) >= 6) changed++;
+      return changed;
+    }""")
+    assert lit_pixels > 100, lit_pixels
+    print(f"Bump mapping relit {lit_pixels} pixels at a fixed camera position.")
     advance(34, "a")
     assert "Floor 2" in page.locator("#structure").text_content()
     advance(100, "d")
