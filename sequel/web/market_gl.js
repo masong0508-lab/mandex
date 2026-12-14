@@ -359,10 +359,22 @@ function marketRenderer(canvas) {
   const elements=gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(indices),gl.STATIC_DRAW);
-  function batch(capacity) {
+  function batch(capacity,prioritized=false) {
     const vao=gl.createVertexArray(),buffer=gl.createBuffer();
     const data=new Float32Array(capacity*15);
-    let count=0;
+    const ranks=prioritized?new Float64Array(capacity):null;
+    const heap=prioritized?new Uint16Array(capacity):null;
+    let count=0,heapReady=false,eyeX=0,eyeY=0,eyeZ=0;
+    function sink(root){
+      const index=heap[root],rank=ranks[index];
+      while(root*2+1<capacity){
+        let child=root*2+1;
+        if(child+1<capacity&&ranks[heap[child+1]]>ranks[heap[child]])child++;
+        if(ranks[heap[child]]<=rank)break;
+        heap[root]=heap[child];root=child;
+      }
+      heap[root]=index;
+    }
     gl.bindVertexArray(vao);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
     function attribute(i,size,stride,offset) {
@@ -375,15 +387,38 @@ function marketRenderer(canvas) {
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     attribute(2,3,15,0);attribute(3,3,15,3);attribute(4,4,15,6);attribute(5,2,15,10);attribute(6,3,15,12);
     function box(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0,floors=1,anchor=null,ox=0,oy=0,oz=0) {
-      if(count===capacity)throw Error("Market instance buffer full");
-      let n=count++*15;
+      let slot=count;
+      if(prioritized){
+        const dx=x-eyeX,dy=y-eyeY,dz=z-eyeZ;
+        const rank=(dx*dx+dy*dy+dz*dz)/(1+.25*(w*w+h*h+d*d));
+        if(count===capacity){
+          // A district-wide collapse can leave more visible parts than
+          // the fixed GPU budget. Keep nearby, larger pieces rather than
+          // depending on building iteration order or growing the buffer.
+          // Build the replacement heap only on an overflowing frame.
+          if(!heapReady){
+            for(let i=0;i<capacity;i++)heap[i]=i;
+            for(let i=(capacity>>1)-1;i>=0;i--)sink(i);
+            heapReady=true;
+          }
+          slot=heap[0];
+          if(rank>=ranks[slot])return;
+          ranks[slot]=rank;sink(0);
+        }else{ranks[slot]=rank;count++;}
+      }else{
+        if(count===capacity)throw Error("Market instance buffer full");
+        count++;
+      }
+      let n=slot*15;
       data[n++]=x;data[n++]=y;data[n++]=z;
       data[n++]=w;data[n++]=h;data[n++]=d;
       data[n++]=((color>>16)&255)/255;data[n++]=((color>>8)&255)/255;
       data[n++]=(color&255)/255;data[n++]=skin+32*(floors-1);data[n++]=roll;data[n++]=pitch;
       data[n++]=(anchor?.mapX??x)+ox;data[n++]=(anchor?.mapY??y)+oy;data[n]=(anchor?.mapZ??z)+oz;
     }
-    return {box,get count(){return count;},clear(){count=0;},upload(){
+    return {box,get count(){return count;},clear(x=0,y=0,z=0){
+      count=0;heapReady=false;eyeX=x;eyeY=y;eyeZ=z;
+    },upload(){
       if(!count)return;
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
       gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*15);
@@ -392,9 +427,9 @@ function marketRenderer(canvas) {
       gl.bindVertexArray(vao);gl.drawElementsInstanced(gl.TRIANGLES,vertices,gl.UNSIGNED_BYTE,0,count);
     }};
   }
-  const city=batch(2400),main=batch(12000),smoke=batch(168),fork=batch(72);
+  const city=batch(2400),main=batch(12000,true),smoke=batch(168),fork=batch(72);
   const windows=batch(1200);
-  const wetCity=batch(2400),wetMain=batch(12000),chips=batch(384);
+  const wetCity=batch(2400),wetMain=batch(12000,true),chips=batch(384);
   // Cache the immutable mesh descriptions, including a conservative
   // rotation-independent sphere for each instance. Either the main
   // camera or the reflected one can keep an instance in the draw list.
@@ -403,17 +438,13 @@ function marketRenderer(canvas) {
     scenery.push({x,y,z,w,h,d,color,skin,roll,pitch,floors,r:Math.hypot(w,h,d)*.5+.01});
   }
   marketStreet(remember);
-  const plazaCount=scenery.length;
-  marketTrack(remember);
-  const dayCount=scenery.length;
-  nightSiding(remember);
   let lastX,lastY,lastZ,lastYaw,lastPitch,lastAspect,lastDawn,lastReflection;
   function cityView(x,y,z,yaw,pitch,aspect,dawn,inView,country,reflection) {
     if(x===lastX && y===lastY && z===lastZ && yaw===lastYaw && pitch===lastPitch &&
        aspect===lastAspect && dawn===lastDawn && reflection===lastReflection)return false;
     lastX=x;lastY=y;lastZ=z;lastYaw=yaw;lastPitch=pitch;lastAspect=aspect;lastDawn=dawn;lastReflection=reflection;
     city.clear();wetCity.clear();
-    for(let i=0;i<(dawn===4?plazaCount:dawn?dayCount:scenery.length);i++){
+    for(let i=0;i<scenery.length;i++){
       const b=scenery[i];
       const mask=inView(b.x,b.y,b.z,b.w,b.h,b.d,b.roll,b.pitch,b.r);
       if(mask&1)city.box(b.x,b.y,b.z,b.w,b.h,b.d,b.color,b.skin,b.roll,b.pitch,b.floors);
@@ -559,7 +590,7 @@ function marketRenderer(canvas) {
         mirrorWorld=world;mirrorAge=0;
       }
     }
-    main.clear();wetMain.clear();smoke.clear();windows.clear();
+    main.clear(p.x,eyeY,p.z);wetMain.clear(p.x,-eyeY,p.z);smoke.clear();windows.clear();
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz)=>{
       const mask=boxView(x,y,z,w,h,d,roll,pitch);
       if(skin===-3){

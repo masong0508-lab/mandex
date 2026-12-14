@@ -91,6 +91,12 @@ jobs:
           gcc -std=c99 -Wall -Wextra -Werror -DGH_TEST_CTR -Itest/stubs sequel/ds/test/handheld.c -o /tmp/gh-handheld-ctr
           /tmp/gh-handheld-ctr
           make -C sequel/dreamcast test
+          node sequel/test/yard_furnishings.js
+          node sequel/test/yard_furniture_physics.js
+          node sequel/test/yard_furniture_winch.js
+          node sequel/test/yard_rail_approaches.js
+          node sequel/test/yard_reactions.js
+          node sequel/test/yard_render_budget.js
           node sequel/test/yard_damage.js
           node sequel/test/yard_normals.js
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/wreck_relief_test.c -o /tmp/gh-relief

@@ -409,38 +409,6 @@ function marketStreet(box) {
   }
 }
 
-function marketTrack(box){
-  for(const side of [-1,1]){
-    for(let i=0;i<7;i++){
-      const x=side*(9+i*6);
-      box(x,5.65,4,6,.7,3.9,0xbdc8dc,6);
-      box(x,6.1,4,6,.14,3.6,0x29283c);
-      for(let j=-1;j<=1;j+=2){
-        box(x,6.24,4+j*.93,6,.14,.15,0xe0aa80);
-        box(x,6.73,4+j*1.87,6,.1,.09,0xce935a);
-        box(x,6.42,4+j*1.87,.09,.64,.09,0xd98457);
-        box(x,5.3,4+j*1.85,6,.12,.15,0xe47548);
-      }
-      if(i%2===0){
-        box(x,2.65,4,1.3,5.3,3.4,0x763c50);
-        box(x,4.92,4,2.6,.78,3.8,0xa6584f);
-        box(x,.65,4,1.9,1.3,3.9,0x473851);
-      }
-    }
-  }
-}
-
-function nightSiding(box) {
-  for(const side of [-1,1]){
-    for(let k=0;k<3;k++){
-      const x=side*(11.6+10.3*k);
-      box(x,7.65,4,9.8,2.65,2.85,0x9e7e8a,4);
-      box(x,9.04,4,9.96,.2,3,0x312f46);
-      for(let j=-1;j<=1;j+=2)box(x+j*3.6,6.34,4,1.6,.57,2.7,0x191f32);
-    }
-  }
-}
-
 function receivingBay(world,box) {
   const {x,y,z,halfWidth:r,height:h}=world.dock;
   const light=world.delivered?0xffc15a:0x6cffe5;
@@ -609,20 +577,27 @@ function marketObjects(world,box) {
   for(const b of world.bodies){
     const {x,y,z,w,h,d,color,roll,pitch}=b;
     const dx=x-px,dz=z-pz,range2=dx*dx+dz*dz;
-    if(range2>220*220)continue;
+    if(range2>220*220&&!b.building)continue;
     if(b.building){
       const g=b.building,near=range2<30*30,mid=range2<75*75;
       const wall=g.plan.kind==="office"||g.plan.kind==="industrial"?25:29;
       const cr=b.roll?Math.cos(b.roll):1,sr=b.roll?Math.sin(b.roll):0;
       const cp=b.pitch?Math.cos(b.pitch):1,sp=b.pitch?Math.sin(b.pitch):0;
       for(const m of b.members){
-        if(m.detail===2 && !near || m.detail===1 && !mid)continue;
+        if(m.state==="spent")continue;
         if(m.state==="fixed"){
+          if(range2>220*220 || !m.fixture&&(m.detail===2&&!near || m.detail===1&&!mid))continue;
           if(b.state!=="fixed" && b.state!=="falling" && m.role!=="foundation")continue;
           const v=sr*m.dx+cr*m.dy;
           const xx=b.state==="loose"||b.state==="rest"?m.x:b.x+cr*m.dx-sr*m.dy;
           const yy=b.state==="loose"||b.state==="rest"?m.y:b.y+v*cp-m.dz*sp;
           const zz=b.state==="loose"||b.state==="rest"?m.z:b.z+v*sp+m.dz*cp;
+          if(m.fixture){
+            const roof=m.fixture.mount==="roof",fx=xx-px,fz=zz-pz,fy=yy-world.player.y;
+            // Roof silhouettes retain the old middle-distance visibility.
+            // Room components only draw near the relevant occupied floors.
+            if(roof?fx*fx+fz*fz>75*75:fx*fx+fz*fz>30*30 || Math.abs(fy)>6)continue;
+          }
           // Sunlight and interior darkness give the windows architectural
           // depth; glazing is a thin panel, never a solid room-sized cube.
           const tone=m.damage>.4?(m.color&0xfefefe)>>1:m.color;
@@ -633,7 +608,7 @@ function marketObjects(world,box) {
           }
           if(b.state==="fixed"&&m.role==="lintel"&&mid)lobbyDetail(box,m,g);
           const close=range2<13*13&&Math.abs(yy-world.player.y)<4;
-          if(b.state==="fixed"&&m.detail===2&&close)indoorDetail(box,m,g,b);
+          if(b.state==="fixed"&&m.detail===2&&!m.fixture&&close)indoorDetail(box,m,g,b);
           if(b.state==="fixed"&&m.role==="floor"&&close){
             // Nosing on the landings and a short guard above the open well.
             if(b.flight&&(g.side?m.d:m.w)<1){
@@ -655,7 +630,7 @@ function marketObjects(world,box) {
           box(xx,yy,zz,m.w,m.h,m.d,glazed&&!clear?0xffffff:finish,
               clear?-3:glazed?(g.plan.kind==="office"?23:22):surface,b.roll,b.pitch,
               1,m);
-        }else if(range2<96*96){
+        }else if((m.x-px)**2+(m.z-pz)**2<96*96){
           // Keep the finish and its original phase while the piece moves.
           const slab=m.role==="floor"||m.role==="foundation";
           const finish=slab?31:m.material==="steel"?30:m.material==="masonry"?wall:m.skin;
@@ -663,12 +638,7 @@ function marketObjects(world,box) {
           box(m.x,m.y,m.z,m.w,m.h,m.d,tint,finish,m.roll,m.pitch,1,m);
         }
       }
-      // A small rooftop plant or a chimney distinguishes office roofs
-      // from residential roofs. No permanent ornament over collapsed bays.
-      if(b.state==="fixed" && b.j===g.rows.length-1 && b.i===Math.floor(g.width/2) && mid){
-        if(g.plan.kind==="office" || g.plan.kind==="hotel")box(b.x,b.y+1.92,b.z,2.05,.84,1.8,0x737d81);
-        else if(g.plan.kind==="house")box(b.x+.65,b.y+2.04,b.z+.7,.54,1.05,.58,0x925c48);
-      }
+      // Roof plant and chimneys are finite fixtures in the same member list.
       continue;
     }
     // Every fitting on the vehicle or swinging bell shares one rotation.
@@ -742,6 +712,19 @@ function marketObjects(world,box) {
       part(0,-.33,front*2.11,2.1,.14,.13,0xdab79f,30);
       part(0,-.03,front*2.07,.87,.28,.12,0x151e2b);
       part(0,-.31,front*2.19,.48,.16,.05,0xf8d68a);
+    }else if(b.kind==="rail-span"){
+      part(0,0,0,w,h,d,color,6);
+      part(0,.45,0,w,.14,3.6,0x29283c);
+      for(const j of [-1,1]){
+        part(0,.59,j*.93,w,.14,.15,0xe0aa80,30);
+        part(0,1.08,j*1.87,w,.1,.09,0xce935a,30);
+        part(0,.77,j*1.87,.09,.64,.09,0xd98457,30);
+        part(0,-.35,j*1.85,w,.12,.15,0xe47548,30);
+      }
+    }else if(b.kind==="parked-tram"){
+      part(0,0,0,w,h,d,color,4);
+      part(0,1.39,0,w+.16,.2,3,0x312f46);
+      for(const j of [-1,1])part(j*3.6,-1.31,0,1.6,.57,2.7,0x191f32);
     }else if(b.rail){
       const marked=world.rush?!!b.mark:b===world.tram;
       const lamp=marked?(world.rush?0xffdd78:0x7bffda):0xffb75d;

@@ -516,13 +516,17 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     write("total",w.score.toLocaleString("en-US"));
     write("streak",w.chain>1?"×"+w.chain+" chain":"salvage");
     const property=w.propertyPrompt();
-    const sight=grip || w.flying?null:w.trace().target;
+    const contact=grip || w.flying?null:w.trace();
+    const sight=contact?.target,fixture=contact?.member?.fixture;
     const structure=sight?.material && sight.state==="fixed";
-    write("structure",property?.enter?property.name+" · Walk in":property&&w.interior?
-      (property.climbing?"Stairs":property.name)+" · Floor "+(property.floor+1):w.guardWarning>0?"Guard nearby · Energy "+Math.round(w.stamina):structure?
+    write("structure",fixture?fixture.label+" · "+(contact.member.state==="fixed"?"Breakable":"Loose piece"):
+      property?.enter?property.name+" · Walk in":property&&w.interior?
+      (property.climbing?"Stairs":property.room)+" · Floor "+(property.floor+1)+
+      (property.totalFurnishings&&!property.furnishings?" · Cleared":""):w.guardWarning>0?"Guard nearby · Energy "+Math.round(w.stamina):structure?
       "F"+(sight.j+1)+" · "+sight.material.name+(sight.beam?" support beam":" wall")+
       (sight.hits?" · "+Math.ceil(sight.strain*100)+"% damaged":""):
-      sight?.kind==="pier"?"Steel · rail support":w.country.label);
+      sight?.kind==="pier"||sight?.kind==="rail-support"?"Railway support · Breakable":
+      sight?.kind==="rail-span"?"Railway span · Breakable":w.country.label);
     if(storyJob>=0 && w.finished)write("order","Route secured · Continue story to return to the campaign.");
     if(!tools){
       const action=touch?"Sling":"Q";
@@ -534,7 +538,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       return;
     }
     const target=grip?null:recall?w.weight:recovery?w.tram:sight;
-    const name=target?.mark?"Gold car":target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:target.beam?"Beam":"Bay",pier:"Pier",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    const name=target?.mark?"Gold car":target===sight&&fixture?fixture.label:target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:target.beam?"Beam":"Bay",pier:"Pier","rail-support":"Railway support","rail-span":"Railway span","parked-tram":"Parked tram",crate:"Cargo",deck:"Track"})[target.kind]:"";
     write("target",aiming || (w.foundry && w.held && !w.finished)?"":w.held?"Release to throw":target?.kind==="slab"?blast+" · Tip slab":w.winching?"Pulling…":name?grab+" · "+name:"");
   }
   function frame(ms) {

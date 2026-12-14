@@ -36,6 +36,20 @@ In Midnight Salvage, walk a few steps forward from the starting point and turn t
 
 A close punch can knock out a pane, shelf, desk or stair section without bringing down the entire room. A gap in a staircase can drop you onto the floor below. Watch for residents heading for the exit and vehicles braking or backing away from fallen debris. On lower-end phones, keep Performance profile on Auto or select Economy in the job menu. Both modes use the same stairs, structural damage and pedestrian logic.
 
+### Furnished rooms and finite destruction — browser
+
+The starting district now includes shops, offices, apartments, a hotel and a workshop within its existing street layout. Enter the apartments on the west side just beyond the railway, or the hotel farther along the east side. The west outer street has the workshop. The existing **STAIRS** entrances and return paths remain open.
+
+Rooms contain physical furniture assemblies: stocked shelves and checkouts; desks, monitors, chairs and files; beds, sofas, kitchen units and washroom fittings; workbenches, tools and cargo pallets. Roof plant and chimneys are physical pieces too. The sight names a furnishing and tells you when its remaining piece is loose. A room whose furnishing inventory has been consumed shows **Cleared**.
+
+Aim at a component and punch it to loosen it. A second direct punch finishes breaking a small component, including one that has settled on the floor. The winch kit can lift and throw the component you aim at, including a loose piece in the street. Removing a leg, shelf or supporting floor releases dependent pieces. Thrown debris can also break furnishings. Each room has a fixed component inventory: impacts do not create additional rigid objects, and spent parts do not return when you leave a settlement and come back during the same job. **Rebuild**, a new job or reloading still resets the scene; this is not a cross-session destruction save.
+
+The purple side viaduct supports, their spans and the parked trams now respond to impacts. Break a column and the span and car it supported can fall. Moving trains also lose support over a broken side span. The central bridge and marked-car objectives retain their existing rules, and Glass Arcade keeps its open plaza.
+
+People now brace and flee from nearby damage. Guards investigate destructive noise, pursue a visible provoking player and briefly search the last place they saw them. Walls block sight, and an approaching projectile or collapsing building takes priority over pursuit. People recover their ordinary movement after the danger passes.
+
+Physics retains its 768-active-member limit. Sleeping pieces on upper floors retain the floor beneath them and wake if it breaks. The renderer retains its fixed 12,000-instance main and reflection buffers; in an extreme district-wide collapse it prioritizes nearby, larger wreckage. These features use the browser's walkable-building simulation. The native console editions retain their current content and destruction implementations.
+
 ### Launch Mandex
 
 Hold the sling for up to 0.6 seconds, aim and release to send Mandex flying. Tap the sling again in flight to belly slam. A jump followed by a sling tap also works. A punch reaches 3.4 metres, so get close and aim at the piece you want to knock loose. Hold Punch to keep swinging.

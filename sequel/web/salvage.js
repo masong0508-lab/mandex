@@ -93,9 +93,11 @@ function salvageYard(sound,job=0) {
   function switchTown(tile){
     if(country.active===tile)return;
     if(country.active){
-      if(world.held?.building?.remote || world.winching?.building?.remote)release(true);
+      if((world.held?.building||world.held?.bay?.building)?.remote ||
+        (world.winching?.building||world.winching?.bay?.building)?.remote)release(true);
       for(const g of buildings.slice(homeBlocks)){
         if(g.rows.some(row=>row.some(b=>b.strain || b.state!=="fixed" || b.members.some(m=>m.state!=="fixed" || m.damage))))changed.set(g.key,g);
+        parkFurniture(g);
       }
       buildings.length=homeBlocks;
       bodies.length=homeBodies;
@@ -107,6 +109,7 @@ function salvageYard(sound,job=0) {
       const key=lot.x+","+lot.z,old=changed.get(key);
       if(old){
         buildings.push(old);
+        linkFurniture(old);
         for(const row of old.rows)for(const bay of row){
           bodies.push(bay);
           for(const m of bay.members)if(m.state==="loose")activate(m);
@@ -152,6 +155,8 @@ function salvageYard(sound,job=0) {
   // architectural members have independent dimensions, mass and damage.
   // Active debris is bounded separately from static building descriptions.
   const MAX_MEMBERS=768,activeMembers=world.activeMembers=[];
+  const fixtureGrid=new Map(),fixtureImpactGrid=new Map();
+  let fixtureQuery=0;
   const memberMaterial={concrete:{density:2.4,strength:1.5,bounce:.12},steel:{density:7.8,strength:3.2,bounce:.22},
     masonry:{density:1.9,strength:.85,bounce:.12},glass:{density:1.1,strength:.18,bounce:.08},wood:{density:.65,strength:.65,bounce:.23}};
   function makeMembers(b,g,top){
@@ -163,6 +168,7 @@ function salvageYard(sound,job=0) {
         mapX:b.x+q.x,mapY:b.y+v,mapZ:b.z+q.z,
         w:width,h,d:depth,color,detail,skin:material==="concrete"?25:0,state:"fixed",damage:0,
         mass:Math.max(.035,w*h*d*p.density),vx:0,vy:0,vz:0,roll:0,pitch:0,wr:0,wp:0});
+      return a[a.length-1];
     }
     // The centre bay has two landings and side strips around a real
     // stairwell. Four breakable, four-tread sections span the opening.
@@ -216,20 +222,7 @@ function salvageYard(sound,job=0) {
       for(const side of [-1,1])part("parapet",0,1.67,side*(D/2-.13),2.99,.43,.22,"masonry",plan.roof);
       if(b.i===0 || b.i===g.width-1)part("parapet",b.i===0?-1.4:1.4,1.67,0,.22,.43,D,"masonry",plan.roof,1);
     }
-    // Leave a continuous bypass beside every flight for the next lap.
-    if(core)return a;
-    if(plan.kind==="office" || plan.kind==="hotel"){
-      part("partition",-.7,-.42,0,.10,1.65,2.6,"masonry",0xe2dcd0,2);
-      part("desk",0,-.67,-D*.22,1.35,.12,.72,"wood",0xa48c6b,2);
-      part("desk",0,-1.0,-D*.22,1.08,.58,.15,"wood",0x555d63,2);
-    }else if(plan.kind==="retail"){
-      part("shelf",0,-.74,-front*D*.23,1.65,1.46,.46,"wood",0x59473e,2);
-    }else if(plan.kind==="industrial"){
-      part("pallet",0,-.85,0,1.68,1.3,1.46,"wood",0xc99359,2);
-    }else if(plan.kind==="house"){
-      part("partition",.3,-.2,0,.1,2.4,2.4,"masonry",0xded2bc,2);
-      part("sofa",0,-1.04,-front*D*.25,1.54,.90,.76,"wood",0x3b807c,2);
-    }
+    yardFurnishRoom(b,g,part,top);
     return a;
   }
   function block(x,z,width,height,side,color,skin,plan=null,front=null) {
@@ -255,21 +248,27 @@ function salvageYard(sound,job=0) {
       }
       building.rows.push(row);
     }
+    linkFurniture(building);
     return building;
   }
   const tower=arcade?block(-5.75,18.5,3,9,0,0xffcd71,3):
     block(0,31,7,express?8:rush?10:12,0,0xfff5db,express?3:1);
   const east=arcade?block(5.75,18.5,3,11,0,0x81ffff,3):null;
   const fronts=arcade?[{x:-5.75,y:1.5,z:15},{x:5.75,y:1.5,z:15}]:[];
+  // Keep the tested street footprints while giving the starting district
+  // homes, guest rooms and workspaces as well as shops and office floors.
+  const localPlan=plan=>({...plan,depth:7});
   for(const side of [-1,1]){
     if(!arcade || side>0)block(15*side,-11,5,side===1?6:5,side,0xffe0c5,2);
-    block(15*side,12,5,side===1?4:8,side,0xffede1,side===1?3:2);
-    block(15*side,30,5,side===1?8:6,side,0xdfedff,3);
+    block(15*side,12,5,side===1?4:8,side,0xffede1,side===1?3:2,
+      side<0?localPlan(plans.apartments):null);
+    block(15*side,30,5,side===1?8:6,side,0xdfedff,3,
+      side>0?localPlan(plans.hotel):null);
   }
   const outerDoors=[-25,-9,15,32];
   // Outer markets leave the rail crossing and both connecting streets open.
   for(const side of [-1,1]){
-    block(side*33,-25,5,3,side,0xffcf99,2);
+    block(side*33,-25,5,3,side,0xffcf99,2,side<0?localPlan(plans.workshop):null);
     block(side*33,-9,5,side<0?6:4,side,0xffefe2,1);
     block(side*33,15,5,side<0?4:7,side,0xa5dfea,3);
     block(side*33,32,5,3,side,0xffdbab,2);
@@ -313,6 +312,11 @@ function salvageYard(sound,job=0) {
       car.x=car.offset+13*Math.sin(phase);
       car.vx=6.89*Math.cos(phase);
       if(deck.state!=="fixed" && Math.abs(car.x)<5.7)detach(car,car.vx-deck.roll*8,-1,-2.5);
+      else{
+        // Track coordinates remain fixed while the broken span itself falls.
+        const span=world.railApproaches?.spans.find(s=>Math.abs(s.trackX-car.x)<=s.w*.5+.001);
+        if(span&&span.state!=="fixed")detach(car,car.vx+span.vx*.2,-1,span.vz*.2);
+      }
     }
   }
   // Keep the original street body slots. Drivers relinquish each body
@@ -339,6 +343,44 @@ function salvageYard(sound,job=0) {
     for(const z of [-8,8,21]){
       for(let i=0;i<3;i++)body(side*(8.3+i*.97),.5,z, .95,1,.96,
         i===1?0x50ac9d:0xe08338,"crate",7);
+    }
+  }
+  // The side viaduct is reachable from the pavement. Give its visible
+  // supports and spans a finite physical inventory, like the central bridge.
+  const railApproaches=world.railApproaches={supports:[],spans:[],parked:[]};
+  if(!arcade)for(const side of [-1,1]){
+    const caps=[];
+    for(let i=0;i<7;i+=2){
+      const x=side*(9+i*6);
+      const foot=body(x,.38,4,1.9,.76,3.9,0x473851,"rail-support",25);
+      foot.approach=true;railApproaches.supports.push(foot);
+      let previous=foot;
+      for(let k=0;k<3;k++){
+        const stem=body(x,.76+(k+.5)*1.4,4,1.3,1.4,3.4,0x763c50,"rail-support",25);
+        stem.approach=true;stem.supports=[previous];previous=stem;
+        railApproaches.supports.push(stem);
+      }
+      const cap=body(x,4.98,4,2.6,.78,3.8,0xa6584f,"rail-support",30);
+      cap.approach=true;cap.supports=[previous];caps.push(cap);
+      railApproaches.supports.push(cap);
+    }
+    const spans=[];
+    for(let i=0;i<7;i++){
+      const span=body(side*(9+i*6),5.65,4,6,.7,3.9,0xbdc8dc,"rail-span",6);
+      span.approach=true;span.trackX=span.x;span.supports=caps.filter(p=>Math.abs(p.x-span.x)<=6.01);
+      spans.push(span);railApproaches.spans.push(span);
+    }
+    if(!job)for(let k=0;k<3;k++){
+      const car=body(side*(11.6+10.3*k),7.65,4,9.8,2.65,2.85,0x9e7e8a,"parked-tram",4);
+      car.approach=true;car.supports=spans.filter(p=>Math.abs(p.x-car.x)<(p.w+car.w)*.5);
+      railApproaches.parked.push(car);
+    }
+  }
+  function stepRailApproaches(){
+    for(const list of [railApproaches.supports,railApproaches.spans,railApproaches.parked])for(const b of list){
+      if(b.state!=="fixed"||!b.supports?.some(p=>p.state!=="fixed"))continue;
+      const failed=b.supports.find(p=>p.state!=="fixed");
+      detach(b,failed.vx*.24,-1,failed.vz*.24);
     }
   }
   const homeBodies=bodies.length,homeBlocks=buildings.length;
@@ -391,7 +433,25 @@ function salvageYard(sound,job=0) {
     }
     return plateAt(g,x,z,foot+.23);
   }
-  function walkBlocked(g,x,z,foot,radius=.2){
+  function fixtureBlocked(x,z,foot,radius=.2,origin=null){
+    let furnishing=false;
+    const blocks=m=>{
+      if(!m.fixture||m.state==="spent"||m.state==="fixed")return;
+      if(m.y+memberHalfY(m)<=foot+.11||m.y-memberHalfY(m)>=foot+1.94)return;
+      const hx=memberHalfX(m)+radius,hz=memberHalfZ(m)+radius;
+      const dx=Math.abs(m.x-x),dz=Math.abs(m.z-z);
+      if(dx>=hx||dz>=hz)return;
+      if(origin){
+        const ox=Math.abs(m.x-origin.x),oz=Math.abs(m.z-origin.z);
+        if(ox<hx&&oz<hz&&(dx>ox+.00001||dz>oz+.00001))return;
+      }
+      furnishing=true;
+    };
+    nearbyFixtures(x,foot+.97,z,radius,.97,radius,blocks);
+    return furnishing;
+  }
+  function walkBlocked(g,x,z,foot,radius=.2,origin=null){
+    if(fixtureBlocked(x,z,foot,radius,origin))return true;
     if(!g || !inside(g,x,z,radius+.12))return false;
     const s=g.stairs,t=s.along(x,z),side=Math.abs(s.across(x,z));
     const low=Math.max(0,Math.floor((foot-.3)/3));
@@ -449,7 +509,13 @@ function salvageYard(sound,job=0) {
       const floor=Math.max(0,Math.floor((foot+.035)/3));
       const climbing=t>0&&t<1&&Math.abs(s.across(p.x,p.z))<=s.width*.5&&
         section(g,Math.round(foot/3-t),t)&&Math.abs(foot-walkHeight(g,p.x,p.z,foot))<.03;
-      return {name:g.plan.name,floor,climbing,more:floor>0&&floor+1<g.standing&&t>=1&&
+      const across=g.side?p.z-g.z:p.x-g.x;
+      const bay=g.rows[floor]?.[clamp(Math.floor((across+g.width*1.5)/3),0,g.width-1)];
+      let remaining=0,total=0;
+      for(const fixture of bay?.fixtures||[])if(fixture.mount!=="roof"){
+        total++;if(fixture.parts.some(m=>m.state!=="spent"))remaining++;
+      }
+      return {name:g.plan.name,room:bay?.roomName||g.plan.name,furnishings:remaining,totalFurnishings:total,floor,climbing,more:floor>0&&floor+1<g.standing&&t>=1&&
         g.rows[floor][s.bay].state==="fixed"&&g.rows[floor][s.bay].flight?.every(m=>m.state==="fixed")};
     }
     if(Math.abs(p.y-1.86)>.15)return null;
@@ -468,7 +534,7 @@ function salvageYard(sound,job=0) {
       if(b.standing&&inside(b,p.x,p.z)&&p.y<b.standing*3+1.86){world.interior=b;break;}
     }
   }
-  Object.assign(world,{propertyPrompt,walkHeight,walkBlocked});
+  Object.assign(world,{propertyPrompt,walkHeight,walkBlocked,fixtureBlocked});
   const population=world.population=yardPopulation(world,door,inside,walkHeight);
   // Reuse one short list across all drivers. Only the home district has
   // service lanes, so a neighbouring city's population is never scanned.
@@ -596,6 +662,7 @@ function salvageYard(sound,job=0) {
   function tip(b,speed,height){
     if(b.state!=="fixed" || speed<4)return;
     b.state="falling";b.spin=clamp(speed*clamp(height,1,b.h)*.016,.5,3.6);
+    population.react(b,"structure",Math.min(3,speed/8));
     award(150);burst(b.x,b.y,b.z,b.color,.85);sound("crack");
   }
   // Tip rear to front so a newly triggered hinge waits for the next tick.
@@ -667,14 +734,175 @@ function salvageYard(sound,job=0) {
       }
     }
   }
-  function memberHalfY(m){
-    const r=m.roll,t=m.pitch;
-    return .5*(Math.abs(Math.sin(r)*Math.cos(t))*m.w+Math.abs(Math.cos(r)*Math.cos(t))*m.h+Math.abs(Math.sin(t))*m.d);
+  function memberBounds(m){
+    const r=m.roll,t=m.pitch,w=m.w,h=m.h,d=m.d,old=m.bounds;
+    if(old&&old[0]===r&&old[1]===t&&old[2]===w&&old[3]===h&&old[4]===d)return old;
+    const sr=Math.sin(r),cr=Math.cos(r),sp=Math.sin(t),cp=Math.cos(t),b=old||(m.bounds=[]);
+    b[0]=r;b[1]=t;b[2]=w;b[3]=h;b[4]=d;
+    b[5]=.5*(Math.abs(cr)*w+Math.abs(sr)*h);
+    b[6]=.5*(Math.abs(sr*cp)*w+Math.abs(cr*cp)*h+Math.abs(sp)*d);
+    b[7]=.5*(Math.abs(sp*sr)*w+Math.abs(sp*cr)*h+Math.abs(cp)*d);
+    return b;
+  }
+  function memberHalfX(m){return memberBounds(m)[5];}
+  function memberHalfY(m){return memberBounds(m)[6];}
+  function memberHalfZ(m){return memberBounds(m)[7];}
+  function indexFixtureImpact(m,solid){
+    for(const key of m.fixtureCells){
+      let cell=fixtureImpactGrid.get(key);
+      if(solid){if(!cell)fixtureImpactGrid.set(key,cell=new Set());cell.add(m);}
+      else if(cell){cell.delete(m);if(!cell.size)fixtureImpactGrid.delete(key);}
+    }
+    m.fixtureStatic=solid;
+  }
+  function removeFixtureCollider(m){
+    if(!m.fixtureCells)return;
+    if(m.fixtureStatic)indexFixtureImpact(m,false);
+    for(const key of m.fixtureCells){const cell=fixtureGrid.get(key);cell.delete(m);if(!cell.size)fixtureGrid.delete(key);}
+    m.fixtureCells=m.fixtureRange=null;
+  }
+  function addFixtureCollider(m){
+    if(!m.fixture||m.bay.building.furnitureActive===false||m.state==="spent"||m.state==="held"||
+      m.state==="fixed"&&m.bay.state!=="fixed"){removeFixtureCollider(m);return;}
+    const bounds=memberBounds(m),hx=bounds[5],hy=bounds[6],hz=bounds[7],solid=m.state==="fixed"||m.state==="rest";
+    const x0=Math.floor((m.x-hx)/4),x1=Math.floor((m.x+hx)/4),y0=Math.floor((m.y-hy)/4),
+      y1=Math.floor((m.y+hy)/4),z0=Math.floor((m.z-hz)/4),z1=Math.floor((m.z+hz)/4),old=m.fixtureRange;
+    if(old&&old[0]===x0&&old[1]===x1&&old[2]===y0&&old[3]===y1&&old[4]===z0&&old[5]===z1){
+      if(m.fixtureStatic!==solid)indexFixtureImpact(m,solid);
+      return;
+    }
+    removeFixtureCollider(m);
+    m.fixtureRange=[x0,x1,y0,y1,z0,z1];const cells=m.fixtureCells=[];
+    for(let x=x0;x<=x1;x++)
+      for(let y=y0;y<=y1;y++)
+        for(let z=z0;z<=z1;z++){
+          const key=x+","+y+","+z;let cell=fixtureGrid.get(key);
+          if(!cell)fixtureGrid.set(key,cell=new Set());cell.add(m);cells.push(key);
+        }
+    if(solid)indexFixtureImpact(m,true);
+  }
+  function nearbyFixtures(x,y,z,hx,hy,hz,visit,index=fixtureGrid){
+    const stamp=++fixtureQuery;
+    for(let ix=Math.floor((x-hx)/4);ix<=Math.floor((x+hx)/4);ix++)
+      for(let iy=Math.floor((y-hy)/4);iy<=Math.floor((y+hy)/4);iy++)
+        for(let iz=Math.floor((z-hz)/4);iz<=Math.floor((z+hz)/4);iz++){
+          const cell=index.get(ix+","+iy+","+iz);if(!cell)continue;
+          // State changes can remove entries from this Set during the visit.
+          for(const m of cell)if(m.fixtureQuery!==stamp&&!(m.state==="fixed"&&m.bay.state!=="fixed")){
+            m.fixtureQuery=stamp;visit(m);
+          }
+        }
+  }
+  function parkFurniture(g){
+    g.furnitureActive=false;
+    for(const row of g.rows)for(const b of row)for(const m of b.fixtureParts||[])removeFixtureCollider(m);
+  }
+  function linkFurniture(g){
+    g.furnitureActive=true;
+    if(g.furnitureLinked){
+      for(const row of g.rows)for(const b of row)for(const m of b.fixtureParts||[])addFixtureCollider(m);
+      return;
+    }
+    g.furnitureLinked=true;
+    g.floorPlates=g.rows.map(row=>row.flatMap(b=>b.members.filter(m=>m.role==="floor")));
+    const plates=g.floorPlates.flat();
+    for(const row of g.rows)for(const b of row){
+      b.fixtureParts=(b.fixtures||[]).flatMap(f=>f.parts);
+      for(const m of b.fixtureParts){
+        const parents=m.supports||[];
+        if(!parents.length){
+          const ceiling=m.fixture.mount==="ceiling",edge=m.y+(ceiling?1:-1)*m.h*.5;
+          let best=Infinity,support=null;
+          for(const plate of plates){
+            if(Math.abs(m.x-plate.x)>plate.w*.5+.01||Math.abs(m.z-plate.z)>plate.d*.5+.01)continue;
+            const face=plate.y+(ceiling?-1:1)*plate.h*.5;
+            const gap=ceiling?face-edge:edge-face;
+            if(gap>=-.22&&gap<best){best=gap;support=plate;}
+          }
+          // Ground-floor furniture is supported by the pavement itself.
+          m.mountSupport=best<.65?support:null;
+          if(m.mountSupport)(m.mountSupport.supportedParts??=[]).push(m);
+        }
+        for(const support of parents)(support.supportedParts??=[]).push(m);
+        addFixtureCollider(m);
+      }
+    }
+  }
+  function clearMemberSupport(m){
+    m.support?.riders?.delete(m);m.support=null;
+  }
+  function wakeMember(m){
+    if(m.state==="spent")return;
+    clearMemberSupport(m);m.tip=null;m.state="loose";activate(m);
+  }
+  function loseMemberSupport(m){
+    for(const child of m.supportedParts||[])if(child.state==="fixed")releaseMember(child,m.vx*.5,Math.min(0,m.vy),m.vz*.5);
+    if(m.riders){for(const rider of m.riders)wakeMember(rider);m.riders.clear();}
+  }
+  function floorBelow(m,bottom){
+    let support=null,height=0;
+    const hx=memberHalfX(m),hz=memberHalfZ(m),row=Math.floor((bottom+.04)/3);
+    // Inventory ownership stays with the authored bay after a throw or
+    // carry. Landing support belongs to the piece's current footprint.
+    for(const g of buildings){
+      if(!g.standing||g.standing*3<=height||m.x<g.x-g.halfX-hx||m.x>g.x+g.halfX+hx||
+        m.z<g.z-g.halfZ-hz||m.z>g.z+g.halfZ+hz)continue;
+      for(let j=Math.min(g.standing-1,row);j>=0&&3*(j+1)>height;j--){
+        let found=false;
+        for(const plate of g.floorPlates[j]){
+          if(plate.state!=="fixed"||plate.bay.state!=="fixed")continue;
+          const top=plate.y+plate.h*.5;
+          if(top>bottom+.03||top<=height||Math.abs(m.x-plate.x)>hx+plate.w*.5||Math.abs(m.z-plate.z)>hz+plate.d*.5)continue;
+          support=plate;height=top;found=true;
+        }
+        if(found)break;
+      }
+    }
+    return support;
+  }
+  function damageFurniture(m,amount,vx,vy,vz){
+    if(!m.fixture||m.state==="spent"||amount<=0)return false;
+    m.damage=Math.min(1,m.damage+amount);
+    if(m.damage>=1){
+      removeFixtureCollider(m);clearMemberSupport(m);m.tip=null;m.state="spent";
+      m.vx=m.vy=m.vz=m.wr=m.wp=0;
+      const i=activeMembers.indexOf(m);if(i>=0)activeMembers.splice(i,1);
+      loseMemberSupport(m);
+      burst(m.x,m.y,m.z,m.color,.23);
+    }else if(m.state==="fixed")releaseMember(m,vx,vy,vz);
+    else{
+      wakeMember(m);m.vx=clamp(m.vx+vx,-24,24);m.vy=clamp(m.vy+vy,-24,24);m.vz=clamp(m.vz+vz,-24,24);
+    }
+    population.react?.(m,"furnishing",amount);
+    return true;
+  }
+  function impactFixtures(a){
+    if(a.vx*a.vx+a.vy*a.vy+a.vz*a.vz<9||!fixtureImpactGrid.size)return;
+    const bounds=memberBounds(a),hx=bounds[5],hy=bounds[6],hz=bounds[7];
+    nearbyFixtures(a.x,a.y,a.z,hx,hy,hz,m=>{
+      if(m===a||!(m.state==="fixed"||m.state==="rest"))return;
+      const dx=m.x-a.x,dy=m.y-a.y,dz=m.z-a.z;
+      const b=m.bounds,px=hx+b[5]-Math.abs(dx),py=hy+b[6]-Math.abs(dy),pz=hz+b[7]-Math.abs(dz);
+      if(px<=0||py<=0||pz<=0)return;
+      let nx=0,ny=0,nz=0;
+      if(px<=py&&px<=pz)nx=dx<0?-1:1;
+      else if(py<=pz)ny=dy<0?-1:1;else nz=dz<0?-1:1;
+      const closing=a.vx*nx+a.vy*ny+a.vz*nz;
+      if(closing<3)return;
+      const weight=a.mass??a.material?.mass??mass[a.kind]??1;
+      const amount=Math.min(.72,.14+closing*.045*Math.sqrt(Math.min(8,weight)));
+      const share=Math.min(1,weight/(m.mass+.2));
+      damageFurniture(m,amount,a.vx*share*.55,Math.max(1,a.vy*share*.55),a.vz*share*.55);
+      const brake=1-.25*m.mass/(weight+m.mass);
+      a.vx*=brake;a.vy*=brake;a.vz*=brake;
+    },fixtureImpactGrid);
   }
   // Residual contact can leave a detached pane balanced on its thin edge.
   // Settle toward the nearest broad face, keeping the lowest corner grounded.
   // Small differences in the final lean keep overlapping sheets distinct.
-  function tipToGround(m){
+  function tipToGround(m,support=null){
+    clearMemberSupport(m);m.support=support;
+    if(support)(support.riders??=new Set()).add(m);
     const edge=m.d<Math.min(m.w,m.h),end=m.w<m.h&&!edge;
     const near=(a,offset)=>offset+Math.PI*Math.round((a-offset)/Math.PI);
     const r=edge?m.roll:near(m.roll,end?Math.PI/2:0)+.045*Math.sin(m.x*6+m.z);
@@ -683,24 +911,28 @@ function salvageYard(sound,job=0) {
     m.vx=m.vy=m.vz=m.wr=m.wp=0;
   }
   function finishTip(m,dt){
+    if(m.support&&(m.support.state!=="fixed"||m.support.bay.state!=="fixed")){wakeMember(m);return false;}
     const a=m.tip;
     a.time=Math.min(1,a.time+dt*2.8);
     const f=a.time*a.time*(3-2*a.time);
     m.roll=a.r+a.dr*f;m.pitch=a.t+a.dt*f;
-    m.y=memberHalfY(m);
-    if(a.time===1){m.state="rest";m.tip=null;return true;}
+    m.y=(m.support?m.support.y+m.support.h*.5:0)+memberHalfY(m);
+    if(a.time===1){m.state="rest";m.tip=null;addFixtureCollider(m);return true;}
     return false;
   }
   let recycle=0;
   function activate(m){
-    if(activeMembers.length<MAX_MEMBERS){activeMembers.push(m);return;}
+    if(m.state==="spent"||activeMembers.includes(m))return;
+    removeFixtureCollider(m);
+    if(activeMembers.length<MAX_MEMBERS){activeMembers.push(m);addFixtureCollider(m);return;}
     // Reuse a settling slot first. A sustained collapse must never leave
     // evicted pieces suspended in mid-air or starve the same slot.
     const ready=activeMembers.findIndex(p=>p.tip);
     const i=ready<0?recycle++%MAX_MEMBERS:ready,old=activeMembers[i];
-    if(!old.tip)tipToGround(old);
+    tipToGround(old,floorBelow(old,old.y-memberHalfY(old)));
     finishTip(old,1);
     activeMembers[i]=m;
+    addFixtureCollider(m);
   }
   function memberPosition(m){
     const b=m.bay,cr=Math.cos(b.roll),sr=Math.sin(b.roll),cp=Math.cos(b.pitch),sp=Math.sin(b.pitch);
@@ -718,6 +950,7 @@ function salvageYard(sound,job=0) {
     m.wr=clamp((m.dx*vy-m.dy*vx)*.16/inertiaR,-5,5);
     m.wp=clamp((m.dy*vz-m.dz*vy)*.16/inertiaP,-5,5);
     activate(m);
+    loseMemberSupport(m);
   }
   function memberDamage(b,hit,energy,vx,vy,vz){
     if(!b.building || b.state!=="fixed" || energy<=0)return;
@@ -729,12 +962,13 @@ function salvageYard(sound,job=0) {
       const q=dx*dx+dy*dy+dz*dz+.001*(Math.abs(hit.x-m.x)+Math.abs(hit.y-m.y)+Math.abs(hit.z-m.z));
       if(q<dist){dist=q;nearest=m;}
     }
-    if(!nearest)return;
+    if(!nearest&&!b.fixtureParts?.length)return;
     const reach=energy>2?1.2:.45;
     for(const m of b.members){
-      if(m.state!=="fixed" || m.role==="foundation")continue;
+      if(m.state==="spent"||m.role==="foundation"||m.state!=="fixed"&&!m.fixture)continue;
       const d=Math.hypot(Math.max(0,Math.abs(hit.x-m.x)-m.w*.5),Math.max(0,Math.abs(hit.y-m.y)-m.h*.5),Math.max(0,Math.abs(hit.z-m.z)-m.d*.5));
       if(m!==nearest && d>reach)continue;
+      if(m.fixture){damageFurniture(m,Math.min(.7,energy*.2)*Math.max(0,1-d/reach),vx,vy,vz);continue;}
       const resistance=m.p.strength*(m.role==="column"?1.8:m.role==="floor"?1.5:1);
       m.damage+=energy*(m===nearest?1:Math.max(0,1-d/reach)*.64)/resistance;
       if(m.damage>=1){
@@ -752,7 +986,9 @@ function salvageYard(sound,job=0) {
   }
   function memberCollision(a,b){
     const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
-    const px=(a.w+b.w)*.5-Math.abs(dx),py=memberHalfY(a)+memberHalfY(b)-Math.abs(dy),pz=(a.d+b.d)*.5-Math.abs(dz);
+    // stepMembers computes both poses before inserting them into its grid.
+    // Pair impulses alter velocity and position, not the current box extent.
+    const px=(a.w+b.w)*.5-Math.abs(dx),py=a.bounds[6]+b.bounds[6]-Math.abs(dy),pz=(a.d+b.d)*.5-Math.abs(dz);
     if(px<=0 || py<=0 || pz<=0)return;
     let nx=0,ny=0,nz=0,depth;
     if(py<=px && py<=pz){ny=dy<0?-1:1;depth=py;}
@@ -780,19 +1016,13 @@ function salvageYard(sound,job=0) {
       const oldBottom=m.y-memberHalfY(m);
       m.vy-=20*dt;m.x+=m.vx*dt;m.y+=m.vy*dt;m.z+=m.vz*dt;
       m.roll+=m.wr*dt;m.pitch+=m.wp*dt;
+      impactFixtures(m);
+      if(m.state!=="loose")continue;
       const hy=memberHalfY(m);
-      let floor=0;
+      const support=floorBelow(m,oldBottom);
+      const floor=support?support.y+support.h*.5:0;
       // Falling plates and columns can land on surviving floor plates;
       // when a plate loses its support, gravity resumes next tick.
-      if(m.vy<0 && oldBottom>0){
-        const g=m.bay.building;
-        const level=Math.floor((oldBottom+.04)/3);
-        for(let j=Math.max(0,level-1);j<=Math.min(g.rows.length-1,level);j++)for(const b of g.rows[j])for(const plate of b.members){
-          if(plate.role!=="floor" || plate.state!=="fixed" || b.state!=="fixed")continue;
-          const top=plate.y+plate.h*.5;
-          if(oldBottom>=top-.03 && m.y-hy<=top && Math.abs(m.x-plate.x)<(m.w+plate.w)*.5 && Math.abs(m.z-plate.z)<(m.d+plate.d)*.5)floor=Math.max(floor,top);
-        }
-      }
       if(m.y-hy<=floor && m.vy<0){
         m.y=floor+hy;const speed=-m.vy;
         if(speed>7 && (m.material==="masonry" || m.material==="concrete"))
@@ -800,8 +1030,8 @@ function salvageYard(sound,job=0) {
         m.vy=speed>2?speed*m.p.bounce:0;
         const friction=Math.max(0,1-(speed>2?.38:7*dt));
         m.vx*=friction;m.vz*=friction;m.wr*=friction;m.wp*=friction;
-        if(speed<2 && m.vx*m.vx+m.vz*m.vz+m.wr*m.wr+m.wp*m.wp<.08 && floor===0){
-          tipToGround(m);continue;
+        if(speed<2 && m.vx*m.vx+m.vz*m.vz+m.wr*m.wr+m.wp*m.wp<.08){
+          tipToGround(m,support);continue;
         }
       }
       // Spatial bins bound pair processing; the larger plates occupy
@@ -814,10 +1044,15 @@ function salvageYard(sound,job=0) {
       }
       const key=ix+","+iy+","+iz;let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(m);
     }
+    // Collision correction can also move an earlier piece. Refresh only
+    // changed cell ranges once, after the bounded active pass has finished.
+    for(const m of activeMembers)if(m.fixture)addFixtureCollider(m);
   }
   function detach(b,vx,vy,vz) {
     if(b.kind==="slab"){tip(b,Math.abs(vz),b.y);return;}
     if(b.state==="fixed" || b.state==="falling"){
+      population.react(b,b.building||b.approach||b.kind==="pier"||b.kind==="deck"?"structure":"impact",
+        b.building?Math.min(3,1+Math.abs(vy)/10):b.approach?2:1);
       award(b===tram?350:b.kind==="van"?100:50);
       burst(b.x,b.y,b.z,b.material?.chip??b.color,.8);
       if(b.building){
@@ -850,34 +1085,58 @@ function salvageYard(sound,job=0) {
     // Slab test with explicit parallel-axis handling. Do not create
     // three iterators or look up properties by string per candidate.
     const alongX=Math.abs(v.x)>=.00001,alongY=Math.abs(v.y)>=.00001,alongZ=Math.abs(v.z)>=.00001;
+    function intersect(b,bay){
+      let near=0,far=best;
+      const turned=b.fixture&&(b.state!=="fixed"||bay.state!=="fixed");
+      const dz=b.z-p.z,rz=turned?memberHalfZ(b):b.d*.5;
+      if(alongZ){
+        const a=(dz-rz)/v.z,c=(dz+rz)/v.z;
+        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
+        if(near>far)return;
+      }else if(Math.abs(dz)>rz)return;
+      const dx=b.x-p.x,rx=turned?memberHalfX(b):b.w*.5;
+      if(alongX){
+        const a=(dx-rx)/v.x,c=(dx+rx)/v.x;
+        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
+        if(near>far)return;
+      }else if(Math.abs(dx)>rx)return;
+      const dy=b.y-p.y,ry=turned?memberHalfY(b):b.h*.5;
+      if(alongY){
+        const a=(dy-ry)/v.y,c=(dy+ry)/v.y;
+        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
+      }else if(Math.abs(dy)>ry)return;
+      if(near<=far && near<best && far>0){best=near;target=bay;member=b===bay?null:b;}
+    }
     for(const bay of bodies){
       if(bay===world.held || (bay.kind==="slab" && bay.state!=="fixed"))continue;
       const g=bay.building;
       const precise=g&&bay.state==="fixed"&&(g.remote||g===world.interior||
         Math.abs(p.x-bay.x)<bay.w*.5+3.5&&Math.abs(p.z-bay.z)<bay.d*.5+3.5);
-      const candidates=precise?bay.members:[bay];
+      const candidates=precise?bay.members:g&&bay.state!=="fixed"&&bay.fixtureParts?.length?bay.fixtureParts:[bay];
       for(const b of candidates){
-      if(b!==bay && (b.state!=="fixed" || b.role==="foundation" || b.detail===2&&g!==world.interior))continue;
-      let near=0,far=best;
-      const dz=b.z-p.z,rz=b.d*.5;
-      if(alongZ){
-        const a=(dz-rz)/v.z,c=(dz+rz)/v.z;
-        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
-        if(near>far)continue;
-      }else if(Math.abs(dz)>rz)continue;
-      const dx=b.x-p.x,rx=b.w*.5;
-      if(alongX){
-        const a=(dx-rx)/v.x,c=(dx+rx)/v.x;
-        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
-        if(near>far)continue;
-      }else if(Math.abs(dx)>rx)continue;
-      const dy=b.y-p.y,ry=b.h*.5;
-      if(alongY){
-        const a=(dy-ry)/v.y,c=(dy+ry)/v.y;
-        near=Math.max(near,Math.min(a,c));far=Math.min(far,Math.max(a,c));
-      }else if(Math.abs(dy)>ry)continue;
-      if(near<=far && near<best && far>0){best=near;target=bay;member=b===bay?null:b;}
+        if(b===world.held||b.state==="held")continue;
+        if(b!==bay && (b.state==="spent"||b.state!=="fixed"&&!b.fixture||b.role==="foundation"||
+            b.detail===2&&!b.fixture&&g!==world.interior))continue;
+        if(b.fixture&&b.state==="fixed"&&bay.state==="falling")memberPosition(b);
+        intersect(b,bay);
       }
+    }
+    // Detached pieces are queried at their real positions, independently of
+    // their original bay. Walk only crossed cells for sleeping street debris.
+    let ix=Math.floor(p.x/4),iy=Math.floor(p.y/4),iz=Math.floor(p.z/4);
+    const sx=Math.sign(v.x),sy=Math.sign(v.y),sz=Math.sign(v.z);
+    const dx=alongX?4/Math.abs(v.x):Infinity,dy=alongY?4/Math.abs(v.y):Infinity,dz=alongZ?4/Math.abs(v.z):Infinity;
+    let tx=alongX?((ix+(sx>0?1:0))*4-p.x)/v.x:Infinity;
+    let ty=alongY?((iy+(sy>0?1:0))*4-p.y)/v.y:Infinity;
+    let tz=alongZ?((iz+(sz>0?1:0))*4-p.z)/v.z:Infinity;
+    const stamp=++fixtureQuery;
+    for(let cell=0;cell<80;cell++){
+      const group=fixtureGrid.get(ix+","+iy+","+iz);
+      if(group)for(const m of group)if((m.state==="rest"||m.state==="loose")&&m.fixtureQuery!==stamp){
+        m.fixtureQuery=stamp;intersect(m,m.bay);
+      }
+      const next=Math.min(tx,ty,tz);if(next>best)break;
+      if(tx<=next){ix+=sx;tx+=dx;}if(ty<=next){iy+=sy;ty+=dy;}if(tz<=next){iz+=sz;tz+=dz;}
     }
     return {target,member,v,x:p.x+best*v.x,y:p.y+best*v.y,z:p.z+best*v.z};
   }
@@ -1032,6 +1291,11 @@ function salvageYard(sound,job=0) {
 
   function dislodge(hit){
     const m=hit.member;
+    if(m?.fixture){
+      const v=hit.v;
+      if(!damageFurniture(m,.56,v.x*5,2+v.y*5,v.z*5))return true;
+      population.hit(hit,1.1,8,v.x,v.z);sound("crack");return true;
+    }
     if(!m||!(m.detail===2||m.role==="glass"||m.role==="mullion"||m.role==="stair"))return false;
     const v=hit.v,force=m.role==="stair"?3:7;
     // A desk is two pieces. A pane and its narrow centre frame share a
@@ -1066,6 +1330,15 @@ function salvageYard(sound,job=0) {
     sound("pulse");
     population.hit(hit.target?hit:{x:player.x+hit.v.x*4,y:player.y-.6,z:player.z+hit.v.z*4},3.9,18,hit.v.x,hit.v.z);
     if(!hit.target)return;
+    if(hit.member?.fixture){
+      damageFurniture(hit.member,.56,hit.v.x*7,2+hit.v.y*7,hit.v.z*7);
+      nearbyFixtures(hit.x,hit.y,hit.z,1.4,1.4,1.4,m=>{
+        if(m===hit.member)return;
+        const distance=Math.hypot(m.x-hit.x,m.y-hit.y,m.z-hit.z);
+        if(distance<1.4)damageFurniture(m,.3*(1-distance/1.4),hit.v.x*3,1,hit.v.z*3);
+      });
+      return;
+    }
     for(const b of bodies)kick(b,hit,3.9);
     burst(hit.x,hit.y,hit.z,0xffb153,1.4);
   }
@@ -1081,8 +1354,9 @@ function salvageYard(sound,job=0) {
     if(world.held || world.winching)return;
     // After a miss the magnetic tag stays paired until delivery. Even
     // a car buried in rubble or behind the depot can be recovered.
+    const hit=trace();
     const b=foundry && !world.finished && weight.state!=="fixed"?weight:
-      express && world.trainDown && !world.delivered?tram:trace().target;
+      express && world.trainDown && !world.delivered?tram:hit.member?.fixture?hit.member:hit.target;
     if(!b || b.kind==="bell" || b.kind==="slab")return;
     world.winching=b;pull=0;
     sound("pull");
@@ -1094,21 +1368,33 @@ function salvageYard(sound,job=0) {
       return;
     }
     const b=world.held;
-    if(b){
+    if(b&&b.state!=="spent"){
       const v=aim();
       const speed=cancel?0:34;
-      detach(b,v.x*speed,cancel?0:v.y*speed+((express && b===tram) || b===weight?8:4),v.z*speed);
+      const vy=cancel?0:v.y*speed+((express && b===tram) || b===weight?8:4);
+      if(b.fixture){
+        clearMemberSupport(b);b.tip=null;b.state="loose";
+        b.vx=v.x*speed;b.vy=vy;b.vz=v.z*speed;activate(b);
+      }else detach(b,v.x*speed,vy,v.z*speed);
       if(!cancel){b.thrown=true;world.shake=.09;sound("pitch");}
     }
     world.held=world.winching=null;
   }
   function tether(dt) {
+    if(world.winching?.state==="spent")world.winching=null;
+    if(world.held?.state==="spent")world.held=null;
     if(world.winching){
       pull+=dt;
       if(pull>=(world.winching.state==="fixed"?.34:.06)){
         const b=world.held=world.winching;
         world.winching=null;
-        detach(b,0,0,0);b.state="held";
+        if(b.fixture){
+          // Pull the actual component. Its original bay remains a sound room.
+          releaseMember(b,0,0,0);clearMemberSupport(b);b.tip=null;
+          const i=activeMembers.indexOf(b);if(i>=0)activeMembers.splice(i,1);
+          removeFixtureCollider(b);b.vx=b.vy=b.vz=b.wr=b.wp=0;
+        }else detach(b,0,0,0);
+        b.state="held";
         world.shake=.065;
         sound("crack");
       }
@@ -1144,13 +1430,18 @@ function salvageYard(sound,job=0) {
       g.standing=j;
       const lean=support?clamp(-moment/(support*g.width*.25),-1,1):0;
       g.fall={base:j*3,first:j,lean,age:0};
+      population.react({x:g.x,y:j*3+1.5,z:g.z},"structure",3);
       let delay=0;
       for(let k=j;k<g.rows.length;k++){
         const floor=g.rows[k];
         floor.start=delay;
         floor.broken=false;
         delay+=floor.some(b=>b.beam && b.state==="falling")?steel.delay:floor[1].material.delay;
-        for(const b of floor)if(b.state==="fixed")b.state="falling";
+        for(const b of floor)if(b.state==="fixed"){
+          b.state="falling";
+          for(const m of b.fixtureParts||[])removeFixtureCollider(m);
+          for(const m of b.members)if(m.riders)loseMemberSupport(m);
+        }
       }
       sound("rumble");
       break;
@@ -1307,7 +1598,8 @@ function salvageYard(sound,job=0) {
     sound("rumble");
   }
   // Relative to a crate. The express carries a full load.
-  const mass={room:3,pier:4,deck:12,tram:18,express:36,freight:6,van:5,crate:1,weight:6};
+  const mass={room:3,pier:4,deck:12,tram:18,express:36,freight:6,van:5,crate:1,weight:6,
+    "rail-support":4,"rail-span":12,"parked-tram":18};
   function collide(a,b) {
     const dz=b.z-a.z,pz=(a.d+b.d)*.5-Math.abs(dz);
     if(pz<=0)return;
@@ -1357,11 +1649,12 @@ function salvageYard(sound,job=0) {
     }
   }
   function integrate(b,dt) {
-    const previousZ=b.z;
+    const previousZ=b.z,previousBottom=b.y-b.h*.5;
     b.age+=dt;
     b.vy-=20*dt;
     b.x+=b.vx*dt;b.z+=b.vz*dt;b.y+=b.vy*dt;
     b.roll+=b.spin*dt;b.pitch+=b.vz*dt*.12;
+    impactFixtures(b);
     if(express && b===tram && !world.delivered)deliver(b,previousZ);
     // Catch slow landings on any exposed storey. Check footprints only
     // when the bottom crosses a floor plane, including holes in the roof.
@@ -1369,7 +1662,7 @@ function salvageYard(sound,job=0) {
     const g=b.building;
     const speed2=b.vx*b.vx+b.vy*b.vy+b.vz*b.vz;
     const bottom=b.y-b.h*.5,level=Math.ceil(bottom/3);
-    if(b.vy<=0 && level>0 && bottom-b.vy*dt>=level*3-.00001){
+    if(b.vy<=0 && level>0 && previousBottom>=level*3-.00001){
       for(const owner of buildings){
         if(level>owner.standing || (owner!==g && b.vy < -12 && b.age>.065) ||
            Math.abs(owner.x-b.x)>owner.halfX+b.w*.5 ||
@@ -1436,7 +1729,7 @@ function salvageYard(sound,job=0) {
       b.z=clamp(b.z,g.remote.z-64,g.remote.z+64);
       return;
     }
-    const edge=b.rail?45:limit+9;
+    const edge=b.approach||b.rail?52:limit+9;
     if((b.x<-edge && b.vx<0) || (b.x>edge && b.vx>0))b.vx*=-.36;
     if((b.z<south-3 && b.vz<0) || (b.z>north+3 && b.vz>0))b.vz*=-.36;
     b.x=clamp(b.x,-edge,edge);b.z=clamp(b.z,south-3,north+3);
@@ -1460,6 +1753,8 @@ function salvageYard(sound,job=0) {
     if(p.y===1.86+floor)p.vy=0;
     if(!dx&&!dz)return;
     let x=p.x+dx,z=p.z+dz;
+    if(fixtureBlocked(x,p.z,p.y-1.86,.29,p))x=p.x;
+    if(fixtureBlocked(x,z,p.y-1.86,.29,p))z=p.z;
     // The breaks in the outer railing open on the four shop forecourts.
     if(Math.abs(p.x)<=limit && p.z>=south && p.z<=north){
       if(Math.abs(p.z-4)>4&&!outerDoors.some(d=>Math.abs(p.z-d)<1.5))x=clamp(x,-limit,limit);
@@ -1473,8 +1768,8 @@ function salvageYard(sound,job=0) {
     }
     for(const b of buildings){
       if(!inside(b,x,z,.68))continue;
-      if(walkBlocked(b,x,p.z,p.y-1.86,.29))x=p.x;
-      if(walkBlocked(b,x,z,p.y-1.86,.29))z=p.z;
+      if(walkBlocked(b,x,p.z,p.y-1.86,.29,p))x=p.x;
+      if(walkBlocked(b,x,z,p.y-1.86,.29,p))z=p.z;
     }
     for(let i=streetStart;i<homeBodies;i++)slide(bodies[i]);
     for(const b of country.local.solids)slide(b);
@@ -1515,6 +1810,7 @@ function salvageYard(sound,job=0) {
     tether(dt);
     if(pulsing)pulse();
     driveTraffic(dt);
+    stepRailApproaches();
     if(docks)cascade(dt);else if(foundry)swing(dt);else if(deck)bridge(dt);
     for(const g of buildings){
       if(g.dirty && !g.fall)checkLoads(g);
@@ -1544,17 +1840,254 @@ function salvageYard(sound,job=0) {
   return Object.assign(world,{step,trace,pulse,grab,release,cycle,tower,tram,weight,bells,slabs,fronts,piers,deck,cars});
 }
 
+// Furnish a room once. Every visible component has a finite member identity,
+// an actual collider and an acyclic support path; drawing never creates stock.
+function yardFurnishRoom(b,g,part,top){
+  b.fixtures=[];
+  const core=b.i===g.stairs.bay,kind=g.plan.kind,side=b.i<g.stairs.bay?-1:1;
+  const u=side*.34,K=g.stairs.run*.5-.15,rear=-Math.min(g.depth*.23,K-.12),front=K-.36;
+  const oak=0xa68056,dark=0x434a50,cream=0xcbd0c6,cloth=[0x407e81,0x8d655c,0x738756][(b.i+b.j)%3];
+  function fixture(type,label,mount="floor"){
+    const f={id:b.i+","+b.j+","+b.fixtures.length,kind:type,label,parts:[],mount};
+    b.fixtures.push(f);return f;
+  }
+  function piece(f,role,x,y,z,w,h,d,material,color,supports=null,skin=0){
+    const m=part(role,x,y-1.5,z*g.front,w,h,d,material,color,2);
+    m.fixture=f;f.parts.push(m);if(supports?.length)m.supports=supports;
+    if(skin)m.skin=skin;return m;
+  }
+  function table(type,label,x,z,w=1.52,d=.70,h=.80){
+    const f=fixture(type,label),legs=[];
+    for(const a of [-1,1])for(const c of [-1,1])
+      legs.push(piece(f,type+"Leg",x+a*(w*.5-.10),(h-.08)*.5,z+c*(d*.5-.10),.09,h-.08,.09,"wood",dark));
+    const top=piece(f,type==="desk"?"desk":type+"Top",x,h-.04,z,w,.08,d,"wood",oak,legs);
+    return {f,top};
+  }
+  function chair(x,z,facing=1){
+    const f=fixture("chair","Chair"),legs=[];
+    for(const a of [-1,1])for(const c of [-1,1])
+      legs.push(piece(f,"chairLeg",x+a*.17,.20,z+c*.16,.055,.40,.055,"wood",dark));
+    const seat=piece(f,"chairSeat",x,.445,z,.46,.09,.44,"wood",cloth,legs);
+    piece(f,"chairBack",x,.73,z-facing*.19,.46,.49,.075,"wood",cloth,[seat]);
+    return f;
+  }
+  function shelf(x,z,industrial=false){
+    const f=fixture(industrial?"storageRack":"stockedShelf",industrial?"Storage rack":"Stocked shop shelf");
+    const material=industrial?"steel":"wood",tone=industrial?0x647b80:0x6e5140;
+    // Keep the rear panel as the legacy shelf target. The gap between the
+    // middle and upper stock rows leaves the existing aimed punch unobscured.
+    const back=piece(f,"shelf",x,.91,z,1.64,1.82,.065,material,tone);
+    for(const a of [-1,1])piece(f,"shelfSide",x+a*.795,.91,z+.17,.07,1.82,.41,material,tone,[back]);
+    for(const [row,y] of [.17,.70,1.42].entries()){
+      const board=piece(f,"shelfBoard",x,y,z+.18,1.64,.055,.42,material,industrial?0x879092:oak,[back]);
+      for(const a of [-1,1])piece(f,"stock",x+a*.35,y+.18,z+.20,.49,.28,.27,"wood",
+        [0xc99550,0x548e87,0xb65843,0xbba98a][(row+(a+1)/2+b.j)%4],[board]);
+    }
+    return f;
+  }
+  function cabinet(type,label,x,z,w=1.48,h=1.28,d=.52){
+    const f=fixture(type,label),base=piece(f,type+"Base",x,.08,z,w,.16,d,"wood",dark);
+    const sides=[];
+    for(const a of [-1,1])sides.push(piece(f,type+"Side",x+a*(w*.5-.04),h*.5+.04,z,.08,h-.08,d,"wood",oak,[base]));
+    const back=piece(f,type+"Back",x,h*.5,z-d*.5+.025,w-.12,h-.12,.05,"wood",dark,[base]);
+    piece(f,type+"Top",x,h-.035,z,w,.07,d,"wood",oak,sides);
+    const rows=type==="wardrobe"?2:3;
+    for(let i=0;i<rows;i++){
+      const doors=type==="wardrobe",xx=doors?x+(i-.5)*(w-.14)*.5:x;
+      piece(f,doors?"wardrobeDoor":"drawer",xx,doors?h*.52:.27+i*(h-.22)/3,z+d*.5+.025,
+        doors?(w-.18)*.5:w-.14,doors?h-.18:(h-.26)/3,.06,"wood",doors?0x8e6f54:0x717d80,[back]);
+    }
+    return f;
+  }
+  function monitor(f,top,x,z){
+    const y=top.y-b.y+1.5+top.h*.5;
+    const base=piece(f,"monitorFoot",x,y+.025,z,.28,.05,.20,"steel",dark,[top]);
+    const stem=piece(f,"monitorStem",x,y+.15,z,.065,.23,.06,"steel",dark,[base]);
+    const rim=piece(f,"monitorCase",x,y+.37,z,.58,.38,.075,"wood",0x29363e,[stem]);
+    piece(f,"monitorScreen",x,y+.37,z+.046,.50,.30,.018,"glass",0x5ca6a2,[rim]);
+    piece(f,"keyboard",x,y+.02,z+.22,.38,.035,.14,"wood",0x384449,[top]);
+  }
+  function sofa(x,z){
+    const f=fixture("sofa","Upholstered sofa"),feet=[];
+    for(const a of [-1,1])feet.push(piece(f,"sofaFoot",x+a*.57,.065,z,.15,.13,.65,"wood",dark));
+    const frame=piece(f,"sofaFrame",x,.23,z,1.65,.24,.73,"wood",0x365459,feet);
+    piece(f,"sofaBack",x,.64,z-.285,1.65,.64,.16,"wood",cloth,[frame]);
+    for(const a of [-1,1]){
+      piece(f,"sofaArm",x+a*.76,.49,z+.02,.13,.40,.70,"wood",cloth,[frame]);
+      piece(f,"sofaCushion",x+a*.35,.43,z+.07,.66,.16,.53,"wood",0x6fa5a0,[frame]);
+    }
+  }
+  function consoleUnit(x,z){
+    const {f,top}=table("mediaConsole","Television console",x,z,1.35,.40,.48);
+    const foot=piece(f,"tvFoot",x,.54,z,.34,.08,.24,"wood",dark,[top]);
+    const rim=piece(f,"television",x,.91,z,1.04,.66,.10,"wood",0x25343d,[foot]);
+    piece(f,"tvScreen",x,.91,z+.059,.93,.55,.018,"glass",0x547e88,[rim]);
+  }
+  function kitchen(x,z){
+    const f=fixture("kitchenette","Kitchen counter, sink and cooker");
+    const base=piece(f,"kitchenPlinth",x,.08,z,1.62,.16,.55,"wood",dark);
+    const units=[];
+    for(const a of [-1,1])units.push(piece(f,"kitchenCabinet",x+a*.40,.45,z,.77,.62,.53,"wood",0xb5bcad,[base]));
+    const top=piece(f,"worktop",x,.81,z,1.65,.10,.59,"wood",0x898b83,units);
+    piece(f,"sink",x-.40,.87,z,.53,.035,.39,"steel",0x829b9c,[top]);
+    piece(f,"tap",x-.40,.98,z-.16,.055,.22,.055,"steel",0xa8b6b3,[top]);
+    const hob=piece(f,"cooker",x+.40,.87,z,.54,.035,.43,"wood",0x354349,[top]);
+    for(const a of [-1,1])piece(f,"hotplate",x+.40+a*.13,.90,z,.18,.035,.24,"steel",0x30363b,[hob]);
+  }
+  function fridge(x,z){
+    const f=fixture("refrigerator","Refrigerator");
+    const body=piece(f,"fridgeCase",x,.87,z,.53,1.74,.57,"wood",cream);
+    for(const [y,h] of [[.55,1.02],[1.40,.58]])piece(f,"fridgeDoor",x,y,z+.30,.49,h,.055,"wood",0xbac6c3,[body]);
+  }
+  function bed(x,z){
+    const f=fixture("bed","Bed with mattress, pillows and blanket"),runners=[];
+    for(const a of [-1,1])runners.push(piece(f,"bedRunner",x+a*.46,.13,z,.12,.26,1.88,"wood",dark));
+    const frame=piece(f,"bedFrame",x,.30,z,1.34,.14,2.00,"wood",oak,runners);
+    const mattress=piece(f,"mattress",x,.44,z,1.28,.18,1.96,"wood",cream,[frame]);
+    piece(f,"headboard",x,.64,z-.99,1.38,.95,.075,"wood",0x866a54,[frame]);
+    for(const a of [-1,1])piece(f,"pillow",x+a*.30,.58,z-.70,.52,.10,.40,"wood",0xd8d8c4,[mattress]);
+    piece(f,"blanket",x,.548,z+.27,1.29,.036,1.35,"wood",cloth,[mattress]);
+  }
+  function nightstand(x,z){
+    const f=fixture("nightstand","Bedside cabinet");
+    const base=piece(f,"nightstandBase",x,.23,z,.32,.46,.37,"wood",oak);
+    piece(f,"nightstandTop",x,.48,z,.36,.055,.40,"wood",0xc4aa7b,[base]);
+    piece(f,"nightstandDrawer",x,.29,z+.20,.27,.20,.035,"wood",0x706655,[base]);
+  }
+  function bathroom(z,compact=false){
+    const f=fixture("washroom","Washbasin, toilet and privacy screen");
+    const sx=u+side*.44,tx=-side*.19;
+    const pedestal=piece(f,"basinPedestal",sx,.36,z,.21,.72,.22,"concrete",cream,null,31);
+    const basin=piece(f,"washbasin",sx,.77,z,.56,.16,.40,"concrete",cream,[pedestal],31);
+    piece(f,"basinTap",sx,.92,z-.13,.055,.18,.055,"steel",0xa8b6b3,[basin]);
+    const foot=piece(f,"toiletFoot",tx,.16,z,.28,.32,.38,"concrete",cream,null,31);
+    piece(f,"toiletBowl",tx,.37,z+.06,.43,.18,.58,"concrete",cream,[foot],31);
+    piece(f,"cistern",tx,.61,z-.23,.42,.43,.16,"concrete",cream,[foot],31);
+    piece(f,"privacyScreen",u,.72,z+(compact?-.39:.48),1.48,1.44,.065,"wood",0xc0c4b4);
+  }
+  function pallet(x,z){
+    const f=fixture("loadedPallet","Pallet and individual cargo boxes"),runners=[];
+    for(const a of [-1,1])runners.push(piece(f,"palletRunner",x+a*.51,.07,z,.14,.14,1.05,"wood",0x685b40));
+    const planks=[];
+    for(const a of [-1,0,1])planks.push(piece(f,"palletPlank",x,.185,z+a*.35,1.48,.09,.24,"wood",oak,runners));
+    for(const a of [-1,1])piece(f,"cargoBox",x+a*.35,.54,z,.63,.62,.78,"wood",a<0?0xa57948:0xc0965d,planks);
+  }
+  function light(){
+    const f=fixture("ceilingLight","Ceiling light","ceiling");
+    const base=piece(f,"lightHousing",u,2.66,0,1.05,.08,.20,"steel",dark);
+    piece(f,"lightDiffuser",u,2.607,0,.96,.026,.16,"wood",0xf2ddb2,[base]);
+  }
+  if(core){
+    b.roomName="Stairwell and landings";
+    if(top){
+      if(kind==="house"){
+        const f=fixture("chimney","Roof chimney","roof");
+        const base=piece(f,"chimneyBase",.50,3.09,.55,.64,.18,.64,"masonry",0x8b6653);
+        const shaft=piece(f,"chimneyShaft",.50,3.65,.55,.47,.98,.47,"masonry",0x9c7057,[base]);
+        piece(f,"chimneyCap",.50,4.19,.55,.67,.12,.67,"concrete",0x8a8980,[shaft]);
+      }else{
+        const f=fixture("roofPlant","Roof ventilation plant","roof");
+        const curb=piece(f,"plantCurb",0,3.08,0,1.95,.16,1.50,"steel",dark);
+        const body=piece(f,"plantHousing",0,3.48,0,1.80,.64,1.32,"steel",0x819397,[curb]);
+        for(const a of [-1,1])piece(f,"fanCover",a*.48,3.825,0,.60,.055,.70,"steel",0x40585d,[body]);
+        piece(f,"plantDuct",0,3.24,.90,.56,.40,.53,"steel",0x8b9b9b,[curb]);
+      }
+    }
+    return;
+  }
+  // Outward-shifted assemblies leave the inner aisle unobstructed. The
+  // existing return route is 1.68 m beside the core, outside its own bay.
+  // Keeping all floor fixtures inside +/-K also clears both landing belts.
+  if(kind==="retail"){
+    shelf(u,rear);
+    if(b.j===0){
+      b.roomName=b.i<g.stairs.bay?"Groceries and display counter":"Checkout and dry goods";
+      const {f,top}=table("checkout","Checkout counter",u,front,1.55,.56,.88);
+      piece(f,"counterFront",u,.43,front+.25,1.45,.70,.055,"wood",0x548782,[top]);
+      const till=piece(f,"tillBase",u+.30,.94,front,.34,.12,.28,"wood",dark,[top]);
+      piece(f,"tillDisplay",u+.30,1.08,front-.04,.31,.20,.045,"glass",0x71aaa3,[till]);
+      const display=table("displayTable","Low display table",u,-.10,1.20,.58,.48);
+      for(const a of [-1,1])piece(display.f,"displayStock",u+a*.29,.62,-.10,.44,.22,.40,"wood",a<0?0xd0a04f:0xa55643,[display.top]);
+    }else{
+      b.roomName=b.j%2?"Stockroom and packing bench":"Showroom and stock shelves";
+      const {f,top}=table("packingBench","Packing bench",u,front,1.55,.60,.82);
+      for(const a of [-1,1])piece(f,"stockCarton",u+a*.36,1.02,front,.55,.39,.47,"wood",0xb89159,[top]);
+      cabinet("supplyCabinet","Supply cabinet",u,0,1.35,.95,.44);
+    }
+  }else if(kind==="office" || kind==="hotel"&&b.j===0&&b.i<g.stairs.bay){
+    const reception=b.j===0;
+    if(!reception&&(b.i+b.j)%3===0){
+      b.roomName="Meeting room";
+      table("conferenceTable","Conference table",u,0,1.65,.85,.78);
+      for(const x of [-.46,.46])for(const z of [-.94,.94])chair(u+x,z,z<0?1:-1);
+    }else{
+      b.roomName=kind==="hotel"?"Hotel reception":reception?"Reception and waiting area":"Office workroom and files";
+      const desk=table("desk",reception?"Reception desk":"Work desk",u,-K+.48,1.58,.72,.80);
+      monitor(desk.f,desk.top,u,-K+.43);
+      if(reception){
+        piece(desk.f,"deskScreen",u,.43,-K+.80,1.46,.64,.055,"wood",0x718b84,[desk.top]);
+        chair(u-.43,.05,-1);chair(u+.43,.05,-1);
+      }else chair(u,-K+1.43,-1);
+      cabinet("filingCabinet","Filing cabinet",u,front);
+    }
+  }else if(kind==="house"||kind==="hotel"){
+    const apartment=g.plan.name==="Apartment building";
+    const sleeping=kind==="hotel"?b.j>0:apartment?b.i<g.stairs.bay:b.j>0;
+    if(sleeping){
+      b.roomName=kind==="hotel"?"Guest bedroom and washroom":apartment?"Apartment bedroom":"Bedroom and washroom";
+      bed(u,-K+1.06);nightstand(-side*.65,-K+.64);
+      if(g.depth<8)bathroom(K-.42,true);
+      else{
+        cabinet("wardrobe","Wardrobe",u,K-.36,1.52,1.85,.57);
+        if(g.depth>=9.5)bathroom(.82);
+      }
+    }else if(kind==="hotel"){
+      b.roomName="Guest lounge";
+      sofa(u,-K+.43);table("coffeeTable","Lounge coffee table",u,-.08,.95,.58,.43);consoleUnit(u,front);
+    }else if(g.width===2||apartment){
+      b.roomName="Living room and kitchenette";
+      sofa(u,-K+.43);table("coffeeTable","Small dining table",u,-.08,.96,.55,.53);kitchen(u,front);
+    }else if(b.i<g.stairs.bay){
+      b.roomName="Living room";
+      sofa(u,-K+.43);table("coffeeTable","Coffee table",u,-.08,.95,.58,.43);consoleUnit(u,front);
+    }else{
+      b.roomName="Kitchen and dining room";
+      kitchen(u,-K+.35);table("diningTable","Dining table",u,0,1.05,.65,.76);
+      chair(u,-.78,1);chair(u,.78,-1);fridge(u+side*.65,front);
+    }
+  }else{
+    const warehouse=g.plan.name.includes("warehouse");
+    b.roomName=warehouse?(b.j?"Packing loft":"Warehouse receiving and storage"):"Workshop and tool store";
+    if(warehouse){
+      shelf(u,rear,true);pallet(u,K-.64);
+      const {f,top}=table("packingBench","Packing bench",u,-.12,1.42,.65,.85);
+      piece(f,"packingCase",u,.99,-.12,.65,.25,.45,"wood",0xb58b57,[top]);
+    }else{
+      const {f,top}=table("workbench","Workshop bench and tools",u,-K+.48,1.64,.72,.86);
+      const posts=[];
+      for(const a of [-1,1])posts.push(piece(f,"toolBoardPost",u+a*.66,1.20,-K+.08,.055,.70,.055,"steel",dark,[top]));
+      const board=piece(f,"toolBoard",u,1.55,-K+.08,1.47,.71,.055,"wood",0x707d79,posts);
+      for(const a of [-1,1])piece(f,"hangingTool",u+a*.31,1.54,-K+.13,.07,.42,.05,"steel",0xb0b2a0,[board]);
+      const vice=piece(f,"viceBase",u+.37,.94,-K+.58,.31,.13,.28,"steel",0x415d66,[top]);
+      piece(f,"viceJaw",u+.37,1.04,-K+.58,.35,.09,.14,"steel",0x81969b,[vice]);
+      pallet(u,K-.64);cabinet("toolCabinet","Tool cabinet",u,0,1.35,1.10,.45);
+    }
+  }
+  light();
+}
+
 /* Bounded local street life. No simulation RNG or objective dependencies.
    Preserve the four most recently visited populations independently of
    the settlement building cache. Physics quality does not change counts. */
 function yardPopulation(world,door,inside,walkHeight){
   const people=[],visible=[],nearby=[],ranked=[],settings={pedestrians:1,enemies:1,detail:1,ragdoll:1,multiplier:0,ragdollCapacity:1},cache=new Map();
+  const events=[],EVENTS=12;
   const counts=[0,8,16,28],guards=[0,2,5,8],colors=[0x648c9c,0xc49169,0x779e76,0x926d9e,0xb2a66f];
   const skins=[0xe2b996,0xbc8966,0x946047,0x70483b],MAX=4608,ACTIVE=192,VISIBLE=256,RIGS=192;
   const rigBudgets=[24,48,96,192];
   const rigBudget=()=>settings.ragdoll?rigBudgets[settings.ragdollCapacity]:0;
   const scales=[1,4,16,64,128];
-  let zone=undefined,dirty=true,tick=0,rigCount=0,selectX=Infinity,selectZ=Infinity,elapsed=0;
+  let zone=undefined,dirty=true,tick=0,rigCount=0,selectX=Infinity,selectZ=Infinity,elapsed=0,eventId=0;
   const rest=[[0,.94,0],[0,1.27,0],[0,1.64,0],[-.23,1.31,0],[-.32,1.06,0],[-.36,.84,0],
     [.23,1.31,0],[.32,1.06,0],[.36,.84,0],[-.14,.52,0],[-.14,.1,0],[.14,.52,0],[.14,.1,0]];
   const links=[[0,1],[1,2],[1,3],[3,4],[4,5],[1,6],[6,7],[7,8],[0,9],[9,10],[0,11],[11,12]]
@@ -1574,13 +2107,14 @@ function yardPopulation(world,door,inside,walkHeight){
     const tile=world.country.active,key=tile?tile.x+","+tile.z:"home";
     if(key===zone&&!dirty)return;
     if(zone!==undefined&&!dirty){for(const a of people)clearRig(a);cache.set(zone,people.slice());while(cache.size>4)cache.delete(cache.keys().next().value);}
-    zone=key;people.length=visible.length=nearby.length=0;rigCount=0;selectX=Infinity;selectZ=Infinity;
+    zone=key;people.length=visible.length=nearby.length=events.length=0;rigCount=0;selectX=Infinity;selectZ=Infinity;
     if(!dirty&&cache.has(key)){
       people.push(...cache.get(key));cache.delete(key);
       rigCount=people.reduce((n,a)=>n+!!a.rig,0);
       for(const a of people){
         if(a.building)a.building=lotAt(a.x,a.z);
         if(a.visit)a.visit=world.buildings.find(g=>g.x===a.visit.x&&g.z===a.visit.z)||null;
+        a.alarm=a.brace=a.evading=a.memory=a.investigate=a.provoked=0;a.reaction="walk";a.senseAt=elapsed+(a.id%6)/60;
       }
       return;
     }
@@ -1605,7 +2139,8 @@ function yardPopulation(world,door,inside,walkHeight){
       people.push({id:i,enemy,visit:visit?g:null,stop:visit?1:0,building:null,x:ax+(bx-ax)*t,y:0,z:az+(bz-az)*t,
         ax,bx,az,bz,dir:visit||(i&1)?1:-1,yaw:0,phase:i*.73,speed:enemy?2.1:1+(i%5)*.12,
         color:enemy?0x9e4c42:colors[i%colors.length],skin:skins[i%skins.length],
-        state:"walk",timer:0,cool:0,rig:null,alarm:0,evading:0,fall:0,clear:0,stalled:0,best:Infinity,vx:0,vy:0,vz:0,lastCoarse:elapsed,active:false});
+        state:"walk",timer:0,cool:0,rig:null,alarm:0,evading:0,brace:0,memory:0,investigate:0,provoked:0,
+        reaction:"walk",heard:0,senseAt:elapsed+(i%6)/60,reactionAt:-1,fall:0,clear:0,stalled:0,best:Infinity,vx:0,vy:0,vz:0,lastCoarse:elapsed,active:false});
     }
   }
   // Rank only periodically; all residents retain identity and patrol state.
@@ -1636,7 +2171,8 @@ function yardPopulation(world,door,inside,walkHeight){
       if(a.timer<=0)stand(a);
       return;
     }
-    if(a.visit||a.building||a.y>0){walk(a,dt,false);return;}
+    if(a.visit||a.building||a.y>0||a.alarm||a.evading||a.brace||a.memory||a.investigate||a.provoked){walk(a,dt,false);return;}
+    a.reaction="walk";
     const x=a.dir>0?a.bx:a.ax,z=a.dir>0?a.bz:a.az;
     const dx=x-a.x,dz=z-a.z,len=Math.hypot(dx,dz);
     if(len<.12)a.dir*=-1;
@@ -1647,12 +2183,22 @@ function yardPopulation(world,door,inside,walkHeight){
     }
   }
   function stats(){sync();if(!Number.isFinite(selectX))select();return {total:people.length,pedestrians:people.reduce((n,a)=>n+!a.enemy,0),
-    enemies:people.reduce((n,a)=>n+!!a.enemy,0),active:nearby.length,visible:visible.length,ragdolls:rigCount,ragdollBudget:rigBudget()};}
+    enemies:people.reduce((n,a)=>n+!!a.enemy,0),active:nearby.length,visible:visible.length,ragdolls:rigCount,ragdollBudget:rigBudget(),events:events.length,eventMax:EVENTS};}
   function pose(a){
     const c=Math.cos(a.yaw),s=Math.sin(a.yaw),stride=Math.sin(a.phase);
     return rest.map(([x,y,z],i)=>{
       if(i>=9)z+=(i<=10?stride:-stride)*(i===10||i===12?.22:.1);
       if(i>=3&&i<=8)z+=(i<=5?-stride:stride)*(i===5||i===8?.15:.07);
+      const shield=a.reaction==="brace"||a.reaction==="dodge"||a.reaction==="flee";
+      if(shield){
+        if(i===2){y-=.1;z+=.08;}
+        if(i===4||i===7){x=(i===4?-1:1)*.38;y=1.49;z=.05;}
+        if(i===5||i===8){x=(i===5?-1:1)*.20;y=1.61;z=.14;}
+      }else if(a.reaction==="guard"||a.reaction==="alert"){
+        if(i===2)z+=.045;
+        if(i===4||i===7){x=(i===4?-1:1)*.28;y=1.13;z=.17;}
+        if(i===5||i===8){x=(i===5?-1:1)*.20;y=1.31;z=.29;}
+      }
       return {x:a.x+x*c+z*s,y:a.y+y,z:a.z-x*s+z*c};
     });
   }
@@ -1684,11 +2230,10 @@ function yardPopulation(world,door,inside,walkHeight){
   }
   function hit(p,radius,force,nx=0,nz=1){
     sync();if(!Number.isFinite(selectX))select();
+    react(p,"impact",force/12);
     let hits=0;const reach2=(radius+.32)*(radius+.32);
     for(const a of people){
       const x=a.x-p.x,y=a.y+.9-p.y,z=a.z-p.z,d2=x*x+y*y+z*z;
-      // The audible radius is wider than the actual contact footprint.
-      if(d2<(radius+7)**2)alert(a,p.x,p.z);
       if(d2>reach2)continue;
       const d=Math.sqrt(d2),len=Math.hypot(x,z);
       hits+=knock(a,len>.15?x/len:nx,len>.15?z/len:nz,force*Math.max(.25,1-d/(radius+.4)));
@@ -1703,9 +2248,53 @@ function yardPopulation(world,door,inside,walkHeight){
     for(const g of world.buildings)if(g.standing&&inside(g,x,z,margin))return g;
     return null;
   }
-  function alert(a,x,z){
-    a.alarm=2.8;a.dangerX=x;a.dangerZ=z;
+  function startle(a,x,z){
+    if(elapsed-a.reactionAt>.85){a.brace=.2+(a.id%3)*.025;a.reactionAt=elapsed;}
+    a.lookX=x;a.lookZ=z;
+  }
+  function alert(a,x,z,duration=2.8,brace=true){
+    if(brace&&!a.alarm)startle(a,x,z);
+    if(!brace)a.brace=0;
+    a.alarm=Math.max(a.alarm,duration);a.dangerX=x;a.dangerZ=z;
     if(a.visit&&a.building){a.stop=1;a.dir=-1;}
+  }
+  // A collapsing assembly can report many children in one frame. Merge
+  // local reports and expire a fixed twelve-slot queue; hearing is checked
+  // only by the selected active cohort, never by the whole city each tick.
+  function react(p,kind="impact",strength=1){
+    if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z))return false;
+    sync();
+    if(kind!=="structure"&&kind!=="furnishing")kind="impact";
+    strength=Math.max(.25,Math.min(3,Number.isFinite(strength)?strength:1));
+    for(let i=events.length-1;i>=0;i--)if(events[i].until<=elapsed)events.splice(i,1);
+    let e=events.find(e=>e.kind===kind&&elapsed-e.last<.25&&(e.x-p.x)**2+(e.z-p.z)**2<4);
+    if(!e){
+      e={id:++eventId,x:p.x,y:Number.isFinite(p.y)?p.y:0,z:p.z,kind,strength:0};
+      if(events.length===EVENTS)events.shift();events.push(e);
+    }
+    e.strength=Math.max(e.strength,strength);e.last=elapsed;
+    const s=e.strength;
+    e.radius=kind==="structure"?8+4*s:kind==="furnishing"?4+2*s:6+3*s;
+    e.danger=kind==="structure"?5+2*s:kind==="furnishing"?1.2+.6*s:2+1.2*s;
+    e.until=elapsed+2.2+.4*s;e.dangerUntil=elapsed+(kind==="structure"?1.2:.35)+.3*s;
+    return true;
+  }
+  function hear(a){
+    let hazard=null,nearest=Infinity;
+    for(const e of events){
+      const dx=a.x-e.x,dz=a.z-e.z,dy=(a.y+.85-e.y)*.45,d2=dx*dx+dz*dz+dy*dy;
+      if(d2>e.radius*e.radius)continue;
+      if(e.id>a.heard){
+        a.heard=e.id;startle(a,e.x,e.z);
+        if(a.enemy){
+          a.investigate=5+.5*e.strength;a.eventX=e.x;a.eventZ=e.z;
+          const p=world.player;
+          if((p.x-e.x)**2+(p.z-e.z)**2<e.radius*e.radius)a.provoked=6+e.strength;
+        }else alert(a,e.x,e.z);
+      }
+      if(elapsed<e.dangerUntil&&d2<e.danger*e.danger&&d2<nearest){hazard=e;nearest=d2;}
+    }
+    if(hazard)alert(a,hazard.x,hazard.z,.8,false);
   }
   function stand(a){
     clearRig(a);a.state="walk";a.building=lotAt(a.x,a.z);
@@ -1714,10 +2303,11 @@ function yardPopulation(world,door,inside,walkHeight){
     if(a.building){a.visit=a.building;a.stop=1;a.dir=-1;}
   }
   function sense(a){
-    const scan=(tick+a.id)%6===0;
+    const scan=elapsed+1e-9>=a.senseAt;
     if(scan){
+      a.senseAt=elapsed+.1;hear(a);
       for(const g of world.buildings)if(g.fall&&inside(g,a.x,a.z,9)){
-        alert(a,g.x,g.z);break;
+        alert(a,g.x,g.z,.9,false);break;
       }
     }
     const key=cell(a.x,a.z);
@@ -1739,16 +2329,24 @@ function yardPopulation(world,door,inside,walkHeight){
         if(t<=0||t>1||Math.abs(dy-t*b.vy)>ry+.4||
           Math.abs(dx-t*b.vx)>rx+.45||Math.abs(dz-t*b.vz)>rz+.45)continue;
         if(b.kind==="van"){
-          a.evading=.86;a.side=dx<0?-1:1;
-        }else alert(a,b.x,b.z);
+          a.evading=.86;a.evadeX=dx<0?-1:1;a.evadeZ=0;
+        }else{
+          alert(a,b.x,b.z,1.1,false);
+          const h=Math.hypot(b.vx,b.vz);
+          if(h>.2){
+            const side=(-b.vz*dx+b.vx*dz)<0?-1:1;
+            a.evading=.65;a.evadeX=-b.vz/h*side;a.evadeZ=b.vx/h*side;
+          }
+        }
       }
     }
   }
   function open(a,x,z,props){
     const g=lotAt(x,z,.21);
-    if(g&&world.walkBlocked(g,x,z,a.y,.2))return false;
+    if(g?world.walkBlocked(g,x,z,a.y,.2,a):world.fixtureBlocked?.(x,z,a.y,.2,a))return false;
     if(a.y>.31&&(!g||walkHeight(g,x,z,a.y)<a.y-.31))return false;
     if(!props)return true;
+    if(a.alarm&&!a.building&&Math.hypot(x-a.dangerX,z-a.dangerZ)<Math.hypot(a.x-a.dangerX,a.z-a.dangerZ)-.01)return false;
     const key=cell(x,z);
     for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){
       const group=bins.get(key+65536*i+j);if(!group)continue;
@@ -1774,6 +2372,9 @@ function yardPopulation(world,door,inside,walkHeight){
   function walk(a,dt,active){
     const p=world.player,g=a.visit;
     a.alarm=Math.max(0,a.alarm-dt);a.evading=Math.max(0,a.evading-dt);
+    a.brace=Math.max(0,a.brace-dt);a.memory=Math.max(0,a.memory-dt);
+    a.investigate=Math.max(0,a.investigate-dt);a.provoked=Math.max(0,a.provoked-dt);
+    a.reaction="walk";
     if(g&&!g.standing)a.visit=null;
     const floor=a.building?walkHeight(a.building,a.x,a.z,a.y):0;
     if(a.y>floor+.31){
@@ -1781,21 +2382,25 @@ function yardPopulation(world,door,inside,walkHeight){
     }
     a.y=floor;a.fall=0;
     const d=Math.hypot(a.x-p.x,a.z-p.z);
-    const chase=active&&a.enemy&&!a.alarm&&!a.evading&&(zone!=="home"||world.finished)&&
-      d<7&&Math.abs(p.y-a.y-1.86)<1.2&&canSee(a,p,d);
+    const chase=active&&a.enemy&&!a.alarm&&!a.evading&&!a.brace&&(zone!=="home"||world.finished||a.provoked)&&
+      d<(a.memory||a.investigate?11:7)&&Math.abs(p.y-a.y-1.86)<1.2&&canSee(a,p,d);
+    if(chase){a.memory=3.4;a.lastSeenX=p.x;a.lastSeenZ=p.z;}
+    const investigate=active&&a.enemy&&!a.alarm&&!a.evading&&(a.memory||a.investigate);
     let x=a.dir>0?a.bx:a.ax,z=a.dir>0?a.bz:a.az,rate=1;
     if(a.evading){
-      x=a.x+a.side*2;z=a.z;rate=2.9;
+      x=a.x+a.evadeX*2;z=a.z+a.evadeZ*2;rate=2.9;a.reaction="dodge";
+    }else if(a.brace){
+      a.yaw=Math.atan2(a.lookX-a.x,a.lookZ-a.z);a.reaction="brace";return;
     }else if(a.alarm&&!a.building){
-      x=a.x+(a.x-a.dangerX);z=a.z+(a.z-a.dangerZ);rate=2.15;
+      x=a.x+(a.x-a.dangerX);z=a.z+(a.z-a.dangerZ);rate=2.15;a.reaction="flee";
       if(Math.abs(x-a.x)+Math.abs(z-a.z)<.2)x+=a.dir;
     }else if(chase){
-      x=p.x;z=p.z;rate=1.35;
+      x=p.x;z=p.z;rate=1.35;a.reaction="guard";
       if(d<1.15&&!a.cool){a.cool=1.2;world.stamina=Math.max(0,world.stamina-10);world.guardWarning=.48;}
       if(d<.7)return;
-    }else if(a.visit||a.alarm&&a.building){
+    }else if(a.visit&&(!investigate||a.y>.31)||a.alarm&&a.building){
       if(!a.visit){a.visit=a.building;a.stop=1;a.dir=-1;}
-      if(a.alarm){a.stop=1;a.dir=-1;rate=2.15;}
+      if(a.alarm){a.stop=1;a.dir=-1;rate=2.15;a.reaction="flee";}
       const site=a.visit;
       if(a.stop===1)({x,z}=door(site,site.side&&site.z>20?.5:.93));
       if(a.stop===2){
@@ -1804,10 +2409,16 @@ function yardPopulation(world,door,inside,walkHeight){
         // Keep a short ground-level visit when a flight has been severed.
         ({x,z}=intact?s.point(1.11):door(site,site.rows.length===1?-site.depth*.5:-.85));
       }
+    }else if(investigate){
+      x=a.memory?a.lastSeenX:a.eventX;z=a.memory?a.lastSeenZ:a.eventZ;rate=1.16;a.reaction="alert";
     }
     const dx=x-a.x,dz=z-a.z,len=Math.hypot(dx,dz);
     if(len<.12){
-      if(!chase){
+      if(investigate){
+        // Search briefly at the last known location instead of acquiring
+        // the hidden player's coordinates or circling a spent event forever.
+        a.reaction="alert";a.yaw+=dt*.8;
+      }else if(!chase){
         if(a.visit){
           if(a.stop===2)a.dir=-1;
           if(a.stop===0)a.dir=1;
@@ -1870,6 +2481,7 @@ function yardPopulation(world,door,inside,walkHeight){
     sync();const p=world.player;
     world.stamina=Math.min(100,(world.stamina??100)+dt*6);world.guardWarning=Math.max(0,(world.guardWarning||0)-dt);
     elapsed+=dt;++tick;
+    for(let i=events.length-1;i>=0;i--)if(events[i].until<=elapsed)events.splice(i,1);
     if(!people.length){nearby.length=visible.length=0;return;}
     if(tick%8===0||!Number.isFinite(selectX)||Math.abs(p.x-selectX)>8||Math.abs(p.z-selectZ)>8)select();
     for(let i=tick%12;i<people.length;i+=12)if(!people[i].active)coarse(people[i]);
@@ -1902,5 +2514,5 @@ function yardPopulation(world,door,inside,walkHeight){
     if(a.state==="down")return pose(a).map(p=>({x:a.x+(p.y-a.y)*.8,y:a.y+.13+(p.x-a.x)*.25,z:p.z}));
     return pose(a);
   }
-  return {people,visible,settings,configure,step,hit,joints,links,stats,max:MAX,activeMax:ACTIVE,rigMax:RIGS};
+  return {people,visible,settings,configure,step,hit,react,joints,links,stats,max:MAX,activeMax:ACTIVE,rigMax:RIGS};
 }
