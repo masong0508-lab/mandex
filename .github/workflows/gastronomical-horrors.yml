@@ -151,17 +151,6 @@ jobs:
     container: devkitpro/devkitarm:latest
     steps:
       - uses: actions/checkout@v7
-      - name: Export ARM toolchain for local native profiling
-        if: github.event_name == 'pull_request'
-        run: tar -C /opt/devkitpro -cJf ds-native-toolchain.tar.xz devkitARM tools/bin/ndstool
-      - uses: actions/upload-artifact@v7
-        if: github.event_name == 'pull_request'
-        with:
-          name: gh-ds-native-toolchain
-          path: ds-native-toolchain.tar.xz
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
       - name: Build the DS ROM and 3DS homebrew
         run: |
           export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}

@@ -1,6 +1,8 @@
 #include <nds.h>
 #include "panel.h"
 #include "clock.h"
+#include "cache.h"
+#include "yard_gpu.h"
 #include "key_snapshot.h"
 #include "../handheld/runtime.h"
 #include "../handheld/yard_render.h"
@@ -28,6 +30,7 @@ static unsigned panel_key(const GhHandheld *h){
         (h->yard.settings<<18)|(unsigned)h->yard.cleared<<22;
 }
 int main(void){
+    gh_ds_cache_init();
     DISPLAY_POWER=0x8203;
     vramSetBankA(VRAM_A_MAIN_BG);VRAM_B_CONTROL=VRAM_A_MAIN_BG|8;
     vramSetBankC(VRAM_C_SUB_BG);videoSetMode(MODE_5_2D);videoSetModeSub(MODE_5_2D);
@@ -35,7 +38,7 @@ int main(void){
     bgInitSub(3,(BgType)BG_DIRECT_COLOR,(BgSize)BG_256,0,0);
     gh_init();ghh_audio_init();handheld.dirty=1;
     draw_touch_panel(BG_GFX_SUB,"START MENU / WRECK RUN 3D");
-    unsigned page=1,phase=GH_DS_TIMER_HZ,shown_panel=UINT32_MAX;
+    unsigned page=1,phase=GH_DS_TIMER_HZ,shown_panel=UINT32_MAX;int gpu=0;
     TIMER0_CONTROL=TIMER1_CONTROL=0;TIMER0_COUNT=TIMER1_COUNT=0;
     TIMER1_CONTROL=0x84;TIMER0_CONTROL=0x81;
     uint32_t previous_time=ds_time(),last_swap=previous_time;
@@ -45,13 +48,21 @@ int main(void){
         if(held&KEY_TOUCH){touchPosition pen;touchRead(&pen);in.touch=1;in.touch_x=pen.px;in.touch_y=pen.py;}
         uint32_t now=ds_time(),elapsed=now-previous_time;
         unsigned ticks=gh_ds_clock_steps32(&phase,elapsed);previous_time=now;
+        uint32_t update_started=ds_time();
         int show=ghh_update(&handheld,in,ticks);
+        gh_handheld_probe.simulation_ticks=ds_time()-update_started;
         ghh_audio_tick(elapsed>4u*GH_DS_TIMER_HZ?240:elapsed*60u/GH_DS_TIMER_HZ,handheld.muted);
         if(handheld.dirty)ghh_audio_play(Y_CLICK,128);
         if(handheld.yard.active)ghh_audio_yard(&handheld.yard);
         ghh_observe(&handheld,&gh_handheld_probe,ticks);
+        gh_ds_cache_clean_range((const void *)&gh_handheld_probe,sizeof gh_handheld_probe);
         if(handheld.clock_reset){phase=0;previous_time=ds_time();}
         if(handheld.menu||(handheld.yard.active&&handheld.yard.board))phase=0;
+        if(!!handheld.yard.active!=gpu){
+            gpu=!!handheld.yard.active;
+            if(gpu)gh_ds_gpu_enter();else gh_ds_gpu_leave();
+            phase=0;previous_time=ds_time();handheld.dirty=1;show=1;
+        }
         if(!show){swiWaitForVBlank();continue;}
         uint16_t *dst=BG_GFX+page*PAGE_PIXELS;
         uint32_t started=ds_time();
@@ -68,6 +79,12 @@ int main(void){
         gh_handheld_probe.render_ticks=ds_time()-started;gh_handheld_probe.frames++;
         GhYardRenderStats stats=yard_handheld_stats();
         gh_handheld_probe.faces=stats.faces;gh_handheld_probe.people=stats.people;gh_handheld_probe.furniture=stats.furniture;
+        gh_handheld_probe.stage_prepare=stats.stages[0];gh_handheld_probe.stage_near=stats.stages[1];
+        gh_handheld_probe.stage_props=stats.stages[2];gh_handheld_probe.stage_ground=stats.stages[3];
+        gh_handheld_probe.stage_far=stats.stages[4];gh_handheld_probe.stage_ui=stats.stages[5];
+        gh_handheld_probe.gpu_vertices=stats.hardware_vertices;gh_handheld_probe.gpu_polygons=stats.hardware_polygons;
+        gh_handheld_probe.gpu_overflow=stats.hardware_overflow;
+        gh_ds_cache_clean_range((const void *)&gh_handheld_probe,sizeof gh_handheld_probe);
         unsigned line=SCANLINE;
         if(line<192||line>=260||ds_time()-last_swap<GH_DS_TIMER_HZ/120)swiWaitForVBlank();
         last_swap=ds_time();MAIN_BG3_CONTROL=BG_256|BG_DIRECT_COLOR|(page?BG_PAGE:0);page^=1;

@@ -20,7 +20,8 @@ campaign, its saves and all prior objectives and controls.
 Use the existing renderer-independent native Yard C simulation across every
 native edition. Its historical file location remains `sequel/dreamcast` to
 avoid unnecessary source moves and keep existing host harnesses working.
-Dreamcast keeps PowerVR; DS/3DS gain a shared perspective rasterizer and
+Dreamcast keeps PowerVR; DS uses its native geometry engine, and 3DS uses
+a software perspective rasterizer. They share scene construction and
 platform input/presentation adapters. Separate copies of simulation would
 drift; wrapping the browser would not supply a native handheld mode.
 
@@ -82,11 +83,34 @@ Circle Pad movement, D-pad or touch look. A jumps, B punches, X charges/releases
 the sling or winch, Y/START opens jobs, L focuses, and R changes the power/kit.
 Preserve restart and application-exit chords and block held actions on return.
 
-The common rasterizer has near-plane clipping, a depth buffer, bounded visible
+Both rendering paths have near-plane clipping, depth testing, bounded visible
 geometry, directional surface lighting and height/normal-driven bump detail.
-DS starts at 128x96 internally with full-size UI; 3DS uses 256x192 and its
-existing output scaling. These are initial rendering choices, not FPS claims.
+DS draws at its native 256x192, with a 42 KiB directional-response atlas and
+three filtered mip levels. 3DS uses 256x192 and its existing output scaling.
+These are rendering choices, not FPS claims.
 Keep elapsed simulation/input correct even if a rendered frame is slow.
+
+## Connected structural failure
+
+The user subsequently requested destruction guided by Aftershock's visible
+corner-support failure, buckling and finer debris. Implement this in the
+existing game and all native editions. The exact Aftershock physics library
+is not a dependency or a verified fact. Keep the current WebGL2 and native
+renderers; a WebGPU rewrite is not required for shared destruction rules.
+
+Each authored bay provides four column junctions connected by actual beams
+and deck strips. A bounded integer solver traces ground reachability, moves
+dead weight down surviving columns, distributes missing-corner loads through
+surviving beam paths, and damages overloaded members locally. A disconnected
+section falls under gravity independently; surviving connected wings remain.
+Falling sections transfer impact load into lower slabs and columns. Rebuild
+restores both structural members and finite room contents.
+
+Native `sequel/core/structure_load.h` and browser `yardStructureSolve` use the
+same integer rules and are compared with generated vectors. This is a bounded
+gameplay structural frame, not a continuous engineering solver or a claim of
+Aftershock-equivalent voxel resolution. Native motion and renderer budgets
+remain hardware-specific. Do not reintroduce preset whole-row failure delays.
 
 ## Verification and delivery
 

@@ -30,7 +30,7 @@ The browser uses height-derived tangent-space normals for brick joints, concrete
 
 Material patterns stay attached to walls, floors and rubble as they break loose, fall and turn. Tiled slabs retain their finish after release. Reflected highlights use the viewpoint below the road, while the nearby fill light stays above it.
 
-Dreamcast uses a 128 KiB PowerVR bump texture with ten material profiles and a limit of 32 faces per frame. Each face uses its orientation relative to sunlight, street lamps and impacts; horizontal slabs and moved furniture retain their relief. The handheld software renderer derives normals from small height maps and filters them as surfaces recede. DS renders the 3D scene at 128×96 and expands it into its 256×192 display; 3DS renders at 256×192 before fitting its top screen. Native detail and draw budgets are bounded. The browser's additional parallax and reflection pass remain browser effects. The side-view arcade mode in all four editions retains its prelit RGB555 tiles.
+Dreamcast uses a 128 KiB PowerVR bump texture with ten material profiles and a limit of 32 faces per frame. Each face uses its orientation relative to sunlight, street lamps and impacts; horizontal slabs and moved furniture retain their relief. DS uses its native 3D graphics engine at 256×192, with depth testing, filtered material textures and 32 height-normal lighting responses per material. A face selects its response from the light direction in its own surface coordinates, so relief follows moved and rotated pieces. The 3DS software renderer computes height-normal lighting at 256×192 before fitting its top screen. Native detail and draw budgets are bounded. The browser's additional parallax and reflection pass remain browser effects. The side-view arcade mode in all four editions retains its prelit RGB555 tiles.
 
 ### Walk upstairs
 
@@ -50,11 +50,29 @@ The purple side viaduct supports, their spans and the parked trams now respond t
 
 People now brace and flee from nearby damage. Guards investigate destructive noise, pursue a visible provoking player and briefly search the last place they saw them. Walls block sight, and an approaching projectile or collapsing building takes priority over pursuit. People recover their ordinary movement after the danger passes.
 
-The native editions reproduce the authored room layouts with stable component identities. They share one C simulation for furniture, stairs, railways, crowds and the six job rules. Furniture can rest on another building's surviving floor and wake if that floor breaks. Structural fragments also use the surviving floors. Static furniture stays compact until disturbed, with at most 768 furniture motion records. DS keeps at most 48 people in the detailed simulation; Dreamcast and 3DS keep up to 192, selected from a compact roster of up to 4,608 identities. These limits bound memory and work; they are not measured frame-rate claims.
+The native editions reproduce the authored room layouts with stable component identities. They share one C simulation for furniture, stairs, railways, crowds and the six job rules. Furniture can rest on another building's surviving floor and wake if that floor breaks. Structural fragments also use the surviving floors. DS keeps up to 128 furniture motions and 96 structural fragments active, prioritizing motion near the player. Farther pieces can settle earlier during a large collapse; their finite identities, visible remaining parts and damage persist. Dreamcast and 3DS retain a combined limit of 768 moving furniture components and structural fragments, including at most 384 structural fragments. DS keeps at most 48 people in the detailed simulation; Dreamcast and 3DS keep up to 192, selected from a compact roster of up to 4,608 identities. These limits bound memory and work; they are not measured frame-rate claims.
 
 Native town damage uses a 256 KiB journal with room for at most 64 changed settlements. Visiting an untouched settlement does not consume a damage record. If that journal fills, the game preserves the damage already made and stops crossing into another settlement, with a message to rebuild the job before exploring farther. It does not silently restore damaged buildings to free space. All editions reset the current scene on rebuild or a new job; native destruction is not saved across power-off.
 
 The browser retains its 768-active-member simulation and fixed 12,000-instance main/reflection buffers. Both browser and native renderers prioritize nearby visible detail during large collapses. Native renderer resolutions, lighting effects and detailed crowd budgets differ by platform while the furnishing identities and destruction rules are shared.
+
+### Connected supports and progressive collapse
+
+Buildings now carry weight through four column junctions in each room bay,
+joined by the actual beams and floor strips. Destroying a support redirects
+its load through surviving connections. Overloaded members weaken and break;
+a disconnected section falls independently while a supported neighboring wing
+can remain standing. Broken beams and floor strips can cut those alternative
+paths. Falling sections can crush lower slabs and overload the frame beneath.
+
+The former whole-row damage threshold and preset row delays have been removed.
+Gravity moves the released sections, and their impact speed drives subsequent
+damage. All editions use equivalent integer load-transfer rules. This is a
+bounded gameplay frame model using the game's physical architectural members;
+it does not claim a full engineering simulation or fine voxel resolution.
+The browser continues using WebGL 2, and each console retains its native
+rendering path. Press **R** in the browser or choose **Rebuild** on the native
+job board to restore the street and its original finite inventory.
 
 ### Launch Mandex
 

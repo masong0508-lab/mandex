@@ -957,23 +957,48 @@ static void population(const Yard *y,int limit){
         }
     }
 }
+static int coarse_reservation(const Yard *y,const Piece *b){
+    if(b->state!=Y_FIXED || b->broken)return 15;
+    Vec d=sub(b->p,eye);int hidden=covered(y,b),faces=0;
+    if(!(hidden&1) && fabsf(d.x)>b->r.x)faces++;
+    if(!(hidden&2) && fabsf(d.y)>b->r.y)faces++;
+    if(!(hidden&4) && fabsf(d.z)>b->r.z)faces++;
+    /* A floor in the middle of a facade usually exposes one face, not
+       three. Over-reserving all three for hundreds of distant bays can
+       otherwise starve the actual room the player is standing in. */
+    return faces*5;
+}
 static void architecture(const Yard *y){
-    DrawCandidate rooms[Y_BODIES];int remaining=0;
+    DrawCandidate rooms[Y_BODIES];int remaining=0,reserve=0;
     for(int i=0;i<y->count;i++){
         const Piece *b=y->body+i;
         if(b->kind!=Y_ROOM || b->group<0 || structural_band(b)<0)continue;
         Vec d=sub(b->p,eye);insert_candidate(rooms,&remaining,Y_BODIES,i,dot(d,d));
+        reserve+=coarse_reservation(y,b);
     }
-    /* Reserve room silhouettes first, then share bounded detail among
-       moved props, traversable stairs, residents and nearest interiors. */
-    int spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-remaining*15;
+    int count=remaining,urgent=0;
+    /* The occupied bay and adjacent interaction rooms must never lose
+       their collidable furniture to a reservation for distant scenery. */
+    for(int pass=0;pass<2;pass++)for(int i=0;i<count && urgent<4;i++){
+        int id=rooms[i].id;if(id<0)continue;
+        const Piece *b=y->body+id;
+        if(pass==0?id!=y->interior:
+           (rooms[i].distance>8*8 || fabsf(b->p.y-eye.y)>1.6f))continue;
+        int available=Y_WORLD_VERTEX_LIMIT-sceneVertices;
+        if(available<5)break;
+        int allowance=available>900?900:available;
+        faceLimit=sceneVertices+allowance;structural_building(y,b,id,allowance);
+        reserve-=coarse_reservation(y,b);rooms[i].id=-1;remaining--;urgent++;
+    }
+    /* Remaining detail stays within the established world-vertex cap. */
+    int spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
     if(spare<0)spare=0;
     moved_furniture(y,sceneVertices+(spare>650?650:spare));
-    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-remaining*15;
+    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
     if(spare>0)stairs(y,sceneVertices+(spare>500?500:spare));
-    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-remaining*15;
+    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
     if(spare>0)population(y,sceneVertices+(spare>1000?1000:spare));
-    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-remaining*15;
+    spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
     if(spare>0){
         faceLimit=sceneVertices+(spare>Y_FRAGMENT_VERTEX_LIMIT?Y_FRAGMENT_VERTEX_LIMIT:spare);
         for(int i=y->fragments.count-1,drawn=0;i>=0 && drawn<110 && sceneVertices+5<=faceLimit;i--){
@@ -984,11 +1009,12 @@ static void architecture(const Yard *y){
             drawn+=sceneVertices>before;
         }
     }
-    int count=remaining;
     for(int i=0;i<count;i++){
+        if(rooms[i].id<0)continue;
         int available=Y_WORLD_VERTEX_LIMIT-sceneVertices;
         if(available<5)break;
-        int allowance=available-(remaining-1)*15;
+        reserve-=coarse_reservation(y,y->body+rooms[i].id);
+        int allowance=available-reserve;
         if(allowance<15)allowance=available/remaining;
         int maximum=rooms[i].distance<12*12?600:rooms[i].distance<24*24?360:160;
         if(allowance>maximum)allowance=maximum;

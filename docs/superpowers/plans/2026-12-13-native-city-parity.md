@@ -7,8 +7,9 @@
 and reactive population to every existing native sequel edition.
 
 **Architecture:** One portable Yard C simulation, compact stable component
-state, shared navigation/crowds, PowerVR rendering on Dreamcast and a common
-handheld perspective renderer. Platform adapters own controls and presentation.
+state, shared navigation/crowds, PowerVR rendering on Dreamcast, native DS
+geometry-engine drawing and a 3DS software perspective renderer. The handheld
+ports share scene construction; adapters own controls and presentation.
 
 **Tech Stack:** C11, KallistiOS/PowerVR, bare ARM9 DS, libctru, host C tests,
 DeSmuME ROM tests and the existing GitHub release pipeline.
@@ -21,6 +22,8 @@ DeSmuME ROM tests and the existing GitHub release pipeline.
 - Share gameplay code across native ports; no browser wrapper or fake 3D entry.
 - Fifteen home buildings, all 14 authored plan families, finite component IDs.
 - At most 768 moving furnishing members and 12 active reaction events.
+- DS uses a smaller motion tier: 128 furniture motions plus 96 structural
+  fragments, with finite identities preserved and nearby motion prioritized.
 - DS active crowd48; Dreamcast/3DS192; up to4,608 resident identities.
 - Confirm ARM9 RAM fit, bounded geometry and explicit journal exhaustion.
 - Report actual build/emulator evidence without asserting device FPS.
@@ -41,11 +44,11 @@ DeSmuME ROM tests and the existing GitHub release pipeline.
 `yard_walk_height`, `yard_walk_blocked`, `yard_lot_at`, `yard_door`,
 `yard_visit_target`, `yard_stair`; tagged `struct Yard` includes `YardCrowd`.
 
-- [ ] Reproduce missing inventory, walkable floors, support and railway behavior.
-- [ ] Port room recipes, navigation and finite identity/damage/carry lifecycle.
-- [ ] Add compact persistent changed-town storage and explicit overflow behavior.
-- [ ] Pass real-action support, foreign-floor, far-carry, railway and cache tests.
-- [ ] Preserve the existing 17,910-frame native job/renderer regression suite.
+- [x] Reproduce missing inventory, walkable floors, support and railway behavior.
+- [x] Port room recipes, navigation and finite identity/damage/carry lifecycle.
+- [x] Add compact persistent changed-town storage and explicit overflow behavior.
+- [x] Pass real-action support, foreign-floor, far-carry, railway and cache tests.
+- [x] Preserve and extend the native job/renderer suite (18,004 frames).
 
 ## Task 2: Shared native population
 
@@ -53,10 +56,10 @@ DeSmuME ROM tests and the existing GitHub release pipeline.
 **Interfaces:** `YPeopleSettings`, `YardCrowd`, `YPerson`, `yp_*`,
 `yp_parent[13]`; consume shared foot-based navigation and world hazards.
 
-- [ ] Reproduce missing native reactions using a public-action harness.
-- [ ] Implement roster/settings, expiring hearing, brace/flee and guard behavior.
-- [ ] Add sight memory, hazard avoidance, floor support and finite ragdolls.
-- [ ] Verify event/actor budgets, neutral guards, walls, recovery and scheduling.
+- [x] Reproduce missing native reactions using a public-action harness.
+- [x] Implement roster/settings, expiring hearing, brace/flee and guard behavior.
+- [x] Add sight memory, hazard avoidance, floor support and finite ragdolls.
+- [x] Verify event/actor budgets, neutral guards, walls, recovery and scheduling.
 
 ## Task 3: Dreamcast presentation
 
@@ -64,10 +67,10 @@ DeSmuME ROM tests and the existing GitHub release pipeline.
 **Interfaces:** consume stable furnishing views, shared stair geometry and
 `yp_joints`; use actual side-rail bodies and native settings/state.
 
-- [ ] Draw real furnished components and stairs, including moved and spent parts.
-- [ ] Draw joint-based crowd reactions and physical side-rail geometry.
-- [ ] Extend material relief and room/target/settings feedback within PVR budgets.
-- [ ] Review production native renderer output and preserve bounded submissions.
+- [x] Draw real furnished components and stairs, including moved and spent parts.
+- [x] Draw joint-based crowd reactions and physical side-rail geometry.
+- [x] Extend material relief and room/target/settings feedback within PVR budgets.
+- [x] Review production native renderer output and preserve bounded submissions.
 
 ## Task 4: DS/DSi and 3DS native mode
 
@@ -76,9 +79,14 @@ host adapter/renderer tests and packaged-ROM 3D playthrough.
 **Interfaces:** shared Yard input/update and component/crowd APIs; renderer
 `yard_handheld_draw(const Yard*,uint16_t*,int lowres)` produces RGB555.
 
-- [ ] Add native perspective/depth renderer and material relief tests.
-- [ ] Add visible 3D menu, platform controls, story and campaign return handling.
-- [ ] Preserve input timing through slow frames, transitions and resume.
+- [x] Add native perspective/depth renderer and material relief tests.
+- [x] Add visible 3D menu, platform controls, story and campaign return handling.
+- [x] Preserve input timing through slow frames, transitions and resume.
+- [x] Replace the impractically slow DS software drawing path with native GPU
+      submission and measure the packaged ROM before release.
+- [ ] Meet the release gate in default DS scenes: at least 15 displayed FPS,
+      50 simulation ticks/second, and bounded input latency. A diagnostic run
+      cannot approve a release. Measure large destruction separately.
 - [ ] Verify every job, stairs, furniture damage and return through actual ROM input.
 
 ## Task 5: Integration, review and release
@@ -92,3 +100,15 @@ host adapter/renderer tests and packaged-ROM 3D playthrough.
 - [ ] Build and verify all native packages and native-rendered evidence.
 - [ ] Publish exact intended files using a current-main lease and inspect CI.
 - [ ] Recheck new PRs/main, verify archive revision/checksums and save deliverables.
+
+## Task 6: Connected support and collapse (user follow-up)
+
+**Owner/files:** root, independent core reviewer; `core/structure_load.h`,
+`dreamcast/yard.c`, `web/salvage.js`, structural and mission regressions.
+
+- [x] Replace aggregate row thresholds with four-junction beam/deck load paths.
+- [x] Give disconnected sections their own gravity and impact-driven damage.
+- [x] Port the integer rules to browser and every native simulation target.
+- [x] Preserve all six existing native mission controller routes.
+- [x] Verify mirrored load transfer, C/JS vectors and independent kernel bounds.
+- [ ] Inspect current rendered collapse footage and rebuild behavior.

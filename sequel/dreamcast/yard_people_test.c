@@ -92,6 +92,12 @@ static void perception(int hz){
 static void dodge(int hz){
     YPerson *g=prepare(hz);position(g,0,0);y.done=1;y.eye=(Vec){6,1.86f,0};
     advance(hz,.2f);float z=g->p.z;
+    for(int invisible=0;invisible<2;invisible++){
+        y.count=1;y.body[0]=(Piece){.kind=invisible?Y_CRATE:Y_ROOM,
+            .state=invisible?Y_SPENT:Y_LOOSE,.broken=1,.group=0,
+            .p={g->p.x+2,.85f,0},.r={.2f,.2f,.2f},.v={-8,0,0}};
+        advance(hz,.2f);assert(g->reaction!=YP_DODGE&&!g->evading&&g->state==YP_STANDING);
+    }
     y.count=1;y.body[0]=(Piece){.kind=Y_CRATE,.state=Y_LOOSE,
         .p={g->p.x+2,.85f,0},.r={.2f,.2f,.2f},.v={-8,0,0}};
     advance(hz,.2f);assert(g->reaction==YP_DODGE&&fabsf(g->p.z-z)>.25f);
@@ -102,6 +108,18 @@ static void dodge(int hz){
     assert(g->alarm>0&&hypotf(g->p.x-cx,g->p.z-cz)>before+1);
     y.building[0].direction=0;y.eye.x=60;advance(hz,12);
     assert(!g->evading&&!g->alarm&&g->reaction==YP_WALK);
+}
+static void stationary_and_falling(int hz){
+    YPerson *a=prepare(hz);position(a,0,0);y.eye=(Vec){6,1.86f,0};
+    y.count=1;y.body[0]=(Piece){.kind=Y_ROOM,.state=Y_FIXED,.group=0,
+        .p={0,.85f,0},.r={.2f,.2f,.2f},.v={-0.f,0,-0.f}};
+    yp_step(&y,1.f/hz);assert(a->state==YP_STANDING);
+    /* Each detached section now has its own physical velocity. An old
+       facade clock must not make a newly released section hit early. */
+    y.body[0].state=Y_FALL;y.building[0].age=1;
+    yp_step(&y,1.f/hz);assert(a->state==YP_STANDING);
+    y.body[0].v.y=-20;
+    yp_step(&y,1.f/hz);assert(a->state==YP_FALLEN);
 }
 static void bounds_and_recovery(int hz){
     prepare(hz);yp_configure(&y,3,2);
@@ -277,7 +295,7 @@ static void adapter_clock(void){
 #endif
 int main(void){
     for(int i=0;i<3;i++){int hz=i==0?30:i==1?60:120;
-        reactions(hz);perception(hz);dodge(hz);bounds_and_recovery(hz);
+        reactions(hz);perception(hz);dodge(hz);stationary_and_falling(hz);bounds_and_recovery(hz);
     }
     rig_clock();population_budget();identity_cache();guard_contact();
 #ifndef YP_NAV_FIXTURE

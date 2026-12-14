@@ -3,7 +3,7 @@ GAME := gastronomical-horrors
 OBJECTS := build/main.o build/market.o build/scene.o build/yard.o build/yard_furniture.o build/yard_people.o build/yard_pvr.o build/sound.o
 CITY_FLAGS := -DY_PEOPLE_ACTIVE=192
 CITY_SOURCES := yard.c yard_furniture.c yard_people.c
-CITY_HEADERS := yard.h yard_furniture.h yard_people.h yard_fragments.h
+CITY_HEADERS := yard.h yard_furniture.h yard_people.h yard_fragments.h ../core/structure_load.h
 
 .PHONY: all test clean
 .DELETE_ON_ERROR:
@@ -24,12 +24,18 @@ build/%.o: %.c | build
 
 -include $(OBJECTS:.o=.d)
 
-test: build/adapter_test build/yard_test build/yard_city_test build/yard_people_test build/yard_people_ds_test
+test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test
 	./build/adapter_test
 	./build/yard_test
 	./build/yard_city_test
+	./build/yard_navigation_test
+	./build/yard_trace_test
 	./build/yard_people_test
 	./build/yard_people_ds_test
+	./build/yard_furniture_index_test
+	./build/structure_load_test
+	./build/yard_structure_test
+	node ../test/structure_load_parity.js build/structure_load_test
 
 build/yard_test: yard_test.c $(CITY_SOURCES) $(CITY_HEADERS) ../core/sling_pose.h ../core/sling_model.h ../core/sling_hands.h yard_pvr.c ../../test/stubs/kos.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) -I../../test/stubs -DPVR_LIST_OP_POLY=0 -DPVR_FILTER_NONE=0 yard_test.c $(CITY_SOURCES) yard_pvr.c -lm -o $@
@@ -45,6 +51,21 @@ build/yard_people_ds_test: yard_people_test.c $(CITY_SOURCES) $(CITY_HEADERS) | 
 
 build/yard_city_test: yard_city_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_city_test.c $(CITY_SOURCES) -lm -o $@
+
+build/yard_navigation_test: yard_navigation_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_navigation_test.c $(CITY_SOURCES) -lm -o $@
+
+build/yard_trace_test: yard_trace_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_trace_test.c yard_furniture.c yard_people.c -lm -o $@
+
+build/yard_furniture_index_test: yard_furniture_index_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS yard_furniture_index_test.c yard.c yard_people.c -lm -o $@
+
+build/structure_load_test: ../test/structure_load_test.c ../core/structure_load.h | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $< -o $@
+
+build/yard_structure_test: yard_structure_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_structure_test.c yard_furniture.c yard_people.c -lm -o $@
 
 clean:
 	rm -rf build $(GAME).elf $(GAME).cdi

@@ -12,7 +12,7 @@ BUILD := build
 ARM9 := -mcpu=arm946e-s -marm -DARM9 -DGH_DS_VRAM -DGH_HANDHELD_DS
 ARM7 := -mcpu=arm7tdmi -marm
 CFLAGS := -std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -I$(BARE) -MMD -MP
-GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o heap.o yard.o yard_furniture.o yard_people.o yard_render.o)
+GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o heap.o cache.o yard.o yard_furniture.o yard_people.o yard_render.o yard_hands.o yard_gpu.o)
 
 .PHONY: all clean
 all: $(TARGET).nds
@@ -29,7 +29,7 @@ $(BUILD)/crt0_9.o: $(BARE)/crt0_9.S | $(BUILD)
 
 $(BUILD)/arm9.elf: $(GAME) arm9.ld
 	$(CC) $(ARM9) -nostartfiles -specs=nosys.specs -T arm9.ld \
-		-Wl,--gc-sections $(GAME) -o $@ -lm -lc -lgcc
+		-Wl,--gc-sections,--wrap=dmaCopy,--wrap=soundPlayWave $(GAME) -o $@ -lm -lc -lgcc
 
 # Match the original game's pre-VBlank poll. A background DMA started
 # just after the swap can otherwise span the ARM7's input scanline.

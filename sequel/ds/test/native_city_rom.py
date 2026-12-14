@@ -8,9 +8,12 @@ furnishing components. Screenshots and measured frame timings are optional.
 import argparse
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
 
+os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
+os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
 from desmume.controls import Keys, keymask
 from desmume.emulator import DeSmuME
 
@@ -19,7 +22,9 @@ FIELDS = (
     "active job board menu ticks frames x y z yaw pitch interior floor target "
     "part held done render_ticks faces people furniture polls charge flying spent "
     "door_x door_z stair_x stair_z landing_x landing_z fixture_x fixture_y "
-    "fixture_z fixture_bay fixture_slot fixture_state"
+    "fixture_z fixture_bay fixture_slot fixture_state simulation_ticks "
+    "stage_prepare stage_near stage_props stage_ground stage_far stage_ui "
+    "gpu_vertices gpu_polygons gpu_overflow"
 ).split()
 TIMER_HZ = 523656
 DS_HZ = 59.826
@@ -34,13 +39,14 @@ def symbol_address(elf):
     raise AssertionError("gh_handheld_probe symbol is missing")
 
 
-def run(rom, address, output, walk_rooms=True):
+def run(rom, address, output, walk_rooms=True, diagnostic=False):
     emu = DeSmuME()
     emu.open(str(rom))
     masks = {name: keymask(getattr(Keys, "KEY_" + name)) for name in
              ("A", "B", "X", "Y", "L", "R", "UP", "DOWN", "LEFT", "RIGHT", "START", "SELECT")}
     refreshes = 0
     samples = []
+    gameplay_polls = []
     if output:
         output.mkdir(parents=True, exist_ok=True)
 
@@ -67,7 +73,14 @@ def run(rom, address, output, walk_rooms=True):
 
     def poll(keys=0, count=1):
         start = value("polls")
+        start_refresh = refreshes
+        gameplay = value("active") and not value("board")
         until(lambda: value("polls") >= start + count, keys, label="input poll")
+        if gameplay and count == 1 and value("active") and not value("board"):
+            milliseconds = (refreshes-start_refresh)*1000/DS_HZ
+            gameplay_polls.append(milliseconds)
+            if not diagnostic:
+                assert milliseconds <= 250, f"Gameplay input poll exceeded250ms: {milliseconds:.1f}"
 
     def tap(name):
         poll(masks[name], 2)
@@ -75,6 +88,7 @@ def run(rom, address, output, walk_rooms=True):
 
     def capture(name):
         if output:
+            (output / (name + ".json")).write_text(json.dumps(state(), indent=2)+"\n")
             try:
                 image = emu.screenshot()
                 image.save(output / (name + ".png"))
@@ -129,12 +143,19 @@ def run(rom, address, output, walk_rooms=True):
                     "simulation_ticks": value("ticks") - start_ticks,
                     "seconds": round(seconds, 3),
                     "fps": round((value("frames") - start_frames) / seconds, 3),
+                    "simulation_hz": round((value("ticks") - start_ticks) / seconds, 3),
                     "worst_render_ms": round(maximum * 1000 / TIMER_HZ, 3),
                     "faces": value("faces"), "people": value("people")}
+        measured.update({name: value(name) for name in ("gpu_vertices", "gpu_polygons", "gpu_overflow")})
         samples.append(measured)
         print("HH_DS_NATIVE_PERFORMANCE", json.dumps(measured), flush=True)
         assert measured["frames"] >= 3, f"Native renderer stalled: {measured}"
         assert value("faces") > 20, f"No native geometry reached the display: {state()}"
+        assert 0 < value("gpu_vertices") < 6144 and 0 < value("gpu_polygons") < 2048
+        assert not value("gpu_overflow"), f"The DS geometry engine exceeded a hardware budget: {state()}"
+        if not diagnostic:
+            assert measured["fps"] >= 15, f"Native scene did not reach15FPS: {measured}"
+            assert measured["simulation_hz"] >= 50, f"Native simulation did not reach50Hz: {measured}"
 
     try:
         until(lambda: value("polls") > 3, limit=1800, label="startup")
@@ -191,6 +212,36 @@ def run(rom, address, output, walk_rooms=True):
             turn(math.atan2(fx-value("x")/1000, fz-value("z")/1000),
                  math.atan2(fy-value("y")/1000, horizontal), .022)
             before = value("spent")
+            capture("native-room-furniture")
+            # The real GPU material toggle must alter the authored normal
+            # lighting at the same camera, not merely change an option label.
+            def bump_toggle(first=False):
+                tap("Y")
+                tap("RIGHT")
+                if first:
+                    for _ in range(3):
+                        tap("DOWN")
+                tap("A")
+                tap("B")
+                tap("A")
+                poll(0, 2)
+
+            camera = tuple(value(name) for name in ("x", "y", "z", "yaw", "pitch"))
+            lit = emu.screenshot().convert("RGB").crop((8, 48, 248, 144))
+            bump_toggle(True)
+            capture("native-room-bump-off")
+            flat = emu.screenshot().convert("RGB").crop((8, 48, 248, 144))
+            assert camera == tuple(value(name) for name in ("x", "y", "z", "yaw", "pitch"))
+            bump_toggle()
+            capture("native-room-bump-on")
+            restored = emu.screenshot().convert("RGB").crop((8, 48, 248, 144))
+            assert camera == tuple(value(name) for name in ("x", "y", "z", "yaw", "pitch"))
+            # Count only pixels that return exactly when bump is restored;
+            # moving crowds or idle hands cannot establish this assertion.
+            changed = sum(a == c and a != b for a, b, c in
+                          zip(lit.getdata(), flat.getdata(), restored.getdata()))
+            assert changed > 200, f"Native height-normal lighting did not change static room surfaces: {changed} pixels"
+            print("HH_DS_BUMP_PASS", changed, "restored static world pixels at the same camera", flush=True)
             start_ticks = value("ticks")
             for _ in range(10):
                 fx, fy, fz = (value("fixture_" + axis) / 1000 for axis in "xyz")
@@ -211,7 +262,12 @@ def run(rom, address, output, walk_rooms=True):
         tap("B")
         assert not value("active") and not value("menu")
         capture("native-return-to-campaign")
+        if gameplay_polls:
+            print("HH_DS_INPUT_LATENCY", json.dumps({"polls": len(gameplay_polls),
+                  "worst_ms": round(max(gameplay_polls), 3),
+                  "mean_ms": round(sum(gameplay_polls)/len(gameplay_polls), 3)}), flush=True)
         print("HH_DS_NATIVE_PASS all6jobs,public controls,walk/aim,visible geometry,campaign return", flush=True)
+        print("HH_DS_PERFORMANCE_DIAGNOSTIC" if diagnostic else "HH_DS_PERFORMANCE_PASS 15FPS,50Hz,input250ms", flush=True)
         if output:
             (output / "native-performance.json").write_text(json.dumps(samples, indent=2)+"\n")
     finally:
@@ -225,5 +281,6 @@ if __name__ == "__main__":
     parser.add_argument("--probe-address", type=lambda value: int(value, 16))
     parser.add_argument("--output", type=Path)
     parser.add_argument("--skip-rooms", action="store_true", help="Only for a quick performance investigation")
+    parser.add_argument("--diagnostic", action="store_true", help="Report performance without applying release thresholds")
     args = parser.parse_args()
-    run(args.rom, args.probe_address or symbol_address(args.elf), args.output, not args.skip_rooms)
+    run(args.rom, args.probe_address or symbol_address(args.elf), args.output, not args.skip_rooms, args.diagnostic)

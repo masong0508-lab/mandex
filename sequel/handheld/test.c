@@ -83,6 +83,32 @@ static void menus(void){
     touch.touch_y=45+5*17+5;ghh_update(&hh,touch,1);assert(!hh.yard.board&&hh.yard.job==5);
     puts("HH_MENU_PASS explicitentry all6jobs,button/touch navigation,heldinput return");
 }
+static void story_transitions(void){
+    for(int job=0;job<Y_JOBS;job++){
+        gh_init();memset(&hh,0,sizeof hh);
+        /* Seed only the completed campaign boundary. This unit test checks
+           the adapter handoff; shared mission tests establish completion. */
+        GhState *campaign=(GhState *)(void *)gh_state();
+        campaign->story_done=job+2;campaign->wharf_done=1;
+        campaign->area=GH_WHARF;campaign->x=GH_STORY_GATE;
+        campaign->y=GH_GROUND;campaign->grounded=1;
+        assert(gh_story_yard_job(campaign)==job);
+        update(HH_X,1);update(HH_X,4);
+        assert(hh.yard.active&&hh.yard.story&&!hh.yard.board&&hh.yard.job==job);
+        assert(!hh.yard.charging&&campaign->area==GH_WHARF);
+        update(0,1);tap(HH_Y);tap(HH_B);
+        assert(!hh.yard.active&&!hh.yard.story&&campaign->story_done==job+2);
+        assert(campaign->area==GH_WHARF);
+        tap(HH_X);assert(hh.yard.active&&hh.yard.story);
+        hh.yard.done=1; /* Completed-job result delivered to this adapter. */
+        update(HH_START,1);
+        assert(!hh.yard.active&&!hh.yard.story&&!hh.menu);
+        assert(campaign->area==GH_WORKSITE&&campaign->work_story==job+3);
+        update(HH_START,1);assert(!hh.menu);
+        update(0,1);
+    }
+    puts("HH_STORY_ADAPTER_PASS all6 entry mappings, unfinished cancel, completed campaign return, held Start");
+}
 static float angle_delta(float wanted,float actual){
     float delta=wanted-actual;
     while(delta>3.14159265f)delta-=6.28318531f;
@@ -142,6 +168,7 @@ static void raster_reset(void){
     make_materials();memset(depth,0,sizeof depth);memset(frame.image,0,sizeof frame.image);
     render=(Render){.pixels=frame.image,.w=256,.h=192,.lens=200,.hx=.64f,.hy=.48f,
         .cy=1,.cp=1,.limit=100,.bump=1};
+    view_basis();
 }
 static void raster(void){
     frame.before=0x13579bdf;frame.after=0x2468ace0;
@@ -155,8 +182,12 @@ static void raster(void){
     assert(!memcmp(saved,frame.image,sizeof saved));
     uint16_t center=frame.image[96*256+128];assert((center&31)>(center>>10&31));
     Vertex near[]={{-.6f,-.2f,.05f,0,0},{.6f,-.2f,.6f,32,0},{.5f,.7f,.7f,32,32},{-.7f,.5f,.02f,0,32}};
-    polygon(near,4,0x70da90,YM_TILE,(Vec){1,0,0},(Vec){0,1,0},(Vec){0,0,-1});
+    polygon(near,4,0x70da90,YM_TILE,-62,99,49);
     assert(render.stats.clipped>0&&render.stats.triangles>2);
+    /* A subpixel grazing face can have a steep reciprocal-depth gradient;
+       its large off-triangle intercept must not overflow32bit arithmetic. */
+    triangle((Projected){10,10.499f,45000,0,0},(Projected){250,10.501f,50,32*50,0},
+        (Projected){250,10.499f,100,32*100,32*100},0xffaa44,YM_STEEL,60,20,80);
     assert(frame.before==0x13579bdf&&frame.after==0x2468ace0);
     for(int m=0;m<MATERIALS;m++){
         unsigned lo=99,hi=0,changes=0;
@@ -207,4 +238,4 @@ static void scenes(const char *dir){
     assert(frame.before==0x13579bdf&&frame.after==0x2468ace0);
     printf("HH_SCENES_PASS all6jobs,rendered furnishings,finite inventory,bumpdelta=%d,hostseconds=%.3f\n",different,(double)(clock()-start)/CLOCKS_PER_SEC);
 }
-int main(int argc,char **argv){controls();menus();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);return 0;}
+int main(int argc,char **argv){controls();menus();story_transitions();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);return 0;}

@@ -1,5 +1,76 @@
 // Midnight Salvage. Units are metres and seconds. Keep the simulation
 // independent of the graphics context and of the campaign's saved state.
+// Integer counterpart of core/structure_load.h. Each authored bay has four
+// column junctions, two beams and two deck links. Only damaged frames solve.
+function yardStructureSolve(width,floors,cells){
+  if(width<1||width>8||floors<1||floors>16)throw new RangeError("Structural frame bounds");
+  const count=width*floors,nodes=width*4;
+  const result=Array.from({length:count},()=>({connected:0,damage:Array(8).fill(0),load:Array(4).fill(0)}));
+  const design=new Uint16Array(count),incoming=new Uint16Array(count*4),distance=new Uint8Array(count*4).fill(255);
+  for(let j=floors-1;j>=0;j--)for(let i=0;i<width;i++){
+    const k=j*width+i;design[k]=Math.floor((cells[k].mass+3)/4)+(j+1<floors?design[k+width]:0);
+  }
+  function edges(first){
+    const row=[];
+    function edge(a,b,cell,part,strength,capacity,cell2=-1,strength2=0,design2=0){
+      if(strength)row.push({a,b,cell,part,strength,design:capacity,cell2,strength2,design2});
+    }
+    for(let i=0;i<width;i++){
+      const c=cells[first+i];if(!c.fixed)continue;const n=i*4;
+      edge(n,n+1,i,4,c.beam[0],design[first+i]);edge(n+2,n+3,i,5,c.beam[1],design[first+i]);
+      edge(n,n+2,i,6,c.deck[0],design[first+i]);edge(n+1,n+3,i,7,c.deck[1],design[first+i]);
+      if(i+1<width&&cells[first+i+1].fixed)for(let side=0;side<2;side++){
+        const left=c.beam[side],right=cells[first+i+1].beam[side];
+        if(left&&right)edge(n+1+side*2,n+4+side*2,i,4+side,left,design[first+i],i+1,right,design[first+i+1]);
+      }
+    }return row;
+  }
+  function damage(out,part,load,capacity){
+    if(load>capacity)out.damage[part]=Math.max(out.damage[part],Math.min(64,capacity?Math.ceil((load-capacity)*128/capacity):255));
+  }
+  for(let j=0;j<floors;j++){
+    const first=j*width,row=edges(first),dist=distance.subarray(first*4,(first+width)*4),queue=[];
+    for(let n=0;n<nodes;n++){
+      const k=first+(n>>2),q=n&3;
+      if(cells[k].fixed&&cells[k].column[q]&&(!j||(result[k-width].connected&(1<<q)))){dist[n]=0;queue.push(n);}
+    }
+    for(let head=0;head<queue.length;head++){
+      const n=queue[head];
+      for(const a of row){const other=a.a===n?a.b:a.b===n?a.a:-1;
+        if(other>=0&&dist[other]===255){dist[other]=dist[n]+1;queue.push(other);}}
+    }
+    for(let n=0;n<nodes;n++)if(dist[n]!==255)result[first+(n>>2)].connected|=1<<(n&3);
+  }
+  for(let j=floors-1;j>=0;j--){
+    const first=j*width,row=edges(first),dist=distance.subarray(first*4,(first+width)*4),load=new Uint32Array(nodes),edgeLoad=new Uint32Array(row.length);
+    let max=0;
+    for(let n=0;n<nodes;n++){
+      const k=first+(n>>2),q=n&3;if(!cells[k].fixed)continue;
+      if(dist[n]===255){result[k].damage[q]=255;continue;}
+      load[n]=incoming[k*4+q]+Math.floor(cells[k].mass/4)+(q<cells[k].mass%4?1:0);max=Math.max(max,dist[n]);
+    }
+    for(let d=max;d>0;d--)for(let n=0;n<nodes;n++)if(dist[n]===d){
+      let paths=0;
+      for(const a of row){const other=a.a===n?a.b:a.b===n?a.a:-1;if(other>=0&&dist[other]+1===d)paths++;}
+      let remain=load[n];
+      for(let e=0;e<row.length;e++){
+        const a=row[e],other=a.a===n?a.b:a.b===n?a.a:-1;
+        if(other>=0&&dist[other]+1===d){const share=Math.floor(remain/paths--);remain-=share;load[other]+=share;edgeLoad[e]+=share;}
+      }
+    }
+    for(let e=0;e<row.length;e++){
+      const a=row[e],r=result[first+a.cell],second=a.cell2<0?null:result[first+a.cell2];
+      if(dist[a.a]===255&&dist[a.b]===255){r.damage[a.part]=255;if(second)second.damage[a.part]=255;continue;}
+      damage(r,a.part,edgeLoad[e],Math.floor(a.design*(a.part<6?192:160)*a.strength/(256*255)));
+      if(second)damage(second,a.part,edgeLoad[e],Math.floor(a.design2*192*a.strength2/(256*255)));
+    }
+    for(let n=0;n<nodes;n++)if(dist[n]===0){
+      const k=first+(n>>2),q=n&3,c=cells[k];
+      result[k].load[q]=load[n];damage(result[k],q,load[n],Math.floor(design[k]*(c.steel?480:368)*c.column[q]/(256*255)));
+      if(j)incoming[(k-width)*4+q]+=load[n];
+    }
+  }return result;
+}
 function salvageYard(sound,job=0) {
   const express=job===1 || job===true,foundry=job===2,docks=job===3;
   const arcade=job===4,rush=job===5,railJob=express || rush;
@@ -164,7 +235,7 @@ function salvageYard(sound,job=0) {
     const axis=(u,l)=>g.side?{x:-g.side*l,z:u}:{x:u,z:l};
     function part(role,u,v,l,w,h,d,material,color,detail=0){
       const q=axis(u,l),p=memberMaterial[material],width=g.side?d:w,depth=g.side?w:d;
-      a.push({bay:b,role,material,p,x:b.x+q.x,y:b.y+v,z:b.z+q.z,dx:q.x,dy:v,dz:q.z,
+      a.push({bay:b,role,material,p,u,l,x:b.x+q.x,y:b.y+v,z:b.z+q.z,dx:q.x,dy:v,dz:q.z,
         mapX:b.x+q.x,mapY:b.y+v,mapZ:b.z+q.z,
         w:width,h,d:depth,color,detail,skin:material==="concrete"?25:0,state:"fixed",damage:0,
         mass:Math.max(.035,w*h*d*p.density),vx:0,vy:0,vz:0,roll:0,pitch:0,wr:0,wp:0});
@@ -244,6 +315,13 @@ function salvageYard(sound,job=0) {
         const material=beam?steel:fill;
         Object.assign(b,{building,beam,material,strain:0,i,j,ox:b.x,oy:b.y,oz:b.z});
         b.members=makeMembers(b,building,j===height-1);
+        b.frame={columns:Array(4),beams:Array(2),decks:[[],[]]};
+        for(const m of b.members){
+          if(m.role==="column")b.frame.columns[(m.u>0?1:0)+(m.l>0?2:0)]=m;
+          if(m.role==="beam")b.frame.beams[m.l>0?1:0]=m;
+        }
+        if(b.strips){b.frame.decks[0]=[b.strips[0]];b.frame.decks[1]=[b.strips[1]];}
+        else {const slabs=b.members.filter(m=>m.role==="floor");b.frame.decks=[slabs,slabs];}
         row.push(b);
       }
       building.rows.push(row);
@@ -951,6 +1029,7 @@ function salvageYard(sound,job=0) {
     m.wp=clamp((m.dy*vz-m.dz*vy)*.16/inertiaP,-5,5);
     activate(m);
     loseMemberSupport(m);
+    if(m.role==="column"||m.role==="beam"||m.role==="floor")m.bay.building.dirty=true;
   }
   function memberDamage(b,hit,energy,vx,vy,vz){
     if(!b.building || b.state!=="fixed" || energy<=0)return;
@@ -980,9 +1059,9 @@ function salvageYard(sound,job=0) {
       const supports=b.members.filter(m=>m.role==="column");
       const standing=supports.filter(m=>m.state==="fixed").length;
       b.strain=1-standing/supports.length;b.hits=Math.floor(b.strain*4096);
-      if(standing<2){detach(b,vx*.35,vy*.35,vz*.35);}
-      else if(standing<4)b.building.dirty=true;
+      if(standing<4)b.building.dirty=true;
     }
+    b.building.dirty=true;
   }
   function memberCollision(a,b){
     const dx=b.x-a.x,dy=b.y-a.y,dz=b.z-a.z;
@@ -1410,77 +1489,66 @@ function salvageYard(sound,job=0) {
     }
   }
   function checkLoads(g) {
-    // A second impact can sever the base during an upper-level fall.
-    // Defer that check until the last falling floor has cleared, and
-    // never reconsider storeys that have already been released.
-    g.dirty=false;
-    for(let j=0;j<g.standing;j++){
-      const row=g.rows[j];
-      let support=0,moment=0,gap=0,span=0;
-      for(const b of row)if(b.state==="fixed"){
-        gap=0;
-        const capacity=(b.beam?1.35:1)*(1-.55*b.strain);
-        support+=capacity;
-        moment+=capacity*(b.i-(g.width-1)/2);
-      }else span=Math.max(span,++gap);
-      // Damaged bays carry less weight. A centred failure drops vertically.
-      // A loaded floor cannot bridge three consecutive missing bays.
-      if((span<3 || j+1===g.standing) && support>g.width*.41 && Math.abs(moment)<support*g.width*.25)continue;
-      if(g===tower && !job && !world.tools && player.z>16 && !world.cutaway)world.cutaway=3.1;
-      g.standing=j;
-      const lean=support?clamp(-moment/(support*g.width*.25),-1,1):0;
-      g.fall={base:j*3,first:j,lean,age:0};
-      population.react({x:g.x,y:j*3+1.5,z:g.z},"structure",3);
-      let delay=0;
-      for(let k=j;k<g.rows.length;k++){
-        const floor=g.rows[k];
-        floor.start=delay;
-        floor.broken=false;
-        delay+=floor.some(b=>b.beam && b.state==="falling")?steel.delay:floor[1].material.delay;
-        for(const b of floor)if(b.state==="fixed"){
-          b.state="falling";
-          for(const m of b.fixtureParts||[])removeFixtureCollider(m);
-          for(const m of b.members)if(m.riders)loseMemberSupport(m);
-        }
+    const bays=g.rows.flat(),strength=m=>m?.state==="fixed"?Math.max(0,255-Math.floor(m.damage*255)):0;
+    const cells=bays.map(b=>({fixed:b.state==="fixed"?1:0,mass:Math.round(b.material.mass*16),steel:b.beam?1:0,
+      column:b.frame.columns.map(m=>Math.floor(strength(m)*(1-.55*b.strain))),
+      beam:b.frame.beams.map(strength),deck:b.frame.decks.map(a=>Math.min(...a.map(strength)))}));
+    const loads=yardStructureSolve(g.width,g.rows.length,cells);g.dirty=false;
+    let pending=false,fractured=false;
+    for(let k=0;k<bays.length;k++){
+      const b=bays[k],r=loads[k];if(b.state!=="fixed")continue;
+      if(!r.connected){
+        let base=b.j;while(base>0&&g.rows[base-1][b.i].state!=="fixed")base--;
+        const support=b.j?g.rows[b.j-1][b.i]:b;
+        let x=0,z=0,total=0;
+        for(let q=0;q<4;q++){const a=strength(support.frame.columns[q]);x+=(q&1)?a:-a;z+=(q&2)?a:-a;total+=a;}
+        x=total?-x/total:0;z=total?-z/total:0;
+        b.vx=g.side?-g.side*z:x;b.vz=g.side?x:z;b.vy=0;b.offset=base*3;b.age=b.spin=0;b.state="falling";
+        for(const m of b.fixtureParts||[])if(m.state==="fixed")releaseMember(m,b.vx,0,b.vz);
+        for(const m of b.members)if(m.riders)loseMemberSupport(m);
+        population.react(b,"structure",3);
+        if(!g.fall){g.fall={age:0};sound("rumble");}
+        if(g===tower&&!job&&!world.tools&&player.z>16&&!world.cutaway)world.cutaway=3.1;
+        fractured=true;continue;
       }
-      sound("rumble");
-      break;
+      for(let q=0;q<8;q++)if(r.damage[q]){
+        const m=q<4?b.frame.columns[q]:q<6?b.frame.beams[q-4]:
+          b.strips?b.frame.decks[q-6][0]:b.frame.decks[q-6][q-6];
+        if(!m||m.state!=="fixed")continue;
+        pending=true;m.damage=Math.min(1,m.damage+r.damage[q]/255);
+        if(m.damage>=1){releaseMember(m,0,-.6,0);burst(m.x,m.y,m.z,m.color,.3);award(10);sound("crack");fractured=true;}
+      }
+    }
+    g.standing=0;for(const b of bays)if(b.state==="fixed")g.standing=b.j+1;
+    g.dirty=fractured;g.loadPending=pending;g.loadDelay=pending?.1:0;
+    if(!g.fall&&g.standing<=1){
+      if(g===tower)world.towerDown=true;
+      if(arcade&&(g===tower||g===east))world.progress|=g===tower?1:2;
     }
   }
   function collapse(g,dt) {
-    const f=g.fall;
-    f.age+=dt;
-    let remaining=false;
-    // Each floor follows its own clock. Solve gravity analytically with the
-    // same 20 m/s² as loose rubble. No per-bay solver or new debris bodies.
-    for(let j=f.first;j<g.rows.length;j++){
-      const row=g.rows[j],t=f.age-row.start;
-      if(t<=0){remaining=true;break;}
-      const drop=10*t*t,angle=f.lean*Math.min(.36,.14*t*t);
-      const c=Math.cos(angle),s=Math.sin(angle);
-      for(const b of row)if(b.state==="falling"){
-        const u=g.side?b.oz-g.z:b.ox-g.x;
-        b.y=b.oy-drop-u*s;
-        const shift=u*c+f.lean*drop*.09;
-        if(g.side){b.z=g.z+shift;b.pitch=angle;}
-        else {b.x=g.x+shift;b.roll=-angle;}
-        if(b.y>f.base+1.5){remaining=true;continue;}
-        b.y=f.base+1.5;
-        const speed=Math.min(24,20*t),spread=2+speed*.23;
-        const along=f.lean*speed*.16+(random()-.5)*spread;
-        const outward=(.35+random())*spread;
-        detach(b,g.side?-g.side*outward:along,speed*b.material.bounce,g.side?along:-outward);
-        if(!row.broken){
-          row.broken=true;
-          world.shake=.14;
-          sound("crack");
+    g.fall.age+=dt;let remaining=false;
+    for(const row of g.rows)for(const b of row)if(b.state==="falling"){
+      while(b.offset>=3&&g.rows[Math.round(b.offset/3)-1][b.i].state!=="fixed")b.offset-=3;
+      b.age+=dt;b.x+=b.vx*dt;b.y+=b.vy*dt-10*dt*dt;b.z+=b.vz*dt;b.vy-=20*dt;
+      b.roll=clamp(b.roll-b.vx*.08*dt,-1,1);b.pitch=clamp(b.pitch+b.vz*.08*dt,-1,1);
+      b.vx-=b.roll*6*dt;b.vz+=b.pitch*6*dt;
+      if(b.y>b.offset+1.5){remaining=true;continue;}
+      b.y=b.offset+1.5;const speed=-b.vy;
+      if(b.offset>=3&&speed>6){
+        const below=g.rows[Math.round(b.offset/3)-1][b.i];
+        for(const m of below.members)if(m.role==="floor"&&m.state==="fixed"){
+          m.damage+=speed*.11/m.p.strength;if(m.damage>=1)releaseMember(m,b.vx,-speed*.25,b.vz);
         }
+        below.strain=clamp(below.strain+speed*.018/below.material.resistance,0,1);below.hits=Math.floor(4096*below.strain);g.dirty=true;
+        if(below.strain>=1){detach(below,b.vx,-speed*.2,b.vz);b.offset-=3;remaining=true;continue;}
       }
+      detach(b,b.vx*.65,speed*b.material.bounce*.2,b.vz*.65);world.shake=.14;sound("crack");
     }
     if(!remaining){
       g.fall=null;
-      if(g===tower && f.base<=3)world.towerDown=true;
-      if(arcade && f.base<=3 && (g===tower || g===east))world.progress|=g===tower?1:2;
+      if(g===tower&&g.standing<=1)world.towerDown=true;
+      if(arcade&&g.standing<=1&&(g===tower||g===east))world.progress|=g===tower?1:2;
     }
   }
   // Only the velocity into the face contributes to fracture. A glancing
@@ -1813,7 +1881,8 @@ function salvageYard(sound,job=0) {
     stepRailApproaches();
     if(docks)cascade(dt);else if(foundry)swing(dt);else if(deck)bridge(dt);
     for(const g of buildings){
-      if(g.dirty && !g.fall)checkLoads(g);
+      if(g.loadPending){g.loadDelay-=dt;if(g.loadDelay<=1e-6)g.dirty=true;}
+      if(g.dirty)checkLoads(g);
       if(g.fall)collapse(g,dt);
     }
     for(const b of bodies){

@@ -1,6 +1,7 @@
 /* Native counterpart of web/salvage.js. No campaign state, allocations
    or renderer dependencies. Every physics tick has a bounded workload. */
 #include "yard.h"
+#include "../core/structure_load.h"
 #include <math.h>
 #include <string.h>
 
@@ -101,10 +102,197 @@ int yard_member(const Facade *g,const Piece *b,int index,int slot,YardMember *m)
     p=city_axis(g,p);if(g->side){float h=r.x;r.x=r.z;r.z=h;}
     m->p=(Vec){b->p.x+p.x,b->p.y+p.y,b->p.z+p.z};m->r=r;m->color=color;m->material=material;return 1;
 }
+/* Navigation repeatedly visits the same few static bays. Keep its cache
+   separate from render traversal, and compare every geometry input so a
+   reset, streamed town, or modified fixture cannot leave a stale shape. */
+typedef struct { int minX,maxX,minY,maxY,minZ,maxZ; } NavigationBounds;
+static int navigation_coordinate(float value){
+    uint32_t bits;memcpy(&bits,&value,sizeof bits);
+    return (bits&0x7fffffffu)<0x48000000u;
+}
+static NavigationBounds navigation_bounds(Vec p,Vec r){
+    /* Q6 is only a rejection test. Four units cover truncation and float
+       rounding throughout this range; more distant coordinates fall back
+       to the original float test instead of overflowing a conversion. */
+    if(!navigation_coordinate(p.x)||!navigation_coordinate(p.y)||!navigation_coordinate(p.z)||
+       !navigation_coordinate(r.x)||!navigation_coordinate(r.y)||!navigation_coordinate(r.z))
+        return (NavigationBounds){INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX};
+    return (NavigationBounds){(int)((p.x-r.x)*64)-4,(int)((p.x+r.x)*64)+4,
+        (int)((p.y-r.y)*64)-4,(int)((p.y+r.y)*64)+4,
+        (int)((p.z-r.z)*64)-4,(int)((p.z+r.z)*64)+4};
+}
+static NavigationBounds navigation_query(Vec next,float radius){
+    if(!navigation_coordinate(next.x)||!navigation_coordinate(next.y)||!navigation_coordinate(next.z)||
+       !navigation_coordinate(radius))
+        return (NavigationBounds){INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX,INT32_MIN,INT32_MAX};
+    int x=(int)(next.x*64),y=(int)(next.y*64),z=(int)(next.z*64),r=(int)(radius*64)+1;
+    return (NavigationBounds){x-r,x+r,y+7,y+125,z-r,z+r};
+}
+static int navigation_intersects(const NavigationBounds *a,const NavigationBounds *b){
+    return a->maxX>=b->minX&&a->minX<=b->maxX&&a->maxZ>=b->minZ&&a->minZ<=b->maxZ&&
+        a->maxY>=b->minY&&a->minY<=b->maxY;
+}
+typedef struct { uint32_t p,r;int low,high; } NavigationAxis;
+typedef struct { NavigationAxis x,z,y;unsigned valid; } NavigationBody;
+static NavigationBody navigationBodies[128];
+static void navigation_axis_refresh(NavigationAxis *c,uint32_t pb,uint32_t rb){
+    float p,r;memcpy(&p,&pb,sizeof p);memcpy(&r,&rb,sizeof r);c->p=pb;c->r=rb;
+    if(navigation_coordinate(p)&&navigation_coordinate(r)){
+        c->low=(int)((p-r)*64)-4;c->high=(int)((p+r)*64)+4;
+    }else{c->low=INT32_MIN;c->high=INT32_MAX;}
+}
+static inline int navigation_axis(NavigationAxis *c,unsigned *valid,unsigned bit,float p,float r,int low,int high){
+    uint32_t pb,rb;memcpy(&pb,&p,sizeof pb);memcpy(&rb,&r,sizeof rb);
+    if(!(*valid&bit)||c->p!=pb||c->r!=rb){*valid|=bit;navigation_axis_refresh(c,pb,rb);}
+    return high>=c->low&&low<=c->high;
+}
+static int navigation_body_intersects(const Piece *b,int index,const NavigationBounds *q){
+    NavigationBody *c=navigationBodies+((unsigned)index&127);
+    /* Each axis has its own exact input key. A distant X match needs no
+       Y/Z validation, even if another coordinate moved during this tick. */
+    return navigation_axis(&c->x,&c->valid,1,b->p.x,b->r.x,q->minX,q->maxX)&&
+        navigation_axis(&c->z,&c->valid,2,b->p.z,b->r.z,q->minZ,q->maxZ)&&
+        navigation_axis(&c->y,&c->valid,4,b->p.y,b->r.y,q->minY,q->maxY);
+}
+typedef struct {
+    const Facade *facade;const Piece *body;
+    uint32_t position[3],depth,computed,present;
+    int index,first,end,width,side,front,plan,material;
+    YardMember member[Y_MEMBER_COUNT];
+    NavigationBounds bounds[Y_MEMBER_COUNT];
+} NavigationMembers;
+static NavigationMembers navigationMembers[16];
+static unsigned navigationLast,navigationNext;
+typedef struct {
+    const Facade *facade;uint32_t x,z,depth;int width,side,minX,maxX,minZ,maxZ;
+    float halfX,halfZ;
+} NavigationLot;
+static NavigationLot navigationLots[Y_BUILDINGS];
+static void navigation_lot_refresh(NavigationLot *c,const Facade *g,uint32_t x,uint32_t z,uint32_t depth){
+    float d=(g->depth?g->depth:7)*.5f,w=g->width*1.5f,hx=g->side?d:w,hz=g->side?w:d;
+    *c=(NavigationLot){.facade=g,.x=x,.z=z,.depth=depth,.width=g->width,.side=g->side,.halfX=hx,.halfZ=hz,
+        .minX=(int)(g->x-hx)-1,.maxX=(int)(g->x+hx)+1,.minZ=(int)(g->z-hz)-1,.maxZ=(int)(g->z+hz)+1};
+}
+static inline const NavigationLot *navigation_lot(const Facade *g,int index){
+    NavigationLot *c=navigationLots+index;uint32_t x,z,depth;
+    memcpy(&x,&g->x,sizeof x);memcpy(&z,&g->z,sizeof z);memcpy(&depth,&g->depth,sizeof depth);
+    if(c->facade!=g||c->x!=x||c->z!=z||c->depth!=depth||c->width!=g->width||c->side!=g->side)
+        navigation_lot_refresh(c,g,x,z,depth);
+    return c;
+}
+enum { NAV_CELLS=64,NAV_BODY_WORDS=(Y_HOME_BODIES+31)/32,NAV_MOTION_WORDS=(Y_FURNITURE_ACTIVE+31)/32 };
+typedef struct { uint32_t lots,body[NAV_BODY_WORDS],motion[NAV_MOTION_WORDS]; } NavigationCandidates;
+static struct {
+    const Yard *owner;
+    NavigationCandidates cell[NAV_CELLS],wide;
+    NavigationBounds body[Y_HOME_BODIES];
+    NavigationLot lot[Y_BUILDINGS];
+} navigationWorld;
+static unsigned navigation_hash(int x,int z){return ((unsigned)x*73856093u^(unsigned)z*19349663u)&(NAV_CELLS-1);}
+static int navigation_cell(int q){return q>=0?q/1024:-(int)(((unsigned)(-(int64_t)q)+1023)/1024);}
+static int navigation_cells(const NavigationBounds *q,int *x0,int *x1,int *z0,int *z1){
+    if(q->minX==INT32_MIN||q->maxX==INT32_MAX||q->minZ==INT32_MIN||q->maxZ==INT32_MAX)return 0;
+    *x0=navigation_cell(q->minX);*x1=navigation_cell(q->maxX);
+    *z0=navigation_cell(q->minZ);*z1=navigation_cell(q->maxZ);
+    return *x1>=*x0&&*z1>=*z0&&*x1-*x0<4&&*z1-*z0<4;
+}
+static void navigation_mark(NavigationCandidates *c,int kind,int index){
+    if(!kind)c->lots|=1u<<index;
+    else if(kind==1)c->body[index>>5]|=1u<<(index&31);
+    else c->motion[index>>5]|=1u<<(index&31);
+}
+static void navigation_insert(const NavigationBounds *q,int kind,int index){
+    int x0,x1,z0,z1;
+    if(!navigation_cells(q,&x0,&x1,&z0,&z1)){navigation_mark(&navigationWorld.wide,kind,index);return;}
+    for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)navigation_mark(navigationWorld.cell+navigation_hash(x,z),kind,index);
+}
+void yard_walk_begin(const Yard *y){
+    /* Population movement does not mutate world geometry. Build its
+       conservative candidates once, then end the batch before physics can
+       move or damage anything. Public queries outside this scope continue
+       validating every cache key against the current world. */
+    navigationWorld.owner=NULL;
+    memset(navigationWorld.cell,0,sizeof navigationWorld.cell);
+    memset(&navigationWorld.wide,0,sizeof navigationWorld.wide);
+    for(int k=0;k<y->buildingCount;k++){
+        const Facade *g=y->building+k;const NavigationLot *c=navigation_lot(g,k);navigationWorld.lot[k]=*c;
+        if(!g->standing)continue;
+        NavigationBounds q=navigation_bounds((Vec){g->x,0,g->z},(Vec){c->halfX,0,c->halfZ});
+        navigation_insert(&q,0,k);
+    }
+    for(int i=y->bridge;i<y->homeCount;i++){
+        const Piece *b=y->body+i;if(b->state==Y_SPENT||b->state==Y_HELD)continue;
+        NavigationBody *c=navigationBodies+((unsigned)i&127);
+        navigation_axis(&c->x,&c->valid,1,b->p.x,b->r.x,INT32_MIN,INT32_MAX);
+        navigation_axis(&c->z,&c->valid,2,b->p.z,b->r.z,INT32_MIN,INT32_MAX);
+        navigation_axis(&c->y,&c->valid,4,b->p.y,b->r.y,INT32_MIN,INT32_MAX);
+        NavigationBounds *q=navigationWorld.body+i;
+        *q=(NavigationBounds){c->x.low,c->x.high,c->y.low,c->y.high,c->z.low,c->z.high};
+        navigation_insert(q,1,i);
+    }
+    for(int i=0;i<y->furnitureActive;i++){
+        const YardFurnitureMotion *m=y->furnitureMotion+i;if(m->owner==UINT16_MAX)continue;
+        NavigationBounds q=navigation_bounds(m->p,(Vec){Y_FURNITURE_RADIUS,Y_FURNITURE_RADIUS,Y_FURNITURE_RADIUS});
+        navigation_insert(&q,2,i);
+    }
+    navigationWorld.owner=y;
+}
+void yard_walk_end(const Yard *y){if(navigationWorld.owner==y)navigationWorld.owner=NULL;}
+static uint32_t navigation_world_lots(const Yard *y,const NavigationBounds *q){
+    if(navigationWorld.owner!=y)return UINT32_MAX;
+    int x0,x1,z0,z1;if(!navigation_cells(q,&x0,&x1,&z0,&z1))return UINT32_MAX;
+    uint32_t mask=navigationWorld.wide.lots;
+    for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++)mask|=navigationWorld.cell[navigation_hash(x,z)].lots;
+    return mask;
+}
+static void navigation_world_candidates(const NavigationBounds *q,NavigationCandidates *out){
+    int x0,x1,z0,z1;
+    if(!navigation_cells(q,&x0,&x1,&z0,&z1)){memset(out,255,sizeof *out);return;}
+    *out=navigationWorld.wide;
+    for(int z=z0;z<=z1;z++)for(int x=x0;x<=x1;x++){
+        const NavigationCandidates *c=navigationWorld.cell+navigation_hash(x,z);
+        for(int i=0;i<NAV_BODY_WORDS;i++)out->body[i]|=c->body[i];
+        for(int i=0;i<NAV_MOTION_WORDS;i++)out->motion[i]|=c->motion[i];
+    }
+}
+static NavigationMembers *navigation_members(const Facade *g,const Piece *b,int index){
+    NavigationMembers *cache=navigationMembers+navigationLast;
+    if(cache->body!=b||cache->facade!=g){
+        unsigned i=0;while(i<16&&(navigationMembers[i].body!=b||navigationMembers[i].facade!=g))i++;
+        if(i==16)i=navigationNext++&15;
+        navigationLast=i;cache=navigationMembers+i;
+    }
+    uint32_t pos[3],depth;memcpy(pos,&b->p,sizeof pos);memcpy(&depth,&g->depth,sizeof depth);
+    if(cache->body!=b||cache->facade!=g||cache->index!=index||cache->first!=g->first||cache->end!=g->end||cache->width!=g->width||
+       cache->side!=g->side||cache->front!=g->front||cache->plan!=g->plan||cache->material!=b->material||cache->depth!=depth||
+       cache->position[0]!=pos[0]||cache->position[1]!=pos[1]||cache->position[2]!=pos[2]){
+        cache->facade=g;cache->body=b;cache->index=index;cache->first=g->first;cache->end=g->end;cache->width=g->width;
+        cache->side=g->side;cache->front=g->front;cache->plan=g->plan;cache->material=b->material;cache->depth=depth;
+        memcpy(cache->position,pos,sizeof pos);cache->computed=cache->present=0;
+    }
+    return cache;
+}
+static const YardMember *navigation_member(NavigationMembers *cache,const Facade *g,const Piece *b,int index,int slot){
+    if((unsigned)slot>=Y_MEMBER_COUNT || (b->broken&(1u<<slot)))return NULL;
+    uint32_t bit=1u<<slot;
+    if(!(cache->computed&bit)){
+        cache->computed|=bit;
+        if(yard_member(g,b,index,slot,cache->member+slot)){
+            cache->present|=bit;cache->bounds[slot]=navigation_bounds(cache->member[slot].p,cache->member[slot].r);
+        }
+    }
+    return cache->present&bit?cache->member+slot:NULL;
+}
 int yard_lot_at(const Yard *y,Vec p){
+    int x=(int)p.x,z=(int)p.z;
+    uint32_t lots=UINT32_MAX;
+    if(navigationWorld.owner==y){NavigationBounds q=navigation_query(p,0);lots=navigation_world_lots(y,&q);}
     for(int i=0;i<y->buildingCount;i++){
-        const Facade *g=y->building+i;float d=(g->depth?g->depth:7)*.5f,w=g->width*1.5f;
-        if(g->standing && fabsf(p.x-g->x)<(g->side?d:w) && fabsf(p.z-g->z)<(g->side?w:d))return i;
+        if(!(lots&(1u<<i)))continue;
+        const Facade *g=y->building+i;if(!g->standing)continue;
+        const NavigationLot *c=navigationWorld.owner==y?navigationWorld.lot+i:navigation_lot(g,i);
+        if(x<c->minX||x>c->maxX||z<c->minZ||z>c->maxZ)continue;
+        if(fabsf(p.x-g->x)<c->halfX && fabsf(p.z-g->z)<c->halfZ)return i;
     }return -1;
 }
 int yard_room_at(const Yard *y,Vec p){
@@ -141,18 +329,26 @@ int yard_stair(const Yard *y,int building,int floor,int step,YardMember *m){
 }
 float yard_floor_below(const Yard *y,Vec p,Vec r,float bottom,int *support){
     float height=0;int id=0;
+    int x=(int)p.x,z=(int)p.z,rx=(int)r.x+1,rz=(int)r.z+1;
+    uint32_t lots=UINT32_MAX;
+    if(navigationWorld.owner==y){NavigationBounds q=navigation_query(p,fmaxf(r.x,r.z));lots=navigation_world_lots(y,&q);}
     for(int k=0;k<y->buildingCount;k++){
-        const Facade *g=y->building+k;float hx=g->side?g->depth*.5f:g->width*1.5f,hz=g->side?g->width*1.5f:g->depth*.5f;
-        if(!g->standing || fabsf(p.x-g->x)>hx+r.x || fabsf(p.z-g->z)>hz+r.z)continue;
+        if(!(lots&(1u<<k)))continue;
+        const Facade *g=y->building+k;if(!g->standing)continue;
+        const NavigationLot *c=navigationWorld.owner==y?navigationWorld.lot+k:navigation_lot(g,k);
+        if(x<c->minX-rx||x>c->maxX+rx||z<c->minZ-rz||z>c->maxZ+rz)continue;
+        float hx=g->side?g->depth*.5f:g->width*1.5f,hz=g->side?g->width*1.5f:g->depth*.5f;
+        if(fabsf(p.x-g->x)>hx+r.x || fabsf(p.z-g->z)>hz+r.z)continue;
         int top=(int)floorf((bottom+.035f)/3)-1;if(top>=g->standing)top=g->standing-1;
         for(int row=top;row>=0 && (row+1)*3>height;row--){
             for(int i=g->first+row*g->width;i<g->first+(row+1)*g->width;i++){
                 if(y->body[i].state!=Y_FIXED)continue;
+                NavigationMembers *cache=navigation_members(g,y->body+i,i);
                 for(int a=0;a<4;a++){
-                    int slot=a?15+a:0;YardMember m;
-                    if(!yard_member(g,y->body+i,i,slot,&m))continue;
-                    float h=m.p.y+m.r.y;
-                    if(h<=bottom+.035f && h>height && fabsf(p.x-m.p.x)<=m.r.x+r.x && fabsf(p.z-m.p.z)<=m.r.z+r.z){height=h;id=i*Y_MEMBER_COUNT+slot+1;}
+                    int slot=a?15+a:0;const YardMember *m=navigation_member(cache,g,y->body+i,i,slot);
+                    if(!m)continue;
+                    float h=m->p.y+m->r.y;
+                    if(h<=bottom+.035f && h>height && fabsf(p.x-m->p.x)<=m->r.x+r.x && fabsf(p.z-m->p.z)<=m->r.z+r.z){height=h;id=i*Y_MEMBER_COUNT+slot+1;}
                 }
             }
         }
@@ -160,8 +356,8 @@ float yard_floor_below(const Yard *y,Vec p,Vec r,float bottom,int *support){
     if(support)*support=id;
     return height;
 }
-float yard_walk_height(const Yard *y,Vec foot){
-    int k=yard_lot_at(y,foot);if(k<0)return 0;
+float yard_walk_at(const Yard *y,Vec foot,int *building){
+    int k=yard_lot_at(y,foot);if(building)*building=k;if(k<0)return 0;
     const Facade *g=y->building+k;float t=city_along(g,foot);
     if(t>=0 && t<=1 && fabsf(city_across(g,foot))<=.92f){
         int row=(int)floorf((foot.y+.28f)/3-t);
@@ -169,17 +365,36 @@ float yard_walk_height(const Yard *y,Vec foot){
     }
     return yard_floor_below(y,foot,(Vec){0},foot.y+.23f,NULL);
 }
+float yard_walk_height(const Yard *y,Vec foot){return yard_walk_at(y,foot,NULL);}
 static int city_overlap(Vec from,Vec next,float radius,Vec p,Vec r){
     if(p.y+r.y<=next.y+.11f || p.y-r.y>=next.y+1.94f)return 0;
     float dx=fabsf(next.x-p.x),dz=fabsf(next.z-p.z),rx=r.x+radius,rz=r.z+radius;
     if(dx>=rx||dz>=rz)return 0;
     float ox=fabsf(from.x-p.x),oz=fabsf(from.z-p.z);
-    return !(ox<rx && oz<rz && (dx>ox+.00001f||dz>oz+.00001f));
+    int awayX=dx>ox+.00001f && (from.x-p.x)*(next.x-p.x)>=0;
+    int awayZ=dz>oz+.00001f && (from.z-p.z)*(next.z-p.z)>=0;
+    return !(ox<rx && oz<rz && (awayX||awayZ));
+}
+static int navigation_motion_blocked(const Yard *y,int i,Vec from,Vec next,float radius){
+    const YardFurnitureMotion *m=y->furnitureMotion+i;if(m->owner==UINT16_MAX)return 0;
+    float reach=Y_FURNITURE_RADIUS+radius;
+    if(fabsf(m->p.x-next.x)>reach||fabsf(m->p.z-next.z)>reach||
+       m->p.y+Y_FURNITURE_RADIUS<=next.y+.11f||m->p.y-Y_FURNITURE_RADIUS>=next.y+1.94f)return 0;
+    YardFurnishing f;return yard_furniture_at(y,m->owner,m->slot,&f)&&f.state!=Y_HELD&&f.state!=Y_SPENT&&
+        city_overlap(from,next,radius,f.p,yard_furniture_bounds(&f));
 }
 int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
-    int k=yard_lot_at(y,next);
-    if(k>=0){
-        const Facade *g=y->building+k;float t=city_along(g,next),across=city_across(g,next);
+    NavigationBounds query=navigation_query(next,radius);
+    int x=(int)next.x,z=(int)next.z,reach=(int)radius+1;
+    uint32_t lots=navigation_world_lots(y,&query);
+    for(int k=0;k<y->buildingCount;k++){
+        if(!(lots&(1u<<k)))continue;
+        const Facade *g=y->building+k;
+        if(!g->standing)continue;
+        const NavigationLot *c=navigationWorld.owner==y?navigationWorld.lot+k:navigation_lot(g,k);
+        if(x<c->minX-reach||x>c->maxX+reach||z<c->minZ-reach||z>c->maxZ+reach)continue;
+        if(fabsf(next.x-g->x)>c->halfX+radius || fabsf(next.z-g->z)>c->halfZ+radius)continue;
+        float t=city_along(g,next),across=city_across(g,next);
         int low=(int)floorf((next.y-.3f)/3),high=(int)floorf((next.y+1.94f)/3);if(low<0)low=0;if(high>=g->standing)high=g->standing-1;
         for(int row=low;row<=high;row++){
             if(t>0 && t<1){
@@ -193,34 +408,44 @@ int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
                 }
             }
             for(int i=g->first+row*g->width;i<g->first+(row+1)*g->width;i++){
-                if(y->body[i].state!=Y_FIXED)continue;
+                const Piece *bay=y->body+i;
+                if(bay->state!=Y_FIXED || fabsf(next.x-bay->p.x)>bay->r.x+radius+.5f ||
+                   fabsf(next.z-bay->p.z)>bay->r.z+radius+.5f)continue;
+                NavigationMembers *cache=navigation_members(g,bay,i);
                 for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
                     if(slot>=19)continue;
-                    YardMember m;
-                    if(!yard_member(g,y->body+i,i,slot,&m))continue;
+                    const YardMember *m=navigation_member(cache,g,bay,i,slot);
+                    if(!m||!navigation_intersects(&query,cache->bounds+slot))continue;
                     int floor=slot==0||(slot>=16&&slot<=18);
-                    if(floor && m.p.y+m.r.y<=next.y+.28f)continue;
-                    if(city_overlap(from,next,floor?0:radius,m.p,m.r))return 1;
+                    if(floor && m->p.y+m->r.y<=next.y+.28f)continue;
+                    if(city_overlap(from,next,floor?0:radius,m->p,m->r))return 1;
                 }
-                YardFurnishing f[Y_FURNITURE_SLOTS];int n=yard_furnishings(y,i,f);
-                for(int a=0;a<n;a++)if(f[a].state==Y_FIXED && city_overlap(from,next,radius,f[a].p,yard_furniture_bounds(f+a)))return 1;
+                if(yard_furniture_blocks_walk(y,i,from,next,radius))return 1;
             }
         }
     }
     /* Loose parts retain collision outside the room that owns their identity. */
     if(props){
-        for(int i=0;i<y->furnitureActive;i++){
-            const YardFurnitureMotion *m=y->furnitureMotion+i;if(m->owner==UINT16_MAX)continue;
-            YardFurnishing f;if(yard_furniture_at(y,m->owner,m->slot,&f)&&f.state!=Y_HELD&&f.state!=Y_SPENT&&city_overlap(from,next,radius,f.p,yard_furniture_bounds(&f)))return 1;
-        }
-        for(unsigned i=0;i<y->furnitureChangedCount;i++){
-            unsigned id=y->furnitureChanged[i];int bay=id/Y_FURNITURE_SLOTS,slot=id%Y_FURNITURE_SLOTS;
-            const YardFurnitureState *state=&y->furnishings[bay][slot];
-            if(state->state!=Y_REST||fabsf(state->x/64.f-next.x)>3||fabsf(state->z/64.f-next.z)>3)continue;
-            YardFurnishing f;if(yard_furniture_at(y,bay,slot,&f)&&city_overlap(from,next,radius,f.p,yard_furniture_bounds(&f)))return 1;
-        }
-        for(int i=y->bridge;i<y->homeCount;i++){
-            const Piece *b=y->body+i;if(b->state!=Y_SPENT&&b->state!=Y_HELD&&city_overlap(from,next,radius,b->p,b->r))return 1;
+        int batch=navigationWorld.owner==y;NavigationCandidates candidates;
+        if(batch){
+            navigation_world_candidates(&query,&candidates);
+            for(int w=0;w<(y->furnitureActive+31)/32;w++)for(uint32_t mask=candidates.motion[w];mask;mask&=mask-1){
+                int i=w*32+__builtin_ctz(mask);
+                if(i<y->furnitureActive&&navigation_motion_blocked(y,i,from,next,radius))return 1;
+            }
+        }else for(int i=0;i<y->furnitureActive;i++)if(navigation_motion_blocked(y,i,from,next,radius))return 1;
+        if(yard_furniture_rest_blocked(y,from,next,radius))return 1;
+        if(batch){
+            for(int w=y->bridge/32;w<(y->homeCount+31)/32;w++)for(uint32_t mask=candidates.body[w];mask;mask&=mask-1){
+                int i=w*32+__builtin_ctz(mask);if(i<y->bridge||i>=y->homeCount)continue;
+                const Piece *b=y->body+i;
+                if(b->state!=Y_SPENT&&b->state!=Y_HELD&&navigation_intersects(&query,navigationWorld.body+i)&&
+                   city_overlap(from,next,radius,b->p,b->r))return 1;
+            }
+        }else for(int i=y->bridge;i<y->homeCount;i++){
+            const Piece *b=y->body+i;
+            if(b->state!=Y_SPENT&&b->state!=Y_HELD&&navigation_body_intersects(b,i,&query)&&
+               city_overlap(from,next,radius,b->p,b->r))return 1;
         }
     }
     return 0;
@@ -228,11 +453,23 @@ int yard_walk_blocked(const Yard *y,Vec from,Vec next,float radius,int props){
 static float city_ceiling(const Yard *y,Vec p,float eye){
     int k=yard_lot_at(y,p);float top=1000;if(k<0)return top;
     const Facade *g=y->building+k;
-    for(int i=g->first;i<g->end;i++)if(y->body[i].state==Y_FIXED)for(int s=0;s<Y_MEMBER_COUNT;s++){
-        if(s>=19)continue;
-        YardMember m;if(!yard_member(g,y->body+i,i,s,&m))continue;
-        float bottom=m.p.y-m.r.y-.09f;
-        if(bottom>=eye-.001f&&bottom<top&&fabsf(p.x-m.p.x)<=m.r.x&&fabsf(p.z-m.p.z)<=m.r.z)top=bottom;
+    float depth=(g->depth?g->depth:7)*.5f+.1f,hx=g->side?depth:1.6f,hz=g->side?1.6f:depth;
+    int horizontal=navigation_coordinate(p.x)&&navigation_coordinate(p.z),vertical=navigation_coordinate(eye);
+    for(int i=g->first;i<g->end;i++)if(y->body[i].state==Y_FIXED){
+        const Piece *b=y->body+i;
+        /* All queried member bottoms lie within 1.6 m of their bay
+           centre; horizontal limits include the projecting sill/end wall.
+           The margins cover float rounding in this bounded coordinate
+           range. Distant/custom coordinates retain the exact full scan. */
+        if(vertical&&navigation_coordinate(b->p.y)&&(b->p.y+1.6f<eye-.001f||b->p.y-1.6f>top))continue;
+        if(horizontal&&navigation_coordinate(b->p.x)&&navigation_coordinate(b->p.z)&&
+           (fabsf(p.x-b->p.x)>hx||fabsf(p.z-b->p.z)>hz))continue;
+        NavigationMembers *cache=navigation_members(g,b,i);
+        for(int s=0;s<19;s++){
+            const YardMember *m=navigation_member(cache,g,y->body+i,i,s);if(!m)continue;
+            float bottom=m->p.y-m->r.y-.09f;
+            if(bottom>=eye-.001f&&bottom<top&&fabsf(p.x-m->p.x)<=m->r.x&&fabsf(p.z-m->p.z)<=m->r.z)top=bottom;
+        }
     }return top;
 }
 
@@ -434,6 +671,7 @@ static void country_stream(Yard *y){
         /* Rebuild the changed-identity index after an unsuccessful park. */
         for(int i=y->homeCount;i<y->count;i++)for(int s=0;s<Y_FURNITURE_SLOTS;s++)if(y->furnishings[i][s].state!=Y_FIXED||y->furnishings[i][s].damage)
             y->furnitureChanged[y->furnitureChangedCount++]=(uint16_t)(i*Y_FURNITURE_SLOTS+s);
+        yard_furniture_reindex(y);
         return;
     }
     y->persistenceFull=0;y->cellX=cx;y->cellZ=cz;
@@ -449,6 +687,7 @@ static void country_stream(Yard *y){
     memset(y->furnitureDirty+y->homeCount,0,Y_BODIES-y->homeCount);
     y->count=y->homeCount;y->buildingCount=Y_HOME_BUILDINGS;y->townX=nx;y->townZ=nz;
     if(nx||nz){YardLot lots[Y_REMOTE_BUILDINGS];int n=yard_lots(nx,nz,lots);for(int i=0;i<n;i++)build_remote(y,lots+i);load_town(y);}
+    yard_furniture_reindex(y);
     y->streamAnchor=y->eye;yp_sync_zone(y);
 }
 
@@ -579,8 +818,13 @@ static void reset(Yard *y,int job){
     int express=job==Y_DAWN;
     y->job=job;y->active=1;y->express=express;y->seed=1807;
     y->eye=(Vec){0,1.86f,-14};y->pitch=job==Y_DOCKS?.12f:job==Y_FOUNDRY?.2f:.319f;y->held=y->hook=-1;
+#ifdef GH_HANDHELD_DS
+    y->fragments.focus=y->eye;
+#endif
     if(job==Y_ARCADE){
-        y->yaw=-.196f;y->pitch=.058f;
+        /* The first charge meets the visible entrance beam above the
+           open doorway, keeping both mirrored tower routes reachable. */
+        y->yaw=-.196f;y->pitch=.078f;
         build(y,0,-5.75f,18.5f,9);build(y,1,5.75f,18.5f,11);
     }else{
         if(job==Y_RUSH){y->yaw=-.272f;y->pitch=-.04f;}
@@ -646,16 +890,59 @@ static int slab(float mid,float radius,float inverse,float *lo,float *hi){
     return *hi>=*lo;
 }
 static float reciprocal(float x){return fabsf(x)<.00001f?0:1/x;}
+static uint32_t fixed_ray_candidates(const Yard *y,Vec eye,Vec aim,float range,YardRayQuery *query){
+    if(y->buildingCount<=0){
+        if(query)for(int i=0;i<Y_BUILDINGS;i++){query->first[i]=0;query->end[i]=(uint16_t)y->count;}
+        return UINT32_MAX;
+    }
+    float ix=reciprocal(aim.x),iy=reciprocal(aim.y),iz=reciprocal(aim.z);
+    uint32_t mask=0;
+    for(int i=0;i<y->buildingCount;i++){
+        const Facade *g=y->building+i;
+        if(g->width<=0){mask|=1u<<i;if(query){query->first[i]=0;query->end[i]=(uint16_t)y->count;}continue;}
+        /* This encloses every original bay, including roof furnishings and
+           the margin used by the individual room tests. The immutable
+           footprint remains valid while upper rooms collapse or stream. */
+        float width=g->width*1.5f,depth=(g->depth?g->depth:7)*.5f;
+        float height=3.f*((g->end-g->first+g->width-1)/g->width);
+        float lo=0,hi=range;
+        if(slab(g->x-eye.x,(g->side?depth:width)+.52f,ix,&lo,&hi)&&
+           slab(g->z-eye.z,(g->side?width:depth)+.52f,iz,&lo,&hi)&&
+           slab(height*.5f-eye.y,height*.5f+1.52f,iy,&lo,&hi)){
+            mask|=1u<<i;
+            if(query){
+                float a=eye.y+aim.y*lo,b=eye.y+aim.y*hi;
+                if(a>b){float t=a;a=b;b=t;}
+                if(!isfinite(a)||!isfinite(b)){query->first[i]=(uint16_t)g->first;query->end[i]=(uint16_t)g->end;continue;}
+                /* A furnishing room test extends 1.5 m below its level
+                   and 4.5 m above. Expand those bounds before converting
+                   to rows; the original slab tests still decide all hits. */
+                int rows=(g->end-g->first+g->width-1)/g->width;
+                int low=(int)floorf(limit((a-4.6f)*(1.f/3),0,(float)rows));
+                int high=(int)floorf(limit((b+1.6f)*(1.f/3),0,(float)rows));
+                query->first[i]=(uint16_t)(g->first+low*g->width);
+                query->end[i]=(uint16_t)(high>=rows?g->end:g->first+(high+1)*g->width);
+            }
+        }
+    }
+    return mask;
+}
+uint32_t yard_fixed_ray_mask(const Yard *y,Vec eye,Vec aim,float range){return fixed_ray_candidates(y,eye,aim,range,NULL);}
+void yard_fixed_ray_query(const Yard *y,Vec eye,Vec aim,float range,YardRayQuery *query){
+    query->mask=fixed_ray_candidates(y,eye,aim,range,query);
+}
 static float trace(Yard *y){
     Vec v=y->aim,p=y->eye;
     float ix=reciprocal(v.x),iy=reciprocal(v.y),iz=reciprocal(v.z);
     float best=86;
+    YardRayQuery fixed;yard_fixed_ray_query(y,p,v,best,&fixed);
     y->target=y->targetPart=y->targetMember=-1;
     for(int i=0;i<y->count;i++){
         Piece *b=&y->body[i];
         float lo=0,hi=best;
         if((b->kind==Y_SLAB && b->state!=Y_FIXED) || (b->kind==Y_ROOM && b->broken && b->state!=Y_FIXED && b->state!=Y_FALL))continue;
         if(i!=y->held && b->group>=0 && b->state==Y_FIXED){
+            if(!(fixed.mask&(1u<<b->group))||i<fixed.first[b->group]||i>=fixed.end[b->group])continue;
             Facade *g=&y->building[b->group];
             if(!slab(b->p.z-p.z,b->r.z,iz,&lo,&hi) || !slab(b->p.x-p.x,b->r.x,ix,&lo,&hi) ||
                !slab(b->p.y-p.y,b->r.y+.25f,iy,&lo,&hi))continue;
@@ -681,13 +968,11 @@ static float member_distance(Vec p,const YardMember *m){
     float x=outside(m->p.x-p.x,m->r.x),y=outside(m->p.y-p.y,m->r.y),z=outside(m->p.z-p.z,m->r.z);
     return x*x+y*y+z*z;
 }
-static int damage_member(Yard *y,Piece *b,int slot,const YardMember *m,float load,Vec velocity){
-    static const float toughness[]={1.5f,.85f,.18f,3.2f,1.18f};
-    int delta=(int)(load*(255.f/toughness[m->material]));
+static int damage_member_delta(Yard *y,Piece *b,int slot,const YardMember *m,int delta,float load,Vec velocity){
     if(delta<1)return 0;
     int value=b->memberDamage[slot]+delta;
     b->memberDamage[slot]=(uint8_t)(value>255?255:value);
-    if(slot>=1 && slot<=4)y->building[b->group].dirty=1;
+    if(slot<=6 || (slot>=16&&slot<=18))y->building[b->group].dirty=1;
     if(value<255)return 0;
     b->broken|=1u<<slot;
     yard_furniture_support_changed(y,(int)(b-y->body));
@@ -698,10 +983,14 @@ static int damage_member(Yard *y,Piece *b,int slot,const YardMember *m,float loa
     cue(y,Y_BREAK,m->p.x,m->p.z);
     return 1;
 }
+static int damage_member(Yard *y,Piece *b,int slot,const YardMember *m,float load,Vec velocity){
+    static const float toughness[]={1.5f,.85f,.18f,3.2f,1.18f};
+    return damage_member_delta(y,b,slot,m,(int)(load*(255.f/toughness[m->material])),load,velocity);
+}
 /* Apply a local impact to actual masonry, glazing and support members.
    Keep the mission bay as a coarse load-bearing group, not a solid hitbox. */
-static int remote_strike(Yard *y,Piece *b,Vec p,float radius,float load,Vec v){
-    if(b->group<Y_HOME_BUILDINGS || b->state!=Y_FIXED)return 0;
+static int structural_strike(Yard *y,Piece *b,Vec p,float radius,float load,Vec v){
+    if(b->group<0 || b->state!=Y_FIXED)return 0;
     Facade *g=&y->building[b->group];int index=(int)(b-y->body);
     float rr=radius*radius;
     int hit=-1;float best=rr;
@@ -713,8 +1002,7 @@ static int remote_strike(Yard *y,Piece *b,Vec p,float radius,float load,Vec v){
         if(d<best){hit=slot;best=d;selected=m;}
     }
     if(hit>=0)damage_member(y,b,hit,&selected,load*(1-sqrtf(best)/radius),v);
-    if((b->broken&Y_COLUMN_MASK)==Y_COLUMN_MASK)detach(y,b,v);
-    return 1;
+    return b->group>=Y_HOME_BUILDINGS;
 }
 static void pulse(Yard *y,float distance){
     center(y,Y_IMPACT);y->cool=.31f;y->flash=.14f;
@@ -733,7 +1021,7 @@ static void pulse(Yard *y,float distance){
         float dx=outside(d.x,b->r.x),dy=outside(d.y,b->r.y),q=dz*dz+dx*dx+dy*dy;
         if(q>3.9f*3.9f)continue;
         float force=1-sqrtf(q)/3.9f;
-        if(remote_strike(y,b,hit,.85f,force*(1/.46f),(Vec){y->aim.x*9,4,y->aim.z*9}))continue;
+        if(structural_strike(y,b,hit,.85f,force*(1/.46f),(Vec){y->aim.x*9,4,y->aim.z*9}))continue;
         if(chipped(y,b,force*(1/.46f)))continue;
         float k=9*force/limit(sqrtf(d.x*d.x+d.y*d.y+d.z*d.z),1,100);
         float vx=b->state==Y_FIXED?b->v.x:0;
@@ -787,79 +1075,95 @@ static void winch(Yard *y,float dt,unsigned keys,unsigned pressed){
     }
 }
 
-/* Only rescan load paths on damage. Leave the surviving base eligible
-   for a second collapse while the upper floors are breaking apart. */
-static void structure(Yard *y,Facade *g,float dt){
-    if(g->dirty && !g->direction){
-        g->dirty=0;
-        for(int j=0;j<g->standing;j++){
-            int first=g->first+j*g->width;
-            float n=0,moment=0;
-            int span=0,gap=0;
-            for(int i=0;i<g->width;i++)if(y->body[first+i].state==Y_FIXED){
-                gap=0;
-                Piece *b=y->body+first+i;
-                float capacity=(b->material==YM_STEEL?1.35f:1)*(1-.55f*b->strain);
-                if(g->depth){
-                    float supports=0;
-                    for(int slot=1;slot<=4;slot++)if(!(b->broken&(1u<<slot)))
-                        supports+=1.f-b->memberDamage[slot]*(.5f/255);
-                    capacity*=supports*.25f;
-                }
-                n+=capacity;moment+=capacity*(i-(g->width-1)*.5f);
-            }else if(++gap>span)span=gap;
-            /* Surviving edge columns cannot bridge four missing bays. */
-            if((span<3 || j+1==g->standing) && 100*n>41*g->width && 4*(moment<0?-moment:moment)<n*g->width)continue;
-            cue(y,Y_RUMBLE,g->x,g->z);
-            if(g==y->building && y->job==Y_NIGHT && !y->tools && y->eye.z>16 && !y->cutaway)
-                y->cutaway=3.1f;
-            g->standing=j;g->direction=moment<0?1:-1;g->age=0;
-            g->lean=n?limit(-4*moment/(n*g->width),-1,1):0;
-            float delay=0;
-            for(int k=first;k<g->end;k+=g->width){
-                Piece *row=y->body+k;
-                row->offset=delay;
-                int beam=row->material==YM_STEEL &&
-                    (row->state==Y_FIXED || row[g->width-1].state==Y_FIXED);
-                delay+=profile[beam?YM_STEEL:row[1].material].delay;
-            }
-            for(int i=first;i<g->end;i++)if(y->body[i].state==Y_FIXED){
-                yard_furniture_release(y,i,(Vec){0});yard_furniture_support_changed(y,i);y->body[i].state=Y_FALL;
-            }
-            break;
+static unsigned structural_strength(const Piece *b,int slot){
+    return b->broken&(1u<<slot)?0:255-b->memberDamage[slot];
+}
+static void structural_fall(Yard *y,Facade *g,int index){
+    Piece *b=y->body+index;int row=(index-g->first)/g->width,base=row;
+    while(base>0&&y->body[index-(row-base+1)*g->width].state!=Y_FIXED)base--;
+    /* The surviving columns below determine the initial overturning
+       direction. Centre cuts have no invented sideways explosion. */
+    const Piece *support=row?b-g->width:b;float x=0,z=0,total=0;
+    for(int q=0;q<4;q++){
+        float strength=(float)structural_strength(support,q+1);
+        x+=(q&1)?strength:-strength;z+=(q&2)?strength:-strength;total+=strength;
+    }
+    Vec v={total?-x/total:0,0,total?-z/total:0};v=city_axis(g,v);
+    b->v=v;b->offset=base*3.f;b->age=b->spin=0;b->state=Y_FALL;
+    yard_furniture_release(y,index,v);yard_furniture_support_changed(y,index);
+    yp_react(y,b->p,YP_EVENT_STRUCTURE,3);
+    if(!g->direction){g->age=0;cue(y,Y_RUMBLE,b->p.x,b->p.z);}
+    g->direction=1;
+    if(g==y->building&&y->job==Y_NIGHT&&!y->tools&&y->eye.z>16&&!y->cutaway)y->cutaway=3.1f;
+}
+/* Rebuild only the damaged frame's small graph. Fixed buildings do no
+   structural work. Continued overload is sampled at 10 Hz; breaking a
+   connection wakes the next solve immediately, including during a fall. */
+static void structural_loads(Yard *y,Facade *g){
+    GhStructureCell cells[GS_CELLS];GhStructureResult result[GS_CELLS];
+    int count=g->end-g->first,floors=count/g->width;
+    if(count>GS_CELLS||g->width>GS_WIDTH||floors>GS_FLOORS)return;
+    memset(cells,0,(unsigned)count*sizeof *cells);
+    for(int k=0;k<count;k++){
+        const Piece *b=y->body+g->first+k;GhStructureCell *c=cells+k;
+        c->fixed=b->state==Y_FIXED;c->mass=(uint8_t)(profile[b->material].mass*16);c->steel=b->material==YM_STEEL;
+        for(int q=0;q<4;q++)c->column[q]=(uint8_t)(structural_strength(b,q+1)*(1-.55f*b->strain));
+        c->beam[0]=(uint8_t)structural_strength(b,5);c->beam[1]=(uint8_t)structural_strength(b,6);
+        int core=k%g->width==g->width/2&&k+g->width<count;
+        unsigned deck=gh_structure_min(structural_strength(b,0),structural_strength(b,16));
+        c->deck[0]=(uint8_t)(core?structural_strength(b,17):deck);
+        c->deck[1]=(uint8_t)(core?structural_strength(b,18):deck);
+    }
+    gh_structure_solve(g->width,floors,cells,result);g->dirty=0;
+    int pending=0,fractured=0;
+    for(int k=0;k<count;k++){
+        Piece *b=y->body+g->first+k;if(b->state!=Y_FIXED)continue;
+        if(!result[k].connected){structural_fall(y,g,g->first+k);fractured=1;continue;}
+        int core=k%g->width==g->width/2&&k+g->width<count;
+        const int slots[]={1,2,3,4,5,6,core?17:0,core?18:16};
+        for(int q=0;q<8;q++)if(result[k].damage[q]){
+            YardMember m;int slot=slots[q];
+            if(!yard_member(g,b,g->first+k,slot,&m))continue;
+            pending=1;fractured|=damage_member_delta(y,b,slot,&m,result[k].damage[q],.5f,(Vec){0,-.6f,0});
         }
     }
-    if(!g->direction)return;
-    g->age+=dt;
-    int left=0;
-    float base=3*g->standing;
-    for(int j=g->standing,k=g->first+j*g->width;k<g->end;j++,k+=g->width){
-        Piece *row=y->body+k;
-        float t=g->age-row->offset;
-        if(t<=0){left=1;break;}
-        float drop=10*t*t,angle=g->lean*limit(.14f*t*t,0,.36f);
-        float c=angle?cosf(angle):1,s=angle?sinf(angle):0;
-        for(int i=0;i<g->width;i++){
-            Piece *b=row+i;
-            if(b->state!=Y_FALL)continue;
-            float u=(i-(g->width-1)*.5f)*3,shift=u*c+g->lean*drop*.09f;
-            b->p.y=1.5f+3*j-drop-u*s;
-            if(g->side){b->p.z=g->z+shift;b->tilt=angle;}
-            else{b->p.x=g->x+shift;b->roll=-angle;}
-            if(b->p.y>base+1.5f){left=1;continue;}
-            b->p.y=base+1.5f;
-            float speed=limit(t*20,0,24),spread=2+speed*.23f;
-            float along=g->lean*speed*.16f+(random01(y)-.5f)*spread;
-            float out=(.35f+random01(y))*spread;
-            detach(y,b,(Vec){g->side?(g->x<0?out:-out):along,
-                speed*profile[b->material].bounce,g->side?along:-out});
+    g->standing=0;
+    for(int k=0;k<count;k++)if(y->body[g->first+k].state==Y_FIXED)g->standing=k/g->width+1;
+    g->dirty=fractured?1:pending?2:0;g->lean=pending?.1f:0;
+}
+static void structure(Yard *y,Facade *g,float dt){
+    if(g->dirty==2){g->lean-=dt;if(g->lean<=.000001f)g->dirty=1;}
+    if(g->dirty==1)structural_loads(y,g);
+    if(!g->direction){
+        if(g->standing<=1){
+            if(g==y->building)y->towerDown=1;
+            if(y->job==Y_ARCADE&&g-y->building<2&&!g->side)y->progress|=1u<<(g-y->building);
+        }return;
+    }
+    g->age+=dt;int left=0;
+    for(int index=g->first;index<g->end;index++){
+        Piece *b=y->body+index;if(b->state!=Y_FALL)continue;
+        int col=(index-g->first)%g->width;
+        while(b->offset>=3&&y->body[g->first+((int)(b->offset/3)-1)*g->width+col].state!=Y_FIXED)b->offset-=3;
+        b->age+=dt;advance(&b->p,b->v,dt);b->p.y-=10*dt*dt;b->v.y-=20*dt;
+        b->roll=limit(b->roll-b->v.x*.08f*dt,-1,1);b->tilt=limit(b->tilt+b->v.z*.08f*dt,-1,1);
+        b->v.x-=b->roll*6*dt;b->v.z+=b->tilt*6*dt;
+        if(b->p.y>b->offset+1.5f){left=1;continue;}
+        b->p.y=b->offset+1.5f;float speed=-b->v.y;
+        if(b->offset>=3&&speed>6){
+            Piece *below=y->body+g->first+((int)(b->offset/3)-1)*g->width+col;
+            YardMember slab;
+            static const unsigned char floors[]={0,16,17,18};
+            for(unsigned q=0;q<sizeof floors;q++)if(yard_member(g,below,(int)(below-y->body),floors[q],&slab))
+                damage_member(y,below,floors[q],&slab,speed*.11f,(Vec){b->v.x,-speed*.25f,b->v.z});
+            if(!chipped(y,below,speed*.018f)){detach(y,below,(Vec){b->v.x,-speed*.2f,b->v.z});b->offset-=3;left=1;continue;}
         }
+        detach(y,b,(Vec){b->v.x*.65f,speed*profile[b->material].bounce*.2f,b->v.z*.65f});
     }
     if(!left){
         g->direction=0;
-        if(g==y->building && g->standing<=1)y->towerDown=1;
-        if(y->job==Y_ARCADE && g-y->building<2 && !g->side && g->standing<=1)
-            y->progress|=1u<<(g-y->building);
+        if(g==y->building&&g->standing<=1)y->towerDown=1;
+        if(y->job==Y_ARCADE&&g-y->building<2&&!g->side&&g->standing<=1)y->progress|=1u<<(g-y->building);
     }
 }
 static Piece *overlap(Yard *y,Piece *b,int first,int end){
@@ -1186,7 +1490,7 @@ static void smash(Yard *y,Vec p,Piece *direct,int power,float radius,float force
             if(b==direct)strike_bell(y,b,(heading.z<0?-1:1)*force,1);
             continue;
         }
-        if(remote_strike(y,b,p,b==direct?1.6f:radius,strength*force*(1/9.f),
+        if(structural_strike(y,b,p,b==direct?1.6f:radius,strength*force*(1/9.f),
                          (Vec){heading.x*force,4,heading.z*force}))continue;
         if(b!=direct && chipped(y,b,strength*force*(1/9.f)))continue;
         float f=force*strength;
@@ -1293,7 +1597,7 @@ static float stick(int val){
     float n=limit((fabsf((float)val)-12)/115,0,1);
     return (val<0?-n:n)*(.48f+.52f*n);
 }
-static void tick(Yard *y,YardPad pad,unsigned pressed){
+static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
     unsigned keys=pad.keys;
     float dt=(keys&Y_FOCUS)?1.f/180:1.f/60;
     y->time+=dt;y->cool-=dt;y->flash-=dt;
@@ -1330,7 +1634,7 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             if(!yard_walk_blocked(y,foot,axis,.2f,1))foot.z=axis.z;
             p->x=foot.x;p->z=foot.z;
         }
-        ground=yard_walk_height(y,foot);float ceiling=city_ceiling(y,foot,p->y);
+        ground=yard_walk_height(y,foot);float ceiling=y->vy>0?city_ceiling(y,foot,p->y):1000;
         y->vy-=20*dt;p->y+=y->vy*dt;
         if(y->vy>0&&p->y>ceiling){p->y=ceiling;y->vy=0;}
         if(p->y<1.86f+ground){p->y=1.86f+ground;y->vy=0;}
@@ -1340,7 +1644,10 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
     sling_step(&y->pose,dt,(p->x-start.x)*rate,y->flying?y->velocity.y:y->vy,(p->z-start.z)*rate,
         sy,cy,gliding?6:20,p->y>1.86f,y->charging,y->flying,y->diving,
         y->flying?(y->flight==Y_VALVE):y->power==Y_VALVE?y->charge:0);
-    float targetRange=trace(y);
+    /* Intermediate catch-up ticks need a ray only when an action can
+       consume it. The final tick refreshes the sight for presentation;
+       movement, flight and physical contacts use their own queries. */
+    float targetRange=(refreshTarget||y->tools||(keys&(Y_B|Y_X|Y_PULSE)))?trace(y):0;
     if(y->tools){
         float range=targetRange;
         winch(y,dt,keys,pressed);
@@ -1378,14 +1685,17 @@ static void tick(Yard *y,YardPad pad,unsigned pressed){
             cue(y,Y_RAIL,y->body[y->tram].p.x,4);
     }
     for(int i=0;i<y->buildingCount;i++)structure(y,&y->building[i],dt);
+    int moving=0;
     for(int i=0;i<y->count;i++){
         Piece *b=y->body+i;
         if(b->state==Y_REST && b->support && y->body[b->support-1].state!=Y_FIXED){
             b->state=Y_LOOSE;b->support=0;b->age=0;
         }
-        if(b->state==Y_LOOSE)integrate(y,b,dt);
+        if(b->state==Y_LOOSE){moving=1;integrate(y,b,dt);}
     }
+    if(moving){
     moving_contacts(y);
+    }
     yf_step_supported(&y->fragments,y->eye,dt,y,fragment_floor,fragment_supported);
     for(int i=0;i<y->fragments.count;i++)if(y->fragments.body[i].state==1){
         YFragment *f=y->fragments.body+i;yard_furniture_impact(y,f->p,f->r,&f->v,1/f->invMass,-1,-1);
@@ -1478,6 +1788,6 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
     for(unsigned i=0;i<steps;i++){
         YardPad effective=pad;
         effective.keys|=y->pressed&(Y_A|Y_B|Y_X|Y_PULSE|Y_UP|Y_DOWN|Y_LEFT|Y_RIGHT);
-        tick(y,effective,y->pressed);y->pressed=0;
+        tick(y,effective,y->pressed,i+1==steps);y->pressed=0;
     }
 }

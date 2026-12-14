@@ -499,7 +499,9 @@ static void material_response(void){
     assert(row[3].material==YM_CONCRETE && row[g->width+3].material==YM_STONE);
     float previous=0;
     for(int i=0;i<=3;i+=3){
-        crate->p=(Vec){row[i].p.x,1.5f,27.5f-crate->r.z-.1f};
+        /* The middle bay now has a real open doorway. Hit its column
+           to compare material strength instead of firing through air. */
+        crate->p=(Vec){row[i].p.x+1.27f,1.5f,27.5f-crate->r.z-.1f};
         crate->v=(Vec){4,0,20};crate->state=Y_LOOSE;crate->age=1;
         hold(1,0);
         assert(crate->v.x==4 && crate->v.z<0);
@@ -516,12 +518,14 @@ static void material_response(void){
     support->state=Y_HELD;
     hold(1,0);
     assert(fragment->state==Y_LOOSE && !fragment->support && fragment->v.y<0);
-    /* An unsupported middle storey fails before the one above it. */
+    /* Sever a full storey. Both disconnected upper sections enter free
+       fall together, while the sound lower frame stays in place. */
     int base=5*g->width;
-    for(int i=1;i<=4;i++)row[base+i].state=Y_HELD;
+    for(int i=0;i<g->width;i++)row[base+i].state=Y_HELD;
     g->dirty=1;hold(12,0);
     assert(g->standing==5 && g->direction);
-    assert(row[base+2*g->width].p.y-row[base+g->width].p.y>3);
+    assert(fabsf(row[base+2*g->width].p.y-row[base+g->width].p.y-3)<.0001f);
+    assert(fabsf(row[base+g->width].p.y-(1.5f+3*6-.4f))<.0001f);
     assert(row[base-1].state==Y_FIXED);
     y=(Yard){0};
 }
@@ -586,16 +590,12 @@ static void lighting_test(void){
     inspect=0;
     y=(Yard){0};
 }
-static void furnished_render_test(void){
-    y=(Yard){0};body_job(Y_NIGHT);
-    const int building=2;
-    const Facade *g=y.building+building;
-    int bay=g->first;const Piece *b=y.body+bay;
-    y.eye=b->p;y.eye.y=1.75f;y.eye.x-=g->side*2.35f;y.eye.z-=.65f;
-    y.yaw=g->side*1.5f;y.pitch=-.35f;y.tools=1;y.interior=bay;y.floor=0;
-    y.settings|=Y_HIDE_HINTS;
+static int furnished_view(int bay){
+    const Facade *g=y.building+y.body[bay].group;
+    y.tools=1;y.interior=bay;y.floor=(bay-g->first)/g->width;
+    y.settings=Y_HIDE_HINTS;
     YardFurnishing parts[Y_FURNITURE_SLOTS];int count=yard_furnishings(&y,bay,parts);
-    assert(count>=16);yard_draw(&y);uint64_t intact=frameHash;
+    assert(count>=7);yard_draw(&y);uint64_t intact=frameHash;
     yard_draw(&y);assert(frameHash==intact);
     int visible=0;
     for(int i=0;i<count;i++){
@@ -606,7 +606,22 @@ static void furnished_render_test(void){
     assert(visible>=5);
     yard_draw(&y);assert(frameHash==intact);
     y.settings|=Y_NO_BUMP;yard_draw(&y);assert(frameHash!=intact && !bumpFrame);
-    printf("GH_PVR_FURNISHINGS_PASS visible=%d finite parts, repeatable frame, interior relief\n",visible);
+    return visible;
+}
+static void furnished_render_test(void){
+    y=(Yard){0};body_job(Y_NIGHT);
+    const Facade *g=y.building+2;
+    int bay=g->first;const Piece *b=y.body+bay;
+    y.eye=b->p;y.eye.y=1.75f;y.eye.x-=g->side*2.35f;y.eye.z-=.65f;
+    y.yaw=g->side*1.5f;y.pitch=-.35f;
+    int visible=furnished_view(bay);
+    /* These outer-block rooms see over 300 other bays. The occupied
+       room still has to display the furniture that blocks the player. */
+    y.eye=(Vec){-33,4.86f,9};y.yaw=1.57079633f;y.pitch=-.18f;
+    visible+=furnished_view(319);
+    y.eye=(Vec){33,1.86f,12};y.yaw=4.71238898f;y.pitch=-.18f;
+    visible+=furnished_view(385);
+    printf("GH_PVR_FURNISHINGS_PASS visible=%d finite parts, three rooms, repeatable frames, interior relief\n",visible);
     y=(Yard){0};
 }
 int main(void){

@@ -1,0 +1,108 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#define GH_HANDHELD_DS 1
+#define ARM9 1
+/* Compare the actual static packet path with the uncached geometry path.
+   The only substitution records GPU submissions instead of writing MMIO. */
+#include "yard_render.c"
+typedef struct {
+    GhDsFixedVertex vertex[4];
+    unsigned color;
+    int material,lu,lv,ln,detail,bump;
+} RecordedFace;
+static RecordedFace recorded[6];
+static unsigned recorded_count,generated;
+static Yard adjoining;
+void gh_ds_gpu_fixed_quad(const GhDsFixedVertex v[4],unsigned color,int material,
+                         int lu,int lv,int ln,int detail,int bump){
+    assert(recorded_count<6);
+    RecordedFace *face=recorded+recorded_count++;
+    memcpy(face->vertex,v,sizeof face->vertex);
+    face->color=color;face->material=material;face->lu=lu;face->lv=lv;
+    face->ln=ln;face->detail=detail;face->bump=bump;
+}
+void gh_ds_gpu_packet(GhDsGpuPacket *packet,const GhDsFixedVertex v[4],unsigned color,
+                      int material,int lu,int lv,int ln,int detail,int bump){
+    RecordedFace face={0};memcpy(face.vertex,v,sizeof face.vertex);
+    face.color=color;face.material=material;face.lu=lu;face.lv=lv;
+    face.ln=ln;face.detail=detail;face.bump=bump;
+    _Static_assert(sizeof face<=sizeof *packet,"recorded face fits a packet");
+    memcpy(packet,&face,sizeof face);generated++;
+}
+void gh_ds_gpu_submit(const GhDsGpuPacket *packet){
+    RecordedFace face;memcpy(&face,packet,sizeof face);
+    gh_ds_gpu_fixed_quad(face.vertex,face.color,face.material,face.lu,face.lv,face.ln,face.detail,face.bump);
+}
+static void view(Vec eye,float yaw,float pitch,int bump){
+    render=(Render){.eye=eye,.sy=sinf(yaw),.cy=cosf(yaw),.sp=sinf(pitch),.cp=cosf(pitch),
+        .bump=bump,.limit=1150,.material_level=-1,.object_cache=-1};
+    view_basis();
+    render.eye_fixed[0]=fixed(eye.x,7);render.eye_fixed[1]=fixed(eye.y,7);render.eye_fixed[2]=fixed(eye.z,7);
+    for(int a=0;a<3;a++){
+        int cell=render.eye_fixed[a]+96*64;
+        cell=cell>=0?cell/(96*128):-((-cell+96*128-1)/(96*128));
+        render.origin_fixed[a]=cell*(96*128);render.eye_relative[a]=render.eye_fixed[a]-render.origin_fixed[a];
+        render.view_fixed[a][0]=fixed(render.view[a].x,12);
+        render.view_fixed[a][1]=fixed(render.view[a].y,12);
+        render.view_fixed[a][2]=fixed(render.view[a].z,12);
+    }
+}
+static void shared_faces(void){
+    adjoining.count=4;adjoining.buildingCount=1;
+    adjoining.building[0]=(Facade){.first=0,.end=4,.width=2,.standing=2};
+    for(int i=0;i<4;i++)adjoining.body[i]=(Piece){.p={(i%2)*3.f,1.5f+(i/2)*3.f,0},
+        .r={1.5f,1.5f,3.5f},.kind=Y_ROOM,.state=Y_FIXED};
+    int center[]={384,192,0},extent[]={192,192,448};
+    memset(room_shell_drawn,0,sizeof room_shell_drawn);
+    assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
+    room_shell_drawn[0]=1;
+    assert(covered_room_face(&adjoining,1,0,-1,center,extent));
+    assert(!covered_room_face(&adjoining,1,0,1,center,extent));
+    assert(!covered_room_face(&adjoining,1,2,-1,center,extent));
+    adjoining.body[0].broken=1;
+    assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
+    adjoining.body[0].broken=0;adjoining.body[0].state=Y_FALL;
+    assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
+    adjoining.body[0].state=Y_FIXED;adjoining.body[0].r.z=3.4f;
+    assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
+    adjoining.body[0].r.z=3.5f;adjoining.body[0].p.x=.01f;
+    assert(!covered_room_face(&adjoining,1,0,-1,center,extent));
+    adjoining.body[0].p.x=0;center[0]=0;center[1]=576;
+    assert(covered_room_face(&adjoining,2,1,-1,center,extent));
+    room_shell_drawn[0]=0;
+    assert(!covered_room_face(&adjoining,2,1,-1,center,extent));
+}
+int main(void){
+    shared_faces();
+    unsigned visible=0,hits=0,cases=0;
+    for(int i=0;i<3072;i++){
+        int identity=(i*17)%97,phase=i/97,bump=phase&1;
+        Vec eye={(phase%5-2)*96.f+((i%3)-1)*.19f,1.86f+(i%4)*3.f,(phase%3-1)*96.f};
+        Vec p={eye.x+(identity%11-5)*7.25f,1.6f+(identity%8)*3.f,eye.z+4+(identity%13)*6.1f};
+        Vec r={.1f+(identity%7)*.25f,.1f+(identity%5)*.6f,.1f+(identity%9)*.3f};
+        Vec anchor={(float)(identity*3),0,(float)(phase%7)};
+        float roll=i%19==0?.32f:0,tilt=i%29==0?-.21f:0;
+        unsigned color=0x723f81u+(unsigned)(phase%4)*0x111111u;
+        int material=identity%7;
+        view(eye,(phase%5-2)*.4f,(phase%3-1)*.12f,bump);
+        recorded_count=0;box(p,r,roll,tilt,color,material,anchor);
+        unsigned expected_count=recorded_count;RecordedFace expected[6];
+        memcpy(expected,recorded,expected_count*sizeof *expected);
+        GhYardRenderStats expected_stats=render.stats;
+        if(expected_count)visible++;
+        for(int repeat=0;repeat<2;repeat++){
+            render.object_cache=identity;render.object_slot=identity%13;
+            memset(&render.stats,0,sizeof render.stats);recorded_count=generated=0;object_stamp++;
+            box(p,r,roll,tilt,color,material,anchor);
+            assert(recorded_count==expected_count);
+            assert(!memcmp(recorded,expected,expected_count*sizeof *expected));
+            assert(render.stats.faces==expected_stats.faces&&render.stats.boxes==expected_stats.boxes);
+            if(repeat&&expected_count&&!roll&&!tilt){assert(generated==0);hits++;}
+            cases++;
+        }
+    }
+    assert(visible>1000&&hits>1000);
+    printf("HH_GPU_PACKETS_PASS %u exact geometry cases, %u unchanged hits, camera/material/pose invalidation, covered shell faces\n",cases,hits);
+    return 0;
+}

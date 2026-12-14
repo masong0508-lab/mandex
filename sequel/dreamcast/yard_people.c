@@ -411,16 +411,34 @@ int yp_hit(Yard *y,Vec p,float radius,float force,Vec direction){
    cells cap the number of candidate hazards checked for each resident. */
 enum { TP_BUCKETS=128,TP_CELL=5,TP_CELL_CAP=24,
        TP_COUNT=Y_BODIES+YF_CAP+Y_FURNITURE_ACTIVE };
-typedef struct { int16_t head[TP_BUCKETS],next[TP_COUNT];uint8_t count[TP_BUCKETS]; } ThreatGrid;
+typedef struct {
+    int16_t head[TP_BUCKETS],next[TP_COUNT];uint8_t count[TP_BUCKETS];
+    int32_t x[TP_COUNT],z[TP_COUNT];
+} ThreatGrid;
 typedef struct { Vec p,v,r;int van; } Threat;
 static unsigned threat_hash(int x,int z){return ((uint32_t)x*73856093u^(uint32_t)z*19349663u)&(TP_BUCKETS-1);}
+static int velocity_nonzero(Vec v){
+#if FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128
+    /* ARM9 has no FPU. Fixed architecture accounts for most bodies, so
+       test exact +/-zero before paying for five soft-float operations.
+       memcpy keeps the representation read valid under strict aliasing. */
+    uint32_t bits[3];memcpy(bits,&v,sizeof bits);
+    return ((bits[0]|bits[1]|bits[2])&0x7fffffffu)!=0;
+#else
+    return v.x!=0||v.y!=0||v.z!=0;
+#endif
+}
 static int threat_data(const Yard *y,int id,Threat *t,int shape){
     if(id<Y_BODIES){
         if(id>=y->count)return 0;
         const Piece *b=y->body+id;
-        if(b->state==Y_HELD||b->state==Y_REST)return 0;
+        if(b->state==Y_HELD||b->state==Y_REST||b->state==Y_SPENT)return 0;
+        /* Detached room proxies keep mission bookkeeping only. Their
+           visible fragments, rather than an invisible room-sized box,
+           supply the actual projectile hazards. */
+        if(b->kind==Y_ROOM&&b->broken&&b->state!=Y_FIXED&&b->state!=Y_FALL)return 0;
         Vec v=b->v;
-        if(b->state==Y_FALL&&b->group>=0)v.y=-20*y->building[b->group].age;
+        if(!velocity_nonzero(v))return 0;
         if(v.x*v.x+v.y*v.y+v.z*v.z<12)return 0;
         *t=(Threat){.p=b->p,.v=v,.r=b->r,.van=b->kind==Y_VAN};return 1;
     }
@@ -448,11 +466,18 @@ static int threat_data(const Yard *y,int id,Threat *t,int shape){
 }
 static void threats(const Yard *y,ThreatGrid *grid){
     memset(grid->head,0,sizeof grid->head);memset(grid->count,0,sizeof grid->count);
-    for(int id=0;id<TP_COUNT;id++){
+    const int first[]={0,Y_BODIES,Y_BODIES+YF_CAP};
+    const int count[]={y->count,y->fragments.count,y->furnitureActive};
+    for(int kind=0;kind<3;kind++)for(int id=first[kind];id<first[kind]+count[kind];id++){
+        /* Keep the overwhelmingly common stationary-body path in this
+           compact loop, outside the three-kind shape decoder. Falling
+           newly falling rooms must enter the grid on their first tick. */
+        if(!kind&&y->body[id].state!=Y_FALL&&!velocity_nonzero(y->body[id].v))continue;
         Threat t;if(!threat_data(y,id,&t,0))continue;
         if(fabsf(t.p.x-y->eye.x)>68||fabsf(t.p.z-y->eye.z)>68)continue;
         int x=(int)floorf(t.p.x/TP_CELL),z=(int)floorf(t.p.z/TP_CELL);unsigned b=threat_hash(x,z);
         if(grid->count[b]>=TP_CELL_CAP)continue;
+        grid->x[id]=x;grid->z[id]=z;
         grid->count[b]++;grid->next[id]=grid->head[b];grid->head[b]=(int16_t)(id+1);
     }
 }
@@ -472,8 +497,11 @@ static void sense(Yard *y,YPerson *a,const ThreatGrid *grid){
     for(int j=-horizon;j<=horizon;j++)for(int i=-1;i<=1;i++){
         int x=cx+i,z=cz+j,checked=0;
         for(int node=grid->head[threat_hash(x,z)];node&&checked<TP_CELL_CAP;node=grid->next[node-1]){
-            checked++;Threat t;if(!threat_data(y,node-1,&t,1))continue;
-            if((int)floorf(t.p.x/TP_CELL)!=x||(int)floorf(t.p.z/TP_CELL)!=z)continue;
+            checked++;
+            /* World bodies do not move during the population pass. A
+               hash collision need not decode or rotate its geometry. */
+            if(grid->x[node-1]!=x||grid->z[node-1]!=z)continue;
+            Threat t;if(!threat_data(y,node-1,&t,1))continue;
             float speed2=t.v.x*t.v.x+t.v.y*t.v.y+t.v.z*t.v.z;
             float dx=a->p.x-t.p.x,dz=a->p.z-t.p.z,dy=a->p.y+.85f-t.p.y;
             float rx=t.r.x+.28f,rz=t.r.z+.28f,ry=t.r.y+.8f;
@@ -520,8 +548,7 @@ static void walk(Yard *y,YPerson *a,float dt,int active){
     a->memory=fade(a->memory,dt);a->investigate=fade(a->investigate,dt);a->provoked=fade(a->provoked,dt);
     a->reaction=YP_WALK;
     if(a->visit>=0&&(!valid_building(y,a->visit)||!y->building[a->visit].standing))a->visit=-1;
-    a->building=(int16_t)yard_lot_at(y,a->p);
-    float floor=yard_walk_height(y,a->p);
+    int building;float floor=yard_walk_at(y,a->p,&building);a->building=(int16_t)building;
     if(a->p.y>floor+.31f){a->fall+=20*dt;a->p.y=fmaxf(floor,a->p.y-a->fall*dt);return;}
     a->p.y=floor;a->fall=0;
     float d=length2(a->p.x-y->eye.x,a->p.z-y->eye.z);
@@ -579,7 +606,7 @@ static void walk(Yard *y,YPerson *a,float dt,int active){
         a->clear=0;
     }else if((a->clear+=speed)>.38f)a->trackX=a->trackZ=0;
     a->p.x+=u*speed;a->p.z+=v*speed;a->yaw=atan2f(u,v);a->phase+=speed*4.6f;
-    a->building=(int16_t)yard_lot_at(y,a->p);a->p.y=yard_walk_height(y,a->p);
+    a->p.y=yard_walk_at(y,a->p,&building);a->building=(int16_t)building;
 }
 static void coarse(Yard *y,int id){
     YardCrowd *c=&y->people;YPResident *r=c->resident+id;YPerson a;
@@ -654,6 +681,7 @@ void yp_step(Yard *y,float dt){
     y->stamina=fminf(100,y->stamina+dt*6);y->guardWarning=fade(y->guardWarning,dt);
     expire_events(c);
     if(!c->total){c->count=0;return;}
+    yard_walk_begin(y);
     if(c->tick%8==0||fabsf(y->eye.x-c->selectX)>8||fabsf(y->eye.z-c->selectZ)>8)select_people(y);
     for(int id=(int)(c->tick%12);id<c->total;id+=12)if(!c->resident[id].slot)coarse(y,id);
     ThreatGrid grid;threats(y,&grid);
@@ -665,4 +693,5 @@ void yp_step(Yard *y,float dt){
         else{if(visible)sense(y,a,&grid);if(a->state==YP_STANDING)walk(y,a,dt,visible);}
         store_person(c,a);
     }
+    yard_walk_end(y);
 }
