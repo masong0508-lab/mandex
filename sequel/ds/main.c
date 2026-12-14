@@ -1,75 +1,75 @@
-#include "../core/input_latch.h"
 #include <nds.h>
 #include "panel.h"
 #include "clock.h"
 #include "key_snapshot.h"
+#include "../handheld/runtime.h"
+#include "../handheld/yard_render.h"
+#include "../handheld/sound.h"
 
 #define DISPLAY_POWER (*(volatile u16 *)0x04000304)
 #define VRAM_B_CONTROL (*(volatile u8 *)0x04000241)
 #define TIMER0_COUNT (*(volatile u16 *)0x04000100)
 #define TIMER0_CONTROL (*(volatile u16 *)0x04000102)
+#define TIMER1_COUNT (*(volatile u16 *)0x04000104)
+#define TIMER1_CONTROL (*(volatile u16 *)0x04000106)
 #define SCANLINE (*(volatile u16 *)0x04000006)
 #define MAIN_BG3_CONTROL (*(volatile u16 *)0x0400000e)
-enum {
-    BG_DIRECT_COLOR = 0x84, BG_256 = 0x4000, BG_PAGE = 0x0800,
-    /* Each 256x256 direct-color bitmap occupies one 128 KiB VRAM bank. */
-    PAGE_PIXELS = 256 * 256
-};
-
-int main(void)
-{
-    DISPLAY_POWER = 0x8203;               /* engine A on top, B on touch LCD */
-    vramSetBankA(VRAM_A_MAIN_BG);
-    VRAM_B_CONTROL = VRAM_A_MAIN_BG | 8;  /* second bank at main BG + 128 KiB */
-    vramSetBankC(VRAM_C_SUB_BG);
-    videoSetMode(MODE_5_2D);
-    videoSetModeSub(MODE_5_2D);
-    bgInit(3, (BgType)BG_DIRECT_COLOR, (BgSize)BG_256, 0, 0);
-    bgInitSub(3, (BgType)BG_DIRECT_COLOR, (BgSize)BG_256, 0, 0);
-
-    gh_init();
-    draw_touch_panel(BG_GFX_SUB, NULL);
-    unsigned page = 1;
-    GhPresentCache presentation={0};
-    /* The /64 prescaler gives 523656 timer counts/second. Unlike the
-       ARM7 input heartbeat, this measures elapsed time during rendering. */
-    TIMER0_CONTROL = 0;
-    TIMER0_COUNT = 0;
-    TIMER0_CONTROL = 0x81;
-    u16 previous_time = TIMER0_COUNT, last_swap = previous_time;
-    unsigned phase = GH_DS_TIMER_HZ, previous_held = 0;
-    GhInputLatch input={0};
-    while (1) {
-        /* A and X must come from a single ARM7 poll, even when several
-           simulation ticks are due before the next display refresh. */
-        unsigned held = mx_key_snapshot_held(MX_IPC->buttons);
-        unsigned actions = physical_actions(held, held & ~previous_held);
-        previous_held = held;
-        if (held & KEY_TOUCH) {
-            touchPosition pen;
-            touchRead(&pen);
-            actions |= touch_action(pen.px, pen.py);
+enum { BG_DIRECT_COLOR=0x84,BG_256=0x4000,BG_PAGE=0x0800,PAGE_PIXELS=256*256 };
+static GhHandheld handheld;
+volatile GhHandheldProbe gh_handheld_probe;
+static uint32_t ds_time(void){
+    u16 hi,lo;
+    do{hi=TIMER1_COUNT;lo=TIMER0_COUNT;}while(hi!=TIMER1_COUNT);
+    return ((uint32_t)hi<<16)|lo;
+}
+static unsigned panel_key(const GhHandheld *h){
+    return (unsigned)(h->menu|h->guide<<1|h->row<<2|h->yard.active<<5|h->yard.board<<6|
+        h->yard.cursor<<9|h->yard.option<<12|h->yard.tools<<16|h->yard.unlocked<<17)|
+        (h->yard.settings<<18)|(unsigned)h->yard.cleared<<22;
+}
+int main(void){
+    DISPLAY_POWER=0x8203;
+    vramSetBankA(VRAM_A_MAIN_BG);VRAM_B_CONTROL=VRAM_A_MAIN_BG|8;
+    vramSetBankC(VRAM_C_SUB_BG);videoSetMode(MODE_5_2D);videoSetModeSub(MODE_5_2D);
+    bgInit(3,(BgType)BG_DIRECT_COLOR,(BgSize)BG_256,0,0);
+    bgInitSub(3,(BgType)BG_DIRECT_COLOR,(BgSize)BG_256,0,0);
+    gh_init();ghh_audio_init();handheld.dirty=1;
+    draw_touch_panel(BG_GFX_SUB,"START MENU / WRECK RUN 3D");
+    unsigned page=1,phase=GH_DS_TIMER_HZ,shown_panel=UINT32_MAX;
+    TIMER0_CONTROL=TIMER1_CONTROL=0;TIMER0_COUNT=TIMER1_COUNT=0;
+    TIMER1_CONTROL=0x84;TIMER0_CONTROL=0x81;
+    uint32_t previous_time=ds_time(),last_swap=previous_time;
+    while(1){
+        unsigned held=mx_key_snapshot_held(MX_IPC->buttons);
+        GhHandheldInput in={.keys=held&0xfffu};
+        if(held&KEY_TOUCH){touchPosition pen;touchRead(&pen);in.touch=1;in.touch_x=pen.px;in.touch_y=pen.py;}
+        uint32_t now=ds_time(),elapsed=now-previous_time;
+        unsigned ticks=gh_ds_clock_steps32(&phase,elapsed);previous_time=now;
+        int show=ghh_update(&handheld,in,ticks);
+        ghh_audio_tick(elapsed>4u*GH_DS_TIMER_HZ?240:elapsed*60u/GH_DS_TIMER_HZ,handheld.muted);
+        if(handheld.dirty)ghh_audio_play(Y_CLICK,128);
+        if(handheld.yard.active)ghh_audio_yard(&handheld.yard);
+        ghh_observe(&handheld,&gh_handheld_probe,ticks);
+        if(handheld.clock_reset){phase=0;previous_time=ds_time();}
+        if(handheld.menu||(handheld.yard.active&&handheld.yard.board))phase=0;
+        if(!show){swiWaitForVBlank();continue;}
+        uint16_t *dst=BG_GFX+page*PAGE_PIXELS;
+        uint32_t started=ds_time();
+        if(handheld.yard.active)yard_handheld_draw(&handheld.yard,dst,1);
+        else{gh_draw_page(dst);if(handheld.menu)ghh_draw_menu(dst,handheld.row,handheld.guide,handheld.muted);}
+        unsigned panel=panel_key(&handheld);
+        if(panel!=shown_panel||handheld.dirty){
+            if(handheld.yard.active)ghh_draw_yard_panel(BG_GFX_SUB,&handheld.yard,0);
+            else if(handheld.menu)ghh_draw_menu(BG_GFX_SUB,handheld.row,handheld.guide,handheld.muted);
+            else draw_touch_panel(BG_GFX_SUB,"START MENU / WRECK RUN 3D");
+            shown_panel=panel;
         }
-        u16 now = TIMER0_COUNT;
-        unsigned ticks = gh_ds_clock_steps(&phase,(u16)(now - previous_time));
-        previous_time = now;
-        gh_advance_input(&input,actions,ticks);
-        if(!gh_present_needed(&presentation,gh_state(),ticks)){
-            swiWaitForVBlank();
-            continue; /* Keep the visible VRAM bank; no redundant DMA. */
-        }
-        /* Render RGB555 halfwords directly into the hidden VRAM bank.
-           The visible bank stays untouched until the VBlank swap. */
-        gh_draw_page(BG_GFX + page * PAGE_PIXELS);
-        /* A frame ready inside a new blank needs just a page flip.
-           Half a refresh is longer than the entire 71-line blank, so a
-           second submission in the same interval must wait. */
-        unsigned elapsed=(u16)(TIMER0_COUNT-last_swap);
+        handheld.dirty=0;
+        gh_handheld_probe.render_ticks=ds_time()-started;gh_handheld_probe.frames++;
+        GhYardRenderStats stats=yard_handheld_stats();
+        gh_handheld_probe.faces=stats.faces;gh_handheld_probe.people=stats.people;gh_handheld_probe.furniture=stats.furniture;
         unsigned line=SCANLINE;
-        if(line<192 || line>=260 || elapsed<GH_DS_TIMER_HZ/120)
-            swiWaitForVBlank();
-        last_swap=TIMER0_COUNT;
-        MAIN_BG3_CONTROL = BG_256 | BG_DIRECT_COLOR | (page ? BG_PAGE : 0);
-        page ^= 1;
+        if(line<192||line>=260||ds_time()-last_swap<GH_DS_TIMER_HZ/120)swiWaitForVBlank();
+        last_swap=ds_time();MAIN_BG3_CONTROL=BG_256|BG_DIRECT_COLOR|(page?BG_PAGE:0);page^=1;
     }
 }

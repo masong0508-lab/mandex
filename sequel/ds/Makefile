@@ -9,10 +9,10 @@ BARE := ../../ds/bare
 CORE := ../core
 BUILD := build
 
-ARM9 := -mcpu=arm946e-s -marm -DARM9 -DGH_DS_VRAM
+ARM9 := -mcpu=arm946e-s -marm -DARM9 -DGH_DS_VRAM -DGH_HANDHELD_DS
 ARM7 := -mcpu=arm7tdmi -marm
 CFLAGS := -std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -I$(BARE) -MMD -MP
-GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o)
+GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o yard.o yard_furniture.o yard_people.o yard_render.o)
 
 .PHONY: all clean
 all: $(TARGET).nds
@@ -20,7 +20,7 @@ all: $(TARGET).nds
 $(BUILD):
 	mkdir -p $@
 
-vpath %.c $(CORE) $(BARE)
+vpath %.c $(CORE) $(BARE) ../dreamcast ../handheld
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(CFLAGS) $(ARM9) -c $< -o $@
 
@@ -29,7 +29,7 @@ $(BUILD)/crt0_9.o: $(BARE)/crt0_9.S | $(BUILD)
 
 $(BUILD)/arm9.elf: $(GAME) $(BARE)/arm9.ld
 	$(CC) $(ARM9) -nostartfiles -specs=nosys.specs -T $(BARE)/arm9.ld \
-		-Wl,--gc-sections $(GAME) -o $@ -lc -lgcc
+		-Wl,--gc-sections $(GAME) -o $@ -lm -lc -lgcc
 
 # Match the original game's pre-VBlank poll. A background DMA started
 # just after the swap can otherwise span the ARM7's input scanline.

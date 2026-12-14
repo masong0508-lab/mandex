@@ -7,6 +7,7 @@ typedef struct {
     float roll,tilt,wr,wt,invMass,bounce;
     uint32_t color;
     unsigned char state,material,quiet;
+    uint16_t support; /* stable native floor member identity; zero is street */
 } YFragment;
 typedef struct {YFragment body[YF_CAP];int count;unsigned recycle;} YFragmentPool;
 static inline float yf_clamp(float v,float lo,float hi){return v<lo?lo:v>hi?hi:v;}
@@ -59,18 +60,25 @@ static inline void yf_pair(YFragment *a,YFragment *b){
     a->state=b->state=1;a->quiet=b->quiet=0;
 }
 static inline int yf_hash(int x,int z){return (int)(((uint32_t)x*73856093u^(uint32_t)z*19349663u)&(YF_BINS-1));}
-static inline void yf_step(YFragmentPool *p,Vec eye,float dt){
+static inline void yf_step_supported(YFragmentPool *p,Vec eye,float dt,const void *world,
+    float (*floor_at)(const void *,Vec,Vec,float,int *),int (*support_alive)(const void *,unsigned)){
+
     int16_t head[YF_BINS]={0},next[YF_CAP];
     for(int i=0;i<p->count;i++){
         YFragment *f=p->body+i;
         float dx=f->p.x-eye.x,dz=f->p.z-eye.z;
         if(dx*dx+dz*dz>96*96)continue;
+        if(f->support && support_alive && !support_alive(world,f->support)){
+            f->state=1;f->quiet=0;f->support=0;
+        }
         if(f->state==1){
+            float previous=f->p.y-yf_half_y(f);
             f->v.y-=20*dt;f->p.x+=f->v.x*dt;f->p.y+=f->v.y*dt;f->p.z+=f->v.z*dt;
             f->roll+=f->wr*dt;f->tilt+=f->wt*dt;
-            float h=yf_half_y(f);
-            if(f->p.y<h){
-                f->p.y=h;float speed=fabsf(f->v.y);
+            float h=yf_half_y(f);int support=0;
+            float ground=floor_at?floor_at(world,f->p,f->r,previous+.035f,&support):0;
+            if(f->p.y<ground+h && f->v.y<0){
+                f->p.y=ground+h;f->support=(uint16_t)support;float speed=fabsf(f->v.y);
                 f->v.y=f->v.y<-2.5f?speed*f->bounce:0;
                 float drag=f->v.y>0?.63f:yf_clamp(1-9*dt,0,1);
                 f->v.x*=drag;f->v.z*=drag;f->wr*=drag;f->wt*=drag;
@@ -90,5 +98,8 @@ static inline void yf_step(YFragmentPool *p,Vec eye,float dt){
         }
         int bucket=yf_hash(x,z);next[i]=head[bucket];head[bucket]=(int16_t)(i+1);
     }
+}
+static inline void yf_step(YFragmentPool *p,Vec eye,float dt){
+    yf_step_supported(p,eye,dt,0,0,0);
 }
 #endif

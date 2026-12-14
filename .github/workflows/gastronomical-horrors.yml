@@ -91,6 +91,7 @@ jobs:
           gcc -std=c99 -Wall -Wextra -Werror -DGH_TEST_CTR -Itest/stubs sequel/ds/test/handheld.c -o /tmp/gh-handheld-ctr
           /tmp/gh-handheld-ctr
           make -C sequel/dreamcast test
+          make -C sequel/handheld test
           node sequel/test/yard_furnishings.js
           node sequel/test/yard_furniture_physics.js
           node sequel/test/yard_furniture_winch.js
@@ -164,6 +165,8 @@ jobs:
           arm-none-eabi-nm -n sequel/ds/build/arm9.elf > out/arm9.sym
           awk '$3 == "state" {print $1}' out/arm9.sym > out/arm9-state.txt
           test -s out/arm9-state.txt
+          awk '$3 == "gh_handheld_probe" {print $1}' out/arm9.sym > out/arm9-native-probe.txt
+          test -s out/arm9-native-probe.txt
       - uses: actions/upload-artifact@v7
         with:
           name: gh-input-handhelds
@@ -269,6 +272,19 @@ jobs:
           SDL_AUDIODRIVER: dummy
           SDL_VIDEODRIVER: dummy
         run: python sequel/ds/test/rom_playthrough.py --rom pack/gastronomical-horrors.nds --state-address "$(cat pack/arm9-state.txt)"
+      - name: Play all six first-person jobs, climb stairs and break furnishings on DS
+        env:
+          SDL_AUDIODRIVER: dummy
+          SDL_VIDEODRIVER: dummy
+        run: python sequel/ds/test/native_city_rom.py --rom pack/gastronomical-horrors.nds --probe-address "$(cat pack/arm9-native-probe.txt)" --output native-city-captures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: native-city-ds-playthrough
+          path: native-city-captures/
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
       - name: Package and verify the four editions
         shell: bash
         run: |

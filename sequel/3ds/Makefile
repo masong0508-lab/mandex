@@ -8,8 +8,8 @@ BUILD := build
 TARGET := gastronomical-horrors
 ARCH := -march=armv6k -mtune=mpcore -mfloat-abi=hard -mtp=soft
 CFLAGS := -std=gnu11 -O2 -Wall $(ARCH) -mword-relocations -ffunction-sections \
-	-D__3DS__ -I$(CTRULIB)/include -MMD -MP
-OBJECTS := $(addprefix $(BUILD)/,main.o market.o scene.o)
+	-D__3DS__ -DY_PEOPLE_ACTIVE=192 -I$(CTRULIB)/include -MMD -MP
+OBJECTS := $(addprefix $(BUILD)/,main.o market.o scene.o yard.o yard_furniture.o yard_people.o yard_render.o)
 
 .PHONY: all clean
 all: $(TARGET).3dsx
@@ -17,7 +17,7 @@ all: $(TARGET).3dsx
 $(BUILD):
 	mkdir -p $@
 
-vpath %.c ../core
+vpath %.c ../core ../dreamcast ../handheld
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(CFLAGS) -c $< -o $@
 
