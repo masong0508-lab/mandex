@@ -138,9 +138,13 @@ jobs:
         run: |
           make -C sequel/web
           test -s sequel/web/build/gastronomical-horrors.html
-          python sequel/test/browser_playthrough.py
-          python sequel/test/wreck_browser.py
-          python sequel/test/campaign_browser.py
+          browser_suite_failures=0
+          for browser_suite in browser_playthrough wreck_browser campaign_browser; do
+            if ! python "sequel/test/${browser_suite}.py"; then
+              browser_suite_failures=$((browser_suite_failures + 1))
+            fi
+          done
+          test "$browser_suite_failures" -eq 0
       - uses: actions/upload-artifact@v7
         if: always()
         with:

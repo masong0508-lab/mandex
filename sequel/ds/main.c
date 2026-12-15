@@ -37,6 +37,7 @@ int main(void){
     vramSetBankC(VRAM_C_SUB_BG);videoSetMode(MODE_5_2D);videoSetModeSub(MODE_5_2D);
     bgInit(3,(BgType)BG_DIRECT_COLOR,(BgSize)BG_256,0,0);
     bgInitSub(3,(BgType)BG_DIRECT_COLOR,(BgSize)BG_256,0,0);
+    gh_ds_gpu_prepare();
     gh_init();gh_campaign_storage_init();(void)gh_campaign_storage_did_io();ghh_audio_init();handheld.dirty=1;
     draw_touch_panel(BG_GFX_SUB,"START MENU / CITY HUB");
     unsigned page=1,phase=GH_DS_TIMER_HZ,shown_panel=UINT32_MAX;int gpu=0;

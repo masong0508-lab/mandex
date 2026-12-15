@@ -136,8 +136,14 @@ def jump_wharf_gap(page, direction):
 
 
 def on_screen(page):
+    assert page.locator("main").is_visible()
+    assert page.locator("#screen").is_visible()
+    assert page.locator("#salvage").is_hidden(), "The layout probe expects the returned 2D scene"
+    assert not page.locator("main").evaluate("node => node.inert")
     layout = page.evaluate("""() => {
-      const controls = [...document.querySelectorAll("main button, canvas")].map(node => {
+      // The city renderer keeps its hidden canvas after returning to a
+      // property. This probe measures the current 2D scene and its controls.
+      const controls = [...document.querySelectorAll("main button, main canvas")].map(node => {
         const {x, y, width, height} = node.getBoundingClientRect();
         return { x, y, width, height, name: node.getAttribute("aria-label") || node.textContent };
       });

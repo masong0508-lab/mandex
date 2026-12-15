@@ -582,7 +582,8 @@ def main():
     OUTPUT = args.output
     html = args.html.resolve(strict=True)
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    report = {"html": str(html), "requested": args.case, "status": "running", "passed": [], "evidence": EVIDENCE}
+    report = {"html": str(html), "requested": args.case, "status": "running", "passed": [],
+              "failures": {}, "evidence": EVIDENCE}
     try:
         if args.case in ("all", "codec"):
             wasm_checkpoint_bridge(html)
@@ -598,19 +599,29 @@ def main():
                 try:
                     for name, run in cases.items():
                         if args.case in ("all", name):
+                            first_error = len(errors)
                             try:
                                 run(browser, html, errors)
-                            except Exception:
+                                assert len(errors) == first_error, errors[first_error:]
+                            except Exception as error:
+                                report["failures"][name] = str(error)
+                                print(f"Campaign case {name} failed: {error}", flush=True)
                                 for context in browser.contexts:
                                     if context.pages:
                                         try:
                                             evidence(context.pages[-1], "failed-" + name)
                                         except Exception:
                                             pass
-                                raise
-                            report["passed"].append(name)
+                            else:
+                                report["passed"].append(name)
+                            finally:
+                                # Every case owns independent contexts. Close
+                                # failed cases before exercising the next route.
+                                for context in browser.contexts:
+                                    context.close()
                 finally:
                     browser.close()
+            assert not report["failures"], report["failures"]
             assert not errors, errors
         report["status"] = "passed"
     except Exception as error:
