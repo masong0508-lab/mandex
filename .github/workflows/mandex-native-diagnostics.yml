@@ -1,0 +1,63 @@
+name: Mandex native diagnostic tools
+
+on:
+  push:
+    branches: [codex/mandex-native-diagnostics]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ds-tools:
+    name: Capture DS compiler and reference ROM
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: devkitpro/devkitarm:latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Record compiler and build the reference
+        shell: bash
+        run: |
+          export DEVKITPRO=${DEVKITPRO:-/opt/devkitpro}
+          export DEVKITARM=${DEVKITARM:-$DEVKITPRO/devkitARM}
+          export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
+          mkdir -p diagnostic-reference diagnostic-toolchain
+          git rev-parse HEAD > diagnostic-reference/commit.txt
+          git rev-parse 'HEAD^{tree}' > diagnostic-reference/tree.txt
+          "$DEVKITARM/bin/arm-none-eabi-gcc" --version > diagnostic-reference/compiler.txt
+          make -C sequel/ds
+          cp sequel/ds/gastronomical-horrors.nds sequel/ds/build/arm9.elf diagnostic-reference/
+          arm-none-eabi-nm -n sequel/ds/build/arm9.elf > diagnostic-reference/arm9.sym
+          arm-none-eabi-size -A sequel/ds/build/arm9.elf > diagnostic-reference/arm9-size.txt
+          git diff --exit-code
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path('diagnostic-reference')
+          (p/'SHA256SUMS').write_text(''.join(hashlib.sha256(x.read_bytes()).hexdigest()+'  '+x.name+'\n' for x in sorted(p.iterdir()) if x.is_file()))
+          PY
+          tar -C "$DEVKITPRO" -czf diagnostic-toolchain/devkitarm.tar.gz devkitARM tools/bin/ndstool
+          cp diagnostic-reference/compiler.txt diagnostic-toolchain/compiler.txt
+          ldd "$DEVKITARM/bin/arm-none-eabi-gcc" > diagnostic-toolchain/gcc-dependencies.txt
+          ldd "$("$DEVKITARM/bin/arm-none-eabi-gcc" --print-prog-name=cc1)" > diagnostic-toolchain/cc1-dependencies.txt
+          ldd "$DEVKITPRO/tools/bin/ndstool" > diagnostic-toolchain/ndstool-dependencies.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib
+          p=Path('diagnostic-toolchain')
+          (p/'README.txt').write_text('Diagnostic local-build tools from the same devkitpro/devkitarm Actions container used by the project. This is tooling, not a game release. Preserve the bundled compiler documentation and licenses. Reference ROM and source identity are in the separate diagnostic-reference artifact.\n')
+          (p/'SHA256SUMS').write_text(''.join(hashlib.sha256(x.read_bytes()).hexdigest()+'  '+x.name+'\n' for x in sorted(p.iterdir()) if x.is_file()))
+          PY
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mandex-diagnostic-reference
+          path: diagnostic-reference/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mandex-ds-toolchain
+          path: diagnostic-toolchain/
+          if-no-files-found: error
+          retention-days: 7
