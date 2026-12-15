@@ -6,7 +6,6 @@
 #include "yard.h"
 #include "../core/campaign.h"
 #include "yard_construction.h"
-#include "yard_furniture_view.h"
 #include "../core/scene_text.h"
 
 enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY, BRICK, PLATE, WOOD, TILE, CONCRETE };
@@ -947,35 +946,12 @@ static void insert_candidate(DrawCandidate *list,int *count,int limit,int id,flo
     while(i && list[i-1].distance>distance){list[i]=list[i-1];--i;}
     list[i]=(DrawCandidate){id,distance};
 }
-static int furnishing_range_visible(const YardFurnitureRange *q){
-    YardViewInterval d[3],v[3];if(!yard_furniture_view_range(q,eye,sy,cy,sp,cp,d,v))return 1;
-    Vec nearest={yard_view_nearest(d[0]),yard_view_nearest(d[1]),yard_view_nearest(d[2])};
-    float distance=yard_view_outward(yard_view_outward(yard_view_outward(nearest.x*nearest.x,0)+
-        yard_view_outward(nearest.y*nearest.y,0),0)+yard_view_outward(nearest.z*nearest.z,0),0);
-    if(!isfinite(distance))return 1;
-    YardViewInterval r={q->radius/128.f,q->radius/128.f};
-    YardViewInterval x=yard_view_add(yard_view_scale(v[2],halfX),yard_view_scale(r,1.37f));
-    YardViewInterval y=yard_view_add(yard_view_scale(v[2],halfY),yard_view_scale(r,1.23f));
-    return !(distance>52*52||yard_view_add(v[2],r).hi<nearZ||
-        yard_view_nearest(v[0])>x.hi||yard_view_nearest(v[1])>y.hi);
-}
 static void moved_furniture(const Yard *y,int limit){
     DrawCandidate list[96];int count=0;
-    uint32_t tested[(Y_BODIES+31)/32]={0},accepted[(Y_BODIES+31)/32]={0};
     for(unsigned i=0;i<y->furnitureChangedCount;i++){
         int id=y->furnitureChanged[i],bay=id/Y_FURNITURE_SLOTS,slot=id%Y_FURNITURE_SLOTS;
-        if((unsigned)bay>=(unsigned)y->count)continue;
         int state=y->furnishings[bay][slot].state;
         if(state==Y_FIXED || state==Y_SPENT)continue;
-        YardFurnitureRange range;
-        if(state==Y_FALL&&!(y->furniturePendingStored[bay]&(UINT64_C(1)<<slot))){
-            unsigned word=(unsigned)bay>>5;uint32_t bit=UINT32_C(1)<<(bay&31);
-            if(!(tested[word]&bit)){
-                tested[word]|=bit;
-                if(!yard_furniture_render_range(y,bay,-1,&range)||furnishing_range_visible(&range))accepted[word]|=bit;
-            }
-            if(!(accepted[word]&bit))continue;
-        }else if(yard_furniture_render_range(y,bay,slot,&range)&&!furnishing_range_visible(&range))continue;
         YardFurnishing p;
         if(!yard_furniture_at(y,bay,slot,&p))continue;
         Vec d=sub(p.p,eye),v=rotate(d);float distance=dot(d,d),r=p.r.x+p.r.y+p.r.z;

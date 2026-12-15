@@ -524,6 +524,8 @@ def cold_story_restored_kit(browser, html, errors):
     walk(page, 661)
     assert tap(page, "e")["won"]
     walk(page, 748)
+    landed = tick(page, 30)
+    assert landed["grounded"] and landed["y"] == 159, landed
     assert tap(page, "e")["area"] == 2
     for gate in (254, 574):
         walk(page, gate - 20); hold(page, "d", 20)

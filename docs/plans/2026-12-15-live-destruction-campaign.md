@@ -48,3 +48,11 @@ Review each task before advancing. Run the performance-only replay before the tr
 Build and run the same public-input strict/native heavy routes on the exact candidate ROM with isolated fresh save names. Record remaining failures honestly. Browser CI should include the existing mandatory campaign, construction and six-job checks.
 Refresh main/open PR state before publication and finish. Publish to the existing continuation PR after appropriate local validation. Deliver only verified artifacts, save finished outputs in Library, and retain concise reproducible evidence.
 
+## Native measurement follow-up — 15 December 2026
+
+Task 2's visibility precheck preserved the compared state and render output and reduced host decode counts, but it did not improve the measured DS route. The unchanged public-input heavy-clear diagnostic took 3,165 refreshes on `7118420`, 3,202 on `df58ca8`/`599e73a`, and 3,219 after the exact-point projection experiment in `606a3d1`. All retained the 668.606 ms worst input interval and 100 of 154 intervals above 250 ms. The stage snapshots are not identical-state benchmarks; the full route provides no demonstrated native throughput gain.
+
+Retire the visibility precheck and point-projection experiment, including their added optimization-specific test targets. Restore the prior rendering implementation and its original tests without changing any native timing threshold. Preserve Task 1's reciprocal deferral, Task 3's campaign acceptance/exit/HUD fixes, and all baseline `7118420` gates. The restored native directories must match reviewed local `1dbea26` exactly before a fresh SDK and actual-ROM pass. Do not reintroduce the retired approaches based only on decode counts.
+
+The browser cold-story regression also needs the actual public input sequence: land at the pier before using its door, then open the Jobs menu before selecting the restored equipment. Keep the cold-entry, saved-progress, practice-isolation and unchanged-story assertions. The landing correction reproduces the old failure and passes the complete opening/wharf route in the unchanged packaged Wasm; the full graphical case still requires a passing current-head run.
+
