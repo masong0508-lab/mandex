@@ -27,6 +27,8 @@ bash run_browser_frame_work_tests.sh
 bash run_metro_lift_tests.sh
 echo "--- Native tile/camera/replay polish and anchored result-body interaction ---"
 sh run_native_polish_tests.sh
+sh run_replay_tests.sh
+if command -v node >/dev/null 2>&1; then node browser_replay_test.js; fi
 sh run_result_body_tests.sh
 sh run_native_result_body_tests.sh
 sh run_browser_result_body_tests.sh

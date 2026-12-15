@@ -9,6 +9,8 @@
 #include "ragdoll.h"
 #include "nightlife.h"
 #include "crisis.h"
+#include "campaign.h"
+#include "profile.h"
 
 /* World and actor coordinates are pixels, measured at the actor's feet.
    Each step advances one 60 Hz tick. All ports draw the same RGB555 image
@@ -31,7 +33,7 @@ enum { GH_WIDTH=256, GH_HEIGHT=192, GH_GROUND=159, GH_ROOF=95,
 enum { GH_SILAS=120, GH_RAFE=198 };
 enum { GH_BELL_MISSING, GH_BELL_CARRIED, GH_BELL_FITTED };
 enum { GH_LEFT=1, GH_RIGHT=2, GH_JUMP=4, GH_PUNCH=8, GH_USE=16, GH_RESTART=32 };
-enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE, GH_WRECK, GH_TOWN };
+enum { GH_MARKET, GH_BATH, GH_WHARF, GH_WORKSITE, GH_WRECK, GH_TOWN, GH_CAMPAIGN };
 #include "town.h"
 #include "wreck.h"
 #include "street_people.h"
@@ -106,6 +108,7 @@ typedef struct {
   GhWreck wreck;
   GhTown town; /* appended; existing observer offsets stay fixed */
   GhCrowd crowd; /* transient residents and session settings */
+  GhCampaign campaign; /* appended; original observer/save fields unchanged */
 } GhState;
 static inline int gh_wreck_entrance(const GhState *s){
     return s->area==GH_MARKET && s->grounded && s->y==GH_GROUND && s->x>=19 && s->x<=49;
@@ -125,10 +128,10 @@ int gh_town_progress(int route);
 void gh_town_restore(int route,int count);
 int gh_town_total(void);
 int gh_town_mode(void);
-/* 3D-capable adapters dispatch at a completed chapter's physical exit.
-   Handhelds retain the original direct continuation; no save offsets change. */
+/* Original story bridges remain separate from the ordered campaign. All
+   current sequel adapters support these physical exits. */
 static inline int gh_story_yard_job(const GhState *s){
-    if(s->story_done<2 || s->story_done>7 || !s->grounded || s->y!=GH_GROUND ||
+    if(s->campaign.active || s->story_done<2 || s->story_done>7 || !s->grounded || s->y!=GH_GROUND ||
        s->board_open || s->crisis.active || s->duel.active)return -1;
     int target;
     if(s->area==GH_WHARF && s->wharf_done)target=GH_STORY_GATE;

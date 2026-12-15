@@ -1,8 +1,33 @@
 # MANDEX console ports - status
 
-The original Mandex uses one C core for DS, 3DS and Dreamcast and a separate JavaScript simulation for the browser. All four editions include 1,110 numbered levels and 96 contracts. The notes below follow the original ports through development, so level counts and work-in-progress labels in those entries refer to their respective builds. [Current original game inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
+The original Mandex uses one C core for DS, 3DS and Dreamcast and a separate JavaScript simulation for the browser. All four editions include **1,110 numbered levels and 504 contracts in 122 groups**. The final 24 civic jobs occupy groups 117–122, after the dispatch districts in groups 111–116. [Current player guide](README.md) · [Historical original game inventory](docs/ORIGINAL_MANDEX_PR_INVENTORY_2026-11-29.md)
 
-The sequel, *Gastronomical Horrors*, lives in `sequel/`. Its four editions run the same 60 Hz C simulation and 256 × 192 RGB555 renderer. The browser compiles them to WebAssembly and embeds the result in the standalone HTML. The Nintendo and Dreamcast adapters handle input and present the shared image. The sequel build publishes all four editions and a gameplay recording. [Sequel player guide](sequel/README.md) · [Build workflow](.github/workflows/gastronomical-horrors.yml)
+The sequel, *Gastronomical Horrors*, lives in `sequel/`. Its side-view game shares a 60 Hz C simulation and 256 × 192 RGB555 renderer, compiled to embedded WebAssembly for the browser. Its first-person city has a separate browser JavaScript/WebGL 2 implementation and shared native C simulation. DS uses the native 3D graphics engine, 3DS uses the shared software renderer, and Dreamcast uses PowerVR. The city hub connects six required demolition missions and 1,001 properties; the original market story remains accessible. A simulation step rate is not a measured displayed frame rate. [Sequel player guide](sequel/README.md)
+
+## Current build targets
+
+These targets are defined by the checked-in Makefiles and package workflows. Successful compilation, emulator checks and physical-device verification are separate results.
+
+| Edition | Original Mandex | Gastronomical Horrors | Source/build entry |
+| --- | --- | --- | --- |
+| Browser, including compatible Android and Windows browsers | `mandex.html`, copied from `web/index.html` | `gastronomical-horrors.html`, with embedded WebAssembly and first-person WebGL code | `web/index.html`; `sequel/web/Makefile` |
+| Nintendo DS / DSi | `mandex.nds`; optional no-sound diagnostic build | `gastronomical-horrors.nds` | `ds/Makefile`, `tools/build_ds_bare.sh`; `sequel/ds/Makefile` |
+| Nintendo 3DS | `mandex.3dsx` | `gastronomical-horrors.3dsx` | `3ds/Makefile`; `sequel/3ds/Makefile` |
+| Sega Dreamcast | `mandex.cdi` and developer `mandex.elf` | `gastronomical-horrors.cdi` and developer `gastronomical-horrors.elf` | `dreamcast/Makefile`; `sequel/dreamcast/Makefile` |
+
+The DS and DSi use the same NTR ROM; there is no separate DSi-enhanced target. The 3DS files are Homebrew Launcher programs. Android APK, Windows EXE, GBA, PlayStation, PS2, SNES, PSP and GameCube build targets are absent from this repository. Android and Windows currently use the browser edition or an appropriate console emulator.
+
+The original [ROM workflow](.github/workflows/roms.yml) packages its three console targets, the browser HTML, audio and native save converter. The [sequel workflow](.github/workflows/gastronomical-horrors.yml) packages its HTML, NDS, 3DSX, CDI and ELF plus instructions and checksums. Its DS package gate exercises the side-view routes and the six first-person scenes, rooms and controls. That route does not establish all six objective clears or worst-case demolition performance. Physical console behavior and sustained 60 FPS remain separate verification objectives.
+
+Original native saves retain their existing IDs. Current payloads use 8,148 bytes, and 3DS/Dreamcast journals use 8,160 bytes. DS EEPROM and each padded VMU slot remain 8,192 bytes. The save migration checks include the older 480-contract records and the appended civic jobs. [Native archive recovery](docs/NATIVE-ARCHIVE-SAVES.md)
+
+The sequel saves its destruction campaign, earned original-story records, optional contact ledgers and preferences in the browser, on supported DS cartridge storage, on 3DS SD and on Dreamcast VMU. The new profile journals are separate from the existing campaign checkpoints, preserve older records and expose pending, failed and retry states. Restart resets the current visit while retaining earned profile records. [Browser save recovery](sequel/README.md#browser-story-and-contact-records) · [Native storage requirements and recovery](sequel/README.md#native-progress-and-options)
+
+The browser retains the actual hub scene while visiting the story, practice jobs and campaign during the same page session. Explicit Rebuild or a page reload resets that scene. Native ports rebuild the hub on return; neither implementation saves current-job physical damage across shutdown. See the sequel guide for per-platform detail budgets and the outstanding DS heavy-collapse pauses.
+
+## Historical development notes
+
+The notes below follow the ports through development. Their level counts, build-status statements and work-in-progress labels describe those historical revisions; use the current targets above and current verification receipts for release decisions.
 
 ```
 core/mx.h, mx.c            portable game + physics (no platform calls, no malloc)

@@ -10,6 +10,8 @@ function section(a,b){
   return html.slice(i,j);
 }
 const builders=section('function set(x,y,m)','const LEVELS=[');
+// Archived PR 58/59 builders predate the isolated simulation RNG.
+const rng=builders.includes('simulationRandom(')?section('let simulationSeed=','function killTarget('):'';
 const levels=pr===58?section('const CH3_END=LEVELS.length;','// ---- pneumatic tubes'):
   pr===59?section('const CONTRACT_FAMILIES=','function contractStars('):
   section('// BEGIN RECOVERED CONTRACTS','// END RECOVERED CONTRACTS');
@@ -18,6 +20,7 @@ const snapshot=new Function(`
  MAT=Array.from({length:9},()=>({hp:2})),rnd=()=>.5,idx=(x,y)=>120*y+x,inb=(x,y)=>x>=0&&x<120&&y>=0&&y<60;
  const LEVELS=Array(60);
  let grid,hp,anch,interiors,targets,pads,tubes;
+ ${rng}
  ${builders}
  ${levels}
  return i=>{

@@ -22,6 +22,7 @@ static uint32_t visit_seed;
 static int visit_index, invitation_slot, invited;
 static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES], sky_jobs[GH_JOB_BYTES], pace_jobs[GH_JOB_BYTES];
 static int board_dir, board_repeat;
+static int profile_restart;
 
 static int clamp(int n, int low, int high)
 {
@@ -87,7 +88,9 @@ static void enter_street(int area, int x)
 
 void gh_init(void)
 {
+    profile_restart=0;
     previous_buttons = 0;
+    state.campaign=(GhCampaign){0};
     state.wreck=(GhWreck){0};
     state.town=(GhTown){0};
     gh_people_defaults(&state.crowd);
@@ -138,6 +141,8 @@ const GhState *gh_state(void)
 static void next_story(void);
 static void return_work(void);
 #include "wreck_run.h"
+#include "campaign_run.h"
+#include "profile_run.h"
 
 static enum Interest nearby(void)
 {
@@ -225,6 +230,8 @@ static int wreck_link_available(void){
 
 const char *gh_prompt(void)
 {
+    if(state.area==GH_CAMPAIGN)return gh_campaign_complete()?
+        "USE  Return to hub":"USE  Enter mission    PUNCH  Hub";
     if(state.area==GH_WRECK)return wreck_prompt();
     if(state.area==GH_TOWN)return town_prompt();
     if(state.crisis.active){
@@ -1116,7 +1123,17 @@ void gh_step(unsigned buttons)
     int old_x=state.x,old_y=state.y,old_area=state.area;
     previous_buttons = buttons;
     if (pressed & GH_RESTART) {
-        gh_init();
+        if(state.campaign.active){
+            gh_campaign_resume();previous_buttons=buttons;return;
+        }
+        GhCampaign campaign=state.campaign;
+        if(profile_restart){
+            uint8_t progress[GH_PROFILE_BYTES];
+            gh_profile_encode(progress);gh_init();
+            (void)gh_profile_restore(progress,sizeof progress,0);
+            gh_profile_keep_on_restart();
+        }else gh_init();
+        state.campaign=campaign;
         previous_buttons = buttons;
         return;
     }
@@ -1127,6 +1144,12 @@ void gh_step(unsigned buttons)
     if (state.impact_ticks > 0) --state.impact_ticks;
     if (state.bell_ring_ticks > 0) --state.bell_ring_ticks;
     if(state.slam_ticks>0)--state.slam_ticks;
+    if(state.area==GH_CAMPAIGN){
+        if(pressed&GH_PUNCH)gh_campaign_suspend();
+        else if((pressed&GH_USE)&&gh_campaign_complete())gh_campaign_suspend();
+        else if((pressed&GH_USE)&&gh_campaign_level())gh_campaign_resume();
+        return;
+    }
     if(state.area==GH_WRECK){wreck_step(buttons,pressed,direction);return;}
     if(state.area==GH_TOWN){town_step(buttons,pressed,direction);return;}
     if(state.crisis.active){crisis_step(pressed,direction);return;}
