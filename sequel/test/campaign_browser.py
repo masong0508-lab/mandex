@@ -550,6 +550,8 @@ def cold_story_restored_kit(browser, html, errors):
     tap(page, "e")
     assert page.locator("#salvage").is_visible()
     assert "Chapter 3" in page.locator("#job-ticket").text_content()
+    page.keyboard.press("j")
+    assert page.locator("#job-board").is_visible()
     assert page.locator("#switch-kit").is_enabled(), "Cold original-story entry lost the saved campaign kit"
     assert page.locator("#punches .won").count() == 0
     page.locator("#switch-kit").click()
