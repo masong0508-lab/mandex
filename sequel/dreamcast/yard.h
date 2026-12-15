@@ -85,6 +85,7 @@ static inline int yard_lots(int x,int z,YardLot *lots){
 }
 enum { Y_A=1, Y_B=2, Y_X=4, Y_Y=8, Y_START=16, Y_UP=32, Y_DOWN=64,
        Y_LEFT=128, Y_RIGHT=256, Y_FOCUS=512, Y_PULSE=1024 };
+enum { Y_REQUEST_CONTINUE=6 }; /* Requests 1-5 are Hub dispatch actions. */
 typedef struct { int connected,x,y; unsigned keys; } YardPad;
 typedef struct { float x,y,z; } Vec;
 typedef struct { Vec x,y,z; } YardBasis;
@@ -259,7 +260,13 @@ struct Yard {
     int persistenceFull;
     Vec streamAnchor;
     YFragmentPool fragments;
+    /* Transient acceptance for this required job; never part of a save. */
+    int campaignEarned;
 };
+
+static inline int yard_can_continue(const Yard *y){
+    return y->story==2?y->campaignEarned:y->story==1&&y->done;
+}
 
 static inline Vec yard_lamp(int i){
     static const float row[]={-19,-6,9,24,37};

@@ -107,8 +107,8 @@ static inline void ghh_draw_board(uint16_t *dst,const Yard *y){
         ghh_text(dst,36,yy+4,ghh_jobs[i],i==y->cursor?0xffce7b:y->story?0x8193a5:0xeceddc,1);
     }
     ghh_text(dst,10,150,ghh_objectives[y->cursor],0xf9cb91,1);
-    ghh_text(dst,10,162,y->story?"A RESUME  X REBUILD  B LEAVE":"A PLAY  X REBUILD  B CITY HUB",0xb7e9db,1);
-    ghh_text(dst,10,175,y->story?(y->done?"L CONTINUE  R CHANGE KIT":"CLEAR THIS JOB TO CONTINUE"):y->unlocked?(y->tools?"R BODY KIT    L NEXT JOB":"R WINCH KIT   L NEXT JOB"):
+    ghh_text(dst,10,162,y->story==2?"A RESUME  X REBUILD  B CITY HUB":y->story?"A RESUME  X REBUILD  B LEAVE":"A PLAY  X REBUILD  B CITY HUB",0xb7e9db,1);
+    ghh_text(dst,10,175,y->story?(yard_can_continue(y)?"L CONTINUE  R CHANGE KIT":"CLEAR THIS JOB TO CONTINUE"):y->unlocked?(y->tools?"R BODY KIT    L NEXT JOB":"R WINCH KIT   L NEXT JOB"):
         "CLEAR A JOB TO UNLOCK THE WINCH",0xb9cad9,1);
 }
 static inline void ghh_draw_yard_panel(uint16_t *dst,const Yard *y,int ctr){

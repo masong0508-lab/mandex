@@ -6,6 +6,7 @@
 #include "yard.h"
 #include "../core/campaign.h"
 #include "yard_construction.h"
+#include "yard_furniture_view.h"
 #include "../core/scene_text.h"
 
 enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY, BRICK, PLATE, WOOD, TILE, CONCRETE };
@@ -946,12 +947,35 @@ static void insert_candidate(DrawCandidate *list,int *count,int limit,int id,flo
     while(i && list[i-1].distance>distance){list[i]=list[i-1];--i;}
     list[i]=(DrawCandidate){id,distance};
 }
+static int furnishing_range_visible(const YardFurnitureRange *q){
+    YardViewInterval d[3],v[3];if(!yard_furniture_view_range(q,eye,sy,cy,sp,cp,d,v))return 1;
+    Vec nearest={yard_view_nearest(d[0]),yard_view_nearest(d[1]),yard_view_nearest(d[2])};
+    float distance=yard_view_outward(yard_view_outward(yard_view_outward(nearest.x*nearest.x,0)+
+        yard_view_outward(nearest.y*nearest.y,0),0)+yard_view_outward(nearest.z*nearest.z,0),0);
+    if(!isfinite(distance))return 1;
+    YardViewInterval r={q->radius/128.f,q->radius/128.f};
+    YardViewInterval x=yard_view_add(yard_view_scale(v[2],halfX),yard_view_scale(r,1.37f));
+    YardViewInterval y=yard_view_add(yard_view_scale(v[2],halfY),yard_view_scale(r,1.23f));
+    return !(distance>52*52||yard_view_add(v[2],r).hi<nearZ||
+        yard_view_nearest(v[0])>x.hi||yard_view_nearest(v[1])>y.hi);
+}
 static void moved_furniture(const Yard *y,int limit){
     DrawCandidate list[96];int count=0;
+    uint32_t tested[(Y_BODIES+31)/32]={0},accepted[(Y_BODIES+31)/32]={0};
     for(unsigned i=0;i<y->furnitureChangedCount;i++){
         int id=y->furnitureChanged[i],bay=id/Y_FURNITURE_SLOTS,slot=id%Y_FURNITURE_SLOTS;
+        if((unsigned)bay>=(unsigned)y->count)continue;
         int state=y->furnishings[bay][slot].state;
         if(state==Y_FIXED || state==Y_SPENT)continue;
+        YardFurnitureRange range;
+        if(state==Y_FALL&&!(y->furniturePendingStored[bay]&(UINT64_C(1)<<slot))){
+            unsigned word=(unsigned)bay>>5;uint32_t bit=UINT32_C(1)<<(bay&31);
+            if(!(tested[word]&bit)){
+                tested[word]|=bit;
+                if(!yard_furniture_render_range(y,bay,-1,&range)||furnishing_range_visible(&range))accepted[word]|=bit;
+            }
+            if(!(accepted[word]&bit))continue;
+        }else if(yard_furniture_render_range(y,bay,slot,&range)&&!furnishing_range_visible(&range))continue;
         YardFurnishing p;
         if(!yard_furniture_at(y,bay,slot,&p))continue;
         Vec d=sub(p.p,eye),v=rotate(d);float distance=dot(d,d),r=p.r.x+p.r.y+p.r.z;
@@ -1297,12 +1321,12 @@ static void board(const Yard *y){
     label(338,239,y->cleared&(1<<n)?"JOB CLEARED":n==y->job && y->time>0?"IN PROGRESS":"YOUR JOB",2,hue[n]);
     for(int i=0;i<3;i++)label(338,263+i*21,hint[n][i],2,PAPER3);
     bar(63,342,509,2,0x52627a);
-    label(77,356,y->done?(y->story?"L CONTINUE":"L PLAY NEXT JOB"):y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
+    label(77,356,yard_can_continue(y)?"L CONTINUE":!y->story&&y->done?"L PLAY NEXT JOB":y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
     label(77,379,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
         y->tools?"R SWITCH TO MANDEX":"R EQUIP WINCH AND PULSE",2,0xffba83);
     bar(63,406,510,36,0x243e54);
     label(78,417,y->cursor==y->job && y->time>0?"A RESUME":"A PLAY",2,MINT3);
-    label(218,417,y->story?"X REBUILD    B LEAVE":"X REBUILD    B CITY HUB",2,PAPER3);
+    label(218,417,y->story==1?"X REBUILD    B LEAVE":"X REBUILD    B CITY HUB",2,PAPER3);
 }
 static void sight(int x,int y,int length,int gap,unsigned color){
     bar(x-length,y-1,length-gap,3,color);bar(x+gap,y-1,length-gap,3,color);
@@ -1387,7 +1411,7 @@ static void hud(const Yard *y){
     int foundry=y->job==Y_FOUNDRY;
     int docks=y->job==Y_DOCKS,arcade=y->job==Y_ARCADE,rush=y->job==Y_RUSH;
     unsigned accent=docks?0x80f3db:y->express?MINT3:foundry?0xff9377:GOLD3;
-    const char *goal=y->done?(y->story==2?"START: CONTINUE CAMPAIGN":y->story?"START: CONTINUE STORY":"JOB COMPLETE"):arcade?
+    const char *goal=yard_can_continue(y)?(y->story==2?"START: CONTINUE CAMPAIGN":"START: CONTINUE STORY"):y->done?"JOB COMPLETE":arcade?
         (y->progress==1?"TOPPLE EAST TOWER":y->progress==2?"TOPPLE WEST TOWER":"TOPPLE BOTH TOWERS"):
         rush?(y->body[y->bridge+2].state==Y_FIXED?"BREAK A RED PIER":"DROP THE GOLD CARS"):docks?
         (y->lanes==3?"BRING DOWN CROWN":y->lanes==1?"TIP THE TEAL ROW":y->lanes==2?"TIP THE GOLD ROW":"TIP BOTH ROWS"):foundry?

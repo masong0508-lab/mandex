@@ -2,6 +2,7 @@
    Static recipe geometry is immutable; sleeping transforms use 16 bytes. */
 #include "yard.h"
 #include "yard_furniture.h"
+#include "yard_furniture_view.h"
 #include <string.h>
 #include <limits.h>
 #include <float.h>
@@ -161,6 +162,87 @@ int yard_furnishings_fixed(const Yard *y,int bay,YardFurnishing out[Y_FURNITURE_
     for(int i=0;i<r->count;i++)if(y->furnishings[bay][i].state==Y_FIXED)
         furnishing_at(y,bay,i,furnitureParts+furnitureIndices[r->first+i],out+count++);
     return count;
+}
+/* Avoid soft-float conversion/multiplication while rounding a bounded
+   binary32 centre outward. Non-finite/large values keep the original path. */
+static int furniture_center_range(float value,int *lo,int *hi){
+#if FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128
+    uint32_t bits;memcpy(&bits,&value,sizeof bits);uint32_t magnitude=bits&UINT32_C(0x7fffffff);
+    if(magnitude>=UINT32_C(0x47800000))return 0; /* |value| < 65536 */
+    if(!magnitude){*lo=*hi=0;return 1;}
+    unsigned shift=143u-(magnitude>>23),mantissa=(magnitude&UINT32_C(0x7fffff))|UINT32_C(0x800000);
+    int whole=shift>=24?0:(int)(mantissa>>shift);
+    int fraction=shift>=24?1:!!(mantissa&((UINT32_C(1)<<shift)-1));
+    if(bits>>31){*lo=-whole-fraction;*hi=-whole;}else{*lo=whole;*hi=whole+fraction;}
+    return 1;
+#else
+    (void)value;(void)lo;(void)hi;return 0;
+#endif
+}
+static int furniture_recipe_range(const YFurnitureRecipe *r,int *offset,int *radius){
+    *offset=*radius=0;
+    for(int i=0;i<r->count;i++){
+        const YFurniturePart *p=furnitureParts+furnitureIndices[r->first+i];int a=0,b=0;
+        for(int axis=0;axis<3;axis++){
+            int d=p->p[axis];a+=d<0?-d:d;
+            if(p->r[axis]<0)return 0;
+            b+=p->r[axis];
+        }
+        if(a>*offset)*offset=a;
+        if(b>*radius)*radius=b;
+    }
+    return 1;
+}
+int yard_furniture_render_range(const Yard *y,int bay,int slot,YardFurnitureRange *out){
+    if((unsigned)bay>=(unsigned)y->count||(unsigned)bay>=Y_BODIES)return 0;
+    const Piece *b=y->body+bay;if((unsigned)b->group>=Y_BUILDINGS)return 0;
+    const Facade *g=y->building+b->group;
+    if((g->front!=1&&g->front!=-1)||g->side< -1||g->side>1||
+       !isfinite(g->depth)||g->depth<0||g->depth>=32768||g->width<=0||g->width>7)return 0;
+    const YFurnitureRecipe *r=recipe(y,bay);if(!r)return 0;
+    int radius=0;
+    if(slot<0){
+        if(!isfinite(b->roll)||!isfinite(b->tilt))return 0;
+        int offset;if(!furniture_recipe_range(r,&offset,&radius))return 0;
+        float center[]={b->p.x,b->p.y,b->p.z};
+        /* Signed Q9 components sum to at most 192 metres. A rotation's
+           six rounded operations contribute < 8*FLT_EPSILON*192;
+           adding a centre below 65536 contributes at most 1/256 metre.
+           Their sum is < one Q7 unit. This unit also encloses the final
+           floor + rotated-height addition below. Facade signs are exact. */
+        int reach=(offset+3)/4+1;
+        for(int a=0;a<3;a++){
+            if(!furniture_center_range(center[a],out->lo+a,out->hi+a))return 0;
+            out->lo[a]-=reach;out->hi[a]+=reach;
+        }
+        if(b->state==Y_REST){
+            float floor=0;
+            if(b->support>0&&b->support<=y->count&&y->body[b->support-1].state==Y_FIXED)
+                floor=y->body[b->support-1].p.y+1.5f;
+            int lo,hi;if(!furniture_center_range(floor,&lo,&hi))return 0;
+            if(out->lo[1]<lo)out->lo[1]=lo;
+            hi+=(radius+3)/4+1;if(out->hi[1]<hi)out->hi[1]=hi;
+        }
+    }else{
+        if((unsigned)slot>=r->count)return 0;
+        const YFurniturePart *p=furnitureParts+furnitureIndices[r->first+slot];
+        for(int a=0;a<3;a++){if(p->r[a]<0)return 0;radius+=p->r[a];}
+        const YardFurnitureState *s=&y->furnishings[bay][slot];
+        if(s->state==Y_FIXED||(s->state==Y_FALL&&!(y->furniturePendingStored[bay]&(UINT64_C(1)<<slot))))return 0;
+        if((s->state==Y_LOOSE||s->state==Y_HELD)&&s->support&&s->support<=Y_FURNITURE_ACTIVE){
+            const YardFurnitureMotion *m=y->furnitureMotion+s->support-1;
+            if(!isfinite(m->roll)||!isfinite(m->tilt))return 0;
+            if(!furniture_center_range(m->p.x,out->lo,out->hi)||
+               !furniture_center_range(m->p.y,out->lo+1,out->hi+1)||
+               !furniture_center_range(m->p.z,out->lo+2,out->hi+2))return 0;
+        }else{
+            /* Within this domain the stored integer and its Q6 float
+               conversion are exact. Preserve that point directly in Q7. */
+            if(s->x<=-4194304||s->x>=4194304||s->z<=-4194304||s->z>=4194304)return 0;
+            out->lo[0]=out->hi[0]=s->x*2;out->lo[1]=out->hi[1]=s->y*2;out->lo[2]=out->hi[2]=s->z*2;
+        }
+    }
+    out->radius=(radius+3)/4;return 1;
 }
 const char *yard_room_name(const Yard *y,int bay){const YFurnitureRecipe *r=recipe(y,bay);return r?furnitureRooms[r->name]:"Street";}
 const char *yard_furniture_name(int fixture){return (unsigned)fixture<sizeof furnitureLabels/sizeof *furnitureLabels?furnitureLabels[fixture]:"Furnishing";}

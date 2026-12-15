@@ -149,8 +149,7 @@ static void mandatory_job_selection(void){
 }
 /* Valid save fixtures enter the production restore path. Boundary values
    below are literal route requirements, not derived by the scheduler. */
-static void campaign_checkpoint(int cursor){
-    gh_init();memset(&hh,0,sizeof hh);
+static void campaign_restore_checkpoint(int cursor){
     uint8_t checkpoint[16]={'G','H','C','1',1,0,
         (uint8_t)cursor,(uint8_t)(cursor>>8),0,0,0,0,0,0,0,0};
     uint32_t sum=2166136261u;
@@ -158,6 +157,9 @@ static void campaign_checkpoint(int cursor){
     for(int i=0;i<4;i++)checkpoint[12+i]=(uint8_t)(sum>>(8*i));
     assert(gh_campaign_restore(checkpoint,sizeof checkpoint));
     assert(gh_campaign_cursor()==cursor&&!gh_campaign_active());
+}
+static void campaign_checkpoint(int cursor){
+    gh_init();memset(&hh,0,sizeof hh);campaign_restore_checkpoint(cursor);
 }
 static void restored_story_kit(void){
     for(int job=0;job<Y_JOBS;job++){
@@ -288,6 +290,10 @@ static void campaign_objective_result(void){
     assert(!hh.yard.done);
     update(0,1);assert(hh.yard.done);
 }
+static void campaign_same_checkpoint(const uint8_t expected[GH_CAMPAIGN_SAVE_BYTES]){
+    uint8_t actual[GH_CAMPAIGN_SAVE_BYTES];gh_campaign_encode(actual);
+    assert(!memcmp(expected,actual,sizeof actual));
+}
 static void campaign_transitions(void){
     static const int boundaries[]={0,251,502,753,1004,1006};
     static const int next_levels[]={1,251,501,751,1001,0};
@@ -295,32 +301,71 @@ static void campaign_transitions(void){
         campaign_checkpoint(boundaries[job]);gh_campaign_resume();
         update(HH_X,0);update(HH_X,4);
         assert(hh.yard.active&&hh.yard.story==2&&hh.yard.job==job&&!hh.yard.charging);
+        assert(!hh.yard.campaignEarned&&!yard_can_continue(&hh.yard));
+        uint8_t pending[GH_CAMPAIGN_SAVE_BYTES];gh_campaign_encode(pending);
         assert(!gh_campaign_complete_job((job+1)%6));
-        update(0,1);tap(HH_Y);update(HH_B,1);
+        update(0,1);tap(HH_Y);tap(HH_L);
+        assert(hh.yard.active&&hh.yard.board==1&&hh.yard.job==job&&!hh.yard.request);
+        campaign_same_checkpoint(pending);
+        tap(HH_A);update(HH_START,1);
+        assert(hh.yard.active&&hh.yard.board==1&&hh.yard.story==2&&!hh.yard.request);
+        update(HH_START,3);assert(hh.yard.board==1&&!hh.menu);
+        campaign_same_checkpoint(pending);
+        update(0,1);update(HH_B,1);
         assert(hh.yard.active&&hh.yard.hub&&!gh_campaign_active());
         assert(gh_campaign_cursor()==boundaries[job]&&gh_state()->area==GH_MARKET);
-        update(HH_B,3);assert(!gh_state()->punch_ticks);
+        assert(!hh.yard.campaignEarned&&!hh.yard.request);
+        campaign_same_checkpoint(pending);
+        update(HH_B,3);assert(!gh_state()->punch_ticks&&hh.yard.fist<=0&&!hh.yard.board&&!hh.menu);
         update(0,1);hub_dispatch();tap(HH_A);tap(HH_X);
         assert(hh.yard.active&&hh.yard.story==2);
-        assert(hh.yard.unlocked==(job>0)&&!hh.yard.cleared);
+        assert(hh.yard.unlocked==(job>0)&&!hh.yard.cleared&&!hh.yard.campaignEarned);
         if(job==Y_DAWN){
             tap(HH_Y);tap(HH_R);assert(hh.yard.tools);tap(HH_X);
-            assert(hh.yard.tools&&hh.yard.unlocked&&!hh.yard.cleared);
+            assert(hh.yard.tools&&hh.yard.unlocked&&!hh.yard.cleared&&!hh.yard.campaignEarned);
         }
-        campaign_objective_result();
-        assert(gh_campaign_cursor()==boundaries[job]+1&&hh.yard.active&&!hh.yard.cleared);
-        assert(!gh_campaign_complete_job(job));
-        update(0,2);assert(gh_campaign_cursor()==boundaries[job]+1);
-        /* Rebuilding a completed scene clears Yard.done, never its already
-           accepted campaign result. B must still continue the earned route. */
-        tap(HH_Y);tap(HH_X);assert(!hh.yard.done&&hh.yard.active);
-        assert(gh_campaign_cursor()==boundaries[job]+1);
-        tap(HH_Y);update(HH_B,1);
-        assert(!hh.yard.active&&gh_campaign_active());
-        assert(gh_campaign_level()==next_levels[job]);
-        assert(gh_state()->area==(job==5?GH_CAMPAIGN:GH_WRECK));
-        assert(!gh_state()->story_done&&!gh_state()->jobs_completed&&!gh_town_total()&&!gh_wreck_progress());
-        update(HH_B,2);assert(!gh_state()->punch_ticks);
+        campaign_same_checkpoint(pending);
+        for(int rebuild=0;rebuild<2;rebuild++)for(int exit=0;exit<3;exit++){
+            campaign_checkpoint(boundaries[job]);gh_campaign_resume();tap(HH_X);
+            campaign_objective_result();
+            assert(gh_campaign_cursor()==boundaries[job]+1&&hh.yard.active&&!hh.yard.cleared);
+            assert(hh.yard.campaignEarned&&yard_can_continue(&hh.yard));
+            uint8_t earned[GH_CAMPAIGN_SAVE_BYTES];gh_campaign_encode(earned);
+            assert(!gh_campaign_complete_job(job));
+            update(0,2);campaign_same_checkpoint(earned);
+            if(rebuild){
+                /* A second physical clear of the rebuilt scene cannot
+                   award another checkpoint. Rebuild once more before exit. */
+                tap(HH_Y);tap(HH_X);
+                assert(!hh.yard.done&&hh.yard.active&&hh.yard.campaignEarned);
+                assert(hh.yard.job==job&&hh.yard.story==2&&yard_can_continue(&hh.yard));
+                campaign_same_checkpoint(earned);campaign_objective_result();
+                assert(!hh.yard.cleared&&!gh_campaign_complete_job(job));
+                campaign_same_checkpoint(earned);
+                tap(HH_Y);tap(HH_X);
+                assert(!hh.yard.done&&hh.yard.campaignEarned&&yard_can_continue(&hh.yard));
+            }
+            unsigned held=exit==0?HH_B:exit==1?HH_L:HH_START;
+            if(exit<2)tap(HH_Y);
+            update(held,1);
+            if(!exit){
+                assert(hh.yard.active&&hh.yard.hub&&!gh_campaign_active());
+                assert(gh_campaign_cursor()==boundaries[job]+1&&gh_state()->area==GH_MARKET);
+                assert(!hh.yard.campaignEarned&&!hh.yard.request);
+                campaign_same_checkpoint(earned);
+                update(held,3);assert(!hh.menu&&!hh.yard.board&&hh.yard.fist<=0&&!gh_state()->punch_ticks);
+                update(0,1);hub_dispatch();tap(HH_A);
+            }else{
+                assert(!hh.yard.active&&gh_campaign_active()&&!hh.yard.campaignEarned&&!hh.yard.request);
+                update(held,3);assert(!hh.menu&&!gh_state()->punch_ticks);
+            }
+            assert(!hh.yard.active&&gh_campaign_active());
+            assert(gh_campaign_level()==next_levels[job]);
+            assert(gh_state()->area==(job==5?GH_CAMPAIGN:GH_WRECK));
+            assert(gh_campaign_cursor()==boundaries[job]+1);
+            assert(!gh_state()->story_done&&!gh_state()->jobs_completed&&!gh_town_total()&&!gh_wreck_progress());
+            campaign_same_checkpoint(earned);
+        }
     }
     assert(gh_campaign_complete());
     update(0,1);tap(HH_X);
@@ -331,12 +376,59 @@ static void campaign_transitions(void){
     for(int i=0;i<80&&gh_state()->x>GH_WRECK_ARCH+10;i++)update(HH_LEFT,1);
     update(0,1);tap(HH_X);
     assert(hh.yard.active&&hh.yard.hub&&!gh_campaign_active()&&gh_campaign_cursor()==1);
-    /* A freeplay clear of the exact pending mission is still freeplay. */
-    campaign_checkpoint(251);tap(HH_START);tap(HH_DOWN);tap(HH_A);hub_practice();
-    tap(HH_DOWN);tap(HH_A);assert(hh.yard.job==Y_DAWN&&!hh.yard.story);
-    campaign_objective_result();assert(gh_campaign_cursor()==251);
-    tap(HH_Y);tap(HH_B);assert(!gh_campaign_active()&&gh_campaign_cursor()==251);
-    puts("HH_CAMPAIGN_TRANSITIONS_PASS all6 boundaries,abort,immediate credit,rebuild-after-win,wrong/freeplay isolation,ending");
+    /* Clearing the exact pending mission in practice never earns credit,
+       and Start still opens Jobs even after its physical completion. */
+    for(int job=0;job<6;job++){
+        campaign_checkpoint(boundaries[job]);tap(HH_X);hub_practice();
+        while(hh.yard.cursor!=job)tap(HH_DOWN);
+        tap(HH_A);assert(hh.yard.job==job&&!hh.yard.story&&!hh.yard.campaignEarned);
+        uint8_t pending[GH_CAMPAIGN_SAVE_BYTES];gh_campaign_encode(pending);
+        campaign_objective_result();
+        assert(!hh.yard.campaignEarned&&!yard_can_continue(&hh.yard)&&hh.yard.cleared==(1<<job));
+        update(HH_START,1);assert(hh.yard.active&&hh.yard.board==1&&!hh.menu);
+        update(HH_START,3);assert(hh.yard.board==1);
+        update(0,1);tap(HH_L);assert(hh.yard.job==(job+1)%Y_JOBS&&!hh.yard.done);
+        tap(HH_Y);tap(HH_B);assert(hh.yard.hub&&!gh_campaign_active());
+        campaign_same_checkpoint(pending);
+    }
+    puts("HH_CAMPAIGN_TRANSITIONS_PASS literal 0/251/502/753/1004/1006; pending Leave/Continue; earned and rebuilt B/L/Start; identical checkpoints; no duplicate/practice awards; ending");
+}
+static void campaign_fresh_entries(void){
+    /* Use real acceptance, then reuse the same Yard allocation for every
+       fresh mode, including a same-number required job entry. */
+    for(int mode=0;mode<4;mode++){
+        campaign_checkpoint(0);gh_campaign_resume();tap(HH_X);campaign_objective_result();
+        assert(hh.yard.campaignEarned);
+        YardPad pad={.connected=1};
+        if(mode==0)yard_enter_hub(&hh.yard,pad);
+        else if(mode==1)yard_enter(&hh.yard,pad);
+        else{
+            yard_enter_story(&hh.yard,Y_NIGHT,pad);
+            if(mode==3)hh.yard.story=2;
+        }
+        assert(!hh.yard.campaignEarned&&!hh.yard.done&&!yard_can_continue(&hh.yard));
+    }
+    campaign_checkpoint(0);gh_campaign_resume();tap(HH_X);campaign_objective_result();
+    tap(HH_Y);update(HH_B|HH_START,1);
+    assert(hh.yard.active&&hh.yard.hub&&!hh.yard.board&&!hh.menu);
+    update(HH_START,3);assert(!hh.yard.board&&!hh.menu&&hh.yard.fist<=0);
+    update(0,1);
+    /* Restore the later Dawn boundary without zeroing the adapter. A
+       previous accepted result must not authorize this pending launch. */
+    campaign_restore_checkpoint(251);ghh_campaign_status(&hh);
+    hub_dispatch();tap(HH_A);tap(HH_X);
+    assert(hh.yard.story==2&&hh.yard.job==Y_DAWN&&!hh.yard.done&&!hh.yard.campaignEarned);
+    tap(HH_Y);tap(HH_L);assert(hh.yard.active&&hh.yard.board==1&&gh_campaign_cursor()==251);
+    tap(HH_A);tap(HH_START);assert(hh.yard.active&&hh.yard.board==1&&gh_campaign_cursor()==251);
+    /* A physical result without its required ticket is rejected. Neither
+       Continue control may turn that unaccepted result into another job. */
+    ((GhState *)(void *)gh_state())->campaign.ticket=0;
+    tap(HH_A);campaign_objective_result();
+    assert(!hh.yard.campaignEarned&&!yard_can_continue(&hh.yard));
+    tap(HH_Y);tap(HH_L);assert(hh.yard.active&&hh.yard.board==1&&hh.yard.job==Y_DAWN);
+    tap(HH_A);tap(HH_START);assert(hh.yard.active&&hh.yard.board==1&&gh_campaign_cursor()==251);
+    tap(HH_B);assert(hh.yard.hub&&!gh_campaign_active()&&gh_campaign_cursor()==251);
+    puts("HH_CAMPAIGN_FRESH_ENTRY_PASS hub/practice/original/new required entries clear acceptance; later pending Dawn; rejected result; held B/Start");
 }
 static void campaign_touch_latch(void){
     campaign_checkpoint(0);gh_campaign_resume();
@@ -511,4 +603,7 @@ static void hub_scenes(const char *dir){
     ghh_draw_yard_panel(frame.image,&hh.yard,0);write_image(dir,"city-dispatch-save-failed");
     puts("HH_HUB_RENDER_PASS physical dispatch marker in both native profiles,unchanged face caps");
 }
-int main(int argc,char **argv){controls();menus();story_transitions();mandatory_job_selection();restored_story_kit();campaign_menu_entry();hub_context();hub_retry();hub_menu_charge();hub_menu_grip();campaign_transitions();campaign_touch_latch();campaign_live_clear();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);hub_scenes(argc>1?argv[1]:NULL);return 0;}
+int main(int argc,char **argv){
+    if(argc>1&&!strcmp(argv[1],"--campaign-exit")){campaign_transitions();campaign_fresh_entries();return 0;}
+    controls();menus();story_transitions();mandatory_job_selection();restored_story_kit();campaign_menu_entry();hub_context();hub_retry();hub_menu_charge();hub_menu_grip();campaign_transitions();campaign_fresh_entries();campaign_touch_latch();campaign_live_clear();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);hub_scenes(argc>1?argv[1]:NULL);return 0;
+}

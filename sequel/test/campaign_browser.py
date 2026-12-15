@@ -13,7 +13,8 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, open_game, on_screen, tap, tick
+from browser_playthrough import (HTML, OBSERVE, TEST_CLOCK, break_wall, hold,
+                                 jump_wharf_gap, open_game, on_screen, tap, tick, walk)
 
 KEY = "mandex.gh.campaign.v1"
 OUTPUT = Path(__file__).resolve().parent / "output/campaign"
@@ -510,6 +511,60 @@ def touch_dispatch(browser, html, errors):
     print("Portrait touch passed market entry, walking, dispatch, campaign entry and safe return.")
 
 
+def cold_story_restored_kit(browser, html, errors):
+    # Walk the original opening from a fresh browser session. Entering the Hub
+    # first would initialize the kit and hide a cold direct-story regression.
+    saved = checkpoint(251, 12)
+    context = context_for(browser, storage={KEY: json.dumps(saved)})
+    page = open_game(context, html, False, errors)
+    assert page.evaluate("typeof readYard") == "undefined"
+    break_wall(page, 362, "shutter")
+    walk(page, 397); tap(page, "e"); tick(page, 30)
+    walk(page, 475); hold(page, "e", 40); tick(page, 60)
+    walk(page, 661)
+    assert tap(page, "e")["won"]
+    walk(page, 748)
+    assert tap(page, "e")["area"] == 2
+    for gate in (254, 574):
+        walk(page, gate - 20); hold(page, "d", 20)
+        for _ in range(3):
+            tap(page, "x")
+        if gate == 254:
+            walk(page, 432); tap(page, "e"); tick(page, 40)
+            walk(page, 408)
+            jump_wharf_gap(page, "ArrowLeft")
+            jump_wharf_gap(page, "ArrowLeft")
+            tap(page, "e")
+            jump_wharf_gap(page, "ArrowRight")
+            jump_wharf_gap(page, "ArrowRight")
+            walk(page, 508); tap(page, "e")
+            walk(page, 474); tap(page, "e")
+            walk(page, 432); tap(page, "e"); tick(page, 40)
+    walk(page, 690); tap(page, "e")
+    walk(page, 816); tap(page, "e")
+    assert page.evaluate("readState().wharfDone") == 1
+    assert page.evaluate("readState().storyDone") == 2
+    walk(page, 869)
+    before = page.evaluate("readState()")
+    assert page.evaluate("typeof readYard") == "undefined", "The cold route visited a 3D scene early"
+    tap(page, "e")
+    assert page.locator("#salvage").is_visible()
+    assert "Chapter 3" in page.locator("#job-ticket").text_content()
+    assert page.locator("#switch-kit").is_enabled(), "Cold original-story entry lost the saved campaign kit"
+    assert page.locator("#punches .won").count() == 0
+    page.locator("#switch-kit").click()
+    assert page.evaluate("readYard().tools")
+    assert page.evaluate("encodedCampaign()") == saved
+    assert not page.evaluate("readCampaign().active")
+    evidence(page, "cold-original-story-restored-kit")
+    page.keyboard.press("Escape")
+    assert page.locator("#salvage").is_hidden()
+    assert page.evaluate("readState()") == before
+    assert page.evaluate("encodedCampaign()") == saved
+    context.close()
+    print("Cold original-story entry restored earned equipment without visiting the Hub or awarding practice/campaign credit.")
+
+
 def restored_kit_and_renderer_failure(browser, html, errors):
     context = context_for(browser, storage={KEY: json.dumps(checkpoint(251))})
     page = open_game(context, html, False, errors)
@@ -582,7 +637,8 @@ def main():
     cases = {"checkpoint": checkpoint_restore, "hub": hub_and_practice,
              "touch": touch_dispatch, "opening": opening_gameplay,
              "boundaries": boundary_routes, "finale": final_mission,
-             "recovery": retry_save_ui, "kit-renderer": restored_kit_and_renderer_failure}
+             "recovery": retry_save_ui, "kit-renderer": restored_kit_and_renderer_failure,
+             "cold-story-kit": cold_story_restored_kit}
     parser.add_argument("--case", choices=["all", "codec", "storage", *cases], default="all")
     parser.add_argument("--output", type=Path, default=OUTPUT)
     args = parser.parse_args()

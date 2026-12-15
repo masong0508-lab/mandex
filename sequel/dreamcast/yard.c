@@ -1024,8 +1024,10 @@ static void rail(Yard *y){
 }
 static void reset(Yard *y,int job){
     int earned=y->cleared,campaignKit=y->campaignKit,tools=(earned||campaignKit) && y->tools;
+    int campaignEarned=y->story==2&&y->job==job?y->campaignEarned:0;
     unsigned settings=y->settings;int story=y->story;YPeopleSettings prefs=y->people.prefs;
     memset(y,0,sizeof *y);y->settings=settings;y->story=story;y->people.prefs=prefs;yp_defaults(y);
+    y->campaignEarned=campaignEarned;
     for(int i=0;i<Y_FURNITURE_ACTIVE;i++)y->furnitureMotion[i].owner=UINT16_MAX;
     y->targetPart=y->targetMember=y->heldPart=y->hookPart=y->interior=-1;
     y->hookMember=y->hookLayer=-1;
@@ -2044,7 +2046,7 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
     if(!yf_active(f,y->eye))return;
     float speedSquared=f->v.x*f->v.x+f->v.y*f->v.y+f->v.z*f->v.z;
     if(speedSquared<.0001f)return;
-    Vec inverse={reciprocal(f->v.x),reciprocal(f->v.y),reciprocal(f->v.z)};
+    Vec inverse={0};int inverseReady=0;
     Vec extent=yf_cached_bounds(&y->fragments,index),start=f->p;advance(&start,f->v,-dt);
     Vec mid=start;advance(&mid,f->v,dt*.5f);
     Vec sweep={extent.x+fabsf(f->v.x)*dt*.5f,extent.y+fabsf(f->v.y)*dt*.5f,extent.z+fabsf(f->v.z)*dt*.5f};
@@ -2065,6 +2067,12 @@ static void fragment_structure_contact(Yard *y,int index,float dt){
             Piece *b=y->body+i;if(b->state!=Y_FIXED)continue;
             if(f->owner==i&&(uint32_t)(y->fragments.clock-f->born)<6)continue;
             if(!support_body_intersects(y,b,i,&bayQuery))continue;
+            /* Velocity is unchanged throughout the ordered search. Most
+               sweeps need no slabs; the others share these three values. */
+            if(!inverseReady){
+                inverse=(Vec){reciprocal(f->v.x),reciprocal(f->v.y),reciprocal(f->v.z)};
+                inverseReady=1;
+            }
             float lo=0,hi=dt;
             if(!slab(b->p.x-start.x,b->r.x+extent.x,inverse.x,&lo,&hi)||
                !slab(b->p.z-start.z,b->r.z+extent.z,inverse.z,&lo,&hi)||
@@ -2445,15 +2453,15 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
             }
             return;
         }
-        if(y->story && y->done && (pressed&Y_FOCUS)){y->active=0;return;}
-        if(y->done && (pressed&Y_FOCUS)){
+        if(yard_can_continue(y) && (pressed&Y_FOCUS)){y->request=Y_REQUEST_CONTINUE;y->active=0;return;}
+        if(!y->story && y->done && (pressed&Y_FOCUS)){
             reset(y,(y->job+1)%Y_JOBS);
             y->previous=y->blocked=pad.keys;
             return;
         }
         if(!y->story && (pressed&(Y_DOWN|Y_UP)))y->cursor=(y->cursor+(pressed&Y_DOWN?1:Y_JOBS-1))%Y_JOBS;
         if((pressed&Y_PULSE) && y->unlocked && !y->flying)y->tools=!y->tools;
-        if(pressed&Y_B)y->active=0;
+        if(pressed&Y_B){y->request=0;y->active=0;}
         else if(pressed&(Y_A|Y_START|Y_Y|Y_X)){
             if((pressed&Y_X) || y->cursor!=y->job)reset(y,y->cursor);
             y->charging=0;y->charge=0;
@@ -2469,7 +2477,7 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
         y->pressed=0;return;
     }
     if(y->hub&&(pressed&Y_START)){hub_menu_reset(y,pad.keys);y->board=2;return;}
-    if(y->story && y->done && (pressed&Y_START)){y->active=0;return;}
+    if(yard_can_continue(y) && (pressed&Y_START)){y->request=Y_REQUEST_CONTINUE;y->active=0;return;}
     if(pressed&(Y_START|Y_Y)){
         y->board=1;y->cursor=y->job;y->pressed=0;
         return;

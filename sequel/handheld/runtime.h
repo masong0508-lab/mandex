@@ -8,7 +8,7 @@ typedef struct {
     GhPresentCache presentation;
     GhYardControls controls;
     unsigned previous,blocked,touch_previous;
-    int menu,row,guide,dirty,clock_reset,muted,campaign_completed;
+    int menu,row,guide,dirty,clock_reset,muted;
 } GhHandheld;
 /* Read-only ROM observation point. Tests drive public buttons and touch;
    counters distinguish simulation work from complete presentations. */
@@ -89,9 +89,9 @@ static inline void ghh_enter_hub(GhHandheld *h,GhHandheldInput in,unsigned navig
 /* A completed job is earned before any menu action can rebuild it. The
    accepted result survives Yard.done being reset until the adapter exits. */
 static inline void ghh_campaign_result(GhHandheld *h){
-    if(h->yard.story==2&&!h->campaign_completed&&h->yard.done&&
+    if(h->yard.story==2&&!h->yard.campaignEarned&&h->yard.done&&
        gh_campaign_complete_job(h->yard.job)){
-        h->campaign_completed=1;h->dirty=1;
+        h->yard.campaignEarned=1;h->dirty=1;
     }
 }
 /* Return true when a picture is required. The campaign is never stepped
@@ -128,16 +128,15 @@ static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
         ghh_campaign_result(h);
         if(!h->yard.active){
             int story=h->yard.story,job=h->yard.job,done=h->yard.done,request=h->yard.request;
-            h->yard.story=0;ghh_reset_adapter(h,navigation);
+            h->yard.story=0;h->yard.request=0;ghh_reset_adapter(h,navigation);
             if(hub){
-                h->yard.request=0;
                 if(request==1)gh_campaign_resume();
                 else if(request==2&&gh_campaign_active())gh_campaign_suspend();
                 else if(request==4)gh_hub_districts();
             }else if(story==2){
-                if(h->campaign_completed)gh_campaign_resume();
-                else{gh_campaign_suspend();ghh_enter_hub(h,in,navigation);}
-                h->campaign_completed=0;
+                if(request==Y_REQUEST_CONTINUE&&h->yard.campaignEarned)gh_campaign_resume();
+                else ghh_enter_hub(h,in,navigation);
+                h->yard.campaignEarned=0;
             }else if(story==1&&done&&gh_story_yard_job(gh_state())==job){gh_step(0);gh_step(GH_USE);gh_step(0);}
             else if(!story)ghh_enter_hub(h,in,navigation);
             return 1;
@@ -186,7 +185,7 @@ static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
     int campaign=gh_campaign_job();
     if(campaign>=0&&(actions&GH_USE)&&!(actions&(GH_JUMP|GH_PUNCH))&&
        !(h->input.polled&GH_USE)&&gh_campaign_begin_job(campaign)){
-        ghh_reset_adapter(h,navigation);h->campaign_completed=0;
+        ghh_reset_adapter(h,navigation);
         if(gh_campaign_missions())h->yard.campaignKit=1;
         yard_enter_story(&h->yard,campaign,ghh_yard_pad(&h->controls,in,0,0));
         h->yard.story=2;return 1;

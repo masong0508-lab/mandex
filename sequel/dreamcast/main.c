@@ -85,8 +85,8 @@ static void enter_hub(Yard *yard,YardPad pad){
     if(gh_campaign_missions())yard->campaignKit=1;
     yard_enter_hub(yard,pad);campaign_status(yard);
 }
-static void campaign_result(Yard *yard,int *accepted){
-    if(yard->story==2&&!*accepted&&yard->done&&gh_campaign_complete_job(yard->job))*accepted=1;
+static void campaign_result(Yard *yard){
+    if(yard->story==2&&!yard->campaignEarned&&yard->done&&gh_campaign_complete_job(yard->job))yard->campaignEarned=1;
 }
 static int save_campaign(MxFrameClock *clock,unsigned *phase,unsigned *previousBlank,unsigned *lastAudio,Yard *yard){
     int status=gh_campaign_save_status(),levels=yard->hubLevels,missions=yard->hubMissions;
@@ -123,7 +123,6 @@ int main(void) {
     GhPresentCache presentation={0};
     GhDcMenu menu={0};
     static Yard yard;
-    int campaign_completed=0;
     unsigned previousBlank=0,phase=0,lastAudio=0;
     const unsigned refresh=vid_mode->flags&VID_PAL?50:60;
     for (unsigned i = 0; ;) {
@@ -145,9 +144,9 @@ int main(void) {
             else phase+=(elapsed>4?4:elapsed)*60;
             unsigned ticks=phase/refresh;
             phase%=refresh;
-            campaign_result(&yard,&campaign_completed);
+            campaign_result(&yard);
             yard_update(&yard,pad,ticks);
-            campaign_result(&yard,&campaign_completed);
+            campaign_result(&yard);
             int saved=save_campaign(&clock,&phase,&previousBlank,&lastAudio,&yard);
             sound_yard(&yard);
             int changed=board!=yard.board || cursor!=yard.cursor || tools!=yard.tools ||
@@ -170,9 +169,9 @@ int main(void) {
                 else if(request==2&&gh_campaign_active())gh_campaign_suspend();
                 else if(request==4)gh_hub_districts();
             }else if(story==2){
-                if(campaign_completed)gh_campaign_resume();
-                else{gh_campaign_suspend();enter_hub(&yard,pad);}
-                campaign_completed=0;
+                if(request==Y_REQUEST_CONTINUE&&yard.campaignEarned)gh_campaign_resume();
+                else enter_hub(&yard,pad);
+                yard.campaignEarned=0;
             }else if(story==1){
                 if(done&&gh_story_yard_job(gh_state())==job){gh_step(0);gh_step(GH_USE);gh_step(0);}
             }else enter_hub(&yard,pad);
@@ -221,7 +220,6 @@ int main(void) {
         if(campaignJob>=0&&(actions&GH_USE)&&!(actions&(GH_JUMP|GH_PUNCH|GH_RESTART))&&
            !(input.polled&GH_USE)&&gh_campaign_begin_job(campaignJob)){
             input=(GhInputLatch){0};presentation.shown=0;mx_clock_reset(&clock);phase=0;previousBlank=blank;
-            campaign_completed=0;
             if(gh_campaign_missions())yard.campaignKit=1;
             yard_enter_story(&yard,campaignJob,pad);yard.story=2;
             pvr_wait_ready();yard_draw(&yard);continue;

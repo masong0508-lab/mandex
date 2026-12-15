@@ -14,6 +14,12 @@ static struct {
     uint32_t after;
 } pages[2],reference;
 static unsigned comparisons,reused;
+static uint16_t board_image[256*192],expected_line[256*192];
+
+static void expect_line(const uint16_t *pixels,int x,int y,const char *text,unsigned background,unsigned color){
+    ghh_rect(expected_line,0,y,256,7,background);ghh_text(expected_line,x,y,text,color,1);
+    assert(!memcmp(pixels+y*256,expected_line+y*256,256*7*sizeof *pixels));
+}
 
 static void compare_pages(void){
     memset(reference.pixels,0,sizeof reference.pixels);
@@ -147,6 +153,33 @@ static void hub_fields(void){
     yard_handheld_display_reset();yard.board=0;compare_pages();
     yard.hub=0;compare_pages();
 }
+static void campaign_prompts(void){
+    yard_enter_story(&yard,Y_NIGHT,(YardPad){.connected=1});yard.story=2;
+    yard_handheld_display_reset();compare_pages();
+    expect_line(pages[0].pixels,5,14,"DROP TRAM THEN CROWN TOWER",0x172639,0xd7e5df);
+    yard.board=1;ghh_draw_board(board_image,&yard);
+    expect_line(board_image,10,162,"A RESUME  X REBUILD  B CITY HUB",0x15243b,0xb7e9db);
+    expect_line(board_image,10,175,"CLEAR THIS JOB TO CONTINUE",0x15243b,0xb9cad9);
+    yard.board=0;yard.done=1;compare_pages();
+    expect_line(pages[0].pixels,5,14,"JOB CLEARED - Y / START JOBS",0x172639,0xd7e5df);
+    /* Acceptance changes the displayed line with all physical fields
+       held fixed, then a rebuilt physical scene keeps Continue visible. */
+    yard.campaignEarned=1;compare_pages();
+    expect_line(pages[0].pixels,5,14,"CHECKPOINT EARNED - START CONTINUE",0x172639,0xd7e5df);
+    yard.done=0;compare_pages();
+    expect_line(pages[0].pixels,5,14,"CHECKPOINT EARNED - START CONTINUE",0x172639,0xd7e5df);
+    yard.board=1;ghh_draw_board(board_image,&yard);
+    expect_line(board_image,10,162,"A RESUME  X REBUILD  B CITY HUB",0x15243b,0xb7e9db);
+    expect_line(board_image,10,175,"L CONTINUE  R CHANGE KIT",0x15243b,0xb9cad9);
+    yard.board=0;yard.campaignEarned=0;compare_pages();
+    expect_line(pages[0].pixels,5,14,"DROP TRAM THEN CROWN TOWER",0x172639,0xd7e5df);
+    yard.done=yard.campaignEarned=1;compare_pages();
+    yard.story=1;compare_pages();
+    expect_line(pages[0].pixels,5,14,"JOB CLEARED - Y MENU / START CONTINUE",0x172639,0xd7e5df);
+    yard.story=0;yard.campaignEarned=0;compare_pages();
+    expect_line(pages[0].pixels,5,14,"JOB CLEARED - Y / START JOBS",0x172639,0xd7e5df);
+    puts("HH_CAMPAIGN_UI_PASS literal City Hub/Continue/Jobs labels; accepted rebuild; story and eligibility invalidate both cached pages");
+}
 int main(void){
     render.low=1;
     for(int p=0;p<2;p++){pages[p].before=0x13579bdfu;pages[p].after=0x2468ace0u;}
@@ -154,7 +187,7 @@ int main(void){
         memset(&yard,0,sizeof yard);yard_enter_story(&yard,job,(YardPad){.connected=1});
         yard_handheld_display_reset();compare_pages();labels();fields();fragment_labels();overwritten_pages();
     }
-    hub_fields();assert(reused==comparisons);
+    hub_fields();campaign_prompts();assert(reused==comparisons);
     printf("HH_HUD_PASS %u exact alternating-page comparisons and reuse checks; labels, fragment serials, controls, fields, poses, options, hub/dialogue, board/reset\n",comparisons);
     return 0;
 }

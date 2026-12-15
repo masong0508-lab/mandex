@@ -6,6 +6,7 @@
 #include "yard_ui.h"
 #include "yard_hands.h"
 #include "../dreamcast/yard_construction.h"
+#include "../dreamcast/yard_furniture_view.h"
 #include <math.h>
 #include <string.h>
 #include <limits.h>
@@ -1137,15 +1138,58 @@ static void fragment_parts(const Yard *y,int priority){
         if(f!=held&&f!=hook)fragment_part(f,i);
     }
 }
+static int furnishing_range_visible(const YardFurnitureRange *q){
+#ifdef GH_DS_GPU
+    if(!isfinite(render.eye.x)||!isfinite(render.eye.y)||!isfinite(render.eye.z)||
+       fabsf(render.eye.x)>=65536||fabsf(render.eye.y)>=65536||fabsf(render.eye.z)>=65536)return 1;
+    int lo[3],hi[3],radius=q->radius,bound=2*105*128+radius;
+    for(int a=0;a<3;a++){
+        lo[a]=q->lo[a]-render.eye_fixed[a];hi[a]=q->hi[a]-render.eye_fixed[a];
+        if(lo[a]>bound||hi[a]< -bound)return 0;
+        if(lo[a]< -bound)lo[a]=-bound;
+        if(hi[a]>bound)hi[a]=bound;
+    }
+    int64_t low[3]={0},high[3]={0};
+    for(int a=0;a<3;a++){
+        for(int j=0;j<3;j++){
+            int coefficient=render.view_fixed[j][a];if(coefficient< -4096||coefficient>4096)return 1;
+            low[a]+=(int64_t)coefficient*(coefficient<0?hi[j]:lo[j]);
+            high[a]+=(int64_t)coefficient*(coefficient<0?lo[j]:hi[j]);
+        }
+        low[a]>>=12;high[a]>>=12;
+    }
+    if(high[2]+radius<=23||low[2]-radius>=105*128)return 0;
+    if(low[0]-radius>=(high[2]*2498>>12)||-high[0]-radius>=(high[2]*2498>>12)||
+       low[1]-radius>=(high[2]*1873>>12)||-high[1]-radius>=(high[2]*1873>>12))return 0;
+    return 1;
+#else
+    YardViewInterval d[3],v[3];
+    if(!yard_furniture_view_range(q,render.eye,render.sy,render.cy,render.sp,render.cp,d,v)||
+       !isfinite(render.hx)||!isfinite(render.hy)||render.hx<0||render.hy<0)return 1;
+    float r=q->radius/128.f;
+    return !(v[2].hi+r<=.18f||v[2].lo-r>=(render.low?105:155)||
+        yard_view_nearest(v[0])-r>=v[2].hi*render.hx||yard_view_nearest(v[1])-r>=v[2].hi*render.hy);
+#endif
+}
 static void fragments(const Yard *y){
     /* A thrown chair may have left its owner's visible room. Iterate the
        compact changed-part list so it remains visible and targetable. */
+    uint32_t tested[(Y_BODIES+31)/32]={0},accepted[(Y_BODIES+31)/32]={0};
     for(unsigned i=0;i<y->furnitureChangedCount&&render.stats.faces<(unsigned)render.limit;i++){
         unsigned key=y->furnitureChanged[i];
         int owner=(int)(key/Y_FURNITURE_SLOTS),slot=(int)(key%Y_FURNITURE_SLOTS);
         if((unsigned)owner>=(unsigned)y->count)continue;
         int state=y->furnishings[owner][slot].state;
         if(state==Y_FIXED||state==Y_SPENT)continue;
+        YardFurnitureRange range;
+        if(state==Y_FALL&&!(y->furniturePendingStored[owner]&(UINT64_C(1)<<slot))){
+            unsigned word=(unsigned)owner>>5;uint32_t bit=UINT32_C(1)<<(owner&31);
+            if(!(tested[word]&bit)){
+                tested[word]|=bit;
+                if(!yard_furniture_render_range(y,owner,-1,&range)||furnishing_range_visible(&range))accepted[word]|=bit;
+            }
+            if(!(accepted[word]&bit))continue;
+        }else if(yard_furniture_render_range(y,owner,slot,&range)&&!furnishing_range_visible(&range))continue;
         YardFurnishing f;if(!yard_furniture_at(y,owner,slot,&f))continue;
         unsigned before=render.stats.faces;
 #ifdef GH_DS_GPU
@@ -1186,7 +1230,7 @@ static HudLabels hud_labels(const Yard *y){
 #ifdef GH_DS_GPU
 typedef struct {
     int job,score,chain,done,held,hook,interior,floor,persistence,guard,tools,charging,flying,power,stamina,diving;
-    int heldFragment,hookFragment;
+    int heldFragment,hookFragment,story,canContinue;
     int hub,dispatch,talk,talkKind,talkVisible,hubLevels,hubMissions,hubSave;
     unsigned settings,charge,inflate,targetMode; /* Explicit word keeps the key free of pointer-alignment padding. */
     HudLabels labels;
@@ -1207,7 +1251,8 @@ static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
         snprintf(line,sizeof line,"%d/1001  %d/6",y->hubLevels,y->hubMissions);ghh_text(dst,145,4,line,0x91ead5,1);
     }else{snprintf(line,sizeof line,"%07d  X%d",y->score,y->chain);ghh_text(dst,177,4,line,0x91ead5,1);}
     ghh_text(dst,5,14,y->hub?(yard_hub_dispatch(y)?"Y DISPATCH: CAMPAIGN / STORY / JOBS":"FIND GOLD DISPATCH SIGN / Y TALK"):
-        y->done?"JOB CLEARED - Y MENU / START NEXT":ghh_objectives[y->job],0xd7e5df,1);
+        yard_can_continue(y)?(y->story==2?"CHECKPOINT EARNED - START CONTINUE":"JOB CLEARED - Y MENU / START CONTINUE"):
+        y->done?"JOB CLEARED - Y / START JOBS":ghh_objectives[y->job],0xd7e5df,1);
     yard_handheld_hands(dst,y,render.low);
     int held=y->held>=0||selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
     int hooked=y->hook>=0||selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
@@ -1248,6 +1293,7 @@ static void hud_direct(uint16_t *dst,const Yard *y){hud_paint(dst,y,hud_labels(y
 static void hud_cached(uint16_t *dst,const Yard *y){
     union {float f;unsigned u;} charge={y->charge},inflate={y->pose.inflate};
     HudKey key={.job=y->job,.score=y->score,.chain=y->chain,.done=y->done,.held=y->held,.hook=y->hook,
+        .story=y->story,.canContinue=yard_can_continue(y),
         .heldFragment=!!selected_fragment(y,y->heldFragment,y->heldFragmentSerial),
         .hookFragment=!!selected_fragment(y,y->hookFragment,y->hookFragmentSerial),
         .hub=y->hub,.dispatch=yard_hub_dispatch(y),.talk=y->talk,.talkKind=y->talkKind,.talkVisible=y->talkTicks>0,
