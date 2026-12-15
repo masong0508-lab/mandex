@@ -3,7 +3,7 @@
 An Angry Birds-style game: a sticky dad-bod man in red underwear and a pink towel-cape gets flung into voxel buildings and
 wrecks them with sandbox-style destruction physics, to evict the landlords inside.  Tasteful, silly, and a tad explicit.
 
-The sequel, *Gastronomical Horrors: A Mandex Misadventure*, has its own playable opening on browser, DS, 3DS, and Dreamcast. Explore the midnight food market, break into its shuttered kitchen, and launch across the rooftops. The After Hours bathhouse is an optional adult side area. [Sequel controls and downloads](sequel/README.md)
+The sequel, *Gastronomical Horrors: A Mandex Misadventure*, runs on browser, DS/DSi, 3DS and Dreamcast. Its walkable city hub connects six first-person demolition missions with a saved 1,001-property campaign: four blocks of 250 properties, followed by the final property and mission. Furnished buildings, layered walls and physical debris remain part of the city. The original market story and optional After Hours bathhouse remain independently accessible. [Sequel campaign, controls and downloads](sequel/README.md)
 
 ![poses](docs/man_sprites.png)
 

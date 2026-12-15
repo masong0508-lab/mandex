@@ -8,7 +8,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, open_game
+from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, open_game, enter_practice_jobs, open_city_dispatch
 
 # Software WebGL and per-frame JPEG readback share the release runner.
 # Use the normal fixed-step controller for the 20 fps review recording.
@@ -39,7 +39,7 @@ def play(page, stream):
     page.evaluate("advance(2)")
     before = page.evaluate("readState()")
     page.locator("#show-performance").evaluate("el => el.checked = true")
-    page.locator("#enter-yard").click()
+    enter_practice_jobs(page)
     assert page.locator("#job-board").is_visible()
     assert page.locator("#night-job").evaluate("el => el === document.activeElement")
     page.keyboard.press("ArrowRight")
@@ -266,6 +266,9 @@ def play(page, stream):
     print("Glass Arcade and Rush Hour passed both clears and rebuild.")
     print("Domino Docks passed charge cancellation, both cascades and warehouse collapse.")
     page.keyboard.press("Escape")
+    assert page.locator("#salvage[data-hub]").is_visible()
+    open_city_dispatch(page)
+    page.locator("#hub-original").click()
     assert not page.locator("#salvage").is_visible()
     assert page.evaluate("matchesFramebuffer()")
     advance(8, "d")
@@ -274,7 +277,7 @@ def play(page, stream):
 
 
 def touch(page):
-    page.locator("#enter-yard").tap(force=True)
+    enter_practice_jobs(page, True)
     assert page.locator(".job-cards button").evaluate_all(
         "cards => cards.length===6 && cards.every(c=>c.scrollWidth<=c.clientWidth+1)")
     page.locator("#view-options").tap()
@@ -373,6 +376,9 @@ def touch(page):
     page.evaluate("advance(2)")
     assert page.locator("#job").text_content() == "Ring both bells"
     page.locator("#leave").tap(force=True)
+    assert page.locator("#salvage[data-hub]").is_visible()
+    open_city_dispatch(page, True)
+    page.locator("#hub-original").tap()
     assert page.evaluate("matchesFramebuffer()")
     session.detach()
     print("Midnight Salvage passed touch pull, throw, rotate, rebuild, pulse and exit.")

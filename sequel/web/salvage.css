@@ -1,5 +1,3 @@
-#enter-yard { background:#fac174; color:#1d2025; white-space:nowrap; font-weight:800; }
-#enter-yard:hover { background:#ffdfa6; }
 #salvage:not([hidden]) {
   display:block; position:fixed; inset:0; z-index:4; background:#141728;
   overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none;
@@ -28,6 +26,22 @@
 #bearing {color:var(--aqua);font:700 11px var(--mono);white-space:nowrap;}
 #job {display:block;font:800 clamp(19px,2vw,30px)/1.15 system-ui;letter-spacing:-.04em;margin:6px 0 4px;}
 #order {font:500 14px/1.3 system-ui;}
+#yard-save {display:block;margin-top:7px;color:#bce5d7;font:600 11px/1.35 system-ui;}
+#yard-save[hidden],#hub-use[hidden],#hub-dialogue[hidden] {display:none;}
+#hub-dialogue {max-width:30em;margin:9px 0 0;color:#e6fff8;font:600 13px/1.45 system-ui;}
+#salvage #hub-use {position:absolute;right:max(12px,env(safe-area-inset-right));bottom:118px;padding:9px 13px;font:750 13px/1.2 system-ui;color:var(--aqua);max-width:160px;}
+#salvage #hub-use:disabled {color:#c3c6d3;opacity:.65;}
+#salvage[data-hub] #tally,#salvage[data-hub] #points {display:none;}
+#hub-board {width:min(650px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:22px;touch-action:pan-y;background:#15232c;color:#fff2d9;border-color:#718a7c;}
+#hub-board h2 {font:800 32px/1.1 system-ui;letter-spacing:-.04em;}
+#hub-board .eyebrow,#hub-campaign-progress,#hub-campaign-save {color:#abe3d0;}
+.hub-choices {display:grid;grid-template-columns:1fr 1fr;gap:9px;}
+#hub-board .hub-choices button {min-height:95px;padding:13px;text-align:left;touch-action:pan-y;font:500 13px/1.4 system-ui;}
+.hub-choices strong,.hub-choices span {display:block;}
+.hub-choices strong {font-size:17px;color:#ffdc98;margin-bottom:5px;}
+#hub-board #campaign-entry {grid-column:1/-1;background:#233e42;border-color:#b3c779;}
+#hub-board #hub-explore,#hub-board #hub-retry-save {padding:10px 15px;font:750 14px system-ui;}
+#job-board[data-hub-menu] .job-progress {display:none;}
 #tally {display:flex;gap:5px;margin-top:13px;}
 #tally i {flex:1;height:4px;background:#71809577;border-radius:5px;}
 #tally .won {background:var(--aqua);}
@@ -61,7 +75,6 @@
   #hints span:nth-last-child(-n+2) {display:none;}
 }
 @media(max-width:760px) {
-  #enter-yard {padding:0 6px;}
   main header .brand {gap:6px;}
   main header h1 {font-size:clamp(16px,4.9vw,26px);}
   main header .series {font-size:8px;letter-spacing:.05em;}
@@ -93,7 +106,6 @@
 @media(orientation:landscape) and (max-height:575px){
   main header h1 {font-size:clamp(10px,1.85vw,18px);}
   main {position:relative;}
-  #enter-yard {position:absolute;top:var(--top);right:13px;}
   .tools {position:static;max-width:92px;}
 }
 #salvage[data-dawn] {--sun:#81fff0;}
@@ -273,4 +285,10 @@
 #structure:empty,#salvage[data-impact] #structure,#salvage[data-quiet] #structure {display:none;}
 
 #yard-options select {font:600 14px system-ui;color:#dff7eb;background:#173344;border:1px solid #619b9d;border-radius:5px;min-height:44px;width:110px;padding:6px;flex:none}
+@media(max-width:520px) {
+  #hub-board {padding:16px;}
+  .hub-choices {grid-template-columns:1fr;}
+  #hub-board .hub-choices button {min-height:70px;padding:10px 12px;}
+  #salvage #hub-use {font-size:11px;max-width:140px;}
+}
 .yard-option-heading {font:700 14px var(--mono);letter-spacing:.04em;color:#b6e4d5;margin:20px 2px 8px;text-transform:uppercase}

@@ -5,6 +5,7 @@
 #include "../handheld/runtime.h"
 #include "../handheld/yard_render.h"
 #include "../handheld/sound.h"
+#include "campaign_save.h"
 
 static GhHandheld handheld;
 static uint16_t panel_image[GH_WIDTH*GH_HEIGHT];
@@ -16,7 +17,7 @@ static unsigned panel_key(const GhHandheld *h){
 }
 int main(void){
     gfxInit(GSP_RGB565_OES,GSP_RGB565_OES,false);gfxSetDoubleBuffering(GFX_BOTTOM,false);
-    osSetSpeedupEnable(true);gh_init();ghh_audio_init();handheld.dirty=1;
+    osSetSpeedupEnable(true);gh_init();gh_campaign_storage_init();(void)gh_campaign_storage_did_io();ghh_audio_init();handheld.dirty=1;
     unsigned borders=2,shown_panel=UINT32_MAX;
     const u64 frame_ticks=SYSCLOCK_ARM11/60;uint64_t next_tick=svcGetSystemTick(),last_audio=next_tick;
     while(aptMainLoop()){
@@ -28,6 +29,10 @@ int main(void){
         if(held&KEY_TOUCH){touchPosition pen;hidTouchRead(&pen);in.touch=1;in.touch_x=pen.px*4/5;in.touch_y=pen.py*4/5;}
         unsigned ticks=simulation_ticks(svcGetSystemTick(),&next_tick,frame_ticks);
         int show=ghh_update(&handheld,in,ticks);ghh_observe(&handheld,&gh_handheld_probe,ticks);
+        if(handheld.yard.request==5){handheld.yard.request=0;gh_campaign_storage_retry();}
+        gh_campaign_storage_poll();
+        if(gh_campaign_storage_did_io()){next_tick=svcGetSystemTick()+frame_ticks;last_audio=svcGetSystemTick();}
+        if(handheld.yard.hub){ghh_campaign_status(&handheld);show|=handheld.dirty;}
         uint64_t audio_now=svcGetSystemTick(),elapsed=(audio_now-last_audio)/frame_ticks;
         last_audio+=elapsed*frame_ticks;ghh_audio_tick(elapsed>240?240:(unsigned)elapsed,handheld.muted);
         if(handheld.dirty)ghh_audio_play(Y_CLICK,128);

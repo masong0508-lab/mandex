@@ -20,7 +20,7 @@ build/gpu-math-test: gpu_math_test.c yard_render.c yard_render.h ../ds/yard_gpu.
 build/handheld-test: $(SOURCES) yard_render.c yard_render.h yard_hands.h yard_ui.h yard_controls.h runtime.h $(ENGINE_HEADERS)
 	mkdir -p build
 	$(CC) $(CFLAGS) $(SOURCES) -lm -o $@
-build/adapter-test: adapter_test.c ../3ds/main.c ../3ds/display.h ../3ds/clock.h $(SOURCES) yard_render.c yard_render.h yard_hands.h yard_ui.h yard_controls.h runtime.h yard_audio.h sound.h ../../test/stubs/3ds.h $(ENGINE_HEADERS)
+build/adapter-test: adapter_test.c ../3ds/main.c ../3ds/display.h ../3ds/clock.h ../3ds/campaign_save.h $(SOURCES) yard_render.c yard_render.h yard_hands.h yard_ui.h yard_controls.h runtime.h yard_audio.h sound.h ../../test/stubs/3ds.h $(ENGINE_HEADERS)
 	mkdir -p build
 	$(CC) $(CFLAGS) -DY_PEOPLE_ACTIVE=192 -I../../test/stubs adapter_test.c yard_render.c $(filter-out test.c,$(SOURCES)) -lm -o $@
 build/hands-test: hands_test.c yard_hands.c yard_hands.h yard_ui.h ../core/sling_hands.h ../core/sling_model.h ../core/sling_pose.h ../dreamcast/yard.h

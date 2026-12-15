@@ -14,7 +14,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, open_game
+from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, open_game, enter_practice_jobs
 
 
 def play(page, output, mobile):
@@ -35,7 +35,7 @@ def play(page, output, mobile):
         events.append({"phase":phase,**state})
         (output/f"{prefix}-progress.json").write_text(json.dumps(events,indent=2)+"\n")
 
-    getattr(page.locator("#enter-yard"), click)()
+    enter_practice_jobs(page, mobile)
     getattr(page.locator("#day-job"), click)()
     page.evaluate("advance(1)")
     assert page.locator("#power-name").text_content() in ("Body sling", "E · Body sling")
@@ -211,10 +211,10 @@ def main():
     args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     source=args.html.resolve(strict=True).read_text(encoding="utf-8")
-    marker="world=salvageYard(sound,job);applyKit();"
+    marker="world=salvageYard(sound,job,hub);"
     assert source.count(marker)==1, "Could not expose the test scene handle"
-    source=source.replace(marker,"world=salvageYard(sound,job);window.constructionWorld=world;applyKit();")
-    marker="return {active,frame,enter,enterStory:"
+    source=source.replace(marker,marker+"window.constructionWorld=world;")
+    marker="return {active,frame,enter,enterHub:"
     assert source.count(marker)==1, "Could not expose the production draw handle"
     source=source.replace(marker,"window.drawConstruction=()=>{render(world,1,true);hud();};"+marker)
     errors=[];reports=[]

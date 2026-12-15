@@ -2,7 +2,9 @@
    across jobs. Generate its lettering with the campaign's own font. */
 #include <kos.h>
 #include <math.h>
+#include <stdio.h>
 #include "yard.h"
+#include "../core/campaign.h"
 #include "yard_construction.h"
 #include "../core/scene_text.h"
 
@@ -1194,6 +1196,22 @@ static void ticket(int job,unsigned accent){
     panel(x,y+106,246,5,7,accent,accent);
 }
 static void board(const Yard *y){
+    if(y->hub&&y->board==4){
+        panel(36,23,568,434,5,0x232441,0x10172b);bar(36,23,568,4,GOLD3);
+        label(66,45,"CITY DISPATCH",3,GOLD3);
+        char status[64];snprintf(status,sizeof status,"%d / 1001 PROPERTIES   %d / 6 MISSIONS",y->hubLevels,y->hubMissions);
+        label(66,87,status,2,MINT3);
+        label(66,111,y->hubSave==GH_CAMPAIGN_SAVED?"CAMPAIGN SAVED":y->hubSave==GH_CAMPAIGN_SAVE_FAILED?"SAVE FAILED - PROGRESS IN MEMORY":"SESSION PROGRESS",2,PAPER3);
+        int count=yard_hub_rows(y);
+        const char *const rows[]={y->hubLevels||y->hubMissions?"CONTINUE CAMPAIGN":"START CAMPAIGN",
+            "ORIGINAL STORY","PRACTICE JOBS","DISTRICT STREETS",count==6?"RETRY SAVE":"KEEP EXPLORING","KEEP EXPLORING"};
+        for(int i=0;i<count;i++){
+            bar(66,145+i*39,508,33,i==y->cursor?0x314b65:0x1d2840);
+            label(88,156+i*39,rows[i],2,i==y->cursor?GOLD3:PAPER3);
+        }
+        label(66,401,"A SELECT   B EXPLORE",2,MINT3);
+        yard_hub_next(y,status);label(66,428,status,2,PAPER3);return;
+    }
     static const char *const title[]={"MIDNIGHT SALVAGE","DAWN EXPRESS","FOUNDRY CHIMES","DOMINO DOCKS","GLASS ARCADE","RUSH HOUR"};
     static const char *const hint[][3]={
         {"DROP THE TRAM","THEN AIM LOW AT","CROWN TOWER"},
@@ -1208,7 +1226,8 @@ static void board(const Yard *y){
     panel(36,23,568,434,5,0x232441,0x10172b);
     bar(36,23,568,4,GOLD3);
     for(int i=0;i<3;i++)for(int j=0;j<5;j++)bar(59+11*i-j*2,40+5*j,7,5,i==2?GOLD3:0xfa7058);
-    label(102,42,"WRECK RUN",3,PAPER3);label(282,42,"3D",3,GOLD3);
+    label(102,42,y->hub?"CITY HUB":y->story==2?"CAMPAIGN":"WRECK RUN",3,PAPER3);
+    if(!y->hub)label(282,42,"3D",3,GOLD3);
     int done=0;
     for(int i=0;i<Y_JOBS;i++){
         int won=y->cleared&(1<<i);
@@ -1221,6 +1240,7 @@ static void board(const Yard *y){
     label(60,82,"<",2,MINT3);label(568,82,">",2,MINT3);
     for(int i=0;i<3;i++){
         int x=84+159*i,selected=y->board==i+1;
+        if(y->hub&&!i)continue;
         bar(x,75,153,28,selected?0x2a4d62:0x23304a);
         if(selected)panel(x,100,153,3,7,MINT3,MINT3);
         label(x+22,82,tabs[i],2,selected?GOLD3:PAPER3);
@@ -1277,12 +1297,12 @@ static void board(const Yard *y){
     label(338,239,y->cleared&(1<<n)?"JOB CLEARED":n==y->job && y->time>0?"IN PROGRESS":"YOUR JOB",2,hue[n]);
     for(int i=0;i<3;i++)label(338,263+i*21,hint[n][i],2,PAPER3);
     bar(63,342,509,2,0x52627a);
-    label(77,356,y->done?"L PLAY NEXT JOB":y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
+    label(77,356,y->done?(y->story?"L CONTINUE":"L PLAY NEXT JOB"):y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
     label(77,379,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
         y->tools?"R SWITCH TO MANDEX":"R EQUIP WINCH AND PULSE",2,0xffba83);
     bar(63,406,510,36,0x243e54);
     label(78,417,y->cursor==y->job && y->time>0?"A RESUME":"A PLAY",2,MINT3);
-    label(218,417,"X REBUILD    B CAMPAIGN",2,PAPER3);
+    label(218,417,y->story?"X REBUILD    B LEAVE":"X REBUILD    B CITY HUB",2,PAPER3);
 }
 static void sight(int x,int y,int length,int gap,unsigned color){
     bar(x-length,y-1,length-gap,3,color);bar(x+gap,y-1,length-gap,3,color);
@@ -1346,10 +1366,28 @@ static void fists(const Yard *y){
     }
 }
 static void hud(const Yard *y){
+    if(y->hub){
+        panel(28,24,584,69,5,INK3,0x1d283c);bar(28,24,4,69,GOLD3);
+        label(44,35,"CITY HUB",2,GOLD3);
+        label(44,61,yard_hub_dispatch(y)?"Y DISPATCH: CAMPAIGN / STORY / PRACTICE":"FIND THE GOLD DISPATCH SIGN - Y TO TALK",2,PAPER3);
+        char progress[48];snprintf(progress,sizeof progress,"%d / 1001   %d / 6",y->hubLevels,y->hubMissions);
+        label(350,35,progress,2,MINT3);
+        if(y->tools)serving_fork(y,y->held>=0||y->hook>=0);else fists(y);
+        sight(320,240,11,5,PAPER3);
+        if(y->talkTicks>0){
+            panel(48,337,544,71,5,INK3,0x1d283c);label(64,349,yard_hub_name(y),2,GOLD3);
+            label(64,378,yard_hub_line(y),2,PAPER3);
+        }
+        if(y->guardWarning>0)label(44,109,"GUARDS ALERT",2,0xff9983);
+        if(!(y->settings&Y_HIDE_HINTS)){
+            bar(48,424,544,30,INK3);label(64,432,"Y TALK / DISPATCH   START OPTIONS",2,PAPER3);
+        }
+        return;
+    }
     int foundry=y->job==Y_FOUNDRY;
     int docks=y->job==Y_DOCKS,arcade=y->job==Y_ARCADE,rush=y->job==Y_RUSH;
     unsigned accent=docks?0x80f3db:y->express?MINT3:foundry?0xff9377:GOLD3;
-    const char *goal=y->done?(y->story?"START: CONTINUE STORY":"JOB COMPLETE"):arcade?
+    const char *goal=y->done?(y->story==2?"START: CONTINUE CAMPAIGN":y->story?"START: CONTINUE STORY":"JOB COMPLETE"):arcade?
         (y->progress==1?"TOPPLE EAST TOWER":y->progress==2?"TOPPLE WEST TOWER":"TOPPLE BOTH TOWERS"):
         rush?(y->body[y->bridge+2].state==Y_FIXED?"BREAK A RED PIER":"DROP THE GOLD CARS"):docks?
         (y->lanes==3?"BRING DOWN CROWN":y->lanes==1?"TIP THE TEAL ROW":y->lanes==2?"TIP THE GOLD ROW":"TIP BOTH ROWS"):foundry?
@@ -1548,6 +1586,19 @@ void yard_draw(const Yard *y){
     nRaised=nCandidates=weakest=0;
     bumpEnabled=bumpTexture && !y->board && !(y->settings&Y_NO_BUMP);
     street(y);
+    if(y->hub){
+        box((Vec){0,.95f,-10},(Vec){.07f,.95f,.07f},0,0,PLATE,0x36495a);
+        box((Vec){0,2.35f,-10},(Vec){.94f,.46f,.10f},0,0,PLATE,GOLD3);
+        for(int letter=0;letter<8;letter++)for(int row=0;row<5;row++){
+            unsigned bits=yard_dispatch_row(letter,row);
+            for(int col=0;col<3;){
+                if(!(bits&(4u>>col))){col++;continue;}
+                int first=col++;while(col<3&&(bits&(4u>>col)))col++;
+                box((Vec){-.75f+letter*.2f+(first+col-1)*.025f,2.49f-row*.07f,-10.12f},
+                    (Vec){(col-first)*.025f,.035f,.012f},0,0,WHITE,INK3);
+            }
+        }
+    }
     architecture(y);
     if(nCandidates)light_faces(y,day,sun);
     if(y->board)board(y);

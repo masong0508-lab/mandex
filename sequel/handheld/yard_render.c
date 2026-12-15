@@ -1185,6 +1185,7 @@ static HudLabels hud_labels(const Yard *y){
 typedef struct {
     int job,score,chain,done,held,hook,interior,floor,persistence,guard,tools,charging,flying,power,stamina,diving;
     int heldFragment,hookFragment;
+    int hub,dispatch,talk,talkKind,talkVisible,hubLevels,hubMissions,hubSave;
     unsigned settings,charge,inflate,targetMode; /* Explicit word keeps the key free of pointer-alignment padding. */
     HudLabels labels;
 } HudKey;
@@ -1199,9 +1200,12 @@ void yard_handheld_display_reset(void){
 }
 static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
     char line[48];
-    ghh_rect(dst,0,0,256,23,0x172639);ghh_text(dst,5,4,ghh_jobs[y->job],0xffd18a,1);
-    snprintf(line,sizeof line,"%07d  X%d",y->score,y->chain);ghh_text(dst,177,4,line,0x91ead5,1);
-    ghh_text(dst,5,14,y->done?"JOB CLEARED - Y MENU / START NEXT":ghh_objectives[y->job],0xd7e5df,1);
+    ghh_rect(dst,0,0,256,23,0x172639);ghh_text(dst,5,4,y->hub?"CITY HUB":ghh_jobs[y->job],0xffd18a,1);
+    if(y->hub){
+        snprintf(line,sizeof line,"%d/1001  %d/6",y->hubLevels,y->hubMissions);ghh_text(dst,145,4,line,0x91ead5,1);
+    }else{snprintf(line,sizeof line,"%07d  X%d",y->score,y->chain);ghh_text(dst,177,4,line,0x91ead5,1);}
+    ghh_text(dst,5,14,y->hub?(yard_hub_dispatch(y)?"Y DISPATCH: CAMPAIGN / STORY / JOBS":"FIND GOLD DISPATCH SIGN / Y TALK"):
+        y->done?"JOB CLEARED - Y MENU / START NEXT":ghh_objectives[y->job],0xd7e5df,1);
     yard_handheld_hands(dst,y,render.low);
     int held=y->held>=0||selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
     int hooked=y->hook>=0||selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
@@ -1217,9 +1221,13 @@ static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
     }
     if(y->persistenceFull){ghh_rect(dst,4,123,248,24,0x342d40);ghh_text(dst,10,127,"THIS JOB'S TOWNS ARE FULL",0xffd28b,1);ghh_text(dst,10,138,"REBUILD OR PICK A NEW JOB TO TRAVEL",0xe4dfd1,1);}
     if(y->guardWarning>0){ghh_rect(dst,53,44,150,12,0x643d40);ghh_text(dst,59,47,"GUARDS ARE WATCHING YOU",0xffd199,1);}
+    if(y->hub&&y->talkTicks>0){
+        ghh_rect(dst,4,139,248,29,0x20344c);ghh_text(dst,10,143,yard_hub_name(y),0xffd391,1);
+        ghh_text(dst,10,155,yard_hub_line(y),0xd7e5df,1);
+    }
     if(!(y->settings&Y_HIDE_HINTS)){
         ghh_rect(dst,0,170,256,22,0x182a3b);
-        const char *hint=held?"RELEASE X TO THROW":hooked?"HOLD X TO CATCH":y->tools?(
+        const char *hint=y->hub?"Y TALK / DISPATCH   START OPTIONS":held?"RELEASE X TO THROW":hooked?"HOLD X TO CATCH":y->tools?(
             selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?"HOLD X TO PULL / RELEASE TO THROW":
             yard_construction_target_layer(y)?"X PULL PART / B BREAK":"X PULL / B PULSE / Y JOBS"):
             can_grab_fragment(y)?"HOLD X TO GRAB / RELEASE TO THROW":
@@ -1240,6 +1248,8 @@ static void hud_cached(uint16_t *dst,const Yard *y){
     HudKey key={.job=y->job,.score=y->score,.chain=y->chain,.done=y->done,.held=y->held,.hook=y->hook,
         .heldFragment=!!selected_fragment(y,y->heldFragment,y->heldFragmentSerial),
         .hookFragment=!!selected_fragment(y,y->hookFragment,y->hookFragmentSerial),
+        .hub=y->hub,.dispatch=yard_hub_dispatch(y),.talk=y->talk,.talkKind=y->talkKind,.talkVisible=y->talkTicks>0,
+        .hubLevels=y->hubLevels,.hubMissions=y->hubMissions,.hubSave=y->hubSave,
         .targetMode=(selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?2u:yard_construction_target_layer(y)?1u:0u)|
             (can_grab_fragment(y)?4u:0u),
         .interior=y->interior,.floor=y->floor,.persistence=y->persistenceFull,.guard=y->guardWarning>0,
@@ -1317,6 +1327,19 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     /* A carried or reeled-in part must reach the GPU before nearby rooms
        and background debris consume the unchanged scene face budget. */
     fragment_parts(y,1);
+    if(y->hub){
+        box((Vec){0,.95f,-10},(Vec){.07f,.95f,.07f},0,0,0x36495a,YM_STEEL,(Vec){0});
+        box((Vec){0,2.35f,-10},(Vec){.94f,.46f,.10f},0,0,0xffca61,YM_STEEL,(Vec){0});
+        for(int letter=0;letter<8;letter++)for(int row=0;row<5;row++){
+            unsigned bits=yard_dispatch_row(letter,row);
+            for(int col=0;col<3;){
+                if(!(bits&(4u>>col))){col++;continue;}
+                int first=col++;while(col<3&&(bits&(4u>>col)))col++;
+                box((Vec){-.75f+letter*.2f+(first+col-1)*.025f,2.49f-row*.07f,-10.12f},
+                    (Vec){(col-first)*.025f,.035f,.012f},0,0,0x172639,YM_STEEL,(Vec){0});
+            }
+        }
+    }
     if(y->interior>=0&&y->interior<y->count&&room_band[y->interior]==0)room(y,y->interior,0);
     stairs(y);rooms(y,0);now=render_clock();render.stats.stages[1]=now-stage;stage=now;
     fragments(y);now=render_clock();render.stats.fragments_ticks=now-stage;

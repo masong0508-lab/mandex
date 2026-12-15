@@ -78,6 +78,35 @@ def hold(page, key, frames):
     return state
 
 
+def enter_city_hub(page, mobile=False):
+    """Use the actual market sign; the removed toolbar shortcut is not used."""
+    if mobile:
+        page.locator('[data-bit="16"]').tap(force=True)
+        tick(page, 3)
+    else:
+        page.locator("#screen").focus()
+        tap(page, "e")
+    assert page.locator("#salvage[data-hub]").is_visible()
+    assert page.locator("#hub-board").is_hidden()
+
+
+def open_city_dispatch(page, mobile=False):
+    # The sign is four metres ahead of the hub spawn. Walk into its reach.
+    hold(page, "w", 12)
+    if mobile:
+        page.locator("#hub-use").tap(force=True)
+    else:
+        page.keyboard.press("t")
+    assert page.locator("#hub-board").is_visible()
+
+
+def enter_practice_jobs(page, mobile=False):
+    enter_city_hub(page, mobile)
+    open_city_dispatch(page, mobile)
+    getattr(page.locator("#hub-practice"), "tap" if mobile else "click")()
+    assert page.locator("#job-board").is_visible()
+
+
 def walk(page, destination):
     state = tick(page, 1)
     for _ in range(6):

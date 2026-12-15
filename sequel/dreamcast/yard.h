@@ -214,6 +214,10 @@ struct Yard {
     int taxi,option;
     unsigned settings;
     int story;
+    /* Hub state shares this world allocation. Campaign kit entitlement is
+       independent of the optional practice completion stamps. */
+    int hub,request,campaignKit,hubLevels,hubMissions,hubSave;
+    int talk,talkKind,talkTicks;
     int homeCount,buildingCount,cellX,cellZ,townX,townZ;
     unsigned townClock;
     YardCrowd people;
@@ -302,6 +306,19 @@ uint32_t yard_impact_lots(const Yard *y,Vec p,Vec radius);
 int yard_support_alive(const Yard *y,unsigned support);
 void yard_enter(Yard *y,YardPad pad);
 void yard_enter_story(Yard *y,int job,YardPad pad);
+void yard_enter_hub(Yard *y,YardPad pad);
+int yard_hub_dispatch(const Yard *y);
+int yard_hub_rows(const Yard *y);
+void yard_hub_next(const Yard *y,char text[40]);
+/* Fixed 3x5 DISPATCH lettering for the in-world sign. A contiguous row
+   becomes one thin stroke, keeping both renderers within their face cap. */
+static inline unsigned yard_dispatch_row(int letter,int row){
+    static const uint8_t glyph[8][5]={{6,5,5,5,6},{7,2,2,2,7},{7,4,7,1,7},{6,5,6,4,4},
+        {2,5,7,5,5},{7,2,2,2,2},{3,4,4,4,3},{5,5,7,5,5}};
+    return glyph[letter][row];
+}
+const char *yard_hub_name(const Yard *y);
+const char *yard_hub_line(const Yard *y);
 void yard_update(Yard *y,YardPad pad,unsigned steps);
 void yard_draw(const Yard *y);
 #endif

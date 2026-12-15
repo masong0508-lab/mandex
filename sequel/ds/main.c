@@ -7,6 +7,7 @@
 #include "../handheld/runtime.h"
 #include "../handheld/yard_render.h"
 #include "../handheld/sound.h"
+#include "campaign_save.h"
 
 #define DISPLAY_POWER (*(volatile u16 *)0x04000304)
 #define VRAM_B_CONTROL (*(volatile u8 *)0x04000241)
@@ -36,8 +37,8 @@ int main(void){
     vramSetBankC(VRAM_C_SUB_BG);videoSetMode(MODE_5_2D);videoSetModeSub(MODE_5_2D);
     bgInit(3,(BgType)BG_DIRECT_COLOR,(BgSize)BG_256,0,0);
     bgInitSub(3,(BgType)BG_DIRECT_COLOR,(BgSize)BG_256,0,0);
-    gh_init();ghh_audio_init();handheld.dirty=1;
-    draw_touch_panel(BG_GFX_SUB,"START MENU / WRECK RUN 3D");
+    gh_init();gh_campaign_storage_init();(void)gh_campaign_storage_did_io();ghh_audio_init();handheld.dirty=1;
+    draw_touch_panel(BG_GFX_SUB,"START MENU / CITY HUB");
     unsigned page=1,phase=GH_DS_TIMER_HZ,shown_panel=UINT32_MAX;int gpu=0;
     TIMER0_CONTROL=TIMER1_CONTROL=0;TIMER0_COUNT=TIMER1_COUNT=0;
     TIMER1_CONTROL=0x84;TIMER0_CONTROL=0x81;
@@ -51,6 +52,10 @@ int main(void){
         uint32_t update_started=ds_time();
         int show=ghh_update(&handheld,in,ticks);
         gh_handheld_probe.simulation_ticks=ds_time()-update_started;
+        if(handheld.yard.request==5){handheld.yard.request=0;gh_campaign_storage_retry();}
+        gh_campaign_storage_poll();
+        if(gh_campaign_storage_did_io()){phase=0;previous_time=ds_time();handheld.clock_reset=1;}
+        if(handheld.yard.hub){ghh_campaign_status(&handheld);show|=handheld.dirty;}
         ghh_audio_tick(elapsed>4u*GH_DS_TIMER_HZ?240:elapsed*60u/GH_DS_TIMER_HZ,handheld.muted);
         if(handheld.dirty)ghh_audio_play(Y_CLICK,128);
         if(handheld.yard.active)ghh_audio_yard(&handheld.yard);
@@ -73,7 +78,7 @@ int main(void){
         if(panel!=shown_panel||handheld.dirty){
             if(handheld.yard.active)ghh_draw_yard_panel(BG_GFX_SUB,&handheld.yard,0);
             else if(handheld.menu)ghh_draw_menu(BG_GFX_SUB,handheld.row,handheld.guide,handheld.muted);
-            else draw_touch_panel(BG_GFX_SUB,"START MENU / WRECK RUN 3D");
+            else draw_touch_panel(BG_GFX_SUB,"START MENU / CITY HUB");
             shown_panel=panel;
         }
         handheld.dirty=0;

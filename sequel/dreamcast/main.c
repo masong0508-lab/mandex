@@ -5,6 +5,7 @@
 #include "menu.h"
 #include "yard.h"
 #include "sound.h"
+#include "campaign_save.h"
 #include "../../core/mx_frame_clock.h"
 #include "../../dreamcast/dc_axis.h"
 
@@ -74,6 +75,29 @@ static void present(pvr_ptr_t texture,pvr_poly_hdr_t *header,const uint16_t *sou
     pvr_list_finish();
     pvr_scene_finish();
 }
+static void campaign_status(Yard *yard){
+    yard->hubLevels=gh_campaign_cleared();yard->hubMissions=gh_campaign_missions();
+    yard->hubSave=gh_campaign_save_status();
+    if(yard->hubMissions){yard->campaignKit=1;yard->unlocked=1;}
+}
+static void enter_hub(Yard *yard,YardPad pad){
+    gh_campaign_suspend();
+    if(gh_campaign_missions())yard->campaignKit=1;
+    yard_enter_hub(yard,pad);campaign_status(yard);
+}
+static void campaign_result(Yard *yard,int *accepted){
+    if(yard->story==2&&!*accepted&&yard->done&&gh_campaign_complete_job(yard->job))*accepted=1;
+}
+static int save_campaign(MxFrameClock *clock,unsigned *phase,unsigned *previousBlank,unsigned *lastAudio,Yard *yard){
+    int status=gh_campaign_save_status(),levels=yard->hubLevels,missions=yard->hubMissions;
+    if(yard->request==5){yard->request=0;gh_campaign_storage_retry();}
+    gh_campaign_storage_poll();
+    if(gh_campaign_storage_did_io()){
+        mx_clock_reset(clock);*phase=0;*previousBlank=(unsigned)pvr_get_vbl_count();*lastAudio=*previousBlank;
+    }
+    if(yard->hub)campaign_status(yard);
+    return status!=gh_campaign_save_status()||(yard->hub&&(levels!=yard->hubLevels||missions!=yard->hubMissions));
+}
 
 int main(void) {
     pvr_ptr_t textures[2];
@@ -92,13 +116,14 @@ int main(void) {
         context.txr.uv_clamp = PVR_UVCLAMP_UV;
         pvr_poly_compile(&headers[i], &context);
     }
-    gh_init();
+    gh_init();gh_campaign_storage_init();(void)gh_campaign_storage_did_io();
     sound_init();
     MxFrameClock clock={0};
     GhInputLatch input={0};
     GhPresentCache presentation={0};
     GhDcMenu menu={0};
     static Yard yard;
+    int campaign_completed=0;
     unsigned previousBlank=0,phase=0,lastAudio=0;
     const unsigned refresh=vid_mode->flags&VID_PAL?50:60;
     for (unsigned i = 0; ;) {
@@ -112,6 +137,7 @@ int main(void) {
         sound_tick(blank-lastAudio);lastAudio=blank;
         if(yard.active){
             int board=yard.board,cursor=yard.cursor,tools=yard.tools;
+            int hub=yard.hub,talking=yard.talkTicks>0;
             int option=yard.option;unsigned settings=yard.settings;
             unsigned now=blank,elapsed=now-previousBlank;
             previousBlank=now;
@@ -119,10 +145,15 @@ int main(void) {
             else phase+=(elapsed>4?4:elapsed)*60;
             unsigned ticks=phase/refresh;
             phase%=refresh;
+            campaign_result(&yard,&campaign_completed);
             yard_update(&yard,pad,ticks);
+            campaign_result(&yard,&campaign_completed);
+            int saved=save_campaign(&clock,&phase,&previousBlank,&lastAudio,&yard);
             sound_yard(&yard);
             int changed=board!=yard.board || cursor!=yard.cursor || tools!=yard.tools ||
-                        option!=yard.option || settings!=yard.settings;
+                        option!=yard.option || settings!=yard.settings || hub!=yard.hub ||
+                        talking!=(yard.talkTicks>0) || saved;
+            if(board!=yard.board||hub!=yard.hub){phase=0;previousBlank=(unsigned)pvr_get_vbl_count();}
             if(changed || !yard.active)sound_play(Y_CLICK,128);
             if(yard.active){
                 if(!changed && !ticks)vid_waitvbl();
@@ -131,16 +162,26 @@ int main(void) {
             }
             menu.previous=actions;
             actions=gh_dc_menu_close(&menu,actions,0);
-            if(yard.story){
-                int job=yard.job,done=yard.done;
-                yard.story=0;input=(GhInputLatch){0};presentation.shown=0;
-                mx_clock_reset(&clock);
-                if(done && gh_story_yard_job(gh_state())==job){
-                    gh_step(0);gh_step(GH_USE);gh_step(0);
-                }
+            int story=yard.story,job=yard.job,done=yard.done,request=yard.request;
+            yard.story=0;yard.request=0;input=(GhInputLatch){0};presentation.shown=0;
+            mx_clock_reset(&clock);phase=0;previousBlank=(unsigned)pvr_get_vbl_count();
+            if(hub){
+                if(request==1)gh_campaign_resume();
+                else if(request==2&&gh_campaign_active())gh_campaign_suspend();
+                else if(request==4)gh_hub_districts();
+            }else if(story==2){
+                if(campaign_completed)gh_campaign_resume();
+                else{gh_campaign_suspend();enter_hub(&yard,pad);}
+                campaign_completed=0;
+            }else if(story==1){
+                if(done&&gh_story_yard_job(gh_state())==job){gh_step(0);gh_step(GH_USE);gh_step(0);}
+            }else enter_hub(&yard,pad);
+            (void)save_campaign(&clock,&phase,&previousBlank,&lastAudio,&yard);
+            if(yard.active)yard_draw(&yard);
+            else{
                 gh_draw();present(textures[i],&headers[i],gh_pixels(),menu.scale);i^=1;
-                continue;
             }
+            continue;
         }else{
             unsigned opened=menu.open;
             actions=gh_dc_menu_input(&menu,actions);
@@ -152,8 +193,8 @@ int main(void) {
         }
         if(actions==GH_DC_LAUNCH){
             input=(GhInputLatch){0};presentation.shown=0;
-            mx_clock_reset(&clock);
-            yard_enter(&yard,pad);
+            mx_clock_reset(&clock);phase=0;previousBlank=blank;
+            enter_hub(&yard,pad);
             pvr_wait_ready();
             yard_draw(&yard);
             continue;
@@ -172,11 +213,25 @@ int main(void) {
             menu.dirty=0;presentation.shown=0;
             mx_clock_reset(&clock);input=(GhInputLatch){0};
         }
+        if(gh_wreck_entrance(gh_state())&&(actions&GH_USE)&&!(actions&(GH_JUMP|GH_PUNCH|GH_RESTART))&&!(input.polled&GH_USE)){
+            input=(GhInputLatch){0};presentation.shown=0;mx_clock_reset(&clock);phase=0;previousBlank=blank;
+            enter_hub(&yard,pad);pvr_wait_ready();yard_draw(&yard);continue;
+        }
+        int campaignJob=gh_campaign_job();
+        if(campaignJob>=0&&(actions&GH_USE)&&!(actions&(GH_JUMP|GH_PUNCH|GH_RESTART))&&
+           !(input.polled&GH_USE)&&gh_campaign_begin_job(campaignJob)){
+            input=(GhInputLatch){0};presentation.shown=0;mx_clock_reset(&clock);phase=0;previousBlank=blank;
+            campaign_completed=0;
+            if(gh_campaign_missions())yard.campaignKit=1;
+            yard_enter_story(&yard,campaignJob,pad);yard.story=2;
+            pvr_wait_ready();yard_draw(&yard);continue;
+        }
         int storyJob=gh_story_yard_job(gh_state());
         if(storyJob>=0 && (actions&GH_USE) && !(actions&(GH_JUMP|GH_PUNCH|GH_RESTART)) &&
            !(input.polled&GH_USE)){
             input=(GhInputLatch){0};presentation.shown=0;
             mx_clock_reset(&clock);phase=0;previousBlank=blank;
+            if(gh_campaign_missions())yard.campaignKit=1;
             yard_enter_story(&yard,storyJob,pad);
             pvr_wait_ready();yard_draw(&yard);continue;
         }
@@ -189,8 +244,18 @@ int main(void) {
         #endif
         const GhState *game=gh_state();
         int grounded=game->grounded,punch=game->punch_ticks,parts=game->wreck.parts;
-        int area=game->area;
+        int area=game->area,campaign_active=gh_campaign_active();
         gh_advance_input(&input,actions,steps);
+        (void)save_campaign(&clock,&phase,&previousBlank,&lastAudio,&yard);
+        if(campaign_active&&!gh_campaign_active()){
+            menu.previous=actions;(void)gh_dc_menu_close(&menu,actions,0);
+            input=(GhInputLatch){0};presentation.shown=0;mx_clock_reset(&clock);phase=0;previousBlank=(unsigned)pvr_get_vbl_count();
+            enter_hub(&yard,pad);pvr_wait_ready();yard_draw(&yard);continue;
+        }
+        if(campaign_active&&area!=game->area){
+            input=(GhInputLatch){0};presentation.shown=0;mx_clock_reset(&clock);
+            menu.blocked=actions&GH_DC_PLAY_KEYS;
+        }
         if(steps && area==game->area && !(actions&GH_RESTART)){
             if(grounded && !game->grounded && game->vy<0)sound_play(Y_HOP,128);
             if(!punch && game->punch_ticks)sound_play(Y_IMPACT,128);

@@ -77,7 +77,7 @@ function yardPanelPolygon(shape){
   return shape===1||shape===3?[[-.5,-.5],[.224137931,-.5],[.5,.5],[-.5,.5]]:
     [[-.5,-.5],[.5,-.5],[.5,.5],[-.224137931,.5]];
 }
-function salvageYard(sound,job=0) {
+function salvageYard(sound,job=0,hub=false) {
   const express=job===1 || job===true,foundry=job===2,docks=job===3;
   const arcade=job===4,rush=job===5,railJob=express || rush;
   let seed=1807;
@@ -2160,6 +2160,13 @@ function salvageYard(sound,job=0) {
       docks?world.lanes===3 && world.towerDown:foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
     if(complete && !world.finished){world.finished=world.time;sound("win");}
   }
+  if(hub){
+    // A small finite street sign belongs only to the social hub. Normal
+    // mission geometry, object IDs and their simulation seed stay unchanged.
+    body(-.78,.8,-10,.12,1.6,.14,0x56746b,"crate",5);
+    body(.78,.8,-10,.12,1.6,.14,0x56746b,"crate",5);
+    body(0,1.56,-10,1.95,.76,.16,0xf3c276,"crate",5);
+  }
   return Object.assign(world,{step,trace,fragmentTarget,pulse,grab,release,cycle,tower,tram,weight,bells,slabs,fronts,piers,deck,cars});
 }
 
@@ -2837,5 +2844,5 @@ function yardPopulation(world,door,inside,walkHeight){
     if(a.state==="down")return pose(a).map(p=>({x:a.x+(p.y-a.y)*.8,y:a.y+.13+(p.x-a.x)*.25,z:p.z}));
     return pose(a);
   }
-  return {people,visible,settings,configure,step,hit,react,joints,links,stats,max:MAX,activeMax:ACTIVE,rigMax:RIGS};
+  return {people,visible,settings,configure,step,hit,react,joints,links,stats,canSee,max:MAX,activeMax:ACTIVE,rigMax:RIGS};
 }

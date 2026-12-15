@@ -56,6 +56,10 @@ jobs:
           /tmp/gh-wreck
           gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/town_test.c -o /tmp/gh-town
           /tmp/gh-town
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/campaign_test.c -o /tmp/gh-campaign
+          /tmp/gh-campaign full
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/campaign_storage_test.c -o /tmp/gh-campaign-storage
+          /tmp/gh-campaign-storage
           gcc -std=c99 -O2 -Wall -Wextra -Werror test/frame_clock_test.c -o /tmp/mx-clock
           /tmp/mx-clock
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/cargo_pair_test.c -o /tmp/gh-cargo-pairs
@@ -110,6 +114,14 @@ jobs:
           node sequel/test/yard_normals.js
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/wreck_relief_test.c -o /tmp/gh-relief
           /tmp/gh-relief
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: campaign-native-evidence
+          path: sequel/handheld/build/images/city-*.ppm
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
       - name: Install the WebAssembly toolchain and browser
         run: |
           sudo apt-get update -qq
@@ -128,6 +140,15 @@ jobs:
           test -s sequel/web/build/gastronomical-horrors.html
           python sequel/test/browser_playthrough.py
           python sequel/test/wreck_browser.py
+          python sequel/test/campaign_browser.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: campaign-hub-evidence
+          path: sequel/test/output/campaign
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
       - name: Exercise layered construction and capture visible results
         if: ${{ !cancelled() && steps.browser_build.outcome == 'success' }}
         run: python sequel/test/construction_browser.py

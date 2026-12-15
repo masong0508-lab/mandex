@@ -1,22 +1,43 @@
 # Gastronomical Horrors: A Mandex Misadventure
 
-The midnight market is still serving, but somebody has shuttered the kitchen. Visit whichever stalls catch your eye. When you're ready to investigate the smell coming from the rooftops, try your fist on the shutter.
+At the starting market sign, press **Use** to enter the walkable city hub. Walk forward to **Dispatch** and interact to start or continue the destruction campaign, revisit the original story, choose a practice job, or visit the original district streets. There is no separate top-level 3D shortcut. The city itself is the place to explore, meet residents and choose work.
+
+In the hub, use **T** or the touch **Use** control in the browser, or **Y** on consoles, to interact with the dispatch sign or a nearby resident you are facing. Residents offer short contextual lines and react to danger. The existing furnished interiors, stairs, layered walls and physical debris remain available. Damage in the hub does not complete campaign missions. Returning from a job rebuilds the hub in this version; its destruction is not saved across visits or shutdown.
+
+The midnight market's original story is still accessible. Walk right from its starting sign or choose **Original Story** at dispatch. Visit whichever stalls catch your eye. When you're ready to investigate the smell coming from the rooftops, try your fist on the shutter.
 
 The **After Hours bathhouse** has its own entrance on the market street. Look up when you arrive. The balcony you can see from below is reachable. The old dumbwaiter still has its frame, even though someone has filled it with bricks.
 
 At the towel hook, Use lets Mandex undress or cover up. The optional After Hours scenes feature two adult men, Mandex and the silver-haired bather. Press Use when the bather invites you to kiss, or walk past him. Moving away ends the kiss immediately.
 
-## Wreck Run 3D
+## The connected destruction campaign
 
-Start from **Wreck Run 3D** to pick one of six jobs. Each ticket shows the target. The six marks at the top track your clears for the session. You can pause, resume, rebuild the street or return to your campaign. Rebuilding keeps the clears and restores every power.
+Dispatch continues the next unfinished encounter. Each numbered property contains its full five- or six-section route, including its supports, guards and permits. Completing the final section and leaving through the right gate advances one property. Earlier sections do not award another level. The next property follows automatically until the next required 3D briefing.
 
-**Dreamcast** — Press **Start** in the campaign and choose **Wreck Run 3D**. Use **Up / Down** to preview each job and **A** to start. **Y** or **Start** reopens the board. Press **Left / Right** to switch between Jobs, Options and Controls. On Jobs, press **A** to resume or switch, **X** to rebuild or **B** to return to the campaign. After a clear, use the **left trigger** on Jobs to play the next one. All six jobs run locally at 640×480 using PowerVR. Use **L** on the campaign pause screen to toggle game audio.
+| Required 3D mission | Property block after the mission |
+| --- | --- |
+| 01 — Midnight Salvage | 1–250 |
+| 02 — Dawn Express | 251–500 |
+| 03 — Foundry Chimes | 501–750 |
+| 04 — Domino Docks | 751–1,000 |
+| 05 — Glass Arcade | Final property 1,001 |
+| 06 — Rush Hour | Campaign ending, then return to the hub |
 
-**DS / DSi and 3DS** — Press **Start** in the campaign, choose **Wreck Run 3D**, then select any of the six jobs. No unlock or hidden button combination is required. DS uses the D-pad to walk and a touch drag to look; hold **Select** with the D-pad for button-only looking. On 3DS, use the Circle Pad to walk and the D-pad or touch drag to look. **A** jumps, **B** punches, **X** charges/releases the sling, **R** changes power and **L** slows time. **Y** or **Start** opens the job board. The board also provides Options, Controls, rebuild and return to the suspended campaign. DSi uses the same `.nds` compatibility build. The 3DS edition uses the `.3dsx` build.
+A required 3D job uses the same physical objectives as its practice version. The objective completion is credited immediately, before **Continue** or leaving the scene. Continue enters the next property block. Leaving an unfinished job awards nothing; dispatch resumes that encounter. Retry restarts the unfinished encounter and preserves earlier clears. The campaign ends only after all 1,001 properties and all six required jobs.
+
+The new campaign checkpoint is independent of the original story, district permits and arcade records. Existing records remain available but do not award new-campaign clears. Browser storage, DS cartridge storage, 3DS SD storage and Dreamcast VMU storage have separate campaign records. The briefing reports whether the checkpoint is saved, session-only or could not be saved. If saving fails, hub dispatch offers **Retry Save**. It reads the existing records again before writing, retains a higher valid checkpoint, and can save the final completion after the device recovers. Unreadable storage is never treated as an empty save. Native saves in this pass cover the new campaign checkpoint and earned cart load; the older story and contact records still last for the current native session. Damaged or incomplete checkpoint records are rejected, and a failed save leaves the current game playable.
+
+## Wreck Run 3D practice
+
+Choose **Practice Jobs** at the hub's dispatch sign to pick one of six jobs. Each ticket shows the target. The six marks track practice clears for the session. You can pause, resume, rebuild the street or return to the hub. Rebuilding keeps the marks and restores every power. Practice clears do not advance the ordered campaign.
+
+**Dreamcast** — Press **Start** in the side-view game and choose **Hub**, or use the market sign. At dispatch, press **Y** and choose **Practice Jobs**. Use **Up / Down** to preview each job and **A** to start. **Y** or **Start** reopens a job's board. Press **Left / Right** to switch between Jobs, Options and Controls. On Jobs, press **A** to resume or switch, **X** to rebuild or **B** to return to the hub. After a practice clear, use the **left trigger** on Jobs to play the next one. Required campaign jobs keep their assigned mission. All six jobs run locally at 640×480 using PowerVR. Use **L** on the side-view pause screen to toggle game audio.
+
+**DS / DSi and 3DS** — Press **Start** in the side-view game and choose **Hub**, or use the market sign. At dispatch, press **Y** and choose **Practice Jobs** to select any of the six jobs. No unlock or hidden button combination is required. DS uses the D-pad to walk and a touch drag to look; hold **Select** with the D-pad for button-only looking. On 3DS, use the Circle Pad to walk and the D-pad or touch drag to look. **A** jumps, **B** punches, **X** charges/releases the sling, **R** changes power and **L** slows time. **Y** or **Start** opens a job's board. The board also provides Options, Controls, rebuild and return to the hub. DSi uses the same `.nds` compatibility build. The 3DS edition uses the `.3dsx` build.
 
 ![Dreamcast job selection and illustrated briefing](docs/dc-board.png)
 
-**Browser** — Click **Wreck Run 3D** or tap **3D** on a phone. Choose a card to play it. You can also browse with the arrow keys and press **Enter** to start. During a job, press **J** or tap **Menu** to pause. After a clear, **Next job** goes straight to the next street. The offline HTML needs WebGL 2 for these six jobs. The campaign and side-view Wreck Run remain playable without it.
+**Browser** — Use the market sign to enter the hub, approach dispatch and press **T** or touch **Use**. Choose **Practice Jobs**, then a card to play it. You can also browse the practice board with the arrow keys and press **Enter** to start. During a job, press **J** or tap **Menu** to pause. After a practice clear, **Next job** goes straight to the next street. The offline HTML needs WebGL 2 for the hub and six first-person jobs. If that renderer cannot start, the required campaign mission remains pending. The original side-view story and arcade can still run without WebGL 2.
 
 ![Six job tickets in the browser](docs/web-board.png)
 
@@ -103,7 +124,8 @@ Hold the sling for up to 0.6 seconds, aim and release to send Mandex flying. Tap
 | Jump or trigger an air move | A | Space | Jump |
 | Cycle powers | Right trigger | E | Tap the power name |
 | Slow motion | Hold left trigger | Hold Shift | — |
-| Job board | Y or Start | J | Menu |
+| Hub interaction | Y | T | Use |
+| Job board / pause | Y or Start | J | Menu |
 | Rebuild | X on the board | R | ↻ |
 
 **Body Sling** has unlimited launches. Each extra power lasts for one launch per job. Rebuilding or changing jobs refills the set. Press Punch while charging or open the board to cancel and keep your power. With Beans or Burp, use the first air tap for the special move and tap again to dive.
@@ -151,13 +173,13 @@ The board marks each job you clear this session. Rebuilding a job keeps the mark
 
 ### Unlock the winch and pulse
 
-Clear **any one job** to unlock the optional kit for this session. After landing, press the **right trigger on the Dreamcast job board** and resume with **A**, or choose **Menu → Jobs → Equip winch** in the browser. Use the same menu to switch back to Mandex. Switching kits preserves the street and the powers you have left.
+Clear **any one practice job** to unlock the optional kit for this session, or complete the first required campaign job to earn it with your saved campaign progress. After landing, press the **right trigger on the Dreamcast job board** and resume with **A**, or choose **Menu → Jobs → Equip winch** in the browser. Use the same menu to switch back to Mandex. Switching kits preserves the street and the powers you have left.
 
-The sling control now pulls a piece and releases it to throw. Punch becomes a pulse. After a miss, hold the pull control from anywhere to recall Express 08 or the foundry weight. Aim for the bay or the bells and release. A pulse alone cannot ring a bell. Rebooting or reloading resets the unlock. The 3D jobs leave campaign saves and arcade checkpoints untouched.
+The sling control now pulls a piece and releases it to throw. Punch becomes a pulse. After a miss, hold the pull control from anywhere to recall Express 08 or the foundry weight. Aim for the bay or the bells and release. A pulse alone cannot ring a bell. A saved campaign unlock survives reloading; practice-only unlocks and practice marks remain session records. Practice jobs leave the campaign checkpoint untouched.
 
 ## Connected district jobs
 
-At the starting sign in Midnight Market, **Use** enters the district junction. Walk to one of five named streets and use its entrance to visit the next property on that street. Each street has 20 addresses, with an extra final property in Banquet Estate. Residential streets contain breakable townhouses and terraces; other streets specialize in shops, civic buildings, freight and estates. Chase off the fictional street guards, collect their permits, break every support and deliver at the far gate to return to the same street entrance. One permit from every street opens the next district transport (story progress can also unlock it). The final property requires the other 1,000 permits. Replays cannot award duplicate credits. Salvage left in your cart carries to the next credited property. The main story and contact jobs retain independent progress. Jump+Use at the Wharf exit visits the Wharf junction.
+Choose **District Streets** at hub dispatch to visit the original district junctions outside the ordered campaign. **Jump+Use** at the Wharf exit also visits the Wharf junction. Walk to one of five named streets and use its entrance to visit the next property on that street. Each street has 20 addresses, with an extra final property in Banquet Estate. Residential streets contain breakable townhouses and terraces; other streets specialize in shops, civic buildings, freight and estates. Chase off the fictional street guards, collect their permits, break every support and deliver at the far gate to return to the same street entrance. One permit from every street opens the next district transport (story progress can also unlock it). The final property requires the other 1,000 permits. Replays cannot award duplicate credits. Salvage left in your cart carries to the next credited property. The main story and contact jobs retain independent progress. Campaign travel cannot bypass these optional district locks.
 
 The browser saves each street separately, including out-of-order district progress; console progress is session-only. **Jump+Use** at the market sign instead resumes the legacy arcade marathon. The leftmost area picker and original story still work.
 

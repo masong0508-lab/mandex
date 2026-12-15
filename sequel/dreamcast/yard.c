@@ -1,10 +1,12 @@
 /* Native counterpart of web/salvage.js. No campaign state, allocations
    or renderer dependencies. Every physics tick has a bounded workload. */
 #include "yard.h"
+#include "../core/campaign.h"
 #include "yard_construction.h"
 #include "../core/structure_load.h"
 #include <math.h>
 #include <string.h>
+#include <stdio.h>
 
 _Static_assert(Y_BODIES>=7*12+5*(5+8+6+6+4+8)+3+7+7+18,"yard capacity");
 static float limit(float x,float lo,float hi){return x<lo?lo:x>hi?hi:x;}
@@ -1012,14 +1014,14 @@ static void rail(Yard *y){
     }
 }
 static void reset(Yard *y,int job){
-    int earned=y->cleared,tools=earned && y->tools;
+    int earned=y->cleared,campaignKit=y->campaignKit,tools=(earned||campaignKit) && y->tools;
     unsigned settings=y->settings;int story=y->story;YPeopleSettings prefs=y->people.prefs;
     memset(y,0,sizeof *y);y->settings=settings;y->story=story;y->people.prefs=prefs;yp_defaults(y);
     for(int i=0;i<Y_FURNITURE_ACTIVE;i++)y->furnitureMotion[i].owner=UINT16_MAX;
     y->targetPart=y->targetMember=y->heldPart=y->hookPart=y->interior=-1;
     y->hookMember=y->hookLayer=-1;
     y->targetLayer=y->targetFragment=y->heldFragment=y->hookFragment=-1;
-    y->cleared=earned;y->unlocked=!!earned;y->tools=tools;y->stamina=100;
+    y->cleared=earned;y->campaignKit=campaignKit;y->unlocked=!!(earned||campaignKit);y->tools=tools;y->stamina=100;
     int express=job==Y_DAWN;
     y->job=job;y->active=1;y->express=express;y->seed=1807;
     y->eye=(Vec){0,1.86f,-14};y->pitch=job==Y_DOCKS?.12f:job==Y_FOUNDRY?.2f:.319f;y->held=y->hook=-1;
@@ -2157,6 +2159,7 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
     unsigned keys=pad.keys;
     float dt=(keys&Y_FOCUS)?1.f/180:1.f/60;
     y->time+=dt;y->cool-=dt;y->flash-=dt;
+    if(y->talkTicks>0)y->talkTicks--;
     if((y->combo-=dt)<=0)y->chain=0;
     float turn=(keys&Y_FOCUS)?.45f:1;
     y->yaw+=stick(pad.x)*.049f*turn;
@@ -2303,30 +2306,126 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
     }
     int complete=y->job==Y_ARCADE?y->progress==3:y->job==Y_RUSH?y->progress==7:
         y->job==Y_DOCKS?(y->lanes==3 && y->towerDown):y->job==Y_FOUNDRY?y->rung==3:y->trainDown && (y->express?y->delivered:y->towerDown);
-    if(complete && !y->done){y->done=1;y->cleared|=1<<y->job;y->unlocked=1;center(y,Y_WIN);}
+    if(complete && !y->hub && !y->done){
+        y->done=1;
+        if(y->story==2)y->campaignKit=1;else y->cleared|=1<<y->job;
+        y->unlocked=1;center(y,Y_WIN);
+    }
 }
 
+int yard_hub_dispatch(const Yard *y){
+    float dx=y->eye.x,dz=y->eye.z+10;
+    return y->hub&&dx*dx+dz*dz<=3.5f*3.5f&&fabsf(y->eye.y-1.86f)<.35f&&fabsf(y->vy)<1.5f&&!y->flying;
+}
+int yard_hub_rows(const Yard *y){return y->hubSave==GH_CAMPAIGN_SAVE_FAILED?6:5;}
+void yard_hub_next(const Yard *y,char text[40]){
+    int cursor=y->hubLevels+y->hubMissions,job=gh_campaign_mission_at(cursor);
+    if(cursor>=GH_CAMPAIGN_END)snprintf(text,40,"CAMPAIGN COMPLETE");
+    else if(job>=0)snprintf(text,40,"NEXT: %s",gh_campaign_mission_title(job));
+    else snprintf(text,40,"NEXT: PROPERTY %d",gh_campaign_property_at(cursor));
+    for(char *p=text;*p;p++)if(*p>='a'&&*p<='z')*p+='A'-'a';
+}
+const char *yard_hub_name(const Yard *y){
+    static const char *const names[]={"ROSA","MILO","JUNE","IVO","NELL","TARIQ","MINA","SOL"};
+    return names[(unsigned)y->talk%8];
+}
+const char *yard_hub_line(const Yard *y){
+    return y->talkKind==1?"EASY! GIVE US ROOM TO GET CLEAR.":
+        y->talkKind==2?"GOOD WORK. DISPATCH HAS YOUR NEXT JOB.":
+        "WELCOME. THE GOLD SIGN IS DISPATCH.";
+}
+/* Use the same construction, furniture and debris visibility query as the
+   player's tools. A resident behind a wall cannot talk through it. */
+static void hub_talk(Yard *y){
+    int nearest=-1;float distance=3.01f;
+    Vec aim=y->aim;
+    int target=y->target,part=y->targetPart,member=y->targetMember,layer=y->targetLayer,fragment=y->targetFragment;
+    unsigned serial=y->targetFragmentSerial;float range=y->targetDistance;
+    for(int i=0;i<y->people.count;i++){
+        const YPerson *p=y->people.active+i;
+        if(p->enemy||!p->visible||p->state!=YP_STANDING)continue;
+        Vec d={p->p.x-y->eye.x,p->p.y+1.45f-y->eye.y,p->p.z-y->eye.z};
+        float n=sqrtf(d.x*d.x+d.y*d.y+d.z*d.z);
+        if(n<.05f||n>3||n>=distance||(d.x*aim.x+d.y*aim.y+d.z*aim.z)<n*.65f)continue;
+        y->aim=(Vec){d.x/n,d.y/n,d.z/n};
+        if(trace(y)+.12f<n)continue;
+        nearest=i;distance=n;
+    }
+    y->aim=aim;y->target=target;y->targetPart=part;y->targetMember=member;y->targetLayer=layer;
+    y->targetFragment=fragment;y->targetFragmentSerial=serial;y->targetDistance=range;
+    if(nearest>=0){
+        const YPerson *p=y->people.active+nearest;
+        y->talk=p->id;y->talkKind=p->alarm>0||p->brace>0||p->evading>0||p->provoked>0||
+            p->reaction==YP_FLEE||p->reaction==YP_DODGE?1:y->hubMissions>0||y->cleared?2:0;
+        y->talkTicks=300;center(y,Y_CLICK);
+    }
+}
+static void release_grip(Yard *y){
+    if(y->held>=0){
+        if(y->heldPart>=0)yard_furniture_throw(y,y->held,y->heldPart,(Vec){0});
+        else detach(y,&y->body[y->held],(Vec){0});
+    }
+    y->held=y->hook=y->heldPart=y->hookPart=-1;
+    y->hookMember=y->hookLayer=-1;
+    if(fragment_valid(y,y->heldFragment,y->heldFragmentSerial)){
+        y->fragments.body[y->heldFragment].state=2;yf_wake(&y->fragments,y->heldFragment,(Vec){0});
+    }
+    y->heldFragment=y->hookFragment=-1;
+    yf_pin(&y->fragments,0);
+}
+static void hub_menu_reset(Yard *y,unsigned held){
+    /* A menu interrupts the action, including X still held while opening
+       it. Releasing in a menu must never become a launch or throw later. */
+    y->charging=0;y->charge=y->pull=0;release_grip(y);
+    y->previous=y->blocked=held;y->pressed=0;
+}
 void yard_enter(Yard *y,YardPad pad){
     y->story=0;reset(y,0);y->board=1;y->previous=y->blocked=pad.keys;
 }
 void yard_enter_story(Yard *y,int job,YardPad pad){
     y->story=1;reset(y,job);y->cursor=job;y->previous=y->blocked=pad.keys;
 }
+void yard_enter_hub(Yard *y,YardPad pad){
+    y->story=0;reset(y,Y_NIGHT);y->hub=1;y->pitch=0;y->aim=(Vec){0,0,1};
+    y->previous=y->blocked=pad.keys;
+}
 void yard_update(Yard *y,YardPad pad,unsigned steps){
     y->events=0;
     if(!pad.connected){
-        y->board=1;y->cursor=y->job;y->previous=y->pressed=0;
+        if(y->hub)hub_menu_reset(y,0);
+        y->board=y->hub?2:1;y->cursor=y->job;y->previous=y->pressed=0;
         return;
     }
     unsigned pressed=pad.keys&~y->previous;
     y->previous=pad.keys;y->blocked&=pad.keys;
     if(y->board){
+        if(y->hub&&y->board==4){
+            int rows=yard_hub_rows(y);
+            if(y->cursor>=rows)y->cursor=rows-1;
+            if(pressed&(Y_UP|Y_DOWN))y->cursor=(y->cursor+(pressed&Y_DOWN?1:rows-1))%rows;
+            if(pressed&(Y_B|Y_START)){y->board=0;hub_menu_reset(y,pad.keys);return;}
+            if(pressed&(Y_A|Y_Y)){
+                hub_menu_reset(y,pad.keys);
+                if(y->cursor==2){yard_enter(y,pad);return;}
+                if(y->cursor<2||y->cursor==3){y->request=y->cursor+1;y->active=0;}
+                else if(y->cursor==4&&rows==6)y->request=5;
+                else y->board=0;
+                y->previous=y->blocked=pad.keys;
+            }
+            return;
+        }
+        /* Every adapter, including touch, must retain a required job. */
+        if(y->story)y->cursor=y->job;
         if(pressed&(Y_LEFT|Y_RIGHT)){
-            y->board=1+(y->board+(pressed&Y_RIGHT?0:1))%3;
+            y->board=y->hub?(y->board==2?3:2):1+(y->board+(pressed&Y_RIGHT?0:1))%3;
             return;
         }
         if(y->board!=1){
-            if(pressed&(Y_B|Y_Y|Y_START)){y->board=1;return;}
+            if(pressed&(Y_B|Y_Y|Y_START)){
+                y->board=y->hub?0:1;
+                if(y->hub)hub_menu_reset(y,pad.keys);else y->previous=y->blocked=pad.keys;
+                return;
+            }
             if(y->board==2){
                 if(pressed&(Y_UP|Y_DOWN))y->option=(y->option+(pressed&Y_DOWN?1:9))%10;
                 if(pressed&Y_A){
@@ -2350,20 +2449,17 @@ void yard_update(Yard *y,YardPad pad,unsigned steps){
             if((pressed&Y_X) || y->cursor!=y->job)reset(y,y->cursor);
             y->charging=0;y->charge=0;
             /* Releasing while paused drops the piece safely on resume. */
-            if(!(pad.keys&Y_X)){
-                if(y->held>=0){if(y->heldPart>=0)yard_furniture_throw(y,y->held,y->heldPart,(Vec){0});else detach(y,&y->body[y->held],(Vec){0});}
-                y->held=y->hook=y->heldPart=y->hookPart=-1;
-                y->hookMember=y->hookLayer=-1;
-                if(fragment_valid(y,y->heldFragment,y->heldFragmentSerial)){
-                    y->fragments.body[y->heldFragment].state=2;yf_wake(&y->fragments,y->heldFragment,(Vec){0});
-                }
-                y->heldFragment=y->hookFragment=-1;
-                yf_pin(&y->fragments,0);
-            }
+            if(!(pad.keys&Y_X))release_grip(y);
             y->previous=y->blocked=pad.keys;y->board=0;
         }
         return;
     }
+    if(y->hub&&(pressed&Y_Y)){
+        if(yard_hub_dispatch(y)){hub_menu_reset(y,pad.keys);y->board=4;y->cursor=0;y->talkTicks=0;}
+        else hub_talk(y);
+        y->pressed=0;return;
+    }
+    if(y->hub&&(pressed&Y_START)){hub_menu_reset(y,pad.keys);y->board=2;return;}
     if(y->story && y->done && (pressed&Y_START)){y->active=0;return;}
     if(pressed&(Y_START|Y_Y)){
         y->board=1;y->cursor=y->job;y->pressed=0;

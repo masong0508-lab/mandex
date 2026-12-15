@@ -4,6 +4,7 @@ OBJECTS := build/main.o build/market.o build/scene.o build/yard.o build/yard_fur
 CITY_FLAGS := -DY_PEOPLE_ACTIVE=192
 CITY_SOURCES := yard.c yard_furniture.c yard_people.c
 CITY_HEADERS := yard.h yard_numeric.h yard_furniture.h yard_people.h yard_fragments.h yard_construction.h ../core/structure_load.h
+CAMPAIGN_HEADERS := campaign_save.h ../core/campaign_storage.h ../core/campaign.h
 
 .PHONY: all test clean
 .DELETE_ON_ERROR:
@@ -19,6 +20,7 @@ build:
 	mkdir -p $@
 
 vpath %.c ../core
+build/main.o: main.c $(CAMPAIGN_HEADERS)
 build/%.o: %.c | build
 	kos-cc -std=gnu11 -O2 $(CITY_FLAGS) -MMD -MP -c $< -o $@
 
@@ -58,7 +60,7 @@ test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigat
 build/yard_test: yard_test.c $(CITY_SOURCES) $(CITY_HEADERS) ../core/sling_pose.h ../core/sling_model.h ../core/sling_hands.h yard_pvr.c ../../test/stubs/kos.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) -I../../test/stubs -DPVR_LIST_OP_POLY=0 -DPVR_FILTER_NONE=0 yard_test.c $(CITY_SOURCES) yard_pvr.c -lm -o $@
 
-build/adapter_test: adapter_test.c main.c $(CITY_SOURCES) $(CITY_HEADERS) ../core/sling_pose.h sound.h sound.c pixels.h menu.h ../core/input_latch.h ../core/market.h ../core/scene_text.h ../../dreamcast/dc_axis.h ../../test/stubs/kos.h | build
+build/adapter_test: adapter_test.c main.c $(CITY_SOURCES) $(CITY_HEADERS) $(CAMPAIGN_HEADERS) ../core/sling_pose.h sound.h sound.c pixels.h menu.h ../core/input_latch.h ../core/market.h ../core/scene_text.h ../../dreamcast/dc_axis.h ../../test/stubs/kos.h | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) -I../../test/stubs $< $(CITY_SOURCES) sound.c -lm -o $@
 
 build/yard_people_test: yard_people_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build

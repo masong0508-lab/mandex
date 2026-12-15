@@ -98,6 +98,7 @@ static void town_step(unsigned buttons,unsigned pressed,int dir){
 }
 
 static void wreck_return(void){
+    if(state.campaign.active){gh_campaign_suspend();return;}
     if(state.wreck.link){
         state.wreck.link=0;state.town.active=0;
         return_work();
@@ -131,7 +132,7 @@ static void wreck_begin(int n,int through){
     w->section=section;w->sections=sections;w->link=link;w->prior_ticks=prior;
     w->theme=gh_wreck_district(n);
     w->loaded=-1;
-    if(state.town.active)w->load=state.town.cart;
+    if(state.town.active)w->load=state.campaign.active?state.campaign.cart:state.town.cart;
     w->cart_x=start-26;
     w->arrival=105;
     state.facing=1;
@@ -232,7 +233,7 @@ static const char *wreck_prompt(void){
         return "< Missed a gold support. Follow arrow.";
     if(w->catch_pad)return "Keep holding USE to catch the next pad";
     if(state.grounded && state.x<=GH_WRECK_ARCH+10)
-        return w->link?"USE  Return to wharf":state.town.active?"USE  Return to district":"USE  Return to market";
+        return state.campaign.active?"USE  Leave campaign (progress kept)":w->link?"USE  Return to wharf":state.town.active?"USE  Return to district":"USE  Return to market";
     if(w->done==w->count && w->permit_taken<w->permit_required)return "Find the guard and recover the permit.";
     int i=gh_wreck_pad(&state);
     if(i>=0){
@@ -247,7 +248,8 @@ static const char *wreck_prompt(void){
     if(gh_wreck_all(w) && state.town.active && w->section+1<w->sections)
         return "Clear! Right to the next building court >";
     if(gh_wreck_all(w) && w->link)return "Gate open! Right to continue the story >";
-    if(gh_wreck_all(w) && state.town.active)return "Deliver the permit at the right gate >";
+    if(gh_wreck_all(w) && state.town.active)return state.campaign.active?
+        "Right gate: finish level and continue >":"Deliver the permit at the right gate >";
     if(gh_wreck_all(w))return w->number==GH_WRECK_AREAS?
         "Deliver the cart through the arch >":"Hold USE to rush into the next launch >";
     if(!state.grounded)return state.slam_active?"Brace for impact!":"Steer L/R. PUNCH to dive.";
@@ -667,6 +669,17 @@ static void wreck_step(unsigned buttons,unsigned pressed,int dir){
                 int n=w->number,catch_pad=state.grounded&&(buttons&GH_USE);
                 wreck_begin(n,1);
                 w->catch_pad=catch_pad;
+                return;
+            }
+            if(state.campaign.active){
+                /* Only this physical final-section gate can credit a
+                   property; standalone town/arcade counters stay separate. */
+                int expected=gh_campaign_property_at(state.campaign.cursor);
+                if(expected==w->number){
+                    state.campaign.cart=clamp(w->load,0,GH_WRECK_CAP);
+                    ++state.campaign.cursor;
+                }
+                gh_campaign_resume();
                 return;
             }
             int credited=gh_town_credit(&state.town,state.town.route,w->number);

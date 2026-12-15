@@ -56,13 +56,24 @@ static void controls(void){
        to the32bit clock instead of becoming a near-zero elapsed sample. */
     puts("HH_CONTROLS_PASS DS move/look/touch, CirclePad separation,32bit timing");
 }
+static void hub_dispatch(void){
+    assert(hh.yard.active&&hh.yard.hub&&!hh.yard.board);
+    if(!yard_hub_dispatch(&hh.yard)){update(HH_UP,8);update(0,1);}
+    assert(yard_hub_dispatch(&hh.yard));tap(HH_Y);assert(hh.yard.board==4);
+}
+static void hub_practice(void){
+    hub_dispatch();tap(HH_DOWN);tap(HH_DOWN);tap(HH_A);
+    assert(hh.yard.active&&!hh.yard.hub&&hh.yard.board==1&&!hh.yard.story);
+}
 static void menus(void){
     gh_init();memset(&hh,0,sizeof hh);
     const int x=gh_state()->x,area=gh_state()->area;
     tap(HH_START);assert(hh.menu&&!hh.yard.active);
     tap(HH_DOWN);assert(hh.row==HH_CITY);
-    update(HH_A,1);assert(hh.yard.active&&hh.yard.board);
-    update(HH_A,3);assert(hh.yard.board);update(0,1);
+    update(HH_A,1);assert(hh.yard.active&&hh.yard.hub&&!hh.yard.board&&hh.yard.pitch==0);
+    update(HH_A,3);assert(!hh.yard.board&&hh.yard.vy==0);update(0,1);
+    tap(HH_Y);assert(!hh.yard.board); /* The spawn is outside dispatch reach. */
+    hub_practice();
     for(int job=0;job<Y_JOBS;job++){
         while(hh.yard.cursor!=job)tap(HH_DOWN);
         tap(HH_A);assert(hh.yard.active&&!hh.yard.board&&hh.yard.job==job);
@@ -71,17 +82,24 @@ static void menus(void){
         update(HH_SELECT|HH_RIGHT,2);update(0,1);assert(fabsf(hh.yard.yaw)>.01f);
         tap(HH_Y);assert(hh.yard.board);
     }
-    update(HH_B,1);assert(!hh.yard.active&&!hh.menu);
-    update(HH_B,1);assert(!gh_state()->punch_ticks);
+    update(HH_B,1);assert(hh.yard.active&&hh.yard.hub&&!hh.menu);
+    update(HH_B,1);assert(!gh_state()->punch_ticks&&hh.yard.fist<=0);
     assert(gh_state()->x==x&&gh_state()->area==area);
-    update(0,1);tap(HH_B);assert(gh_state()->punch_ticks>0);
-    /* A tap on the explicit entry row takes the same path as the buttons. */
+    update(0,1);hub_dispatch();tap(HH_DOWN);update(HH_A,1);
+    assert(!hh.yard.active&&gh_state()->x==x&&gh_state()->area==area);
+    update(HH_A,2);assert(gh_state()->grounded);update(0,1);
+    tap(HH_B);assert(gh_state()->punch_ticks>0);
+    /* Touch reaches the same physical dispatcher and then the job cards. */
     tap(HH_START);
     GhHandheldInput touch={.touch=1,.touch_x=80,.touch_y=82};
-    ghh_update(&hh,touch,1);assert(hh.yard.active&&hh.yard.board);
+    ghh_update(&hh,touch,1);assert(hh.yard.active&&hh.yard.hub&&!hh.yard.board);
+    ghh_update(&hh,(GhHandheldInput){0},1);update(HH_UP,8);update(0,1);
+    touch.touch_y=178;ghh_update(&hh,touch,0);assert(hh.yard.board==4);
+    ghh_update(&hh,(GhHandheldInput){0},1);
+    touch.touch_y=HH_HUB_TOP+2*HH_HUB_STEP+5;ghh_update(&hh,touch,0);assert(hh.yard.board==1&&!hh.yard.hub);
     ghh_update(&hh,(GhHandheldInput){0},1);
     touch.touch_y=45+5*17+5;ghh_update(&hh,touch,1);assert(!hh.yard.board&&hh.yard.job==5);
-    puts("HH_MENU_PASS explicitentry all6jobs,button/touch navigation,heldinput return");
+    puts("HH_MENU_PASS physical hub dispatch,all6 practice jobs,button/touch navigation,held input return");
 }
 static void story_transitions(void){
     for(int job=0;job<Y_JOBS;job++){
@@ -108,6 +126,244 @@ static void story_transitions(void){
         update(0,1);
     }
     puts("HH_STORY_ADAPTER_PASS all6 entry mappings, unfinished cancel, completed campaign return, held Start");
+}
+/* A mandatory mission cannot be replaced by touching a different card or
+   by an adapter presenting an out-of-date selection to the shared yard. */
+static void mandatory_job_selection(void){
+    for(int origin=1;origin<=2;origin++)for(int job=0;job<Y_JOBS;job++){
+        gh_init();memset(&hh,0,sizeof hh);
+        yard_enter_story(&hh.yard,job,(YardPad){.connected=1});
+        hh.yard.story=origin;
+        tap(HH_Y);assert(hh.yard.board==1);
+        int other=(job+1)%Y_JOBS;
+        GhHandheldInput touch={.touch=1,.touch_x=80,.touch_y=45+other*17+5};
+        ghh_update(&hh,touch,1);
+        assert(hh.yard.active&&hh.yard.job==job&&hh.yard.story==origin);
+        assert(hh.yard.cursor==job);
+        ghh_update(&hh,(GhHandheldInput){0},1);
+        hh.yard.board=1;hh.yard.cursor=other;
+        yard_update(&hh.yard,(YardPad){.connected=1,.keys=Y_A},0);
+        assert(hh.yard.job==job&&hh.yard.cursor==job&&hh.yard.story==origin);
+    }
+    puts("HH_MANDATORY_SELECTION_PASS all6jobs,oldstory/campaign,touch and stale cursor");
+}
+/* Valid save fixtures enter the production restore path. Boundary values
+   below are literal route requirements, not derived by the scheduler. */
+static void campaign_checkpoint(int cursor){
+    gh_init();memset(&hh,0,sizeof hh);
+    uint8_t checkpoint[16]={'G','H','C','1',1,0,
+        (uint8_t)cursor,(uint8_t)(cursor>>8),0,0,0,0,0,0,0,0};
+    uint32_t sum=2166136261u;
+    for(int i=0;i<12;i++)sum=(sum^checkpoint[i])*16777619u;
+    for(int i=0;i<4;i++)checkpoint[12+i]=(uint8_t)(sum>>(8*i));
+    assert(gh_campaign_restore(checkpoint,sizeof checkpoint));
+    assert(gh_campaign_cursor()==cursor&&!gh_campaign_active());
+}
+static void restored_story_kit(void){
+    for(int job=0;job<Y_JOBS;job++){
+        campaign_checkpoint(251);
+        GhState *story=(GhState *)(void *)gh_state();
+        story->story_done=job+2;story->wharf_done=1;story->area=GH_WHARF;
+        story->x=GH_STORY_GATE;story->y=GH_GROUND;story->grounded=1;
+        assert(!hh.yard.campaignKit&&!hh.yard.unlocked&&!hh.yard.cleared);
+        tap(HH_X);
+        assert(hh.yard.active&&hh.yard.story==1&&hh.yard.job==job&&!hh.yard.hub);
+        assert(hh.yard.campaignKit&&hh.yard.unlocked&&!hh.yard.cleared);
+        tap(HH_Y);tap(HH_R);assert(hh.yard.tools);tap(HH_X);
+        assert(hh.yard.story==1&&hh.yard.job==job&&hh.yard.tools);
+        assert(hh.yard.campaignKit&&hh.yard.unlocked&&!hh.yard.cleared);
+        tap(HH_Y);tap(HH_B);
+        assert(!hh.yard.active&&story->area==GH_WHARF&&story->story_done==job+2);
+        assert(gh_campaign_cursor()==251&&!gh_campaign_active()&&!hh.yard.cleared);
+    }
+    puts("HH_RESTORED_STORY_KIT_PASS direct legacy entry,all6 jobs,equip/rebuild,zero practice stamps,independent checkpoint");
+}
+static void campaign_menu_entry(void){
+    campaign_checkpoint(0);
+    update(HH_X,1);assert(hh.yard.active&&hh.yard.hub&&!hh.yard.board);
+    update(HH_X,4);assert(!hh.yard.charging);update(0,1);
+    hub_dispatch();update(HH_A,1);
+    assert(!hh.menu&&!hh.yard.active&&gh_campaign_active()&&gh_state()->area==GH_CAMPAIGN);
+    update(HH_A,4);assert(!hh.yard.active&&gh_campaign_cursor()==0);
+    update(0,1);tap(HH_X);
+    assert(hh.yard.active&&hh.yard.story==2&&hh.yard.job==0&&!hh.yard.charging);
+    puts("HH_CAMPAIGN_MENU_PASS market Use,physical dispatch,briefing,fresh Use,held launch isolation");
+}
+static void hub_context(void){
+    campaign_checkpoint(0);tap(HH_X);
+    assert(hh.yard.hub&&!hh.yard.story&&!hh.yard.done);
+    hh.yard.trainDown=hh.yard.towerDown=1;update(0,1);
+    assert(!hh.yard.done&&!hh.yard.cleared&&!gh_campaign_cursor());
+    tap(HH_START);assert(hh.yard.board==2);tap(HH_LEFT);assert(hh.yard.board==3);
+    tap(HH_RIGHT);assert(hh.yard.board==2);tap(HH_B);assert(!hh.yard.board&&hh.yard.hub);
+    /* Bounded visibility fixtures exercise the real ray, conversation and
+       context selection without waiting for the crowd's patrol RNG. */
+    hh.yard.eye=(Vec){0,1.86f,-20};hh.yard.aim=(Vec){0,0,1};hh.yard.people.count=1;
+    YPerson *person=hh.yard.people.active;
+    *person=(YPerson){.p={0,0,-18},.id=13,.visible=1};
+    update(HH_Y,0);assert(hh.yard.talkTicks==300&&hh.yard.talkKind==0&&hh.yard.talk==13);
+    update(0,0);person->alarm=1;update(HH_Y,0);assert(hh.yard.talkKind==1);
+    update(0,0);person->alarm=0;hh.yard.hubMissions=1;update(HH_Y,0);assert(hh.yard.talkKind==2);
+    update(0,0);hh.yard.talkTicks=0;person->enemy=1;update(HH_Y,0);assert(!hh.yard.talkTicks);
+    update(0,0);person->enemy=0;person->visible=0;update(HH_Y,0);assert(!hh.yard.talkTicks);
+    update(0,0);person->visible=1;person->p.z=-22;update(HH_Y,0);assert(!hh.yard.talkTicks);
+    update(0,0);person->p.z=-16;update(HH_Y,0);assert(!hh.yard.talkTicks);
+    update(0,0);person->p.z=-18;
+    hh.yard.body[hh.yard.count++]=(Piece){.p={0,1.5f,-19},.r={.7f,1.5f,.2f},.kind=Y_CRATE,.state=Y_FIXED,.group=-1};
+    update(HH_Y,0);assert(!hh.yard.talkTicks);
+    assert(!hh.yard.board&&!gh_campaign_cursor());
+    campaign_checkpoint(0);tap(HH_X);hub_dispatch();tap(HH_DOWN);tap(HH_DOWN);tap(HH_DOWN);tap(HH_A);
+    assert(!hh.yard.active&&gh_state()->area==GH_TOWN&&!gh_campaign_active());
+    puts("HH_HUB_PASS no objectives/credit,options,visible facing civilians,calm/fear/clear dialogue,wall obstruction,district route");
+}
+static void hub_retry(void){
+    campaign_checkpoint(251);gh_campaign_resume();gh_campaign_set_save_status(GH_CAMPAIGN_SAVE_FAILED);
+    tap(HH_START);tap(HH_DOWN);tap(HH_A);
+    assert(hh.yard.hub&&!gh_campaign_active()&&gh_campaign_cursor()==251);
+    hub_dispatch();assert(yard_hub_rows(&hh.yard)==6);
+    char next[40];yard_hub_next(&hh.yard,next);assert(!strcmp(next,"NEXT: DAWN EXPRESS"));
+    for(int i=0;i<4;i++)tap(HH_DOWN);
+    update(HH_A,1);assert(hh.yard.request==5&&hh.yard.active&&hh.yard.board==4);
+    hh.yard.request=0; /* Platform consumes this one-shot storage request. */
+    update(HH_A,3);assert(!hh.yard.request);update(0,1);
+    gh_campaign_set_save_status(GH_CAMPAIGN_SAVED);ghh_campaign_status(&hh);
+    assert(yard_hub_rows(&hh.yard)==5);tap(HH_A);
+    assert(hh.yard.active&&hh.yard.hub&&!hh.yard.board&&!hh.yard.request);
+    hh.yard.hubMissions=2;yard_hub_next(&hh.yard,next);assert(!strcmp(next,"NEXT: PROPERTY 251"));
+    hh.yard.hubLevels=1001;hh.yard.hubMissions=6;yard_hub_next(&hh.yard,next);assert(!strcmp(next,"CAMPAIGN COMPLETE"));
+    puts("HH_HUB_RETRY_PASS failed-only action,inactive checkpoint reconciliation,one request per press,success hides retry");
+}
+static void hub_menu_charge(void){
+    for(int options=0;options<2;options++)for(int keep_held=0;keep_held<2;keep_held++){
+        campaign_checkpoint(0);tap(HH_X);update(HH_UP,8);update(0,1);
+        assert(hh.yard.hub&&yard_hub_dispatch(&hh.yard));
+        for(int i=0;i<45;i++)update(HH_X,1);
+        assert(hh.yard.charging&&!hh.yard.flying);
+        update(HH_X|(options?HH_START:HH_Y),1);
+        assert(hh.yard.board==(options?2:4));
+        assert(!hh.yard.charging&&!hh.yard.charge&&!hh.yard.flying);
+        update(keep_held?HH_X:0,1);update(HH_B|(keep_held?HH_X:0),1);
+        assert(!hh.yard.board&&!hh.yard.flying);
+        update(keep_held?HH_X:0,4);update(0,1);
+        assert(!hh.yard.charging&&!hh.yard.charge&&!hh.yard.flying);
+        for(int i=0;i<45;i++)update(HH_X,1);
+        assert(hh.yard.charging);update(0,1);assert(hh.yard.flying);
+    }
+    puts("HH_HUB_MENU_CHARGE_PASS dispatch/options cancel charge,release or hold through resume,fresh charge still launches");
+}
+static void hub_menu_grip(void){
+    for(int options=0;options<2;options++)for(int held=0;held<2;held++){
+        campaign_checkpoint(0);tap(HH_X);update(HH_UP,8);update(0,1);
+        /* Supply one finite loose component; actual X input performs the
+           hook and catch. Menu input must safely drop it without a throw. */
+        hh.yard.fragments.count=1;
+        YFragment *part=hh.yard.fragments.body;
+        *part=(YFragment){.p={0,1.86f,hh.yard.eye.z+1.5f},.r={.2f,.2f,.2f},
+            .state=2,.serial=71,.invMass=1,.material=YM_WOOD};
+        for(int i=0;i<(held?5:1);i++)update(HH_X,1);
+        assert(held?hh.yard.heldFragment==0:hh.yard.hookFragment==0);
+        update(HH_X|(options?HH_START:HH_Y),1);
+        assert(hh.yard.board==(options?2:4));
+        assert(hh.yard.heldFragment<0&&hh.yard.hookFragment<0&&!hh.yard.fragments.pinnedSerial);
+        assert(part->state!=3&&part->v.x==0&&part->v.y==0&&part->v.z==0);
+        update(0,1);tap(HH_B);update(0,1);
+        assert(!hh.yard.flying&&hh.yard.heldFragment<0&&hh.yard.hookFragment<0);
+        assert(fabsf(part->v.x)<.01f&&fabsf(part->v.z)<.01f);
+        assert(!(hh.yard.events&(1u<<Y_THROW)));
+    }
+    puts("HH_HUB_MENU_GRIP_PASS dispatch/options safely release real hooked/held component,unpin identity,no throw impulse");
+}
+static void campaign_objective_result(void){
+    /* Seed the completed physical objective for each adapter boundary.
+       yard_update, rather than this test, must produce its done edge.
+       campaign_live_clear below clears Midnight with actual controls. */
+    switch(hh.yard.job){
+    case Y_NIGHT:hh.yard.trainDown=hh.yard.towerDown=1;break;
+    case Y_DAWN:hh.yard.trainDown=hh.yard.delivered=1;break;
+    case Y_FOUNDRY:hh.yard.rung=3;break;
+    case Y_DOCKS:hh.yard.lanes=3;hh.yard.towerDown=1;break;
+    case Y_ARCADE:hh.yard.progress=3;break;
+    case Y_RUSH:hh.yard.progress=7;break;
+    }
+    assert(!hh.yard.done);
+    update(0,1);assert(hh.yard.done);
+}
+static void campaign_transitions(void){
+    static const int boundaries[]={0,251,502,753,1004,1006};
+    static const int next_levels[]={1,251,501,751,1001,0};
+    for(int job=0;job<6;job++){
+        campaign_checkpoint(boundaries[job]);gh_campaign_resume();
+        update(HH_X,0);update(HH_X,4);
+        assert(hh.yard.active&&hh.yard.story==2&&hh.yard.job==job&&!hh.yard.charging);
+        assert(!gh_campaign_complete_job((job+1)%6));
+        update(0,1);tap(HH_Y);update(HH_B,1);
+        assert(hh.yard.active&&hh.yard.hub&&!gh_campaign_active());
+        assert(gh_campaign_cursor()==boundaries[job]&&gh_state()->area==GH_MARKET);
+        update(HH_B,3);assert(!gh_state()->punch_ticks);
+        update(0,1);hub_dispatch();tap(HH_A);tap(HH_X);
+        assert(hh.yard.active&&hh.yard.story==2);
+        assert(hh.yard.unlocked==(job>0)&&!hh.yard.cleared);
+        if(job==Y_DAWN){
+            tap(HH_Y);tap(HH_R);assert(hh.yard.tools);tap(HH_X);
+            assert(hh.yard.tools&&hh.yard.unlocked&&!hh.yard.cleared);
+        }
+        campaign_objective_result();
+        assert(gh_campaign_cursor()==boundaries[job]+1&&hh.yard.active&&!hh.yard.cleared);
+        assert(!gh_campaign_complete_job(job));
+        update(0,2);assert(gh_campaign_cursor()==boundaries[job]+1);
+        /* Rebuilding a completed scene clears Yard.done, never its already
+           accepted campaign result. B must still continue the earned route. */
+        tap(HH_Y);tap(HH_X);assert(!hh.yard.done&&hh.yard.active);
+        assert(gh_campaign_cursor()==boundaries[job]+1);
+        tap(HH_Y);update(HH_B,1);
+        assert(!hh.yard.active&&gh_campaign_active());
+        assert(gh_campaign_level()==next_levels[job]);
+        assert(gh_state()->area==(job==5?GH_CAMPAIGN:GH_WRECK));
+        assert(!gh_state()->story_done&&!gh_state()->jobs_completed&&!gh_town_total()&&!gh_wreck_progress());
+        update(HH_B,2);assert(!gh_state()->punch_ticks);
+    }
+    assert(gh_campaign_complete());
+    update(0,1);tap(HH_X);
+    assert(hh.yard.active&&hh.yard.hub&&!gh_campaign_active()&&gh_campaign_complete());
+    /* Leaving the current property through its physical left arch keeps
+       its checkpoint and returns to the native hub. */
+    campaign_checkpoint(1);gh_campaign_resume();
+    for(int i=0;i<80&&gh_state()->x>GH_WRECK_ARCH+10;i++)update(HH_LEFT,1);
+    update(0,1);tap(HH_X);
+    assert(hh.yard.active&&hh.yard.hub&&!gh_campaign_active()&&gh_campaign_cursor()==1);
+    /* A freeplay clear of the exact pending mission is still freeplay. */
+    campaign_checkpoint(251);tap(HH_START);tap(HH_DOWN);tap(HH_A);hub_practice();
+    tap(HH_DOWN);tap(HH_A);assert(hh.yard.job==Y_DAWN&&!hh.yard.story);
+    campaign_objective_result();assert(gh_campaign_cursor()==251);
+    tap(HH_Y);tap(HH_B);assert(!gh_campaign_active()&&gh_campaign_cursor()==251);
+    puts("HH_CAMPAIGN_TRANSITIONS_PASS all6 boundaries,abort,immediate credit,rebuild-after-win,wrong/freeplay isolation,ending");
+}
+static void campaign_touch_latch(void){
+    campaign_checkpoint(0);gh_campaign_resume();
+    GhHandheldInput touch={.touch=1,.touch_x=200,.touch_y=104};
+    ghh_update(&hh,touch,0);assert(hh.yard.active&&hh.yard.story==2);
+    touch.touch_y=145;
+    for(int i=0;i<4;i++)ghh_update(&hh,touch,1);
+    assert(!hh.yard.charging&&!hh.yard.flying);
+    ghh_update(&hh,(GhHandheldInput){0},1);
+    ghh_update(&hh,touch,1);assert(hh.yard.charging);
+    puts("HH_CAMPAIGN_TOUCH_PASS held touch cannot charge across mission entry");
+}
+static void campaign_hold(unsigned keys,int ticks){while(ticks-->0)update(keys,1);}
+static void campaign_live_clear(void){
+    campaign_checkpoint(0);gh_campaign_resume();tap(HH_X);
+    campaign_hold(HH_X,45);campaign_hold(0,160);
+    assert(hh.yard.trainDown&&!hh.yard.done&&gh_campaign_cursor()==0);
+    campaign_hold(HH_SELECT|HH_DOWN,22);
+    campaign_hold(HH_X,45);campaign_hold(0,240);
+    assert(hh.yard.done&&hh.yard.towerDown&&gh_campaign_cursor()==1);
+    uint8_t checkpoint[GH_CAMPAIGN_SAVE_BYTES];gh_campaign_encode(checkpoint);
+    update(HH_START,1);assert(!hh.yard.active&&gh_campaign_level()==1);
+    assert(gh_state()->area==GH_WRECK&&gh_state()->wreck.sections==5);
+    update(HH_START,3);assert(!hh.menu&&!gh_state()->punch_ticks);
+    gh_init();assert(gh_campaign_restore(checkpoint,sizeof checkpoint));
+    gh_campaign_resume();assert(gh_campaign_level()==1&&gh_state()->area==GH_WRECK);
+    puts("HH_CAMPAIGN_LIVE_PASS actual Midnight clear,immediate checkpoint,held Continue,reload to property1");
 }
 static float angle_delta(float wanted,float actual){
     float delta=wanted-actual;
@@ -141,7 +397,7 @@ static void walk_control(float x,float z,float tolerance){
     fprintf(stderr,"walk stalled %.3f,%.3f,%.3f -> %.3f,%.3f\n",hh.yard.eye.x,hh.yard.eye.y,hh.yard.eye.z,x,z);assert(0);
 }
 static void rooms_through_controls(void){
-    gh_init();memset(&hh,0,sizeof hh);tap(HH_START);tap(HH_DOWN);tap(HH_A);tap(HH_A);
+    gh_init();memset(&hh,0,sizeof hh);tap(HH_START);tap(HH_DOWN);tap(HH_A);hub_practice();tap(HH_A);
     GhHandheldProbe probe={0};ghh_observe(&hh,&probe,0);
     float dx=probe.door_x/1000.f,dz=probe.door_z/1000.f,sx=probe.stair_x/1000.f,sz=probe.stair_z/1000.f;
     float lx=probe.landing_x/1000.f,lz=probe.landing_z/1000.f;
@@ -238,4 +494,21 @@ static void scenes(const char *dir){
     assert(frame.before==0x13579bdf&&frame.after==0x2468ace0);
     printf("HH_SCENES_PASS all6jobs,rendered furnishings,finite inventory,bumpdelta=%d,hostseconds=%.3f\n",different,(double)(clock()-start)/CLOCKS_PER_SEC);
 }
-int main(int argc,char **argv){controls();menus();story_transitions();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);return 0;}
+static void hub_scenes(const char *dir){
+    campaign_checkpoint(251);ghh_enter_hub(&hh,(GhHandheldInput){0},0);
+    for(int low=0;low<=1;low++){
+        hh.yard.hub=0;yard_handheld_draw(&hh.yard,frame.image,low);memcpy(saved,frame.image,sizeof saved);
+        hh.yard.hub=1;yard_handheld_draw(&hh.yard,frame.image,low);
+        GhYardRenderStats stats=yard_handheld_stats();assert(stats.faces<=stats.face_limit);
+        int changed=0;
+        for(int row=67;row<122;row++)for(int col=77;col<180;col++)changed+=frame.image[row*256+col]!=saved[row*256+col];
+        assert(changed>100); /* World marker, below the separate flat title. */
+        write_image(dir,low?"city-hub-ds":"city-hub-3ds");
+    }
+    hub_dispatch();ghh_draw_yard_panel(frame.image,&hh.yard,0);write_image(dir,"city-dispatch");
+    gh_campaign_set_save_status(GH_CAMPAIGN_SAVE_FAILED);ghh_campaign_status(&hh);
+    for(int i=0;i<4;i++)tap(HH_DOWN);
+    ghh_draw_yard_panel(frame.image,&hh.yard,0);write_image(dir,"city-dispatch-save-failed");
+    puts("HH_HUB_RENDER_PASS physical dispatch marker in both native profiles,unchanged face caps");
+}
+int main(int argc,char **argv){controls();menus();story_transitions();mandatory_job_selection();restored_story_kit();campaign_menu_entry();hub_context();hub_retry();hub_menu_charge();hub_menu_grip();campaign_transitions();campaign_touch_latch();campaign_live_clear();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);hub_scenes(argc>1?argv[1]:NULL);return 0;}

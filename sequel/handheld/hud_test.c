@@ -134,6 +134,19 @@ static void fragment_labels(void){
     yard.targetFragmentSerial=yard.heldFragmentSerial=yard.hookFragmentSerial=0;
     yard.fragments.count=0;yard.tools=0;compare_pages();
 }
+static void hub_fields(void){
+    yard_enter_hub(&yard,(YardPad){.connected=1});yard_handheld_display_reset();compare_pages();
+    yard.eye.z=-13;compare_pages();yard.eye.y=3;compare_pages();yard.eye.y=1.86f;compare_pages();
+    yard.hubLevels=250;yard.hubMissions=1;yard.hubSave=GH_CAMPAIGN_SAVED;compare_pages();
+    for(int context=0;context<3;context++)for(int resident=0;resident<8;resident++){
+        yard.talk=resident;yard.talkKind=context;yard.talkTicks=300;compare_pages();
+        yard.talkTicks=299;compare_pages();yard.talkTicks=0;compare_pages();
+    }
+    yard.board=4;yard.cursor=3;
+    for(int p=0;p<2;p++)ghh_draw_board(pages[p].pixels,&yard);
+    yard_handheld_display_reset();yard.board=0;compare_pages();
+    yard.hub=0;compare_pages();
+}
 int main(void){
     render.low=1;
     for(int p=0;p<2;p++){pages[p].before=0x13579bdfu;pages[p].after=0x2468ace0u;}
@@ -141,7 +154,7 @@ int main(void){
         memset(&yard,0,sizeof yard);yard_enter_story(&yard,job,(YardPad){.connected=1});
         yard_handheld_display_reset();compare_pages();labels();fields();fragment_labels();overwritten_pages();
     }
-    assert(reused==comparisons);
-    printf("HH_HUD_PASS %u exact alternating-page comparisons and reuse checks; labels, fragment serials, controls, fields, poses, options, board/reset\n",comparisons);
+    hub_fields();assert(reused==comparisons);
+    printf("HH_HUD_PASS %u exact alternating-page comparisons and reuse checks; labels, fragment serials, controls, fields, poses, options, hub/dialogue, board/reset\n",comparisons);
     return 0;
 }

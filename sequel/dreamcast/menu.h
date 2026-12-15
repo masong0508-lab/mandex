@@ -100,14 +100,14 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
     }else if(m->guide){
         gh_text(dst,25,73,"D-PAD / STICK  MOVE",mint,1);
         gh_text(dst,25,85,"A JUMP   B PUNCH   X USE",paper,1);
-        gh_text(dst,25,97,"MARKET: X ENTER DISTRICTS",paper,1);
+        gh_text(dst,25,97,"MARKET: X ENTER CITY HUB",paper,1);
         gh_text(dst,25,109,"A + X ENTER WRECK RUN",gold,1);
         gh_text(dst,25,121,"AT PADS: HOLD X TO CHARGE",paper,1);
         gh_text(dst,25,133,"RELEASE X TO LAUNCH",paper,1);
         gh_text(dst,25,151,"A / B  BACK    START  RESUME",mint,1);
     }else{
         const char *const sizes[]={"DISPLAY  2X PIXEL","DISPLAY  TV SAFE","DISPLAY  FULL SCREEN"};
-        const char *const rows[]={"RESUME GAME","FIELD GUIDE","RESTART GAME","WRECK RUN 3D",
+        const char *const rows[]={"RESUME GAME","FIELD GUIDE","RESTART GAME","CITY HUB",
                                   sizes[m->scale<GH_DC_SCALES?m->scale:0]};
         for(unsigned i=0;i<GH_DC_ROWS;++i){
             int y=66+(int)i*16,active=i==m->row;
