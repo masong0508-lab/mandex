@@ -41,4 +41,7 @@ probe DS_NATIVE_MENU_PROBE ds
 probe N3DS_NATIVE_MENU_PROBE n3
 probe DS_NATIVE_RECORD_PROBE ds "MX_SAVE_PATH=$work/ds-record.sav"
 probe DC_NATIVE_PARTICLE_RESET_PROBE dc
+probe MX_NATIVE_REPLAY_PROBE ds "MX_SAVE_PATH=$work/ds-replay.sav"
+probe MX_NATIVE_REPLAY_PROBE n3
+probe MX_NATIVE_REPLAY_PROBE dc
 exit "$failed"

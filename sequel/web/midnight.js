@@ -49,7 +49,7 @@ function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
   const board=byId("job-board");
   const hubBoard=byId("hub-board"),dispatch={x:0,y:2.2,z:-10};
   const residentNames=["Ada","Leon","Mina","Jules","Rosa","Theo","Sam","Inez"];
-  let cleared=0,tools=false;
+  let cleared=campaign.info().practice||0,tools=false;
   const optionIds=["corner-model","impact-view","yard-hints","yard-meter","yard-bump"];
   const prefsKey="mandex.gh.yard.display.v1";
   const saved=(()=>{try{return localStorage.getItem(prefsKey)||"";}catch{return "";}})();
@@ -325,6 +325,7 @@ function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
   }
   byId("rebuild").onclick=()=>rebuild();
   function showJobs() {
+    cleared|=campaign.info().practice||0;
     resetInput();
     menuPage(hub?"options":"jobs");
     board.toggleAttribute("data-hub-menu",hub);
@@ -465,7 +466,10 @@ function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
   }
   function recordCompletion(){
     if(hub||!world.finished)return;
-    if(campaignJob<0)cleared|=1<<world.job;
+    if(campaignJob<0&&!(cleared&(1<<world.job))){
+      cleared|=1<<world.job;
+      campaign.completePractice?.(world.job);
+    }
     if(campaignJob>=0&&!campaignReported){
       campaignReported=true;
       campaignEarned=!!campaign.complete(campaignJob);

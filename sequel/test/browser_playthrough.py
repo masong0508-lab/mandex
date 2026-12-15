@@ -443,6 +443,7 @@ def desktop_route(page):
     page.keyboard.press("Escape")
     page.wait_for_function("document.activeElement === document.querySelector('canvas')", polling=10)
     assert tick(page, 3)["won"]
+    retained = page.evaluate("readState()")
     page.keyboard.press("x")
     page.keyboard.press("x")
     restart.focus()
@@ -453,7 +454,22 @@ def desktop_route(page):
     # The native dialog's close event is queued as a browser task.
     page.wait_for_function("document.activeElement === document.querySelector('canvas')", polling=10)
     state = tick(page, 4)
-    assert state["area"] == state["visits"] == state["won"] == state["brick"] == state["punch"] == 0, state
+    assert state["area"] == state["punch"] == state["bench"] == state["mode"] == 0 and state["x"] == 32, state
+    for field in ("visits", "won", "brick", "shutter", "seen", "gateA", "gateB", "tags", "wharfDone", "storyDone"):
+        assert state[field] == retained[field], (field, retained, state)
+    page.locator("#pause").click()
+    assert page.locator("#checkpoint").inner_text() == "Campaign and discoveries saved."
+    page.get_by_role("button", name="Resume", exact=True).click()
+    # The full public opening exercises profile fields that the first stall
+    # alone cannot cover. Reload only when running the actual offline file;
+    # the optional about:blank inline harness has no reloadable document.
+    if page.url.startswith("file:"):
+        page.reload()
+        page.wait_for_function("document.querySelector('main')?.dataset.ready === 'true'", polling=25)
+        cold = tick(page, 4)
+        assert cold["area"] == 0 and cold["x"] == 32, cold
+        for field in ("visits", "won", "brick", "shutter", "seen", "gateA", "gateB", "tags", "wharfDone", "storyDone"):
+            assert cold[field] == retained[field], (field, retained, cold)
 
 
 def rapid_punches(page):

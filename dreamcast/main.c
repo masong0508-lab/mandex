@@ -43,6 +43,7 @@
 #include "mx_frame_clock.h"
 #include "dc_controls.h"
 #include "mx_meta.h"
+#include "mx_replay_bind.h"
 #include "mx_trial_nav.h"
 #include "mx_contract_card.h"
 #include "mx_options_menu.h"
@@ -719,6 +720,7 @@ static void dc_frame_complete(int simulated){
 }
 static int nofight;                                       /* 1 = landlords don't fight back (title: Y; pause: X) */
 #include "vmu_save.h"
+#define dc_save_sync() do { if(!replay.playing)dc_save_sync(); } while(0)
 static int title_pan(int t, int range){                 /* 0..range for tick t: hold (90), glide right (160), hold (150), glide back (160), smoothstep */
   t %= 560;
   int k = t < 90 ? 0 : t < 250 ? t - 90 : t < 400 ? 160 : t < 560 ? 160 - (t - 400) : 0;
@@ -1465,15 +1467,26 @@ static void draw_all(void){
     const char *prompt="START: TRY AGAIN";
     if(win)prompt=world.level==MX_NUM_LEVELS-1?"THE END - THANKS FOR PLAYING!":
       mx_is_contract(world.level)&&mx_campaign_next(&stats,world.level)<0?"START: CONTRACTS":"START: NEXT LEVEL";
+    if(replay.playing)prompt=replay.ended?"X: WATCH AGAIN":"X: REPLAY SPEED";
     dc_ui_text(prompt,438,391,21,346,argb(255,210,100,255),1,Z_END+2);
     dc_ui_key("B","RETURN TO LEVEL SELECT",272,430,330,argb(131,227,178,255),Z_END+2);
+    if(!replay.playing && mx_replay_available(&replay))
+      text(mx_replay_offer(&replay),438,462,17,argb(255,210,63,255),1,Z_END+2);
   }
 }
 
 static void load_level(int n){
   dc_aim=(DcAim){0};
   mx_result_controls_reset(&results);
-  parry_toast_t=parry_toast_bonus=0; bank_toast_t = survivor_toast_t = collapse_toast_t = tnt_toast_t = 0; mx_load(&world, n); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); dc_valve_equipped=0; world.valve_ok=0; reset_particles(); hint_t = 420; }
+  parry_toast_t=parry_toast_bonus=0; bank_toast_t = survivor_toast_t = collapse_toast_t = tnt_toast_t = 0; mx_load(&world, n); mx_set_collapse(&world,console_opt.collapse); mx_set_fight(&world, !nofight); was_aim=0; mx_meta_level_start(&stats, &world); dc_valve_equipped=0; world.valve_ok=0; reset_particles(); hint_t = 420;
+  mx_replay_record(&replay,&world);
+}
+static void replay_begin(void){
+  if(!mx_replay_available(&replay))return;
+  dc_save_sync();
+  replay.playing=1;load_level(replay.initial.level);
+  mx_replay_start(&replay,&world);on_title=paused=in_intro=0;
+}
 
 static void draw_intro(void){
   intro_draw(ic_top, ic_bot); ic_upload(tx_ic_top, ic_top); ic_upload(tx_ic_bot, ic_bot);
@@ -1521,6 +1534,9 @@ static void dc_return_to_title(int selected_level){
     tx_ttl=load_tex(DCT_TTL_RLE,DCT_TTL_RLE_LEN,DCT_TTL_W,DCT_TTL_H);
     if(tx_ttl)make_hdr(&hdr_ttl,PVR_TXRFMT_RGB565,DCT_TTL_W,DCT_TTL_H,tx_ttl);
   }
+}
+static void replay_exit(void){
+  dc_return_to_title(replay.initial.level);mx_replay_leave(&replay);
 }
 static void dc_advance_after_end(void){
   mx_result_controls_reset(&results);
@@ -1737,7 +1753,10 @@ int main(int argc, char **argv){
       const unsigned menu_context=in_intro?0:opt_open?2:on_title?1:
                                   paused&&world.state==MX_PLAY?3:0;
       pressed|=dc_menu_input(&menu_repeat,&menu_stick,menu_context,st,triggers);
-      if(in_intro){                                       /* a cutscene: A / B / START moves on (START skips), then the level that started it */
+      if(replay.playing){
+        if(pressed&CONT_B)replay_exit();
+        else if(pressed&CONT_X){if(replay.ended)replay_begin();else mx_replay_speed(&replay);}
+      }else if(in_intro){                                       /* a cutscene: A / B / START moves on (START skips), then the level that started it */
         int dn = ((pressed & CONT_A) ? 1 : 0) | ((pressed & CONT_B) ? 2 : 0) | ((pressed & CONT_START) ? 8 : 0);
         if(intro_tick(dn, 0, 0)){
           if(intro_mode() == 3 && intro_level == MX_CH3_START && !wolf_seen){ wolf_seen = 1; intro_start_wolf(); }       /* the chapter 2 closer hands over to the wolfman cutscene */
@@ -1773,7 +1792,9 @@ int main(int argc, char **argv){
           else if(title_lv == MX_CH3_START && !wolf_seen && tx_ic_top && tx_ic_bot){ wolf_seen = 1; intro_level = title_lv; in_intro = 1; intro_start_wolf(); }
           else load_level(title_lv); }
       } else if(world.state != MX_PLAY){
-        if(pressed&(CONT_B|CONT_START))dc_end_input(pressed);
+        if((pressed&CONT_X) && !(st->buttons&(CONT_A|CONT_B|CONT_START)) && !triggers &&
+           !results.body.moving && mx_replay_available(&replay))replay_begin();
+        else if(pressed&(CONT_B|CONT_START))dc_end_input(pressed);
         else{
           int dx=abs(st->joyx)>20?st->joyx*576/127:0;
           int dy=abs(st->joyy)>20?st->joyy*576/127:0;
@@ -1863,13 +1884,14 @@ int main(int argc, char **argv){
     }
     if(on_title){ title_t++; }
     else if(dc_world_tick_allowed()){
-      if(world.state==MX_PLAY && world.man.mode==MAN_WALK){
+      requested_steps=mx_replay_budget(&replay,requested_steps);
+      if(!replay.playing && world.state==MX_PLAY && world.man.mode==MAN_WALK){
         mx_walk_poll(&walk_latch,world.man.in_ax,(world.man.in_jump?MX_WALK_JUMP:0u)|
             (world.man.in_punch?MX_WALK_PUNCH:0u)|(world.man.in_stomp?MX_WALK_STOMP:0u));
       }else walk_latch=(MxWalkLatch){0};
-      for(unsigned tick=0;tick<requested_steps;++tick){
+      for(unsigned tick=0;tick<requested_steps && !(replay.playing&&replay.ended);++tick){
         if(tick&&world.state!=MX_PLAY)break;
-        if(world.man.mode==MAN_WALK && world.state==MX_PLAY){
+        if(!replay.playing && world.man.mode==MAN_WALK && world.state==MX_PLAY){
           MxWalkCommand c=mx_walk_tick(&walk_latch);
           mx_walk_input(&world,c.axis,c.buttons&MX_WALK_JUMP,c.buttons&MX_WALK_PUNCH,c.buttons&MX_WALK_STOMP);
         }else walk_latch=(MxWalkLatch){0};
@@ -1877,7 +1899,7 @@ int main(int argc, char **argv){
         handle_events();mx_meta_events(&stats,&world);
       }
       for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0);
-      { static int was = MX_PLAY; if(world.state != MX_PLAY && was == MX_PLAY){
+      { static int was = MX_PLAY; if(world.state != MX_PLAY && was == MX_PLAY && !replay.playing){
           if(world.state == MX_WIN){ mx_meta_win(&stats, &world); for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0); }
           dc_save_sync();
         } was = world.state; }
@@ -1903,6 +1925,11 @@ int main(int argc, char **argv){
     cur_hdr = 0;
     if(in_intro){ draw_intro();
     } else if(opt_open)draw_options(); else if(on_title) draw_title(); else { draw_all(); if(paused)draw_pause_menu(); }
+    if(replay.playing){
+      quad(0,0,640,50,Z_END+3,argb(255,20,27,46));
+      text(mx_replay_label(&replay),320,13,20,argb(255,210,63,255),1,Z_END+4);
+      text(replay.ended?"X AGAIN   B EXIT":"X SPEED   B EXIT",320,36,16,WHITE,1,Z_END+4);
+    }
     if(console_opt.monitor || (!opt_open && !result_input_frame && (on_title || world.state==MX_PLAY) &&
                                st && st->ltrig>128 && st->rtrig>128)){
       char stats_line[76];

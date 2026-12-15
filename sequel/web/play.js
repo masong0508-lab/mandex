@@ -62,6 +62,133 @@ function campaignCheckpoint(game,storage=()=>localStorage) {
   return {restore,save,retry};
 }
 
+function profileCheckpoint(game,storage=()=>localStorage) {
+  // A separate bounded journal for the shared GHP1 codec. Neither slot uses
+  // the existing campaign, arcade, district or browser Options keys.
+  const keys=["mandex.gh.profile.a.v1","mandex.gh.profile.b.v1"];
+  const size=game.gh_profile_save_size(),coreKeySize=game.gh_profile_key_size(),keySize=coreKeySize+1;
+  const recordSize=12+size+4,encodedSize=4*Math.ceil(recordSize/3);
+  const ptr=game.gh_profile_save_buffer();
+  let observed=[null,null],active=-1,generation=0,writtenKey=null,writable=true,status=0;
+  let preferences=null,preferencesChanged=false;
+  let practice=0,town=null,localTown=null;
+  const equal=(a,b)=>a!==null&&b!==null&&a.length===b.length&&a.every((n,i)=>n===b[i]);
+  const newer=(a,b)=>{const delta=(a-b)>>>0;return delta!==0&&delta<0x80000000;};
+  const get32=(a,n)=>(a[n]|(a[n+1]<<8)|(a[n+2]<<16)|(a[n+3]<<24))>>>0;
+  function put32(a,n,value){for(let i=0;i<4;i++)a[n+i]=(value>>>(i*8))&255;}
+  function checksum(a,end){let h=2166136261;for(let i=0;i<end;i++)h=Math.imul(h^a[i],16777619)>>>0;return h;}
+  function compactKey(data,marks){
+    const key=new Uint8Array(keySize);key.set(data.subarray(0,coreKeySize));key[coreKeySize]=marks;return key;
+  }
+  const townTotal=key=>key.subarray(74,124).reduce((total,n)=>total+n,0);
+  function sameTown(a,b){
+    if(!a||!b||a[40]!==b[40])return false;
+    for(let i=74;i<124;i++)if(a[i]!==b[i])return false;
+    return true;
+  }
+  function noteChanges(key){
+    if(preferences&&!equal(key.slice(124,130),preferences))preferencesChanged=true;
+    if(town&&!sameTown(key,town))localTown=key;
+    town=key;
+  }
+  function currentKey(){
+    game.gh_profile_key(ptr);
+    return compactKey(new Uint8Array(game.memory.buffer,ptr,coreKeySize),practice);
+  }
+  function encode(){
+    game.gh_profile_encode(ptr);
+    if(!game.gh_profile_valid(ptr,size))throw new Error("Invalid progress snapshot");
+    return new Uint8Array(game.memory.buffer,ptr,size).slice();
+  }
+  function apply(data,keepPreferences,keepCargo){
+    new Uint8Array(game.memory.buffer,ptr,size).set(data);
+    if(!game.gh_profile_restore_browser(ptr,size,keepPreferences?1:0,keepCargo?1:0))throw new Error("Invalid progress record");
+  }
+  function decode(value,slot){
+    if(typeof value!=="string"||value.length!==encodedSize)return null;
+    try{
+      const text=atob(value);
+      if(text.length!==recordSize||btoa(text)!==value)return null;
+      const bytes=Uint8Array.from(text,c=>c.charCodeAt(0));
+      if(bytes[0]!==71||bytes[1]!==72||bytes[2]!==80||bytes[3]!==66||
+         !((bytes[4]===1&&bytes[5]===0)||(bytes[4]===2&&bytes[5]<=63))||
+         (bytes[6]|bytes[7]<<8)!==recordSize||get32(bytes,recordSize-4)!==checksum(bytes,recordSize-4))return null;
+      const data=bytes.slice(12,12+size);
+      new Uint8Array(game.memory.buffer,ptr,size).set(data);
+      return game.gh_profile_valid(ptr,size)?{data,practice:bytes[5],generation:get32(bytes,8),slot}:null;
+    }catch{return null;}
+  }
+  function record(data,nextGeneration){
+    const bytes=new Uint8Array(recordSize);
+    bytes.set([71,72,80,66,2,practice,recordSize&255,recordSize>>>8]);
+    put32(bytes,8,nextGeneration);bytes.set(data,12);
+    put32(bytes,recordSize-4,checksum(bytes,recordSize-4));
+    return btoa(String.fromCharCode(...bytes));
+  }
+  function restore(keepPreferences){
+    const found=[];writable=true;
+    for(let slot=0;slot<2;slot++){
+      try{
+        observed[slot]=storage().getItem(keys[slot]);
+        const entry=decode(observed[slot],slot);if(entry)found.push(entry);
+      }catch{writable=false;}
+    }
+    if(found.length===2&&newer(found[0].generation,found[1].generation))found.reverse();
+    // Merge both valid records so a divergent older tab cannot erase earned
+    // marks. Newer preferences win unless the player changed them locally.
+    const localTotal=localTown?townTotal(localTown):-1;
+    for(const entry of found){
+      apply(entry.data,keepPreferences,localTotal>=townTotal(entry.data));
+      practice|=entry.practice;
+    }
+    const newest=found[found.length-1];
+    active=newest?newest.slot:-1;generation=newest?newest.generation:0;
+    writtenKey=newest?compactKey(newest.data,newest.practice):null;
+    // Imported state is not a new session delivery, even after a failed
+    // partial read. Keep that provenance until a verified write succeeds.
+    town=currentKey();
+    status=!writable?2:equal(currentKey(),writtenKey)?1:0;
+  }
+  function save(){
+    const key=currentKey();
+    noteChanges(key);
+    if(!writable){status=2;return false;}
+    if(equal(key,writtenKey)){status=1;preferences=key.slice(124,130);preferencesChanged=false;localTown=null;return true;}
+    try{
+      const slot=storage();
+      // localStorage has no compare-and-swap. Detect observed competing
+      // writes before replacement; explicit Retry rereads and merges them.
+      for(let i=0;i<2;i++)if(slot.getItem(keys[i])!==observed[i])throw new Error("Progress changed in another tab");
+      const data=encode(),target=active<0?0:1-active,next=(generation+1)>>>0;
+      const value=record(data,next);
+      slot.setItem(keys[target],value);
+      if(slot.getItem(keys[target])!==value)throw new Error("Progress was not retained");
+      observed[target]=value;active=target;generation=next;writtenKey=compactKey(data,practice);status=1;
+      preferences=data.slice(124,130);preferencesChanged=false;
+      town=writtenKey;localTown=null;
+      return true;
+    }catch{writable=false;status=2;return false;}
+  }
+  restore(false);
+  preferences=currentKey().slice(124,130); // GHP1's six side-view preference bytes.
+  function retry(){
+    if(game.gh_campaign_active())return false;
+    noteChanges(currentKey());
+    const keepPreferences=preferencesChanged;
+    preferencesChanged=keepPreferences;
+    restore(keepPreferences);
+    if(!keepPreferences)preferences=currentKey().slice(124,130);
+    const saved=writable&&save();
+    if(saved){preferences=currentKey().slice(124,130);preferencesChanged=false;}
+    return saved;
+  }
+  function markPractice(job){
+    if(!Number.isInteger(job)||job<0||job>=6)return false;
+    practice|=1<<job;return save();
+  }
+  return {save,retry,status:()=>status,practice:()=>practice,markPractice};
+}
+
 (async function play() {
   /* SALVAGE */
   const screen = document.querySelector("#screen");
@@ -122,6 +249,8 @@ function campaignCheckpoint(game,storage=()=>localStorage) {
   }
   restoreTown();
   const campaignSave=campaignCheckpoint(game);
+  const profileSave=profileCheckpoint(game);
+  game.gh_profile_keep_on_restart();
 
   const frame = context.createImageData(screen.width, screen.height);
   const rgba = new Uint32Array(frame.data.buffer);
@@ -180,6 +309,7 @@ function campaignCheckpoint(game,storage=()=>localStorage) {
     const total=game.gh_town_total();
     const campaign=game.gh_campaign_active(),cursor=game.gh_campaign_cursor();
     campaignSave.save();
+    profileSave.save();
     const saved=game.gh_campaign_save_status();
     const campaignChanged=campaign!==lastCampaign||cursor!==lastCampaignCursor||saved!==lastCampaignSave;
     if (area || lastArea > 0) saveRun();
@@ -260,15 +390,19 @@ function campaignCheckpoint(game,storage=()=>localStorage) {
     sampled=0;draw(true);
   }
   function campaignInfo(){
-    const saved=game.gh_campaign_save_status();
+    const saved=game.gh_campaign_save_status(),profile=profileSave.status();
+    const failed=saved===2||profile===2;
     return {cursor:game.gh_campaign_cursor(),levels:game.gh_campaign_cleared(),
       missions:game.gh_campaign_missions(),level:game.gh_campaign_level(),complete:!!game.gh_campaign_complete(),
+      practice:profileSave.practice(),
       title:readText(game.gh_campaign_title()),brief:readText(game.gh_campaign_brief()),
-      failed:saved===2,
-      save:saved===1?"Progress saved.":saved===2?"Save unavailable. Retry at dispatch; keep this tab open.":"Progress stays in this tab."};
+      failed,
+      save:failed?"Some progress is not saved. Retry at dispatch; keep this tab open.":
+        saved===1&&profile===1?"Campaign and discoveries saved.":"Progress stays in this tab."};
   }
   function openHub(){
     campaignSave.save();
+    profileSave.save();
     if(game.gh_campaign_active())game.gh_campaign_suspend();
     clear();sampled=0;draw(true);
     salvage.enterHub();
@@ -294,8 +428,9 @@ function campaignCheckpoint(game,storage=()=>localStorage) {
       campaignSave.save();
       return true;
     },
+    completePractice:job=>profileSave.markPractice(job),
     leave:openHub,
-    retry:()=>campaignSave.retry(),
+    retry:()=>{const campaign=campaignSave.retry(),profile=profileSave.retry();return campaign&&profile;},
     unavailable(){game.gh_campaign_suspend();clear();sampled=0;draw(true);screen.focus({preventScroll:true});},
     districts(){clear();sampled=0;game.gh_hub_districts();draw(true);screen.focus({preventScroll:true});},
     original(){clear();sampled=0;draw(true);screen.focus({preventScroll:true});}
@@ -458,11 +593,11 @@ function campaignCheckpoint(game,storage=()=>localStorage) {
     document.querySelector("#field-tip").textContent = tip;
     const status = document.querySelector("#checkpoint");
     const campaign=campaignInfo();
-    status.hidden = !game.gh_campaign_active()&&!campaign.cursor&&!run&&!checkpoint&&!townTotal&&!game.gh_town_mode();
+    status.hidden = false;
     status.textContent = game.gh_campaign_active()||campaign.cursor?
       `Campaign · ${campaign.levels} of ${areaCount} properties · ${campaign.missions} of 6 missions. ${campaign.save}`:
-      (game.gh_town_mode() ? `District permits · ${townTotal} of ${areaCount} delivered. ` : `Wreck Run · ${checkpoint} of ${areaCount} cleared. `) +
-      (canSave ? "This browser saves completed routes." : "Storage unavailable. Keep this tab open to retain progress.");
+      (game.gh_town_mode() ? `District permits · ${game.gh_town_total()} of ${areaCount} delivered. ` :
+        run||game.gh_wreck_progress()?`Wreck Run · ${game.gh_wreck_progress()} of ${areaCount} cleared. `:"") + campaign.save;
     show(pauseDialog);
   }
   document.querySelector("#pause").addEventListener("click", pause);
@@ -471,7 +606,7 @@ function campaignCheckpoint(game,storage=()=>localStorage) {
     document.querySelector("#restart-title").textContent=campaign?"Retry this encounter?":"Restart this visit?";
     document.querySelector("#restart-detail").textContent=campaign?
       "Rebuild the current property or return to the pending mission. Every completed campaign encounter stays saved.":
-      "Your discoveries from this visit will be cleared. You keep your campaign checkpoint, arcade checkpoint and district permits.";
+      "Return to the market entrance and replay unfinished work. You keep earned discoveries, story and contact records, campaign progress, arcade checkpoints and district permits.";
     show(restartDialog);
   });
   document.querySelector("#return-hub").addEventListener("click",()=>{pauseDialog.close();openHub();});

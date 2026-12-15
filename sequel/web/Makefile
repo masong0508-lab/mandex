@@ -12,6 +12,9 @@ EXPORTS += gh_campaign_cursor gh_campaign_cleared gh_campaign_missions gh_campai
 EXPORTS += gh_campaign_active gh_campaign_complete gh_campaign_title gh_campaign_brief
 EXPORTS += gh_campaign_resume gh_campaign_suspend gh_campaign_begin_job gh_campaign_complete_job
 EXPORTS += gh_campaign_encode gh_campaign_restore gh_campaign_save_buffer gh_campaign_save_status gh_campaign_set_save_status
+EXPORTS += gh_profile_encode gh_profile_restore gh_profile_valid gh_profile_key gh_profile_keep_on_restart
+EXPORTS += gh_profile_restore_browser
+EXPORTS += gh_profile_save_buffer gh_profile_save_size gh_profile_key_size
 EXPORTS += gh_hub_districts
 OPTIMIZE ?= -O2
 # Prioritize execution speed in the mobile browser over minimum binary size.

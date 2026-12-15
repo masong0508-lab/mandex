@@ -45,6 +45,126 @@ let level=0,state='title',shake=0,freeze=0,slow=0,needSupport=false,dragging=fal
 let score=0,shownScore=0,time=0,winT=0,loseT=0,banner=0,hint=1,waitT=0,chunkId=0,flash=0;
 let combo=0,comboPeak=0,comboLeft=0,bankLeft=0;  // streak and optional rubber bank-shot bonus
 
+// One transient attempt: ordered controls and fixed simulation ticks, never a save.
+// The last complete tick is the only playable boundary if the event budget fills.
+const REPLAY_LIMIT=8192,REPLAY_TICKS=3600;
+const REPLAY_KEYS=['ArrowDown','ArrowLeft','ArrowRight','ArrowUp','Enter','KeyA','KeyD','KeyJ','KeyK','KeyS','KeyW','KeyX','KeyZ','Space','TJ','TL','TP','TR','TS'];
+const REPLAY_TOOLS=['none','valve','beans','towel','splat','burp','turbo','quake','breaker'];
+const RP={STEP:0,TOOL:1,LAUNCH:2,DIVE:3,CHUG:4,WALK_EXIT:5,SLING:6,GRAB:7,AIM:8,RELEASE:9,CANCEL:10,VALVE:11,CHOOSE:12};
+const REPLAY={tape:new Float64Array(REPLAY_LIMIT*4),count:0,committed:0,ticks:0,recording:false,partial:false,
+  active:false,ended:false,index:0,played:0,speed:0,phase:0,initial:null,returnTo:null,options:null,stats:null};
+let replayInternal=0;
+function replayAppend(kind,a=0,b=0,c=0){
+  if(!REPLAY.recording||REPLAY.active||replayInternal||state!=='play')return;
+  if(REPLAY.count>=REPLAY_LIMIT||REPLAY.ticks>=REPLAY_TICKS){
+    REPLAY.count=REPLAY.committed;REPLAY.partial=true;REPLAY.recording=false;return;
+  }
+  const at=REPLAY.count++*4;REPLAY.tape[at]=kind;REPLAY.tape[at+1]=a;REPLAY.tape[at+2]=b;REPLAY.tape[at+3]=c;
+  if(kind===RP.STEP){REPLAY.ticks++;REPLAY.committed=REPLAY.count;}
+}
+function replayBegin(l,custom,phase){
+  REPLAY.count=REPLAY.committed=REPLAY.ticks=0;REPLAY.partial=false;REPLAY.recording=true;
+  simulationSeed=(Math.random()*4294967296)>>>0;
+  REPLAY.initial={level:l,custom,phase,time,chunkId,seed:simulationSeed,expressionSeed,
+    options:{...OPT()},stats:{...ST()},valve:valveOpen()};
+}
+function replayApply(kind,a,b){
+  switch(kind){
+    case RP.TOOL:return replayActions.equipShotTool(REPLAY_TOOLS[a]);
+    case RP.CHOOSE:
+      if(!REPLAY.active)return replayActions.toolPickerSelect(REPLAY_TOOLS[a]);
+      WEB_UI.toolPicker=true;
+      try{return replayActions.toolPickerSelect(REPLAY_TOOLS[a])}finally{WEB_UI.toolPicker=false;}
+    case RP.LAUNCH:return replayActions.launch();
+    case RP.DIVE:return replayActions.dive();
+    case RP.CHUG:return replayActions.startChug();
+    case RP.WALK_EXIT:return replayActions.walkQuit();
+    case RP.SLING:return replayActions.goSling(a);
+    case RP.GRAB:return replayActions.beginSlingAim(a);
+    case RP.AIM:return replayActions.aimSlingPoint(a,b);
+    case RP.RELEASE:return replayActions.releaseSlingAim();
+    case RP.CANCEL:return replayActions.cancelAim();
+    case RP.VALVE:return replayActions.seatAtValve();
+  }
+}
+function replayCommand(kind,a=0,b=0){
+  replayAppend(kind,a,b);replayInternal++;
+  try{return replayApply(kind,a,b)}finally{replayInternal--;}
+}
+function replayKeyMask(){let n=0;for(let i=0;i<REPLAY_KEYS.length;i++)if(KEYS[REPLAY_KEYS[i]])n|=1<<i;return n}
+function replaySetKeys(n){for(const k in KEYS)KEYS[k]=false;for(let i=0;i<REPLAY_KEYS.length;i++)KEYS[REPLAY_KEYS[i]]=!!(n&(1<<i))}
+function replayUpdate(dt){
+  if(REPLAY.active){replayTick();return;}
+  const playing=state==='play';
+  if(playing)replayAppend(RP.STEP,replayKeyMask(),sodaHold?1:0);
+  replayInternal++;
+  try{replayActions.update(dt)}finally{replayInternal--;}
+  if(playing&&(state==='win'||state==='lose')){REPLAY.count=REPLAY.committed;REPLAY.recording=false;}
+}
+function replayTick(){
+  if(REPLAY.ended)return;
+  REPLAY.phase++;
+  if(REPLAY.phase<(1<<REPLAY.speed))return;
+  REPLAY.phase=0;replayInternal++;
+  try{
+    while(REPLAY.index<REPLAY.count){
+      const at=REPLAY.index++*4,kind=REPLAY.tape[at],a=REPLAY.tape[at+1],b=REPLAY.tape[at+2];
+      if(kind===RP.STEP){replaySetKeys(a);sodaHold=!!b;replayActions.update(WEB_SIM_DT);REPLAY.played++;break;}
+      replayApply(kind,a,b);
+    }
+  }finally{replayInternal--;}
+  if(REPLAY.index>=REPLAY.count){REPLAY.ended=true;replaySetKeys(0);}
+}
+function replayCapture(){
+  // load() replaces these graphs. Keep the earned results intact while replay
+  // uses a separate world; only the three reused cell buffers need fresh copies.
+  return {COLS,WW,SX,SY,VX,VY,grid,hp,anch,hb,dmg,ox,oy,ovx,ovy,brk,wobOn,wobQuiet,sandOn,sandT,crackEv,
+    chunks,parts,texts,targets,interiors,explQ,man,men,cases,tntLiveFuses,tubes,pads,level,state,shake,freeze,slow,needSupport,
+    score,shownScore,time,winT,loseT,banner,hint,waitT,chunkId,flash,combo,comboPeak,comboLeft,bankLeft,pw,CL,slingK,zonePaid,
+    paper,paperFrameInit,paperFrameOrig,paperDirty,paperTorn,resultStart,resultVariant,endT,valveUsedThisLevel,
+    simulationSeed,expressionSeed,bgA,bgB,muted,lv:{...lv},clouds:clouds.map(c=>({...c})),camera:{...CAM}};
+}
+function replayRestart(){
+  if(!REPLAY.active)return false;
+  REPLAY.index=REPLAY.played=REPLAY.phase=0;REPLAY.ended=false;
+  const start=REPLAY.initial;REPLAY.options={...start.options};REPLAY.stats={...start.stats};
+  replaySetKeys(0);resetPlayInput();simulationSeed=start.seed;expressionSeed=start.expressionSeed;
+  time=start.time;chunkId=start.chunkId;hb=new Uint8Array(COLS*ROWS);dmg=new Uint8Array(COLS*ROWS);paper=new Uint16Array(COLS*ROWS);
+  load(start.level,start.custom,start.phase);webSimCarry=0;hits=[];return true;
+}
+function replayStart(){
+  if(REPLAY.active)return replayRestart();
+  if((state!=='win'&&state!=='lose')||!REPLAY.initial||!REPLAY.committed)return false;
+  REPLAY.recording=false;REPLAY.count=REPLAY.committed;REPLAY.returnTo=replayCapture();
+  REPLAY.active=true;REPLAY.speed=0;resultBodyReset(true);return replayRestart();
+}
+function replayStop(){
+  if(!REPLAY.active)return false;
+  resetPlayInput();replaySetKeys(0);
+  const saved=REPLAY.returnTo;
+  ({COLS,WW,SX,SY,VX,VY,grid,hp,anch,hb,dmg,ox,oy,ovx,ovy,brk,wobOn,wobQuiet,sandOn,sandT,crackEv,
+    chunks,parts,texts,targets,interiors,explQ,man,men,cases,tntLiveFuses,tubes,pads,level,state,shake,freeze,slow,needSupport,
+    score,shownScore,time,winT,loseT,banner,hint,waitT,chunkId,flash,combo,comboPeak,comboLeft,bankLeft,pw,CL,slingK,zonePaid,
+    paper,paperFrameInit,paperFrameOrig,paperDirty,paperTorn,resultStart,resultVariant,endT,valveUsedThisLevel,
+    simulationSeed,expressionSeed,bgA,bgB,muted}=saved);
+  Object.assign(lv,saved.lv);clouds.splice(0,clouds.length,...saved.clouds);Object.assign(CAM,saved.camera);
+  CAM.reset=CAM.snap=true;REPLAY.active=false;REPLAY.returnTo=null;REPLAY.options=REPLAY.stats=null;
+  webSimCarry=0;sceneAlpha=1;hits=[];resultBodyReset(true);return true;
+}
+function replaySpeed(){REPLAY.speed=(REPLAY.speed+1)%3;REPLAY.phase=0;}
+function replayLabel(){const seconds=REPLAY.ticks/60,duration=seconds.toFixed(seconds<1?2:1)+'s';return REPLAY.partial?'PARTIAL CLIP · FIRST '+duration:'RECORDED ATTEMPT · '+duration}
+function drawReplay(){
+  hits=[];const css=Math.min(WEB_UI.viewportW/W,WEB_UI.viewportH/H)||1,bh=clamp(Math.ceil(44/css),46,80);
+  panel(12,10,W-24,94);txt(REPLAY.ended?'CLIP ENDED':'RECORDED REPLAY',W/2,36,22,'#ffe090','center');
+  txt(replayLabel()+' · '+(REPLAY.played/60).toFixed(1)+'s',W/2,61,15,'#fff','center');
+  const objective=objectiveSnapshot();
+  txt('SCORE '+Math.round(score)+' · LANDLORDS '+objective.remaining+'/'+objective.total,W/2,87,15,'#d9efff','center');
+  const y=H-bh-16,w=Math.min(160,(W-40)/3),x=(W-(w*3+16))/2;
+  const keys=W>=700;
+  btn(x,y,w,bh,(REPLAY.ended?'PLAY AGAIN':['1× SPEED','½× SPEED','¼× SPEED'][REPLAY.speed])+(keys?' [X]':''),REPLAY.ended?replayRestart:replaySpeed,{size:16,on:true});
+  btn(x+w+8,y,w*2+8,bh,keys?'RETURN TO RESULTS [ESC]':'RETURN TO RESULTS',replayStop,{size:16});
+}
+
 // =====================================================================
 //  AUDIO (tiny synth)
 // =====================================================================
@@ -368,7 +488,7 @@ function mound(x,width,height){for(let r=0;r<height&&width-2*r>0;r++)rect(x+r,RO
 //   'walker' patrols his floor, scatters when the man flies close, and swings at a man on foot     'thrower' lobs briefcases at the man waiting in the sling
 //   'bat'    swats away any weak shot (the man must arrive faster than BAT_BREAK px/s to plough through)
 const KHP={shield:2,boss:3,sprinter:1,healer:1};
-const tgt=(cx,row,kind,range)=>targets.push({roomId:-1,collapseRolled:0,hp:KHP[kind]||1,hpMax:KHP[kind]||1,armor:kind==='shield'?1:0,inv:0,dodge:0,cover:null,heal:3,b2:0,ckT:0,x:cx*V+V/2,y:row*V-7,vy:0,r:7,alive:true,t:rnd()*6,kind:kind||'',range:(range||7)*V,hx:cx*V+V/2,face:rnd()<.5?-1:1,cd:2+rnd()*2,wind:0,swing:0,stun:0,pan:0,say:0,wk:0,blink:1+rnd()*3});
+const tgt=(cx,row,kind,range)=>targets.push({roomId:-1,collapseRolled:0,hp:KHP[kind]||1,hpMax:KHP[kind]||1,armor:kind==='shield'?1:0,inv:0,dodge:0,cover:null,heal:3,b2:0,ckT:0,x:cx*V+V/2,y:row*V-7,vy:0,r:7,alive:true,t:simulationRandom()*6,kind:kind||'',range:(range||7)*V,hx:cx*V+V/2,face:simulationRandom()<.5?-1:1,cd:2+simulationRandom()*2,wind:0,swing:0,stun:0,pan:0,say:0,wk:0,blink:1+simulationRandom()*3});
 // pneumatic tube (chapter 2): fly into the mouth at (ax,ay) and you are posted out of the nozzle at (bx,by), shot along `ang` at `sp` px/s
 const tube=(col,ax,ay,bx,by,ang)=>tubes.push({col,ax,ay,bx,by,ang,r:30,sp:760});
 const LEVELS=[
@@ -1905,7 +2025,7 @@ function equipShotTool(id){
   pw.sel=PWTOOLS.includes(id)?id:null; // Soda only arms when a chug finishes.
 }
 const toolName=(id=toolK())=>id==='none'?'NONE':(TOOLS.find(x=>x.id===id)||{name:'?'}).name;
-function valveOpen(){return PD.unlockAll||storyDone()>=3}   // unlockable: beat 3 story levels (U on the level select unlocks everything)
+function valveOpen(){return typeof REPLAY!=='undefined'&&REPLAY.active?REPLAY.initial.valve:PD.unlockAll||storyDone()>=3}   // unlockable: beat 3 story levels (U on the level select unlocks everything)
 function valveSupportGeometry(x,y,ground){
   return {postX:x-17,postTop:y-35,baseY:ground-9,padX:x-15,padY:y-32,footX:x+14,footY:y+11};
 }
@@ -2769,6 +2889,9 @@ function dive(){
 //  TARGETS: grumpy landlords
 // =====================================================================
 function solidAt(px,py){if(!grid)return false;const gx=Math.floor(px/V),gy=Math.floor(py/V);if(gy>=ROWS)return true;return inb(gx,gy)&&grid[idx(gx,gy)]>0}
+// Gameplay owns a stream that drawing, audio and optional particles never consume.
+let simulationSeed=0x6d2b79f5;
+function simulationRandom(){simulationSeed=(Math.imul(simulationSeed,1664525)+1013904223)>>>0;return simulationSeed/4294967296}
 function killTarget(t,hard,direct=false){if(!t.alive)return;
   // Multi-hit recovery protects the final HP too. Single-HP enemies also
   // use inv for environmental stagger, which must not block their eviction.
@@ -2818,7 +2941,7 @@ function lordAI(t,dt){
   // Cancel before ticking stun so recovery cannot discharge an old windup.
   if(t.stun>0){t.wind=0;t.b2=0}
   if(t.say>0)t.say-=dt;if(t.stun>0)t.stun-=dt;if(t.swing>0)t.swing-=dt;if(t.pan>0)t.pan-=dt;
-  t.blink-=dt;if(t.blink<-.12)t.blink=2+Math.random()*3.5;
+  t.blink-=dt;if(t.blink<-.12)t.blink=2+simulationRandom()*3.5;
   // everybody flinches when a man comes screaming close (cosmetic: it never changes where they stand)
   if(m.mode==='fly'&&tm2<210*210){if(t.pan<=0&&t.say<=0)lordSay(t,SCARES[(t.t*7|0)%SCARES.length],'#ffb0b0');t.pan=.7}
   if(t.stun>0){t.mv=0;return}
@@ -2855,7 +2978,7 @@ function lordAI(t,dt){
         // The windup/cooldown still completes, but only a real throw makes SFX.
         if(cases.length<4){cases.push({x:t.x+t.face*9,y:t.y-9,vx:sl.vx,vy:sl.vy,rot:0,vr:t.face*9,l:4});SFX.whoosh()}
         t.swing=.3}
-        if(t.kind==='boss'&&sl&&!t.b2){t.b2=1;t.wind=.4}else{t.b2=0;t.cd=(t.kind==='boss'?3:4.2)+Math.random()*1.6}}
+        if(t.kind==='boss'&&sl&&!t.b2){t.b2=1;t.wind=.4}else{t.b2=0;t.cd=(t.kind==='boss'?3:4.2)+simulationRandom()*1.6}}
       else if(WALKS.includes(t.kind)){t.swing=.3;SFX.whoosh();if(m.mode==='walk'&&Math.abs(m.x-t.x)<46&&Math.abs(m.y-t.y)<46)hurtMan(Math.sign(m.x-t.x)||1)}}}
     else if((t.kind==='thrower'||t.kind==='boss')&&canThrow&&t.cd<=0){if(throwSol(t,m.x,m.y)){t.wind=.6;t.face=Math.sign(m.x-t.x)||t.face;lordSay(t,'!','#ffd23f')}else t.cd=.7}
     if(WALKS.includes(t.kind)&&t.wind<=0&&t.stun<=0){
@@ -2905,7 +3028,7 @@ function collapseSurvive(t){
   if(!found)return false;
   t.collapseRolled=1; // failed attempt cannot reroll each frame
   const chance=45+Math.max(0,t.hp-1)*65+Math.floor(left*250/initial);
-  if(rnd()*4096>=chance)return false;
+  if(simulationRandom()*4096>=chance)return false;
   t.collapseRolled=2;t.hp=Math.max(1,t.hp-1);t.armor=0;
   t.inv=1.5;t.stun=1.8;t.vy=0;t.x=px;t.y=py;
   t.wind=t.swing=0;t.dodge=1.5;
@@ -5437,6 +5560,23 @@ function cancelAim(id){
   }
   dragging=false;
 }
+function beginSlingAim(id){PLAY_INPUT.aim={id,man,x:man.x,y:man.y,seated:man.seated,vlv:man.vlv};dragging=true;}
+function releaseSlingAim(){
+  PLAY_INPUT.aim=null;
+  if(dragging){dragging=false;if(man.mode==='aim'){
+    if(man.vlv){man.seated=true;return;}man.seated=false;launch();
+  }}
+}
+function seatAtValve(){man.vlv=true;man.seated=true;man.x=VX;man.y=VY;noteValveUse(man);SFX.valveCrack();}
+function aimSlingPoint(x,y){
+  gagReset(man.G);let dx=x-SX,dy=y-SY;const d=Math.hypot(dx,dy);
+  if(d>PULL){dx*=PULL/d;dy*=PULL/d}
+  const dv=Math.hypot(x-VX,y-VY),vOn=toolOn('valve')&&valveOpen();
+  if(man.seated&&dv<VKEEP)return;
+  if(vOn&&!man.seated&&dv<VGRAB){man.vlv=true;man.seated=true;man.x=VX;man.y=VY;noteValveUse(man);SFX.valveCrack();return}
+  if(man.seated)SFX.plop();man.x=SX+dx;man.y=SY+dy;man.vlv=false;man.seated=false;
+  if(vOn&&dv<VPULL){const k=.9*(VPULL-dv)/(VPULL-VGRAB);man.x+=(VX-man.x)*k;man.y+=(VY-man.y)*k}
+}
 function resetPlayInput(){
   WEB_UI.toolPicker=false;WEB_UI.toolPointer=null;
   cancelAim();PLAY_INPUT.soda=null;sodaHold=false;PLAY_INPUT.pan.clear();
@@ -5833,7 +5973,7 @@ function draw(){
   if(camOn)ctx.restore();
   grade();
   if(flash>0){ctx.fillStyle=`rgba(255,240,200,${flash*.9})`;ctx.fillRect(0,0,W,H)}
-  drawHUD();drawObjectiveEdge();drawToasts(frameDt);if(WEB_UI.toolPicker)drawToolPicker()}
+  drawHUD();drawObjectiveEdge();drawToasts(frameDt);if(WEB_UI.toolPicker)drawToolPicker();if(REPLAY.active)drawReplay()}
 // Screen-space HUD cue; does not pan, collide with or change the final
 // landlord. Skip it entirely if the actor is already in the camera view.
 function drawObjectiveEdge(){
@@ -5886,6 +6026,7 @@ function flightAction(m){
 }
 function activeStageName(){return CL.stageName||CL.name}
 function drawHUD(){
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   drawWalkHUD();
   const P=W<700;ctx.fillStyle='rgba(15,18,30,.72)';ctx.fillRect(0,0,W,P?62:34);ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(0,0,W,2);
   {const nm=`${CL.custom?'CUSTOM':'LV '+(level+1)}  ${activeStageName().toUpperCase()}${CL.relayPhase!=null?' '+(CL.relayPhase+1)+'/'+CL.relayCount:CL.slings?' '+(slingK+1)+'/3':''}`;uiText(nm,10,3,P?285:250,28,{size:18,min:11,color:'#ffd23f',align:'left',stroke:'#000'})}
@@ -6157,13 +6298,15 @@ function drawResultActor(win,elapsed,variant,body){
   }finally{JIG=prior;ctx.restore()}
 }
 function drawEnd(){
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   hits=[]; // The results sheet owns all controls, including its empty space.
   const win=state==='win',missedPeak=!win&&objectiveMissedSummit(objectiveSnapshot());
   const portrait=W<700,tx=portrait?W/2:W*.69,actorX=portrait?W/2:W*.25;
   const heading=portrait?Math.max(70,(H-890)*.26):H*.22;
   const cssScale=Math.min(WEB_UI.viewportW/W,WEB_UI.viewportH/H)||1;
   const bh=clamp(Math.ceil(44/cssScale),46,80),by=H-(portrait?14:22)-bh;
-  const saveY=by-bh-9,scoreY=portrait?saveY-47:heading+154;
+  const replayReady=typeof REPLAY!=='undefined'&&!!(REPLAY.initial&&REPLAY.committed),replayY=by-bh-9;
+  const saveY=replayY-(replayReady?bh+9:0),scoreY=portrait?saveY-47:heading+154;
   const hintY=portrait?scoreY-42:H-22;
   const actorTop=portrait?heading+110:36,actorBottom=hintY-24;
   const body=RESULT_BODY;
@@ -6188,6 +6331,7 @@ function drawEnd(){
     txt('PROGRESS NOT SAVED',tx-62,saveY+bh/2+5,15,'#ffb989','center');
     btn(tx+36,saveY,128,bh,'SAVE AGAIN',pdSave,{size:16});
   }
+  if(replayReady)btn(tx-94,replayY,188,bh,REPLAY.partial?'REPLAY CLIP [X]':'REPLAY [X]',replayStart,{size:16});
   if(win){btn(tx-190,by,120,bh,'RETRY',retry,{size:16});btn(tx-60,by,120,bh,CL.custom?(testing?'EDITOR':'LEVELS'):CL.contractId!=null?(contractNext(CL.contractId)>=0?'NEXT >':'CONTRACTS'):(level===1109?'THE END':level>=TRIAL_START?(trialAfterWin(level)>=0?'NEXT >':'TRIALS'):level+1<chEnd(level)?'NEXT >':'THE END'),nextAfterWin,{size:16,on:true,col:'#7dff5a'});btn(tx+70,by,120,bh,'MENU',()=>{testing=false;goMenu()},{size:16})}
   else{btn(tx-125,by,120,bh,'RETRY',retry,{size:16,on:true});btn(tx+5,by,120,bh,testing?'EDITOR':'LEVELS',backFromPlay,{size:16})}
 }
@@ -6355,6 +6499,7 @@ const RESULT_SPRING_AXES=[['dx','vx','tx'],['dy','vy','ty']];
 
 cv.addEventListener('pointerdown',e=>{
   audioInit();const[x,y]=pt(e);mouseX=x;mouseY=y;
+  if(typeof REPLAY!=='undefined'&&REPLAY.active){if(!e.button)hitTest(x,y);return;}
   if(state==='win'||state==='lose'){
     if(e.button>0||resultRegions.some(r=>r.owner===e.pointerId))return;
     if(!hitTest(x,y))resultBodyDown(e,x,y);
@@ -6400,11 +6545,12 @@ cv.addEventListener('pointerdown',e=>{
   }
   const[wx,wy]=toWorld(x,y);
   if(man.mode==='aim'&&toolOn('burp')&&!man.chug&&!man.seated&&pw.left.burp>0&&Math.abs(wx-STX)<48&&wy>GY-62){PLAY_INPUT.soda=e.pointerId;sodaHold=true;startChug();if(!man.chug){sodaHold=false;PLAY_INPUT.soda=null}try{cv.setPointerCapture(e.pointerId)}catch(_){}return}   // tap the soda stand: he hops over and chugs
-  if(man.mode==='aim'&&!man.chug&&toolOn('valve')&&valveOpen()&&!man.seated&&Math.hypot(wx-VX,wy-VY)<38){man.vlv=true;man.seated=true;man.x=VX;man.y=VY;noteValveUse(man);SFX.valveCrack();return}   // tap the valve: he sits and fills; drag him off to fire
+  if(man.mode==='aim'&&!man.chug&&toolOn('valve')&&valveOpen()&&!man.seated&&Math.hypot(wx-VX,wy-VY)<38){seatAtValve();return}   // tap the valve: he sits and fills; drag him off to fire
   const aimScale=CAM.on?CAM.z:1,pickup=Math.hypot(wx-man.x,wy-man.y);
-  if(man.mode==='aim'&&!man.chug&&!(man.stun>0)&&(isPortrait()?pickup*aimScale<64:pickup<(CAM.on?130:70))){PLAY_INPUT.aim={id:e.pointerId,man,x:man.x,y:man.y,seated:man.seated,vlv:man.vlv};AIM0={sx:x,sy:y,wx:man.x,wy:man.y,z:aimScale};dragging=true;try{cv.setPointerCapture(e.pointerId)}catch(_){}}
+  if(man.mode==='aim'&&!man.chug&&!(man.stun>0)&&(isPortrait()?pickup*aimScale<64:pickup<(CAM.on?130:70))){beginSlingAim(e.pointerId);AIM0={sx:x,sy:y,wx:man.x,wy:man.y,z:aimScale};try{cv.setPointerCapture(e.pointerId)}catch(_){}}
   else dive()});
 cv.addEventListener('pointermove',e=>{{const[mx,my]=pt(e);mouseX=mx;mouseY=my;
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   if(state==='win'||state==='lose'){resultBodyMove(e,mx,my);return}
   if(WEB_UI.toolPicker)return;
   if(state==='play'&&CAM.manual){manualCameraMove(e,mx,my);return}
@@ -6421,9 +6567,9 @@ cv.addEventListener('pointermove',e=>{{const[mx,my]=pt(e);mouseX=mx;mouseY=my;
     }
     return;
   }
-  if(sliderDrag&&state==='options'){setVolFromX(mx);return}}if(!dragging||state!=='play'||!PLAY_INPUT.aim||PLAY_INPUT.aim.id!==e.pointerId||PLAY_INPUT.aim.man!==man||man.mode!=='aim')return;gagReset(man.G);const[sx,sy]=pt(e),zz=AIM0.z,x=AIM0.wx+(sx-AIM0.sx)/zz,y=AIM0.wy+(sy-AIM0.sy)/zz;let dx=x-SX,dy=y-SY;const d=Math.hypot(dx,dy);if(d>PULL){dx*=PULL/d;dy*=PULL/d}const dv=Math.hypot(x-VX,y-VY),vOn=toolOn('valve')&&valveOpen();if(man.seated&&dv<VKEEP)return;if(vOn&&!man.seated&&dv<VGRAB){man.vlv=true;man.seated=true;man.x=VX;man.y=VY;noteValveUse(man);SFX.valveCrack();return}if(man.seated)SFX.plop();man.x=SX+dx;man.y=SY+dy;man.vlv=false;man.seated=false;
-  if(vOn&&dv<VPULL){const k=.9*(VPULL-dv)/(VPULL-VGRAB);man.x+=(VX-man.x)*k;man.y+=(VY-man.y)*k}});   // nearing the valve the sling stretches on back toward it (power stays a full pull), then he drops onto it
+  if(sliderDrag&&state==='options'){setVolFromX(mx);return}}if(!dragging||state!=='play'||!PLAY_INPUT.aim||PLAY_INPUT.aim.id!==e.pointerId||PLAY_INPUT.aim.man!==man||man.mode!=='aim')return;const[sx,sy]=pt(e),zz=AIM0.z,x=AIM0.wx+(sx-AIM0.sx)/zz,y=AIM0.wy+(sy-AIM0.sy)/zz;aimSlingPoint(x,y)});   // nearing the valve the sling stretches on back toward it (power stays a full pull), then he drops onto it
 cv.addEventListener('pointerup',e=>{
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   if(state==='win'||state==='lose'){resultBodyUp(e.pointerId);return}
   if(WEB_UI.toolPicker){const p=pt(e);toolPickerUp(e,p[0],p[1]);return}
   if(WEB_UI.gesture&&WEB_UI.gesture.id===e.pointerId){
@@ -6446,22 +6592,21 @@ cv.addEventListener('pointerup',e=>{
   if(PLAY_INPUT.soda===e.pointerId){PLAY_INPUT.soda=null;sodaHold=false;return}
   if(CAM.inspect||!PLAY_INPUT.aim||PLAY_INPUT.aim.id!==e.pointerId)return;
   if(PLAY_INPUT.aim.man!==man){cancelAim(e.pointerId);return}
-  PLAY_INPUT.aim=null;
-  if(dragging){dragging=false;if(man.mode==='aim'){
-    if(man.vlv){man.seated=true;return}man.seated=false;launch()
-  }}
+  releaseSlingAim();
 });   // let go ON the valve: he stays seated and keeps filling; drag him off to fire
-addEventListener('keyup',e=>{KEYS[e.code]=false});
+addEventListener('keyup',e=>{if(typeof REPLAY==='undefined'||!REPLAY.active)KEYS[e.code]=false});
 function releaseAllWalkTouches(){
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   if(state==='win'||state==='lose')resultBodyReset();
   for(const id in TID){if(TID[id])KEYS[TID[id]]=false;delete TID[id]}
   WEB_UI.gesture=null;
   resetPlayInput();dragging=false;sodaHold=false;sliderDrag=false;
 }
-addEventListener('blur',()=>{for(const k in KEYS)KEYS[k]=false;releaseAllWalkTouches()});
+addEventListener('blur',()=>{if(typeof REPLAY!=='undefined'&&REPLAY.active)return;for(const k in KEYS)KEYS[k]=false;releaseAllWalkTouches()});
 addEventListener('orientationchange',releaseAllWalkTouches);
 document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseAllWalkTouches()});
 for(const ev of['pointerup','pointercancel'])cv.addEventListener(ev,e=>{
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   releaseWalkTouch(e.pointerId);
   if(ev==='pointercancel'){
     if(state==='win'||state==='lose')resultBodyUp(e.pointerId);
@@ -6472,6 +6617,7 @@ for(const ev of['pointerup','pointercancel'])cv.addEventListener(ev,e=>{
   }
 });
 cv.addEventListener('lostpointercapture',e=>{
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   if(state==='win'||state==='lose')resultBodyUp(e.pointerId);
   if(WEB_UI.toolPicker)toolPickerCancel(e.pointerId);
   releaseWalkTouch(e.pointerId);
@@ -6481,6 +6627,7 @@ cv.addEventListener('lostpointercapture',e=>{
 });
 cv.addEventListener('contextmenu',e=>{if(state==='play')e.preventDefault()});
 cv.addEventListener('wheel',e=>{
+  if(typeof REPLAY!=='undefined'&&REPLAY.active){e.preventDefault();return;}
   if(state!=='play')return;
   e.preventDefault();
   if(WEB_UI.toolPicker||dragging||PLAY_INPUT.soda!==null||PLAY_INPUT.pan.size)return;
@@ -6490,6 +6637,13 @@ cv.addEventListener('wheel',e=>{
   manualCameraTransform(x,y,x,y,Math.exp(clamp(-dy*.002,-.65,.65)));
 },{passive:false});
 addEventListener('keydown',e=>{audioInit();
+  if(typeof REPLAY!=='undefined'&&REPLAY.active){
+    e.preventDefault();if(e.repeat)return;
+    if(e.code==='Escape'||e.code==='KeyB')replayStop();
+    else if(e.code==='KeyX')REPLAY.ended?replayRestart():replaySpeed();
+    return;
+  }
+  if(typeof REPLAY!=='undefined'&&(state==='win'||state==='lose')&&e.code==='KeyX'&&!e.repeat){e.preventDefault();replayStart();return;}
   if(state==='play'&&CAM.inspect){
     if((e.code==='KeyC'||e.code==='Escape')&&!e.repeat)backToAim();
     if(e.code==='Equal'||e.code==='Minus')zoomInspection(e.code==='Equal'?1.15:1/1.15);
@@ -6559,18 +6713,19 @@ let pdDirty=false;
 let contractRouteCache=null,contractAwardCache=null;
 let resultSaveFailed=false;
 function pdSave(){
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return false;
   contractRouteCache=null;contractAwardCache=null;
   try{localStorage.setItem(SAVE_KEY,JSON.stringify(PD));pdDirty=false;resultSaveFailed=false;return true}
   catch(e){pdDirty=true;resultSaveFailed=true;return false}
 }
-function pdTouch(){pdDirty=true}
+function pdTouch(){if(typeof REPLAY==='undefined'||!REPLAY.active)pdDirty=true}
 pdLoad();
-const OPT=()=>PD.opt||(PD.opt={collapse:false,tool:'none'});
+const OPT=()=>typeof REPLAY!=='undefined'&&REPLAY.active?REPLAY.options:PD.opt||(PD.opt={collapse:false,tool:'none'});
 webEcoFX=!!OPT().ecoFX;             // load saved touch-friendly effects preference
 webPerfTier=webDefaultTier();
 webFxCap=webFxBudget(OPT());
 muted=!!OPT().muted;
-const ST=()=>PD.st;
+const ST=()=>typeof REPLAY!=='undefined'&&REPLAY.active?REPLAY.stats:PD.st;
 const totalStars=()=>{let n=0;for(const k in PD.stars)if(+k>=0&&+k<CH1)n+=PD.stars[k]||0;return n};
 const storyDone=()=>{let n=0;for(let i=0;i<CH1;i++)if((PD.stars[i]||0)>0)n++;return n};
 const threeStarCount=()=>{let n=0;for(let i=0;i<CH1;i++)if((PD.stars[i]||0)>=3)n++;return n};
@@ -6629,6 +6784,7 @@ const achCount=()=>ACH.reduce((n,a)=>n+(PD.ach[a.id]?1:0),0);
 const toasts=[];
 function toast(kind,title,sub){toasts.push({kind,title,sub,t:0});if(toasts.length>3)toasts.shift()}
 function achCheck(){
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   for(let pass=0;pass<2;pass++){
     for(const o of OUTFITS)if(!PD.own[o.id]&&o.t()){PD.own[o.id]=1;toast('outfit','NEW OUTFIT: '+o.n,'open OUTFITS to wear it');pdTouch()}
     for(const a of ACH)if(!PD.ach[a.id]&&a.t()){PD.ach[a.id]=1;toast('ach',a.n,a.d);SFX.ding();pdTouch()}}
@@ -6684,6 +6840,7 @@ function btn(x,y,w,h,label,fn,o){o=o||{};hits.push({x,y,w,h,fn});
 function panel(x,y,w,h){ctx.save();rrect(x,y,w,h,14);ctx.fillStyle='rgba(10,14,30,.72)';ctx.fill();ctx.strokeStyle='rgba(255,255,255,.25)';ctx.lineWidth=2;ctx.stroke();ctx.restore()}
 function hitTest(x,y){for(let i=hits.length-1;i>=0;i--){const h=hits[i];if(x>=h.x&&x<h.x+h.w&&y>=h.y&&y<h.y+h.h){h.fn();return true}}return false}
 function drawToasts(dt){
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   if(!toasts.length)return;
   const q=toasts[0];q.t+=dt;
   if(q.t>4.6){toasts.shift();return}
@@ -8781,6 +8938,7 @@ function drawEditor(){
 
 // ---------- level finished: stars, achievements ----------
 function onWin(){
+  if(typeof REPLAY!=='undefined'&&REPLAY.active)return;
   const st=men>=2?3:men>=1?2:1,sc=Math.round(score);
   if(CL&&CL.custom){if(testing||true)ST().customWins++}
   else{const hadValve=valveOpen(),hadArt=artUnlocked(),reveal=level===1098&&LEVELS.length>=1110&&!(PD.stars[level]>0);if(level>=CONTRACT_START&&level<CONTRACT_START+CONTRACTS.length&&st>(PD.stars[level]||0))contractAwardCache=null;PD.stars[level]=Math.max(PD.stars[level]||0,st);PD.best[level]=Math.max(PD.best[level]||0,sc);ST().wins++;
@@ -8795,6 +8953,24 @@ function onCell(){ST().cells++}
 function onLandlord(){lv.kills++;ST().kills++;if(man&&man.mode==='fly'&&man.dive){lv.flops++;ST().flops++}pdTouch();achCheck()}
 setInterval(()=>{if(pdDirty)pdSave();if(state==='play'||state==='win')achCheck()},4000);
 
+// Install the recorder at public action boundaries. Automatic calls made
+// inside load/update use the same actions without duplicating tape entries.
+const replayActions={load,update,equipShotTool,launch,dive,startChug,walkQuit,goSling,
+  beginSlingAim,aimSlingPoint,releaseSlingAim,cancelAim,seatAtValve,toolPickerSelect};
+load=function(l,custom){
+  if(!REPLAY.active&&!arguments[3])replayBegin(l,custom,arguments.length>2?arguments[2]:0);
+  replayInternal++;try{return replayActions.load.apply(null,arguments)}finally{replayInternal--;}
+};
+update=replayUpdate;
+equipShotTool=id=>{const n=REPLAY_TOOLS.indexOf(id);return n<0?replayActions.equipShotTool(id):replayCommand(RP.TOOL,n)};
+launch=()=>replayCommand(RP.LAUNCH);dive=()=>replayCommand(RP.DIVE);
+startChug=()=>replayCommand(RP.CHUG);walkQuit=()=>replayCommand(RP.WALK_EXIT);
+goSling=k=>replayCommand(RP.SLING,k);beginSlingAim=id=>replayCommand(RP.GRAB,id);
+aimSlingPoint=(x,y)=>replayCommand(RP.AIM,x,y);releaseSlingAim=()=>replayCommand(RP.RELEASE);
+cancelAim=id=>{const a=PLAY_INPUT.aim;if(a&&(id===undefined||a.id===id))return replayCommand(RP.CANCEL)};
+seatAtValve=()=>replayCommand(RP.VALVE);
+toolPickerSelect=id=>replayCommand(RP.CHOOSE,REPLAY_TOOLS.indexOf(id));
+
 buildSprites();buildBG();
 // Same measured definitions as the console HUDs: submitted images per real
 // second vs physics update calls per real second. F3 turns the overlay on.
@@ -8803,6 +8979,7 @@ let frameMeterFps=0,frameMeterSps=0,frameMeterSpeed=0;
 let frameMeterCallbacks=0,frameMeterSimCPU=0,frameMeterDrawCPU=0;
 let frameMeterRaf=0,frameMeterSimMs='0.0',frameMeterDrawMs='0.0';
 addEventListener('keydown',e=>{
+  if(REPLAY.active)return;
   if(e.code==='F3'&&!e.repeat){frameMeterVisible=!frameMeterVisible;OPT().showPerf=frameMeterVisible;pdTouch();pdSave();e.preventDefault()}
   if(e.code==='F4'&&!e.repeat){cycleWebFX(OPT());pdTouch();pdSave();e.preventDefault()}
 });
@@ -8847,9 +9024,10 @@ function loop(t){
     const simStart=frameMeterVisible?performance.now():0;
     for(let i=0;i<ticks;i++){
       const playing=state==='play'&&!WEB_UI.toolPicker;
+      const replayBefore=REPLAY.played;
       if(playing&&i===ticks-1)snapshotScene();
       if(!WEB_UI.toolPicker)update(WEB_SIM_DT);
-      if(playing)sim++;
+      if(playing&&(!REPLAY.active||REPLAY.played>replayBefore))sim++;
     }
     if(frameMeterVisible&&sim)simCPU=performance.now()-simStart;
     sceneAlpha=state==='play'&&!WEB_UI.toolPicker?clamp(webSimCarry/WEB_SIM_DT,0,1):1;

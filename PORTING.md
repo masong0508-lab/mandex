@@ -21,7 +21,9 @@ The original [ROM workflow](.github/workflows/roms.yml) packages its three conso
 
 Original native saves retain their existing IDs. Current payloads use 8,148 bytes, and 3DS/Dreamcast journals use 8,160 bytes. DS EEPROM and each padded VMU slot remain 8,192 bytes. The save migration checks include the older 480-contract records and the appended civic jobs. [Native archive recovery](docs/NATIVE-ARCHIVE-SAVES.md)
 
-The sequel's saved destruction campaign has browser, DS cartridge, 3DS SD and Dreamcast VMU adapters. Native original-story and contact records remain session-only. Hub destruction resets when the hub is rebuilt, and current-job damage is not saved across shutdown. See the sequel guide for per-platform detail budgets and the outstanding DS heavy-collapse pauses.
+The sequel saves its destruction campaign, earned original-story records, optional contact ledgers and preferences in the browser, on supported DS cartridge storage, on 3DS SD and on Dreamcast VMU. The new profile journals are separate from the existing campaign checkpoints, preserve older records and expose pending, failed and retry states. Restart resets the current visit while retaining earned profile records. [Browser save recovery](sequel/README.md#browser-story-and-contact-records) · [Native storage requirements and recovery](sequel/README.md#native-progress-and-options)
+
+The browser retains the actual hub scene while visiting the story, practice jobs and campaign during the same page session. Explicit Rebuild or a page reload resets that scene. Native ports rebuild the hub on return; neither implementation saves current-job physical damage across shutdown. See the sequel guide for per-platform detail budgets and the outstanding DS heavy-collapse pauses.
 
 ## Historical development notes
 

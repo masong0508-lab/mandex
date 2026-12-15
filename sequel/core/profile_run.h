@@ -136,4 +136,18 @@ int gh_profile_restore(const uint8_t *p,int size,int keep_preferences){
     }
     return 1;
 }
+#if defined(__wasm__)
+/* Browser legacy district keys contain permits without cargo. A matching
+   validated profile may supply that cargo at boot or explicit recovery.
+   The caller protects a genuinely changed local checkpoint; the shared
+   native merge above retains its existing higher-permit rule. */
+int gh_profile_restore_browser(const uint8_t *p,int size,int keep_preferences,int keep_cargo){
+    if(!gh_profile_valid(p,size))return 0;
+    int matching=!keep_cargo;
+    for(int i=0;i<GH_TOWN_ROUTES;i++)if(p[74+i]!=state.town.progress[i])matching=0;
+    if(!gh_profile_restore(p,size,keep_preferences))return 0;
+    if(matching)state.town.cart=p[40];
+    return 1;
+}
+#endif
 #endif

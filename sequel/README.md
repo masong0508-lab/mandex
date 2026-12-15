@@ -27,6 +27,14 @@ A required 3D job uses the same physical objectives as its practice version. The
 
 The new campaign checkpoint is independent of the original story, district permits and arcade records. Existing records remain available but do not award new-campaign clears. Browser storage, DS cartridge storage, 3DS SD storage and Dreamcast VMU storage have separate campaign records. The briefing reports whether the checkpoint is saved, session-only or could not be saved. If saving fails, hub dispatch offers **Retry Save**. It reads the existing records again before writing, retains a higher valid checkpoint, and can save the final completion after the device recovers. Unreadable storage is never treated as an empty save. Native profiles also save the original story checkpoints, all five contact ledgers, optional records, practice marks and Options independently of the required campaign. Damaged or incomplete checkpoint records are rejected, and a failed save leaves the current game playable.
 
+## Browser story and contact records
+
+The browser saves the original story's completed sectors, discoveries and opened barriers; all five 5,000-contact ledgers; watched scenes and briefings; night-watch medals and best times; crises, sparring and heat records; optional district permits and checkpoint cargo; arcade progress; and the six 3D practice marks. These records survive a page reload and the public **Restart** control. Restart returns to the market entrance while retaining earned records; unfinished encounters can be replayed. Current positions and live physics are not a shutdown save.
+
+The browser uses the same validated 3,273-byte profile codec as the native builds. Two separate localStorage keys, `mandex.gh.profile.a.v1` and `mandex.gh.profile.b.v1`, contain versioned 3,289-byte records encoded as base64. GHPB wrapper version 2 uses its previously reserved byte for the six practice marks; version 1 records still load and migrate on the next changed save. The key names and record length stay unchanged. The wrapper checksum covers its version, marks, generation and payload. A corrupt newest slot falls back to the older valid one, and valid records merge earned marks. The original `mandex.gh.campaign.v1`, `mandex.gh.wreck.v1` and `mandex.gh.districts.v1` keys remain separate; old optional checkpoints still import normally. A matching profile restores the cargo omitted by an old permit-only district key, including after failed reads and **Retry Save**. A higher permit checkpoint takes priority, and recovery preserves a genuinely changed session checkpoint over an equal-progress record. Existing browser 3D Options keep their own storage.
+
+The pause guide and dispatch show a failed save if either the campaign or profile cannot be written. **Dispatch → Retry Save** rereads the records before replacing a slot, merges recovered earned progress and preserves locally changed preferences. Failed reads block overwriting unknown data; quota, denied storage and failed readback stop automatic retries while the current game remains playable. Observed writes from another tab also require a merge through Retry. localStorage does not provide an atomic multi-tab transaction, so simultaneous writers are not claimed to be serialized. An unchanged 145-byte browser key (the shared 144-byte profile key plus practice marks) avoids copying or hashing all contact ledgers on idle frames.
+
 ## Native progress and Options
 
 The native profile retains completed story sectors, discoveries and opened story barriers; the wharf bell; completion, mastery, wreck, sky and pace ledgers for all 5,000 contacts; watched briefings and chapter scenes; night-watch clears, gold and best times; clean crisis clears, sparring records and best heat; optional district permits, checkpoint cargo and arcade progress. It also retains the six 3D practice marks, all ten 3D Options, the side-view crowd preferences and sound mute. Dreamcast also retains its display size. Completed records survive **Restart Scene**; an unfinished encounter can be replayed. Actor positions, active physics and native hub wreckage are not part of this profile.
@@ -45,7 +53,7 @@ The profile codec is 3,273 bytes. The native journal reserves one 3,584-byte wor
 
 ## Wreck Run 3D practice
 
-Choose **Practice Jobs** at the hub's dispatch sign to pick one of six jobs. Each ticket shows the target. The six marks track practice clears; native profiles preserve them across shutdown when storage is available. You can pause, resume, rebuild the street or return to the hub. Rebuilding keeps the marks and restores every power. Practice clears do not advance the ordered campaign.
+Choose **Practice Jobs** at the hub's dispatch sign to pick one of six jobs. Each ticket shows the target. The six marks track practice clears; browser and native profiles preserve them across shutdown when storage is available. You can pause, resume, rebuild the street or return to the hub. Rebuilding keeps the marks and restores every power. Practice clears do not advance the ordered campaign.
 
 **Dreamcast** — Press **Start** in the side-view game and choose **Hub**, or use the market sign. At dispatch, press **Y** and choose **Practice Jobs**. Use **Up / Down** to preview each job and **A** to start. **Y** or **Start** reopens a job's board. Press **Left / Right** to switch between Jobs, Options and Controls. On Jobs, press **A** to resume or switch, **X** to rebuild or **B** to return to the hub. After a practice clear, use the **left trigger** on Jobs to play the next one. Required campaign jobs keep their assigned mission. All six jobs run locally at 640×480 using PowerVR. Use **L** on the side-view pause screen to toggle game audio.
 
@@ -185,19 +193,19 @@ The two towers carry their weight separately. Start with a full charge aimed at 
 
 Hit either red pier to open a gap in the track. Watch the moving train cross the gap. Each of the three gold cars has to touch the street, and a bounce only counts once. You can also pull individual cars down with the unlocked winch.
 
-The board marks each job you clear this session. Rebuilding a job keeps the mark.
+Rebuilding a job keeps its earned mark. Browser and native profiles retain practice marks across shutdown when saving succeeds.
 
 ### Unlock the winch and pulse
 
-Clear **any one practice job** to unlock the optional kit for this session, or complete the first required campaign job to earn it with your saved campaign progress. After landing, press the **right trigger on the Dreamcast job board** and resume with **A**, or choose **Menu → Jobs → Equip winch** in the browser. Use the same menu to switch back to Mandex. Switching kits preserves the street and the powers you have left.
+Clear **any one practice job** or complete the first required campaign job to unlock the optional kit. After landing, press the **right trigger on the Dreamcast job board** and resume with **A**, or choose **Menu → Jobs → Equip winch** in the browser. Use the same menu to switch back to Mandex. Switching kits preserves the street and the powers you have left.
 
-The sling control now pulls a piece and releases it to throw. Punch becomes a pulse. After a miss, hold the pull control from anywhere to recall Express 08 or the foundry weight. Aim for the bay or the bells and release. A pulse alone cannot ring a bell. A saved campaign unlock survives reloading; practice-only unlocks and practice marks remain session records. Practice jobs leave the campaign checkpoint untouched.
+The sling control now pulls a piece and releases it to throw. Punch becomes a pulse. After a miss, hold the pull control from anywhere to recall Express 08 or the foundry weight. Aim for the bay or the bells and release. A pulse alone cannot ring a bell. A saved campaign or practice-earned unlock survives reloading on every edition. Re-equip the kit after a fresh launch. Practice jobs leave the campaign checkpoint untouched.
 
 ## Connected district jobs
 
 Choose **District Streets** at hub dispatch to visit the original district junctions outside the ordered campaign. **Jump+Use** at the Wharf exit also visits the Wharf junction. Walk to one of five named streets and use its entrance to visit the next property on that street. Each street has 20 addresses, with an extra final property in Banquet Estate. Residential streets contain breakable townhouses and terraces; other streets specialize in shops, civic buildings, freight and estates. Chase off the fictional street guards, collect their permits, break every support and deliver at the far gate to return to the same street entrance. One permit from every street opens the next district transport (story progress can also unlock it). The final property requires the other 1,000 permits. Replays cannot award duplicate credits. Salvage left in your cart carries to the next credited property. The main story and contact jobs retain independent progress. Campaign travel cannot bypass these optional district locks.
 
-The browser saves each street separately, including out-of-order district progress; console progress is session-only. **Jump+Use** at the market sign instead resumes the legacy arcade marathon. The leftmost area picker and original story still work.
+Browser and native profiles retain each street's permits, including out-of-order district progress. **Jump+Use** at the market sign instead resumes the legacy arcade marathon. The leftmost area picker and original story still work.
 
 ## Wreck Run (arcade)
 

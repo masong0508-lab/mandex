@@ -30,6 +30,7 @@
 #include "mx_snd.h"
 extern u16 gfx_pal[256]; void gfx_init(void);      /* ds/source/gfx.c (built with -DMX_FIXED as its own unit; only the palette is used here) */
 #include "mx_meta.h"
+#include "mx_replay_bind.h"
 #include "mx_trial_nav.h"
 #include "mx_contract_card.h"
 #include "mx_options_menu.h"
@@ -192,6 +193,7 @@ static void n3_save_load(void){
   }
 }
 static void n3_save_sync(void){
+  if(replay.playing)return;
   uint8_t payload[MX_SAVE_MAX], record[MX_JOURNAL_MAX];
   MxOptions opt=console_opt; opt.nofight=(uint8_t)nofight; opt.music_off=!mus_pref;
   int n = mx_meta_pack_opt(&stats, outfit_sel, &opt, payload, sizeof payload);
@@ -1848,6 +1850,7 @@ static void draw_end(void){
     if(world.level == MX_NUM_LEVELS - 1) prompt = "ALL LANDLORDS EVICTED";
     else if(mx_is_contract(world.level) && mx_campaign_next(&stats, world.level) < 0) prompt = "A = CONTRACTS";
   }
+  if(replay.playing)prompt=replay.ended?"X = WATCH AGAIN":"X = REPLAY SPEED";
   textc(&top, 200, 162, prompt, 2, RGB(255, 210, 63));
 #if defined(__3DS__) && !MX_N3DS_NO_SAVE
   if(n3_save_status<0){
@@ -1902,6 +1905,8 @@ static MxRbRegion result_pick(int x,int y){
 static void draw_result_bottom(void){
   const MsFrame *f=result_frame();
   rect(&bot,0,0,320,240,RGB(20,27,46));
+  if(!replay.playing && mx_replay_available(&replay))
+    textc(&bot,160,12,mx_replay_offer(&replay),1,RGB(255,210,63));
   oval(&bot,RESULT_X,209,43,3,RGB(9,13,23));
   if(!mx_result_body_active(&results.body))
     blit_frame(&bot,result_frame_id(),RESULT_X,RESULT_Y,4*RESULT_SCALE,1);
@@ -1963,6 +1968,16 @@ static void load_level(int l){
 #endif
   reset_wreckage_meter();
   dragging = 0; pad_used = 0; pad_dx = pad_dy = 0; new_best = 0;
+  mx_replay_record(&replay,&world);
+}
+static void replay_begin(void){
+  if(!mx_replay_available(&replay))return;
+  n3_save_sync();
+  replay.playing=1;load_level(replay.initial.level);
+  mx_replay_start(&replay,&world);app=ST_PLAY;
+}
+static void replay_exit(void){
+  sel=replay.initial.level;load_level(sel);app=ST_TITLE;mx_replay_leave(&replay);
 }
 static void opt_change(int dir){
   opt_menu.art_available=mx_art_unlocked(&stats);
@@ -2054,6 +2069,12 @@ int main(void){
       n3_frame_complete(0);
       continue;
     }
+    if(replay.playing){
+      int touch_action=(down&KEY_TOUCH)&&t.py>=208;
+      if((down&KEY_B)||(touch_action&&t.px>=160))replay_exit();
+      else if((down&KEY_X)||touch_action){if(replay.ended)replay_begin();else mx_replay_speed(&replay);}
+      down=held=up=0;
+    }
     if(opt_open){options_input(down,t.px,t.py);}
     else if((app==ST_TITLE||app==ST_PAUSE)&&((down&KEY_X)||((down&KEY_TOUCH)&&app==ST_TITLE&&t.py>=204))){opt_open=1;mx_opt_open(&opt_menu);}
     else if(app == ST_TITLE){
@@ -2093,6 +2114,7 @@ int main(void){
       else if(down & KEY_Y){mus_pref=!mus_pref;console_opt.music_off=!mus_pref;} /* dedicated pause music shortcut */
     } else {
       MxMan *m = &world.man;
+      if(!replay.playing){
       {int aim=m->mode==MAN_AIM&&world.state==MX_PLAY;if(aim&&!was_aim){int pw=mx_tool_power(console_opt.tool);if(pw&&world.pw_sel!=pw)mx_select_power(&world,pw);}was_aim=aim;}
       if((down & KEY_START) && world.state == MX_PLAY){
         /* Treat START as a pause-only action, not as an aim/attack input.
@@ -2123,7 +2145,11 @@ int main(void){
         }
       }
       if(world.state!=MX_PLAY){
-        int action=result_input(down,held,up,&t);
+        int action=MX_RC_NO_ACTION;
+        int replay_choice=((down&KEY_X)&&!(held&KEY_TOUCH))||((down&KEY_TOUCH)&&t.py<30);
+        if(replay_choice && !(held&(KEY_L|KEY_R|KEY_SELECT|KEY_A|KEY_START|KEY_B)) &&
+           !results.body.moving && mx_replay_available(&replay))replay_begin();
+        else action=result_input(down,held,up,&t);
         if(action!=MX_RC_NO_ACTION)mx_result_controls_reset(&results);
         if(action==MX_RC_MENU){app=ST_TITLE;sel=world.level;load_level(sel);}
         else if(action==MX_RC_CONTINUE){
@@ -2198,19 +2224,21 @@ int main(void){
       } else if(m->mode == MAN_FLY){
         if(down & (KEY_A | KEY_B | KEY_TOUCH)) mx_dive(&world);
       }
+      }
       if(app == ST_PLAY){        /* idle gags: only while he waits in the sling and nobody is touching anything */
         if(world.man.mode == MAN_AIM && !dragging && !pad_used && world.banner <= 0 && world.state == MX_PLAY && !(down | held)){
           mi_update_style(&mi,cel_active); if(mi.fx) idle_fx(mi.fx, RTOF(world.man.x), RTOF(world.man.y));
         } else mi_reset(&mi);
       }
       if(app==ST_PLAY){
-      if(world.state==MX_PLAY && world.man.mode==MAN_WALK){
+      requested_steps=mx_replay_budget(&replay,requested_steps);
+      if(!replay.playing && world.state==MX_PLAY && world.man.mode==MAN_WALK){
         mx_walk_poll(&walk_latch,world.man.in_ax,(world.man.in_jump?MX_WALK_JUMP:0u)|
             (world.man.in_punch?MX_WALK_PUNCH:0u)|(world.man.in_stomp?MX_WALK_STOMP:0u));
       }else walk_latch=(MxWalkLatch){0};
-        for(unsigned tick=0;tick<requested_steps;++tick){
+        for(unsigned tick=0;tick<requested_steps && !(replay.playing&&replay.ended);++tick){
           if(tick&&world.state!=MX_PLAY)break;
-          if(world.man.mode==MAN_WALK && world.state==MX_PLAY){
+          if(!replay.playing && world.man.mode==MAN_WALK && world.state==MX_PLAY){
           MxWalkCommand c=mx_walk_tick(&walk_latch);
           mx_walk_input(&world,c.axis,c.buttons&MX_WALK_JUMP,c.buttons&MX_WALK_PUNCH,c.buttons&MX_WALK_STOMP);
         }else walk_latch=(MxWalkLatch){0};
@@ -2222,7 +2250,7 @@ int main(void){
       if(toast_t > 0){ if(++toast_t > 150){ toast_t = 0; toast_id = -1; } }
       if(toast_t == 0 && toast_nq){ toast_id = toast_q[0]; for(int i = 1; i < toast_nq; i++) toast_q[i-1] = toast_q[i]; toast_nq--; toast_t = 1; }
       tick_parts();
-      if(world.state != MX_PLAY && was_state == MX_PLAY){
+      if(world.state != MX_PLAY && was_state == MX_PLAY && !replay.playing){
         if(world.state == MX_WIN){ prev_best = stats.best[world.level]; mx_meta_win(&stats, &world); new_best = world.score > 0 && (uint32_t)world.score > prev_best; for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0); }
         n3_save_sync();
       }
@@ -2373,6 +2401,15 @@ int main(void){
       textc(&bot,160,55,"B / TAP: NEXT UNCLEARED TRIAL",1,RGB(255,255,255));
       }
       rect(&bot,0,204,320,36,RGB(20,27,46));textc(&bot,160,218,"X / TAP: OPTIONS",2,RGB(255,210,63));}
+    if(replay.playing){
+      rect(&bot,0,0,320,32,RGB(20,27,46));
+      textc(&bot,160,3,mx_replay_label(&replay),1,RGB(255,210,63));
+      textc(&bot,160,18,replay.ended?"X AGAIN   B EXIT":"X SPEED   B EXIT",1,RGB(255,255,255));
+      rect(&bot,0,208,320,32,RGB(20,27,46));
+      rect(&bot,3,210,154,28,RGB(29,39,67));rect(&bot,163,210,154,28,RGB(29,39,67));
+      textc(&bot,80,219,replay.ended?"X AGAIN":"X SPEED",1,RGB(255,255,255));
+      textc(&bot,240,219,"B EXIT",1,RGB(255,255,255));
+    }
     if(opt_open)draw_options();
     { unsigned long long end=osGetTime();
       n3_draw_ms_last=end>=n3_draw_begin?(unsigned)(end-n3_draw_begin):0;

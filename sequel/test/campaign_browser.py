@@ -100,9 +100,15 @@ def context_for(browser, *, storage=None, script="", mobile=False):
     context.add_init_script(OBSERVE + TEST_CLOCK + CAMPAIGN_OBSERVE)
     if storage is not None:
         context.add_init_script("""
-          if (!sessionStorage.getItem("campaign-test-fixture")) {
+          const fixtureMarker=sessionStorage.getItem("campaign-test-fixture");
+          const navigation=performance.getEntriesByType("navigation")[0]?.type;
+          window.campaignFixtureSetup={marker:fixtureMarker,navigation,applied:false};
+          // A test marker is not durable campaign state. Never reseed on a
+          // reload even if a file:// document loses its session marker.
+          if (navigation!=="reload" && !fixtureMarker) {
             for (const [key,value] of Object.entries(%s)) localStorage.setItem(key,value);
             sessionStorage.setItem("campaign-test-fixture","1");
+            window.campaignFixtureSetup.applied=true;
           }
         """ % json.dumps(storage))
     if script:
@@ -295,7 +301,8 @@ def reload_game(page):
       const read = (storage,key) => {try{return storage().getItem(key)}catch(error){return {error:error.name}}};
       return {campaign:readCampaign(),encoded:encodedCampaign(),
         stored:read(()=>localStorage,'mandex.gh.campaign.v1'),
-        fixture:read(()=>sessionStorage,'campaign-test-fixture')};
+        fixture:read(()=>sessionStorage,'campaign-test-fixture'),
+        fixtureSetup:window.campaignFixtureSetup||null};
     }"""
     before = page.evaluate(observe)
     page.reload()
@@ -534,6 +541,10 @@ def middle_handoffs(browser, html, errors):
         evidence(page, f"mission-0{job + 1}-continue-property-{number:04}")
         leave_campaign(page)
         earned(page, job, after, properties)
+        if job == 1:
+            # Lose only the harness marker, never the earned game save. This
+            # catches a fixture that silently overwrites progress on reload.
+            page.evaluate("sessionStorage.removeItem('campaign-test-fixture')")
         reload_game(page)
         earned(page, job, after, properties)
         start_campaign(page)

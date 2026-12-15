@@ -135,6 +135,16 @@ jobs:
           sudo apt-get install -y --no-install-recommends clang lld ffmpeg libegl1 libgles2 libgl1-mesa-dri
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+      - name: Verify original browser replay on desktop and phone
+        run: python test/browser_replay_live.py --out-dir test/output/browser-replay
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: original-browser-replay-evidence
+          path: test/output/browser-replay
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
       - name: Verify surface anchors and reflected lighting in GLES
         env:
           EGL_PLATFORM: surfaceless
@@ -145,8 +155,9 @@ jobs:
         run: |
           make -C sequel/web
           test -s sequel/web/build/gastronomical-horrors.html
+          node sequel/test/profile_storage.js
           browser_suite_failures=0
-          for browser_suite in browser_playthrough wreck_browser campaign_browser; do
+          for browser_suite in browser_playthrough wreck_browser campaign_browser profile_browser; do
             if ! python "sequel/test/${browser_suite}.py"; then
               browser_suite_failures=$((browser_suite_failures + 1))
             fi
@@ -157,6 +168,14 @@ jobs:
         with:
           name: campaign-hub-evidence
           path: sequel/test/output/campaign
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-profile-evidence
+          path: sequel/test/output/profile
           if-no-files-found: warn
           retention-days: 7
           overwrite: true

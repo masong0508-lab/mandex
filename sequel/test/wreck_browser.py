@@ -189,11 +189,16 @@ def main():
         arrive(page, 2)
         reload_game(page)
         arrive(page, 2)
-        # A malformed checkpoint must never put the player beyond the finale.
+        # A malformed legacy key must not erase the valid earned profile.
         page.evaluate("k => localStorage.setItem(k, '1002')", KEY)
         reload_game(page)
-        arrive(page, 1)
+        arrive(page, 2)
         desk.close()
+        # With no profile fallback, the same malformed key starts at area 1.
+        invalid = browser.new_context(offline=True)
+        invalid.add_init_script(OBSERVE + TEST_CLOCK + "localStorage.setItem('mandex.gh.wreck.v1','1002');")
+        arrive(open_game(invalid, html, False, errors), 1)
+        invalid.close()
         town=browser.new_context(offline=True)
         town.add_init_script(OBSERVE + TEST_CLOCK)
         town_roundtrip(open_game(town,html,False,errors))

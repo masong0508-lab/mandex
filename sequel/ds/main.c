@@ -55,7 +55,9 @@ int main(void){
         uint32_t update_started=ds_time();
         int show=ghh_update(&handheld,in,ticks);
         gh_handheld_probe.simulation_ticks=ds_time()-update_started;
-        if(ghh_storage_poll(&handheld)){phase=0;previous_time=ds_time();handheld.clock_reset=1;}
+        uint32_t storage_started=ds_time();
+        if(ghh_storage_poll(&handheld))
+            gh_ds_clock_exclude_io(&previous_time,storage_started,ds_time());
         if(handheld.yard.hub){ghh_campaign_status(&handheld);show|=handheld.dirty;}
         ghh_audio_tick(elapsed>4u*GH_DS_TIMER_HZ?240:elapsed*60u/GH_DS_TIMER_HZ,handheld.muted);
         if(handheld.dirty)ghh_audio_play(Y_CLICK,128);

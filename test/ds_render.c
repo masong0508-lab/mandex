@@ -67,6 +67,12 @@ void cpuStartTiming(int t){(void)t;} u32 cpuEndTiming(void){ return g_ticks; }
 #define main ds_main
 #include "../ds/source/main.c"
 #undef main
+#ifdef MX_NATIVE_POLISH_WORK
+#define REPLAY_PORT "DS"
+#define REPLAY_OPTIONS opt
+#define REPLAY_SAVE save_sync
+#include "native_replay_probe.h"
+#endif
 
 static int ds_guide_visible(void){
   static u8 pixels[256*192];
@@ -1438,6 +1444,7 @@ static int ds_wobble_edge_probe(void){
 int main(int argc, char **argv){
 #ifdef MX_NATIVE_POLISH_WORK
   if(getenv("DS_NATIVE_WOBBLE_PROBE"))return ds_wobble_edge_probe();
+  if(getenv("MX_NATIVE_REPLAY_PROBE"))return native_replay_probe();
 #endif
   if(getenv("DS_RING_ANGLE_PROBE"))return ring_angle_probe();
   if(getenv("DS_CEL_PROBE"))return ds_cel_probe();

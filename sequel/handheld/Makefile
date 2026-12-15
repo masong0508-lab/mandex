@@ -3,7 +3,7 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror
 SOURCES := test.c yard_hands.c ../dreamcast/yard.c ../dreamcast/yard_furniture.c ../dreamcast/yard_people.c ../core/market.c ../core/scene.c
 ENGINE_HEADERS := $(wildcard ../core/*.h ../dreamcast/yard*.h) native_profile.h profile_runtime.h
 .PHONY: test clean
-test: build/handheld-test build/adapter-test build/profile-adapter-test build/hands-test build/hud-test build/gpu-math-test build/gpu-packet-test build/gpu-texture-test build/furniture-render-work-test
+test: build/handheld-test build/adapter-test build/profile-adapter-test build/hands-test build/hud-test build/gpu-math-test build/gpu-packet-test build/gpu-texture-test build/furniture-render-work-test build/storage-clock-test
 	mkdir -p build/images
 	./build/handheld-test build/images
 	./build/adapter-test
@@ -14,6 +14,10 @@ test: build/handheld-test build/adapter-test build/profile-adapter-test build/ha
 	./build/gpu-packet-test
 	./build/gpu-texture-test
 	./build/furniture-render-work-test
+	./build/storage-clock-test
+build/storage-clock-test: ../ds/test/storage_clock_test.c ../ds/clock.h
+	mkdir -p build
+	$(CC) $(CFLAGS) ../ds/test/storage_clock_test.c -o $@
 build/furniture-render-work-test: furniture_render_work_test.c yard_render.c yard_render.h ../ds/yard_gpu.h $(ENGINE_HEADERS) ../dreamcast/yard.c ../dreamcast/yard_furniture.c ../dreamcast/yard_people.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DGH_HANDHELD_DS -finstrument-functions -ffunction-sections -fdata-sections furniture_render_work_test.c ../dreamcast/yard.c ../dreamcast/yard_people.c -Wl,--gc-sections -lm -o $@

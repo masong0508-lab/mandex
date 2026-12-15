@@ -56,8 +56,16 @@ Browser PR 59 contract stars migrate from their dedicated save field. If you hav
 `core/mx.c` implements the console simulation with a 120×60 voxel grid, rigid chunks, a wobble lattice and eight block materials. `core/mx_meta.c` holds the star, achievement and outfit rules. Generated pixel art lives in `art/`, the sprite generator in `tools/` and host regressions in `test/`. [Porting notes](PORTING.md)
 
 See [November 20 cross-port development waves](docs/IMPROVEMENT_WAVES_2026-11-20.md)
-for the current performance-sensitive improvements and the major features still
-outstanding.  Passing CI/host tests does not imply 30 FPS on original hardware.
+for the historical performance work and feature inventory. Passing CI/host tests
+does not establish the requested 60 FPS on original hardware.
+
+## Replay a completed attempt
+
+Original Mandex now records the current attempt in memory on the browser, DS/DSi, 3DS and Dreamcast. After a win or loss, choose **Replay** or press **X**. During playback, **X** cycles normal, half and quarter speed; at the end it plays the clip again. The DS also provides touch controls for Replay, Speed, Again and Exit. Browser replay has mouse and touch buttons in portrait and landscape layouts.
+
+Watching a clip cannot earn another score, star or achievement or write gameplay progress. The browser returns to the earned results with **Esc**, **B** or **Return to Results**. Native **B** or the DS Exit button returns to the title. Existing results interactions and ordinary retry/next-level controls remain available outside playback.
+
+Recordings hold up to 60 seconds of simulation and 8,192 ordered input events. If either limit is reached, the game identifies the recording as a partial clip. Starting a new attempt or closing the game replaces or discards it; these are temporary input replays, not video exports or saved cross-platform recordings. [Browser replay controls and verification](docs/original-browser-replay.md) · [Native replay controls and verification](docs/original-native-replay.md)
 
 ## November 30 · Console aiming and the wreckage meter
 

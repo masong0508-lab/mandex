@@ -70,3 +70,10 @@ uint8_t *gh_campaign_save_buffer(void){
     static uint8_t bytes[GH_CAMPAIGN_SAVE_BYTES];
     return bytes;
 }
+
+uint8_t *gh_profile_save_buffer(void){
+    static uint8_t bytes[GH_PROFILE_BYTES];
+    return bytes;
+}
+int gh_profile_save_size(void){return GH_PROFILE_BYTES;}
+int gh_profile_key_size(void){return GH_PROFILE_META_BYTES;}
