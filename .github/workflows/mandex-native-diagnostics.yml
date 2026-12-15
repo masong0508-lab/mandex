@@ -23,14 +23,14 @@ jobs:
           export DEVKITARM=${DEVKITARM:-$DEVKITPRO/devkitARM}
           export PATH="$DEVKITARM/bin:$DEVKITPRO/tools/bin:$PATH"
           mkdir -p diagnostic-reference diagnostic-toolchain
-          git rev-parse HEAD > diagnostic-reference/commit.txt
-          git rev-parse 'HEAD^{tree}' > diagnostic-reference/tree.txt
+          git -c safe.directory="$PWD" rev-parse HEAD > diagnostic-reference/commit.txt
+          git -c safe.directory="$PWD" rev-parse 'HEAD^{tree}' > diagnostic-reference/tree.txt
           "$DEVKITARM/bin/arm-none-eabi-gcc" --version > diagnostic-reference/compiler.txt
           make -C sequel/ds
           cp sequel/ds/gastronomical-horrors.nds sequel/ds/build/arm9.elf diagnostic-reference/
           arm-none-eabi-nm -n sequel/ds/build/arm9.elf > diagnostic-reference/arm9.sym
           arm-none-eabi-size -A sequel/ds/build/arm9.elf > diagnostic-reference/arm9-size.txt
-          git diff --exit-code
+          git -c safe.directory="$PWD" diff --exit-code
           python3 - <<'PY'
           from pathlib import Path
           import hashlib
