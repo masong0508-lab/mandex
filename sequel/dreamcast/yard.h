@@ -277,6 +277,8 @@ Vec yard_door(const Yard *y,int building,float offset);
 Vec yard_visit_target(const Yard *y,int building,int stop);
 int yard_stair(const Yard *y,int building,int floor,int step,YardMember *out);
 int yard_furnishings(const Yard *y,int bay,YardFurnishing out[Y_FURNITURE_SLOTS]);
+/* Fixed render parts in authored order; each result retains its original slot. */
+int yard_furnishings_fixed(const Yard *y,int bay,YardFurnishing out[Y_FURNITURE_SLOTS]);
 int yard_furniture_at(const Yard *y,int bay,int slot,YardFurnishing *out);
 const char *yard_room_name(const Yard *y,int bay);
 const char *yard_furniture_name(int fixture);

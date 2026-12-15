@@ -153,6 +153,15 @@ int yard_furnishings(const Yard *y,int bay,YardFurnishing out[Y_FURNITURE_SLOTS]
     for(int i=0;i<r->count;i++)furnishing_at(y,bay,i,furnitureParts+furnitureIndices[r->first+i],out+i);
     return r->count;
 }
+int yard_furnishings_fixed(const Yard *y,int bay,YardFurnishing out[Y_FURNITURE_SLOTS]){
+    const YFurnitureRecipe *r=recipe(y,bay);if(!r)return 0;
+    int count=0;
+    /* Detached components are submitted through their changed identities.
+       Reject them before decoding the room's immutable recipe transforms. */
+    for(int i=0;i<r->count;i++)if(y->furnishings[bay][i].state==Y_FIXED)
+        furnishing_at(y,bay,i,furnitureParts+furnitureIndices[r->first+i],out+count++);
+    return count;
+}
 const char *yard_room_name(const Yard *y,int bay){const YFurnitureRecipe *r=recipe(y,bay);return r?furnitureRooms[r->name]:"Street";}
 const char *yard_furniture_name(int fixture){return (unsigned)fixture<sizeof furnitureLabels/sizeof *furnitureLabels?furnitureLabels[fixture]:"Furnishing";}
 int yard_furniture_remaining(const Yard *y,int bay){
@@ -182,15 +191,19 @@ static Vec furniture_bounds_uncached(const YardFurnishing *f){
 Vec yard_furniture_bounds(const YardFurnishing *f){
     if(!f->roll&&!f->tilt)return f->r;
 #ifdef GH_HANDHELD_DS
-    /* Dense piles repeatedly ask for the same rotated sleeper. Cache the
-       exact inputs/result, including dimensions and both angles: reuse of
-       a finite identity, a rebuild, or a changed pose cannot retain a stale
-       collider. Moving pieces can also reuse last tick's final bounds. */
+    /* Rooms contain repeated physical shapes. Address the existing fixed
+       memo by all five geometry inputs so identical fittings in different
+       rooms can share a result instead of evicting one another by identity.
+       Full bitwise keys still guard every hit; changed dimensions/angles,
+       rebuilds and town streaming cannot retain stale collider bounds. */
     typedef struct {uint32_t key[5];Vec result;} BoundsMemo;
     static BoundsMemo memo[512];
-    unsigned id=(unsigned)f->owner*Y_FURNITURE_SLOTS+(unsigned)f->slot;
-    BoundsMemo *m=memo+(id&511);uint32_t key[5];
+    uint32_t key[5];
     memcpy(key,&f->r,sizeof f->r);memcpy(key+3,&f->roll,2*sizeof(float));
+    uint32_t hash=key[0]^((key[1]<<7)|(key[1]>>25))^((key[2]<<14)|(key[2]>>18))^
+        ((key[3]<<21)|(key[3]>>11))^((key[4]<<28)|(key[4]>>4));
+    hash*=UINT32_C(2654435761);hash^=hash>>16;
+    BoundsMemo *m=memo+(hash&511);
     if(m->key[0]==key[0]&&m->key[1]==key[1]&&m->key[2]==key[2]&&m->key[3]==key[3]&&m->key[4]==key[4])return m->result;
     m->result=furniture_bounds_uncached(f);memcpy(m->key,key,sizeof key);return m->result;
 #else
@@ -308,6 +321,7 @@ void yard_furniture_reindex(Yard *y){
 }
 typedef struct {
     uint16_t bucket[Y_FURNITURE_BINS],next[Y_FURNITURE_BINS];
+    const YFurniturePart *candidate[Y_FURNITURE_BINS];
     unsigned count,after,limit,revision;
     int64_t minX,maxX,minY,maxY,minZ,maxZ;
     const YFurniturePart *part;
@@ -329,13 +343,17 @@ static int rest_next(const Yard *y,RestQuery *q){
             unsigned node=y->furnitureRestHead[q->bucket[i]];
             while(node&&node<=q->after)node=y->furnitureRest[node-1];
             q->next[i]=(uint16_t)node;
+            q->candidate[i]=NULL;
         }
         q->revision=y->furnitureRestRevision;
     }
     unsigned best=0,selected=0;const YFurniturePart *bestPart=NULL;
     for(unsigned i=0;i<q->count;i++){
-        unsigned node=q->next[i];const YFurniturePart *candidate=NULL;
-        while(node&&node<=q->limit){
+        unsigned node=q->next[i];const YFurniturePart *candidate=q->candidate[i];
+        /* A bucket's first eligible sleeper remains eligible until it is
+           consumed or a rest mutation changes the revision. Keep its
+           immutable recipe while other buckets yield earlier ranks. */
+        if(!candidate)while(node&&node<=q->limit){
             unsigned id=y->furnitureChanged[node-1];const YardFurnitureState *s=&y->furnishings[id/Y_FURNITURE_SLOTS][id%Y_FURNITURE_SLOTS];
             if(s->state==Y_REST&&s->x>=q->minX&&s->x<=q->maxX&&s->y>=q->minY&&s->y<=q->maxY&&s->z>=q->minZ&&s->z<=q->maxZ){
                 candidate=part(y,id/Y_FURNITURE_SLOTS,id%Y_FURNITURE_SLOTS);
@@ -351,10 +369,12 @@ static int rest_next(const Yard *y,RestQuery *q){
         }
         if(node>q->limit)node=0;
         q->next[i]=(uint16_t)node;
+        q->candidate[i]=node?candidate:NULL;
         if(node&&(!best||node<best)){best=node;selected=i;bestPart=candidate;}
     }
     if(!best)return -1;
-    q->after=best;q->part=bestPart;q->next[selected]=y->furnitureRest[best-1];return y->furnitureChanged[best-1];
+    q->after=best;q->part=bestPart;q->next[selected]=y->furnitureRest[best-1];q->candidate[selected]=NULL;
+    return y->furnitureChanged[best-1];
 }
 /* Physics only needs the current pose and material. Keep renderer anchors,
    colors and original world transforms out of repeated sleeping contacts. */
@@ -723,10 +743,24 @@ float yard_furniture_trace(const Yard *y,Vec eye,Vec aim,float best,int *bay,int
         aq[0]=yard_trunc_scaled(aim.x,12);aq[1]=yard_trunc_scaled(aim.y,12);aq[2]=yard_trunc_scaled(aim.z,12);
         reach=yard_trunc_scaled(best*1.01f+Y_FURNITURE_RADIUS*2+1,6);
     }
+    /* Deferred parts still attached to one bay have the same conservative
+       broad bound. This read-only query cannot move their parent: test it
+       once, then retain the original ordered per-part narrow phase. Stored
+       pending poses and independent moving/resting parts never share it. */
+    uint32_t tested[(Y_BODIES+31)/32]={0},accepted[(Y_BODIES+31)/32]={0};
     for(unsigned j=0;j<y->furnitureChangedCount;j++){
         unsigned id=y->furnitureChanged[j];int i=id/Y_FURNITURE_SLOTS,a=id%Y_FURNITURE_SLOTS;
         const YardFurnitureState *s=&y->furnishings[i][a];if(s->state==Y_FIXED||s->state==Y_SPENT||s->state==Y_HELD)continue;
-        if(coarse&&!changed_ray_near(y,s,i,a,eq,aq,reach))continue;
+        if(coarse){
+            if(s->state==Y_FALL&&!(y->furniturePendingStored[i]&(UINT64_C(1)<<a))){
+                unsigned word=(unsigned)i>>5;uint32_t bit=UINT32_C(1)<<(i&31);
+                if(!(tested[word]&bit)){
+                    tested[word]|=bit;
+                    if(changed_ray_near(y,s,i,a,eq,aq,reach))accepted[word]|=bit;
+                }
+                if(!(accepted[word]&bit))continue;
+            }else if(!changed_ray_near(y,s,i,a,eq,aq,reach))continue;
+        }
         YardFurnishing f;if(!furniture_collider_at(y,i,a,&f))continue;Vec r=yard_furniture_bounds(&f);float lo=0,hi=best;
         if(ray_axis(f.p.x-eye.x,r.x,aim.x,&lo,&hi)&&ray_axis(f.p.y-eye.y,r.y,aim.y,&lo,&hi)&&ray_axis(f.p.z-eye.z,r.z,aim.z,&lo,&hi)&&hi>0&&lo<best){best=lo;*bay=i;*slot=a;}
     }return best;

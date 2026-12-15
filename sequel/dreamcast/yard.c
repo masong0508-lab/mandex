@@ -757,10 +757,13 @@ static void release_structure(Yard *y,Piece *b,Vec velocity){
         }
     }
     for(unsigned i=0;i<sizeof slots/sizeof *slots;i++){
-        int slot=slots[i],count=yard_construction_count(g,b,index,slot);
+        int slot=slots[i];YardMember base;
+        /* Emitting children does not move this bay or change its recipe.
+           Decode the primary once; every child still checks its live mask. */
+        int count=g->width>0&&yard_member(g,b,index,slot,&base)?yard_construction_count_from_base(g,slot):0;
         for(int part=0;part<count;part++){
             YardMember m;
-            if(yard_construction_part(g,b,index,slot,part,&m))emit_member_part(y,b,slot,part,&m,velocity);
+            if(yard_construction_part_from_base(g,b,slot,part,&base,&m))emit_member_part(y,b,slot,part,&m,velocity);
         }
         b->layersBroken[slot]=(uint16_t)((1u<<count)-1u);
     }

@@ -764,7 +764,7 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
        with a solid proxy merely because the detail budget is nearly full. */
     if(dist<24.f*24.f && sceneVertices+5<=faceLimit){
         YardFurnishing parts[Y_FURNITURE_SLOTS];
-        int n=yard_furnishings(y,index,parts);
+        int n=yard_furnishings_fixed(y,index,parts);
         for(int i=0;i<n && sceneVertices+5<=faceLimit;i++){
             const YardFurnishing *p=parts+i;
             if(p->state!=Y_FIXED)continue;

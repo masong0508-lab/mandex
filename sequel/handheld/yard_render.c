@@ -1015,7 +1015,7 @@ static void room(const Yard *y,int i,int pass){
     /* The current bay and nearby collidable parts receive the face budget
        before distant shells. No furniture interaction identity is removed. */
     if(pass==0){
-        YardFurnishing parts[Y_FURNITURE_SLOTS];int n=yard_furnishings(y,i,parts);
+        YardFurnishing parts[Y_FURNITURE_SLOTS];int n=yard_furnishings_fixed(y,i,parts);
         for(int part=0;part<n&&render.stats.faces<(unsigned)render.limit;part++){
             const YardFurnishing *f=parts+part;if(f->state!=Y_FIXED)continue;
             if(!visible(f->p,f->r,render.low?24:32))continue;
@@ -1141,12 +1141,14 @@ static void fragments(const Yard *y){
     /* A thrown chair may have left its owner's visible room. Iterate the
        compact changed-part list so it remains visible and targetable. */
     for(unsigned i=0;i<y->furnitureChangedCount&&render.stats.faces<(unsigned)render.limit;i++){
-        unsigned key=y->furnitureChanged[i];YardFurnishing f;
-        if(!yard_furniture_at(y,(int)(key/Y_FURNITURE_SLOTS),(int)(key%Y_FURNITURE_SLOTS),&f)||
-           f.state==Y_FIXED||f.state==Y_SPENT)continue;
+        unsigned key=y->furnitureChanged[i];
+        int owner=(int)(key/Y_FURNITURE_SLOTS),slot=(int)(key%Y_FURNITURE_SLOTS);
+        if((unsigned)owner>=(unsigned)y->count)continue;
+        int state=y->furnishings[owner][slot].state;
+        if(state==Y_FIXED||state==Y_SPENT)continue;
+        YardFurnishing f;if(!yard_furniture_at(y,owner,slot,&f))continue;
         unsigned before=render.stats.faces;
 #ifdef GH_DS_GPU
-        int owner=(int)(key/Y_FURNITURE_SLOTS),slot=(int)(key%Y_FURNITURE_SLOTS);
         int stable=f.state==Y_REST||(f.state==Y_FALL&&
             ((y->furniturePendingStored[owner]&(UINT64_C(1)<<slot))||
              (y->body[owner].state!=Y_FALL&&y->body[owner].state!=Y_LOOSE)));

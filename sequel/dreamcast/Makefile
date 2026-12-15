@@ -26,7 +26,7 @@ build/%.o: %.c | build
 
 -include $(OBJECTS:.o=.d)
 
-test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_navigation_mask_test build/yard_navigation_mask_ds_test build/yard_support_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_people_walk_test build/yard_people_walk_ds_test build/yard_people_packing_test build/yard_people_packing_ds_test build/yard_numeric_test build/yard_numeric_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test build/yard_construction_test build/yard_construction_gpu_test build/yard_debris_test build/yard_debris_ds_test build/yard_layer_pull_test build/yard_layer_pull_ds_test build/yard_budget_test build/yard_detach_pose_test build/yard_detach_pose_ds_test
+test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigation_test build/yard_navigation_mask_test build/yard_navigation_mask_ds_test build/yard_support_test build/yard_trace_test build/yard_people_test build/yard_people_ds_test build/yard_people_walk_test build/yard_people_walk_ds_test build/yard_people_packing_test build/yard_people_packing_ds_test build/yard_numeric_test build/yard_numeric_ds_test build/yard_furniture_index_test build/structure_load_test build/yard_structure_test build/yard_construction_test build/yard_construction_gpu_test build/yard_debris_test build/yard_debris_ds_test build/yard_layer_pull_test build/yard_layer_pull_ds_test build/yard_budget_test build/yard_detach_pose_test build/yard_detach_pose_ds_test build/yard_release_work_test build/yard_release_work_ds_test build/yard_bounds_memo_test build/yard_rest_query_test build/yard_rest_query_ds_test build/yard_furniture_trace_work_test build/yard_furniture_trace_work_ds_test
 	./build/adapter_test
 	./build/yard_test
 	./build/yard_city_test
@@ -55,6 +55,13 @@ test: build/adapter_test build/yard_test build/yard_city_test build/yard_navigat
 	./build/yard_budget_test
 	./build/yard_detach_pose_test
 	./build/yard_detach_pose_ds_test
+	./build/yard_release_work_test
+	./build/yard_release_work_ds_test
+	./build/yard_bounds_memo_test
+	./build/yard_rest_query_test
+	./build/yard_rest_query_ds_test
+	./build/yard_furniture_trace_work_test
+	./build/yard_furniture_trace_work_ds_test
 	node ../test/structure_load_parity.js build/structure_load_test
 
 build/yard_test: yard_test.c $(CITY_SOURCES) $(CITY_HEADERS) ../core/sling_pose.h ../core/sling_model.h ../core/sling_hands.h yard_pvr.c ../../test/stubs/kos.h | build
@@ -140,6 +147,27 @@ build/yard_detach_pose_test: yard_detach_pose_test.c $(CITY_SOURCES) $(CITY_HEAD
 
 build/yard_detach_pose_ds_test: yard_detach_pose_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS yard_detach_pose_test.c yard_furniture.c yard_people.c -lm -o $@
+
+build/yard_release_work_test: yard_release_work_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) yard_release_work_test.c yard_furniture.c yard_people.c -lm -o $@
+
+build/yard_release_work_ds_test: yard_release_work_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS yard_release_work_test.c yard_furniture.c yard_people.c -lm -o $@
+
+build/yard_bounds_memo_test: yard_bounds_memo_test.c yard_furniture.c $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS -finstrument-functions -ffunction-sections -fdata-sections $< -Wl,--gc-sections -lm -o $@
+
+build/yard_rest_query_test: yard_rest_query_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) -finstrument-functions yard_rest_query_test.c yard.c yard_people.c -lm -o $@
+
+build/yard_rest_query_ds_test: yard_rest_query_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS -finstrument-functions yard_rest_query_test.c yard.c yard_people.c -lm -o $@
+
+build/yard_furniture_trace_work_test: yard_furniture_trace_work_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) -finstrument-functions -ffunction-sections -fdata-sections yard_furniture_trace_work_test.c yard.c yard_people.c -Wl,--gc-sections -lm -o $@
+
+build/yard_furniture_trace_work_ds_test: yard_furniture_trace_work_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
+	$(CC) -std=c11 -O2 -Wall -Wextra -Werror -DGH_HANDHELD_DS -finstrument-functions -ffunction-sections -fdata-sections yard_furniture_trace_work_test.c yard.c yard_people.c -Wl,--gc-sections -lm -o $@
 
 clean:
 	rm -rf build $(GAME).elf $(GAME).cdi
