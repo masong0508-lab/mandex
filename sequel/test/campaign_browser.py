@@ -21,16 +21,30 @@ OUTPUT = Path(__file__).resolve().parent / "output/campaign"
 EVIDENCE = []
 CAMPAIGN_OBSERVE = """
 const campaignAssign = Object.assign;
+const observedIds = new WeakMap();
+let nextObservedId = 1, observedYard, observedHub;
+const observedId = value => {
+  if (!value) return null;
+  if (!observedIds.has(value)) observedIds.set(value,nextObservedId++);
+  return observedIds.get(value);
+};
 Object.assign = function(target,...sources) {
   const result = campaignAssign(target,...sources);
   if (result?.player && Array.isArray(result.bodies) && typeof result.step === "function") {
-    window.readYard = () => ({
-      job:result.job, finished:result.finished, tools:result.tools,
+    observedYard = result;
+    if (document.getElementById("salvage").hasAttribute("data-hub")) observedHub = result;
+    window.readYard = () => {
+      const result = document.getElementById("salvage").hasAttribute("data-hub") ? observedHub : observedYard;
+      return {identity:observedId(result),
+      job:result.job, finished:result.finished, tools:result.tools, time:result.time, score:result.score,
+      held:observedId(result.held),winching:observedId(result.winching),
+      street:result.bodies.filter(b=>!b.building).map(b=>({id:observedId(b),kind:b.kind,state:b.state,
+        mapX:b.mapX,mapY:b.mapY,mapZ:b.mapZ})),
       player:{...result.player},
       people:result.population.people.map(a => ({id:a.id,enemy:a.enemy,
         x:a.x,y:a.y,z:a.z,state:a.state,indoors:!!a.building,
         canSee:result.population.canSee(a,result.player,Math.hypot(a.x-result.player.x,a.z-result.player.z))}))
-    });
+    };};
   }
   return result;
 };
@@ -398,6 +412,151 @@ def boundary_routes(browser, html, errors):
     print("Campaign passed all five final-section boundaries and their required 3D jobs.")
 
 
+def finish_middle_mission(page, job):
+    """Use the proven practice controls at the same observable mission phase."""
+    assert page.evaluate("readYard().job") == job
+    assert not page.evaluate("readYard().finished")
+    if job in (1, 2):
+        page.keyboard.press("j")
+        assert page.locator("#job-board").is_visible()
+        assert page.locator("#switch-kit").is_enabled()
+        page.locator("#switch-kit").click()
+        assert page.evaluate("readYard().tools")
+        # Campaign entry has already advanced a few normal ticks. Express
+        # 08 moves, so align its phase before using the practice input route.
+        phase = 36 if job == 1 else 12
+        current = page.evaluate("readYard().time * 60")
+        assert 0 <= current <= phase, current
+        yard_ticks(page, round(phase - current))
+        assert abs(page.evaluate("readYard().time * 60") - phase) < 1e-5
+        assert page.locator("#target").text_content() == ("Q · Express 08" if job == 1 else "Q · Weight")
+    else:
+        assert not page.evaluate("readYard().tools")
+    if job == 1:
+        page.keyboard.down("q")
+        yard_ticks(page, 40)
+        assert page.locator("#job").text_content() == "Break into Bay 08"
+        assert page.locator("#dock-marker").is_visible()
+        yard_ticks(page, 14, "ArrowDown")
+        yard_ticks(page, 22)
+        page.keyboard.up("q")
+        yard_ticks(page, 30)
+        assert page.locator("#tally .won").count() == 1
+        yard_ticks(page, 184)
+        assert page.locator("#job").text_content() == "Delivery made"
+    elif job == 2:
+        page.keyboard.down("q")
+        yard_ticks(page, 42)
+        yard_ticks(page, 8, "ArrowLeft")
+        yard_ticks(page, 4, "ArrowDown")
+        yard_ticks(page, 25)
+        page.keyboard.up("q")
+        yard_ticks(page, 65)
+        assert page.locator("#job").text_content() == "Ring the teal bell"
+        assert page.locator("#tally .won").count() == 1
+        page.keyboard.down("q")
+        yard_ticks(page, 50)
+        yard_ticks(page, 14, "ArrowRight")
+        yard_ticks(page, 25)
+        page.keyboard.up("q")
+        yard_ticks(page, 104)
+        assert page.locator("#job").text_content() == "Both bells rung"
+    elif job == 3:
+        yard_ticks(page, 11, "ArrowLeft")
+        yard_ticks(page, 45, "q")
+        yard_ticks(page, 265)
+        assert page.locator("#job").text_content() == "Tip the teal row"
+        assert page.locator("#tally .won").count() == 1
+        yard_ticks(page, 29, "ArrowRight")
+        yard_ticks(page, 45, "q")
+        yard_ticks(page, 425)
+        assert page.locator("#job").text_content() == "Warehouse down"
+    else:
+        yard_ticks(page, 45, "q")
+        yard_ticks(page, 235)
+        assert page.locator("#tally .won").count() == 1
+        yard_ticks(page, 49, "ArrowRight")
+        yard_ticks(page, 45, "q")
+        yard_ticks(page, 280)
+        assert page.locator("#job").text_content() == "Arcade cleared"
+    assert page.evaluate("readYard().finished") > 0
+    assert page.locator("#tally .won").count() == 2
+
+
+def middle_handoffs(browser, html, errors):
+    # Restored boundaries independently cover all four middle missions. No
+    # fixture claims to have played the intervening 1,000 properties.
+    cases = [(1, 251, 252, 250, 251, "Dawn Express"),
+             (2, 502, 503, 500, 501, "Foundry Chimes"),
+             (3, 753, 754, 750, 751, "Domino Docks"),
+             (4, 1004, 1005, 1000, 1001, "Glass Arcade")]
+
+    def earned(page, job, cursor, properties):
+        state = page.evaluate("readCampaign()")
+        assert (state["cursor"], state["missions"], state["levels"]) == (cursor, job + 1, properties), state
+        assert state["arcade"] == state["town"] == 0, state
+        assert page.evaluate("encodedCampaign()") == checkpoint(cursor, 12)
+        assert page.evaluate("key => JSON.parse(localStorage.getItem(key))", KEY) == checkpoint(cursor, 12)
+
+    for job, before, after, properties, number, title in cases:
+        context = context_for(browser, storage={KEY: json.dumps(checkpoint(before, 12))})
+        page = open_game(context, html, False, errors)
+        start_campaign(page)
+        assert page.locator("#salvage[data-campaign]").is_visible()
+        assert title in page.locator("#job-ticket").text_content()
+        finish_middle_mission(page, job)
+        earned(page, job, after, properties)
+        evidence(page, f"mission-0{job + 1}-immediate-save")
+        page.keyboard.press("j")
+        assert page.locator("#punches .won").count() == 0, "Campaign credit leaked into practice stamps"
+        page.locator("#menu-resume").click()
+        page.keyboard.press("r")
+        yard_ticks(page, 2)
+        assert not page.evaluate("readYard().finished")
+        assert page.locator("#next-job").is_visible(), "Rebuild lost the already-earned Continue"
+        earned(page, job, after, properties)
+        page.keyboard.down("e")
+        page.locator("#next-job").click()
+        tick(page, 4)
+        assert page.evaluate("readCampaign().number") == number
+        assert page.evaluate("readState().mode") == 0, "Held mission input launched the next property"
+        page.keyboard.up("e")
+        earned(page, job, after, properties)
+        evidence(page, f"mission-0{job + 1}-continue-property-{number:04}")
+        leave_campaign(page)
+        earned(page, job, after, properties)
+        reload_game(page)
+        earned(page, job, after, properties)
+        start_campaign(page)
+        assert page.evaluate("readCampaign().number") == number
+        earned(page, job, after, properties)
+        evidence(page, f"mission-0{job + 1}-reload-property-{number:04}")
+        context.close()
+
+    # Leaving a rebuilt earned mission is a distinct exit from Continue.
+    # Its immediate save must survive both the hub and a full reload.
+    context = context_for(browser, storage={KEY: json.dumps(checkpoint(251, 12))})
+    page = open_game(context, html, False, errors)
+    start_campaign(page)
+    finish_middle_mission(page, 1)
+    earned(page, 1, 252, 250)
+    page.keyboard.press("r")
+    yard_ticks(page, 2)
+    assert not page.evaluate("readYard().finished")
+    assert page.locator("#next-job").is_visible()
+    page.keyboard.press("Escape")
+    assert page.locator("#salvage[data-hub]").is_visible()
+    earned(page, 1, 252, 250)
+    reload_game(page)
+    earned(page, 1, 252, 250)
+    start_campaign(page)
+    assert page.evaluate("readCampaign().number") == 251
+    earned(page, 1, 252, 250)
+    evidence(page, "mission-02-rebuilt-leave-reload-property-0251")
+    context.close()
+    print("Four middle missions passed physical clears, immediate saves, rebuilt Continue, property handoffs and reload; Dawn also passed rebuilt Leave.")
+
+
 def final_mission(browser, html, errors):
     context = context_for(browser, storage={KEY: json.dumps(checkpoint(1006))})
     page = open_game(context, html, False, errors)
@@ -476,6 +635,85 @@ def hub_and_practice(browser, html, errors):
     assert page.evaluate("readCampaign().active") == 0
     context.close()
     print("Physical hub, resident conversation, dispatch and practice-credit isolation passed.")
+
+
+def hub_wreckage(browser, html, errors):
+    saved = checkpoint(251, 12)
+    context = context_for(browser, storage={KEY: json.dumps(saved)})
+    page = open_game(context, html, False, errors)
+    enter_hub(page)
+    original = page.evaluate("readYard()")
+    inventory = [body["id"] for body in original["street"]]
+    sign = next(body for body in original["street"]
+                if body["kind"] == "crate" and body["mapX"] == 0 and body["mapZ"] == -10)
+    assert sign["state"] == "fixed"
+
+    # Equip the earned kit through its ordinary practice menu, then return
+    # to the existing hub. The hub itself must never acquire practice stamps.
+    open_dispatch(page)
+    page.locator("#hub-practice").click()
+    assert page.locator("#job-board").is_visible()
+    assert page.locator("#switch-kit").is_enabled()
+    page.locator("#switch-kit").click()
+    page.keyboard.press("Escape")
+    assert page.evaluate("readYard().identity") == original["identity"]
+    assert page.evaluate("readYard().tools")
+    page.keyboard.down("q")
+    yard_ticks(page, 26)
+    carried = page.evaluate("readYard()")
+    assert carried["held"] == sign["id"], "The normal winch must lift the actual dispatch sign"
+    assert carried["score"] > 0
+    evidence(page, "hub-finite-sign-carried")
+    page.keyboard.press("Escape")
+    page.keyboard.up("q")
+    assert page.locator("#salvage").is_hidden()
+    enter_hub(page)
+
+    def retained():
+        current = page.evaluate("readYard()")
+        assert current["identity"] == original["identity"], "Travel recreated the hub"
+        assert [body["id"] for body in current["street"]] == inventory, "Travel replenished or orphaned finite street bodies"
+        assert current["held"] is None and current["winching"] is None, "An exited scene retained a held prop"
+        assert next(body for body in current["street"] if body["id"] == sign["id"])["state"] != "fixed"
+        assert current["score"] == carried["score"], "Travel reset or duplicated already-earned salvage rewards"
+        assert page.evaluate("readCampaign().cursor") == 251
+        assert page.evaluate("encodedCampaign()") == saved
+        assert page.evaluate("key => JSON.parse(localStorage.getItem(key))", KEY) == saved
+        return current
+
+    paused = retained()
+    evidence(page, "hub-wreckage-after-original-story-return")
+    page.locator("#hub-use").click()
+    assert page.locator("#hub-board").is_visible()
+    page.locator("#hub-practice").click()
+    assert page.locator("#job-board").is_visible()
+    assert page.locator("#punches .won").count() == 0
+    page.locator("#menu-resume").click()
+    yard_ticks(page, 30)
+    page.keyboard.press("Escape")
+    assert retained()["time"] == paused["time"], "A paused hub kept simulating during a mission"
+    page.locator("#hub-use").click()
+    page.locator("#campaign-entry").click()
+    tap(page, "e")
+    assert page.locator("#salvage[data-campaign]").is_visible()
+    assert page.evaluate("readYard().job") == 1
+    page.keyboard.press("Escape")
+    assert retained()["time"] == paused["time"]
+    evidence(page, "hub-wreckage-after-campaign-return")
+    page.keyboard.press("r")
+    yard_ticks(page, 2)
+    rebuilt = page.evaluate("readYard()")
+    assert rebuilt["identity"] != original["identity"]
+    assert rebuilt["score"] == 0
+    assert len(rebuilt["street"]) == len(inventory)
+    assert all(body["state"] == "fixed" for body in rebuilt["street"] if body["mapZ"] == -10)
+    assert page.evaluate("encodedCampaign()") == saved
+    reload_game(page)
+    enter_hub(page)
+    assert page.evaluate("readYard().score") == 0
+    assert page.evaluate("encodedCampaign()") == saved
+    context.close()
+    print("Hub wreckage retained real identities and rewards across story, practice and campaign travel; held props dropped safely, while explicit Rebuild and reload reset the scene.")
 
 
 def touch_dispatch(browser, html, errors):
@@ -639,8 +877,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--html", type=Path, default=HTML)
     cases = {"checkpoint": checkpoint_restore, "hub": hub_and_practice,
+             "hub-wreckage": hub_wreckage,
              "touch": touch_dispatch, "opening": opening_gameplay,
-             "boundaries": boundary_routes, "finale": final_mission,
+             "boundaries": boundary_routes, "middle-handoffs": middle_handoffs,
+             "finale": final_mission,
              "recovery": retry_save_ui, "kit-renderer": restored_kit_and_renderer_failure,
              "cold-story-kit": cold_story_restored_kit}
     parser.add_argument("--case", choices=["all", "codec", "storage", *cases], default="all")

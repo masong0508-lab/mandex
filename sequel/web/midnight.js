@@ -105,7 +105,7 @@ function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
     Splat:"Wide goo splash on landing",Turbo:"Launch 35% faster",Quake:"Dive for a harder quake",
     Breaker:"Punch through the first wall",Burp:"Tap again to burp in flight","Air valve":"Inflate for a wider hit"};
   const keys=new Set(),holds=new Map();
-  let canvas,render,world,audio,noise,lastSound=0,drag=null,stick=null;
+  let canvas,render,world,hubWorld,audio,noise,lastSound=0,drag=null,stick=null;
   let strafeStick=0,walkStick=0,elapsed=0,frames=0,interval=0,workMs=0,dirty=true;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const coarse=matchMedia("(pointer:coarse)");
@@ -208,10 +208,14 @@ function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
     write("sling-key",tools?"Hold to pull · Release to throw":"Charge · Release to fly");
     dirty=true;
   }
-  function rebuild(job=world?.job??0) {
+  function rebuild(job=world?.job??0,returning=false) {
     if(campaignJob>=0&&job!==campaignJob||storyJob>=0&&job!==storyJob)return;
-    resetInput();hubTalk=0;game.gh_sling_reset();world=salvageYard(sound,job,hub);
-    if(hub)world.player.pitch=0;
+    resetInput();hubTalk=0;game.gh_sling_reset();
+    // Travel pauses the actual city, including its finite parts and reward
+    // ledger. Only an explicit Rebuild replaces that session's hub inventory.
+    const retained=hub&&returning&&hubWorld;
+    world=retained||salvageYard(sound,job,hub);
+    if(hub){if(!retained)world.player.pitch=0;hubWorld=world;}
     applyKit();displayOptions();
     byId("next-job").hidden=!campaignEarned;
     write("job-ticket",hub?"Midnight Market / City hub":
@@ -284,7 +288,7 @@ function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
     }
     try {
       if(!render)render=marketRenderer(canvas);
-      rebuild(job);
+      rebuild(job,true);
       render(world,perf.scale,reduced.matches);hud();
       if(story){write("order",storyBriefs[job]);enableSound();}
       else if(campaignJob>=0){write("order",campaign.info().brief);enableSound();}

@@ -102,6 +102,7 @@ jobs:
           node sequel/test/yard_furnishings.js
           node sequel/test/yard_furniture_physics.js
           node sequel/test/yard_furniture_winch.js
+          node sequel/test/yard_hub_persistence.js
           node sequel/test/yard_rail_approaches.js
           node sequel/test/yard_reactions.js
           node sequel/test/yard_render_budget.js

@@ -528,6 +528,13 @@ function salvageYard(sound,job=0,hub=false) {
       detach(b,failed.vx*.24,-1,failed.vz*.24);
     }
   }
+  if(hub){
+    // The dispatch sign belongs to the finite home inventory. Include it
+    // before capturing the prefix restored when an outer town is unloaded.
+    body(-.78,.8,-10,.12,1.6,.14,0x56746b,"crate",5);
+    body(.78,.8,-10,.12,1.6,.14,0x56746b,"crate",5);
+    body(0,1.56,-10,1.95,.76,.16,0xf3c276,"crate",5);
+  }
   const homeBodies=bodies.length,homeBlocks=buildings.length;
   stream();
   // A flight rises three metres away from the street. The landings line up
@@ -2159,13 +2166,6 @@ function salvageYard(sound,job=0,hub=false) {
     const complete=arcade?world.progress===3:rush?world.progress===7:
       docks?world.lanes===3 && world.towerDown:foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);
     if(complete && !world.finished){world.finished=world.time;sound("win");}
-  }
-  if(hub){
-    // A small finite street sign belongs only to the social hub. Normal
-    // mission geometry, object IDs and their simulation seed stay unchanged.
-    body(-.78,.8,-10,.12,1.6,.14,0x56746b,"crate",5);
-    body(.78,.8,-10,.12,1.6,.14,0x56746b,"crate",5);
-    body(0,1.56,-10,1.95,.76,.16,0xf3c276,"crate",5);
   }
   return Object.assign(world,{step,trace,fragmentTarget,pulse,grab,release,cycle,tower,tram,weight,bells,slabs,fronts,piers,deck,cars});
 }
