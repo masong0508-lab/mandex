@@ -396,8 +396,14 @@ static int city_section(const Yard *y,int group,int row,float t){
 }
 int yard_stair(const Yard *y,int building,int floor,int step,YardMember *m){
     if((unsigned)building>=(unsigned)y->buildingCount || (unsigned)step>=12)return 0;
-    const Facade *g=y->building+building;float t=(step+.5f)/12;
-    if(!city_section(y,building,floor,t))return 0;
+    const Facade *g=y->building+building;
+    if(floor<0 || floor>=g->standing-1)return 0;
+    /* Twelve integer treads have three centres in each support quarter.
+       Avoid soft-float floor/min work for this exact discrete query; the
+       arbitrary-position collision path still uses city_section(). */
+    int i=g->first+floor*g->width+g->width/2,slot=19+step/3;
+    if(y->body[i].state!=Y_FIXED || (y->body[i].broken&(1u<<slot)))return 0;
+    float t=(step+.5f)/12;
     *m=(YardMember){0};
     Vec p=city_point(g,t,0);p.y=floor*3+(step+.5f)*.25f;
     m->p=p;m->r=g->side?(Vec){city_run(g)/24,.125f,.92f}:(Vec){.92f,.125f,city_run(g)/24};

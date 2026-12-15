@@ -8,6 +8,7 @@ import json
 import math
 import os
 import subprocess
+import traceback
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
@@ -433,8 +434,10 @@ def hub_and_practice(browser, html, errors):
     enter_hub(page)
     evidence(page, "hub-street-and-dispatch-sign")
     assert page.locator("#dock-marker").is_visible()
-    # Walk to the nearest outdoor resident using the real movement and look
-    # controls. Read-only observations choose the heading; no pose is assigned.
+    # Approach an outdoor resident using the real movement and look controls.
+    # A passing neighbour can become the closer target; the dialogue must
+    # match the resident indicated by the actual interaction prompt.
+    talk_name = None
     for _ in range(35):
         yard = page.evaluate("readYard()")
         player = yard["player"]
@@ -445,12 +448,16 @@ def hub_and_practice(browser, html, errors):
         if abs(delta) > .08:
             yard_ticks(page, max(1, round(abs(delta) / .026)), "ArrowRight" if delta > 0 else "ArrowLeft")
         elif distance <= 2.8 and person["canSee"]:
+            prompt = page.locator("#hub-use").text_content()
+            assert prompt.startswith("Talk · "), prompt
+            talk_name = prompt.removeprefix("Talk · ")
             page.keyboard.press("t")
             break
         else:
             yard_ticks(page, max(1, min(24, round((distance - 2.1) / 9 * 60))), "w")
     assert page.locator("#hub-dialogue").is_visible(), page.evaluate("readYard()")
-    assert page.locator("#hub-dialogue").text_content().startswith("Ada:")
+    dialogue = page.locator("#hub-dialogue").text_content()
+    assert talk_name and dialogue.startswith(talk_name + ":"), (talk_name, dialogue)
     assert page.evaluate("readCampaign().cursor") == 0
     evidence(page, "hub-resident-conversation")
     page.keyboard.press("r")
@@ -603,9 +610,9 @@ def main():
                             try:
                                 run(browser, html, errors)
                                 assert len(errors) == first_error, errors[first_error:]
-                            except Exception as error:
-                                report["failures"][name] = str(error)
-                                print(f"Campaign case {name} failed: {error}", flush=True)
+                            except Exception:
+                                report["failures"][name] = traceback.format_exc()
+                                print(f"Campaign case {name} failed:\n{report['failures'][name]}", flush=True)
                                 for context in browser.contexts:
                                     if context.pages:
                                         try:

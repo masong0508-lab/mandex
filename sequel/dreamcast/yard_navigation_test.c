@@ -75,6 +75,52 @@ static void moving_furniture(void){
     y.furnishings[bay][0].state=Y_HELD;blocked(from,next,0);
     y.furnishings[bay][0].state=Y_SPENT;blocked(from,next,0);
 }
+/* Retain the pre-optimization formula as an independent geometry oracle.
+   In particular, invalid queries must leave the caller's output intact. */
+static int reference_stair(const Yard *world,int building,int floor,int step,YardMember *m){
+    if((unsigned)building>=(unsigned)world->buildingCount || (unsigned)step>=12)return 0;
+    const Facade *g=world->building+building;float t=(step+.5f)/12;
+    if(floor<0 || floor>=g->standing-1 || t<0 || t>1)return 0;
+    int i=g->first+floor*g->width+g->width/2,slot=19+(int)fminf(3,floorf(t*4));
+    if(world->body[i].state!=Y_FIXED || (world->body[i].broken&(1u<<slot)))return 0;
+    *m=(YardMember){0};
+    float run=fminf(5.6f,(g->depth?g->depth:7)-3.2f);
+    float u=(g->width/2-(g->width-1)*.5f)*3;
+    Vec p={u+0,0,g->front*(.5f-t)*run};
+    if(g->side){float along=p.x;p.x=-g->side*p.z;p.z=along;}
+    p.x+=g->x;p.z+=g->z;p.y=floor*3+(step+.5f)*.25f;
+    m->p=p;m->r=g->side?(Vec){run/24,.125f,.92f}:(Vec){.92f,.125f,run/24};
+    m->color=0xc1b6a6;m->material=YM_CONCRETE;return 1;
+}
+static void stair_equivalence(void){
+    static const float depths[]={0,3.2f,5,7,8.8f,13};
+    static const int widths[]={1,2,4,7},floors[]={-1,0,2,3};
+    memset(&y,0,sizeof y);y.buildingCount=1;y.count=32;
+    Facade *g=y.building;*g=(Facade){.first=2,.standing=4,.x=-103.25f,.z=17.375f};
+    unsigned compared=0;
+    for(int side=-1;side<=1;side++)for(int front=-1;front<=1;front+=2)
+    for(unsigned depth=0;depth<sizeof depths/sizeof *depths;depth++)
+    for(unsigned width=0;width<sizeof widths/sizeof *widths;width++){
+        g->side=side;g->front=front;g->depth=depths[depth];g->width=widths[width];
+        for(int state=Y_FIXED;state<=Y_SPENT;state++)for(unsigned mask=0;mask<16;mask++){
+            for(int i=0;i<y.count;i++){y.body[i].state=state;y.body[i].broken=(mask<<19)|0x101u;}
+            for(unsigned f=0;f<sizeof floors/sizeof *floors;f++)for(int step=-1;step<=12;step++){
+                YardMember expected,actual;memset(&expected,0xa5,sizeof expected);actual=expected;
+                int a=reference_stair(&y,0,floors[f],step,&expected);
+                int b=yard_stair(&y,0,floors[f],step,&actual);
+                assert(a==b&&!memcmp(&expected,&actual,sizeof actual));compared++;
+            }
+        }
+    }
+    for(int standing=0;standing<=1;standing++)for(int building=-1;building<=1;building++)
+    for(int floor=-1;floor<=2;floor++)for(int step=-1;step<=12;step++){
+        g->standing=standing;YardMember expected,actual;memset(&expected,0x39,sizeof expected);actual=expected;
+        int a=reference_stair(&y,building,floor,step,&expected);
+        int b=yard_stair(&y,building,floor,step,&actual);
+        assert(a==b&&!memcmp(&expected,&actual,sizeof actual));compared++;
+    }
+    printf("YARD_STAIR_EQUIVALENCE_PASS %u exact members/rejections,12treads,16masks,states,orientations,depths,floors,bounds\n",compared);
+}
 static void jumping_ceiling(void){
     for(int broken=0;broken<2;broken++){
         memset(&y,0,sizeof y);yard_enter_story(&y,Y_NIGHT,(YardPad){.connected=1});
@@ -89,4 +135,4 @@ static void jumping_ceiling(void){
         assert(broken?highest>6.3f:highest>5.5f&&highest<5.64f);checks++;
     }
 }
-int main(void){prop_bounds();rooms();moving_furniture();jumping_ceiling();printf("YARD_NAVIGATION_PASS %u cache, escape, floor and far-coordinate checks\n",checks);return 0;}
+int main(void){prop_bounds();rooms();moving_furniture();jumping_ceiling();stair_equivalence();printf("YARD_NAVIGATION_PASS %u cache, escape, floor and far-coordinate checks\n",checks);return 0;}
