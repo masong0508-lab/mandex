@@ -1149,6 +1149,15 @@ static int furnishing_range_visible(const YardFurnitureRange *q){
         if(lo[a]< -bound)lo[a]=-bound;
         if(hi[a]>bound)hi[a]=bound;
     }
+    /* Stored centres are exact points. Within the existing 32-bit proof
+       domain their two interval projections are identical; reuse one.
+       Larger bounds keep the wide frustum arithmetic below. */
+    if(q->lo[0]==q->hi[0]&&q->lo[1]==q->hi[1]&&q->lo[2]==q->hi[2]&&
+       (unsigned)bound<=INT_MAX/(3u*4096u)){
+        for(int a=0;a<3;a++)for(int j=0;j<3;j++)
+            if(render.view_fixed[j][a]< -4096||render.view_fixed[j][a]>4096)return 1;
+        return visible_fixed(lo,radius,105*128);
+    }
     int64_t low[3]={0},high[3]={0};
     for(int a=0;a<3;a++){
         for(int j=0;j<3;j++){

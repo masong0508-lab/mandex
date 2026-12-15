@@ -3,7 +3,7 @@ CFLAGS := -std=c11 -O2 -Wall -Wextra -Werror
 SOURCES := test.c yard_hands.c ../dreamcast/yard.c ../dreamcast/yard_furniture.c ../dreamcast/yard_people.c ../core/market.c ../core/scene.c
 ENGINE_HEADERS := $(wildcard ../core/*.h ../dreamcast/yard*.h)
 .PHONY: test clean
-test: build/handheld-test build/adapter-test build/hands-test build/hud-test build/gpu-math-test build/gpu-packet-test build/gpu-texture-test build/furniture-render-work-test build/furniture-render-work-cpu-test
+test: build/handheld-test build/adapter-test build/hands-test build/hud-test build/gpu-math-test build/gpu-packet-test build/gpu-texture-test build/furniture-render-work-test build/furniture-render-work-cpu-test build/furniture-point-range-test
 	mkdir -p build/images
 	./build/handheld-test build/images
 	./build/adapter-test
@@ -14,6 +14,10 @@ test: build/handheld-test build/adapter-test build/hands-test build/hud-test bui
 	./build/gpu-texture-test
 	./build/furniture-render-work-test
 	./build/furniture-render-work-cpu-test
+	./build/furniture-point-range-test
+build/furniture-point-range-test: furniture_point_range_test.c yard_render.c yard_render.h ../ds/yard_gpu.h $(ENGINE_HEADERS)
+	mkdir -p build
+	$(CC) $(CFLAGS) -finstrument-functions -ffunction-sections -fdata-sections furniture_point_range_test.c -Wl,--gc-sections -lm -o $@
 build/furniture-render-work-test: furniture_render_work_test.c ../dreamcast/yard_furniture_view_test.h yard_render.c yard_render.h ../ds/yard_gpu.h $(ENGINE_HEADERS) ../dreamcast/yard.c ../dreamcast/yard_furniture.c ../dreamcast/yard_people.c
 	mkdir -p build
 	$(CC) $(CFLAGS) -DGH_HANDHELD_DS -finstrument-functions -ffunction-sections -fdata-sections furniture_render_work_test.c ../dreamcast/yard.c ../dreamcast/yard_people.c -Wl,--gc-sections -lm -o $@
