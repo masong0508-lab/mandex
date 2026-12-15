@@ -35,16 +35,23 @@ jobs:
               path=pathlib.Path(found.group(1))
               if re.match(r'lib(c|m|pthread|dl|rt|resolv|util|anl)\.so',path.name): continue
               shutil.copyfile(path,root/'compiler/lib'/path.name)
-          wrapper='''#!/bin/sh
-          WASM_COMPILER_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-          export LD_LIBRARY_PATH="$WASM_COMPILER_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-          export PATH="$WASM_COMPILER_ROOT/bin:$PATH"
-          exec "$WASM_COMPILER_ROOT/bin/clang.bin" -resource-dir "$WASM_COMPILER_ROOT/resources" "$@"
+          wrapper='''#!/usr/bin/env python3
+          import os,pathlib,sys
+          root=pathlib.Path(__file__).resolve().parents[1]
+          env=dict(os.environ)
+          env['LD_LIBRARY_PATH']=str(root/'lib')+(':'+env['LD_LIBRARY_PATH'] if env.get('LD_LIBRARY_PATH') else '')
+          env['PATH']=str(root/'bin')+':'+env.get('PATH','')
+          # LLVM14 always exports non-imported, non-relocatable memory.
+          # Newer linkers accept an explicit option; verify the same export
+          # below while keeping the production Makefile unchanged.
+          args=[arg for arg in sys.argv[1:] if arg!='-Wl,--export-memory']
+          os.execve(str(root/'bin/clang.bin'),[str(root/'bin/clang.bin'),'-resource-dir',str(root/'resources'),'-fuse-ld='+str(root/'bin/wasm-ld'),*args],env)
           '''
           dest=root/'compiler/bin/clang';dest.write_text(wrapper);dest.chmod(0o755)
           PY
           diagnostic/compiler/bin/clang --version > diagnostic/compiler-version.txt
           make -C sequel/web CLANG="$PWD/diagnostic/compiler/bin/clang"
+          node -e "const f=require('fs');const m=new WebAssembly.Module(f.readFileSync('sequel/web/build/market.wasm'));if(!WebAssembly.Module.exports(m).some(e=>e.name==='memory'&&e.kind==='memory'))throw Error('Missing public memory export');"
           cp sequel/web/build/market.wasm diagnostic/market-reference.wasm
           cp sequel/web/build/gastronomical-horrors.html diagnostic/market-reference.html
           tar -C diagnostic -czf diagnostic/portable-clang14.tar.gz compiler
