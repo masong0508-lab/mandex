@@ -1,0 +1,38 @@
+name: Mandex browser diagnostic runtime
+
+on:
+  push:
+    branches: [codex/mandex-browser-diagnostics]
+    paths: ['.github/workflows/mandex-browser-diagnostics.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser-runtime:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Prepare pinned local validation runtime
+        run: |
+          python -m pip install playwright==1.66.0
+          python -m playwright install --with-deps --only-shell chromium
+          mkdir -p diagnostic-runtime/wheels
+          python -m pip download --only-binary=:all: playwright==1.66.0 -d diagnostic-runtime/wheels
+          python -m pip freeze > diagnostic-runtime/python-packages.txt
+          python --version > diagnostic-runtime/python-version.txt
+          tar -C "$HOME/.cache/ms-playwright" -czf diagnostic-runtime/chromium-headless.tar.gz chromium_headless_shell-1259
+          cd diagnostic-runtime
+          sha256sum chromium-headless.tar.gz wheels/* > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mandex-browser-runtime
+          path: diagnostic-runtime
+          retention-days: 7
+          compression-level: 0
+          if-no-files-found: error
