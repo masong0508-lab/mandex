@@ -291,8 +291,17 @@ def finish_midnight(page):
 
 
 def reload_game(page):
+    observe = """() => {
+      const read = (storage,key) => {try{return storage().getItem(key)}catch(error){return {error:error.name}}};
+      return {campaign:readCampaign(),encoded:encodedCampaign(),
+        stored:read(()=>localStorage,'mandex.gh.campaign.v1'),
+        fixture:read(()=>sessionStorage,'campaign-test-fixture')};
+    }"""
+    before = page.evaluate(observe)
     page.reload()
     page.wait_for_function("document.querySelector('main')?.dataset.ready === 'true'", polling=25)
+    EVIDENCE.append({"name": "reload-checkpoint", "before": before,
+                     "after": page.evaluate(observe)})
 
 
 def leave_campaign(page):
@@ -659,7 +668,10 @@ def hub_wreckage(browser, html, errors):
     assert page.evaluate("readYard().identity") == original["identity"]
     assert page.evaluate("readYard().tools")
     page.keyboard.down("q")
-    yard_ticks(page, 26)
+    # Returning from the menu resets the frontend animation clock. Its first
+    # callback seeds that clock; allow the full physical .34-second pull after
+    # it, instead of counting the discarded callback as simulation time.
+    yard_ticks(page, 38)
     carried = page.evaluate("readYard()")
     assert carried["held"] == sign["id"], "The normal winch must lift the actual dispatch sign"
     assert carried["score"] > 0

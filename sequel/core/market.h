@@ -10,6 +10,7 @@
 #include "nightlife.h"
 #include "crisis.h"
 #include "campaign.h"
+#include "profile.h"
 
 /* World and actor coordinates are pixels, measured at the actor's feet.
    Each step advances one 60 Hz tick. All ports draw the same RGB555 image

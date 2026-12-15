@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include "yard.h"
 #include "../core/campaign.h"
+#include "../handheld/native_profile.h"
 #include "yard_construction.h"
 #include "../core/scene_text.h"
 
@@ -1201,7 +1202,8 @@ static void board(const Yard *y){
         label(66,45,"CITY DISPATCH",3,GOLD3);
         char status[64];snprintf(status,sizeof status,"%d / 1001 PROPERTIES   %d / 6 MISSIONS",y->hubLevels,y->hubMissions);
         label(66,87,status,2,MINT3);
-        label(66,111,y->hubSave==GH_CAMPAIGN_SAVED?"CAMPAIGN SAVED":y->hubSave==GH_CAMPAIGN_SAVE_FAILED?"SAVE FAILED - PROGRESS IN MEMORY":"SESSION PROGRESS",2,PAPER3);
+        label(66,111,y->hubSave==GH_CAMPAIGN_SAVED?"PROGRESS SAVED":y->hubSave==GH_CAMPAIGN_SAVE_FAILED?"SAVE FAILED - PROGRESS IN MEMORY":
+              y->hubSave==GH_PROFILE_SAVING?"SAVING - KEEP POWER ON":"SESSION PROGRESS",2,PAPER3);
         int count=yard_hub_rows(y);
         const char *const rows[]={y->hubLevels||y->hubMissions?"CONTINUE CAMPAIGN":"START CAMPAIGN",
             "ORIGINAL STORY","PRACTICE JOBS","DISTRICT STREETS",count==6?"RETRY SAVE":"KEEP EXPLORING","KEEP EXPLORING"};
@@ -1269,7 +1271,7 @@ static void board(const Yard *y){
             label(464,row+8,value,2,MINT3);
         }
         label(91,369,y->option<5?"1-5 OF 10   DOWN FOR MORE":"SCROLL UP FOR DISPLAY OPTIONS",2,GOLD3);
-        label(91,390,"SETTINGS LAST UNTIL POWER OFF",1,0xb5c5d6);
+        label(91,390,gh_native_profile_label(y->profileSave),1,0xb5c5d6);
         bar(66,404,508,36,0x273d54);
         label(100,415,"UP DOWN SELECT   A CHANGE   B BACK",2,MINT3);
         return;

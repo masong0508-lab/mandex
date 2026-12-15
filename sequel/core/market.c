@@ -22,6 +22,7 @@ static uint32_t visit_seed;
 static int visit_index, invitation_slot, invited;
 static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES], sky_jobs[GH_JOB_BYTES], pace_jobs[GH_JOB_BYTES];
 static int board_dir, board_repeat;
+static int profile_restart;
 
 static int clamp(int n, int low, int high)
 {
@@ -87,6 +88,7 @@ static void enter_street(int area, int x)
 
 void gh_init(void)
 {
+    profile_restart=0;
     previous_buttons = 0;
     state.campaign=(GhCampaign){0};
     state.wreck=(GhWreck){0};
@@ -140,6 +142,7 @@ static void next_story(void);
 static void return_work(void);
 #include "wreck_run.h"
 #include "campaign_run.h"
+#include "profile_run.h"
 
 static enum Interest nearby(void)
 {
@@ -1124,7 +1127,12 @@ void gh_step(unsigned buttons)
             gh_campaign_resume();previous_buttons=buttons;return;
         }
         GhCampaign campaign=state.campaign;
-        gh_init();
+        if(profile_restart){
+            uint8_t progress[GH_PROFILE_BYTES];
+            gh_profile_encode(progress);gh_init();
+            (void)gh_profile_restore(progress,sizeof progress,0);
+            gh_profile_keep_on_restart();
+        }else gh_init();
         state.campaign=campaign;
         previous_buttons = buttons;
         return;

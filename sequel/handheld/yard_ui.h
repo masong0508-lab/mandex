@@ -3,6 +3,7 @@
 #include "../core/scene_text.h"
 #include "../core/campaign.h"
 #include "yard_controls.h"
+#include "native_profile.h"
 #include <string.h>
 #include <stdio.h>
 static inline uint16_t ghh_rgb(unsigned c){
@@ -55,7 +56,8 @@ static inline void ghh_draw_board(uint16_t *dst,const Yard *y){
     ghh_text(dst,11,10,y->hub?"CITY DISPATCH":y->story==2?"CAMPAIGN MISSION":"WRECK RUN 3D",0xfff1d3,2);
     if(y->hub&&y->board==4){
         char progress[42];snprintf(progress,sizeof progress,"%d/1001  %d/6  %s",y->hubLevels,y->hubMissions,
-            y->hubSave==GH_CAMPAIGN_SAVED?"SAVED":y->hubSave==GH_CAMPAIGN_SAVE_FAILED?"SAVE FAILED":"SESSION ONLY");
+            y->hubSave==GH_CAMPAIGN_SAVED?"SAVED":y->hubSave==GH_CAMPAIGN_SAVE_FAILED?"SAVE FAILED":
+            y->hubSave==GH_PROFILE_SAVING?"SAVING":"SESSION ONLY");
         ghh_text(dst,11,36,progress,0x9de5d7,1);
         int count=yard_hub_rows(y);
         const char *const rows[]={y->hubLevels||y->hubMissions?"CONTINUE CAMPAIGN":"START CAMPAIGN",
@@ -90,7 +92,7 @@ static inline void ghh_draw_board(uint16_t *dst,const Yard *y){
             ghh_text(dst,203,51+j*21,value,0xffc875,1);
         }
         ghh_text(dst,10,159,y->hub?"UP/DOWN MORE  A CHANGE  B CITY":"UP/DOWN MORE  A CHANGE  B JOBS",0x8ee7d4,1);
-        ghh_text(dst,10,174,"SETTINGS LAST UNTIL POWER OFF",0xb4c7d5,1);return;
+        ghh_text(dst,10,174,gh_native_profile_label(y->profileSave),0xb4c7d5,1);return;
     }
     if(y->board==3){
         static const char *const lines[]={"DS D-PAD: MOVE / STRAFE","3DS CIRCLE PAD: MOVE / STRAFE",

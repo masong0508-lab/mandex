@@ -262,6 +262,8 @@ struct Yard {
     YFragmentPool fragments;
     /* Transient acceptance for this required job; never part of a save. */
     int campaignEarned;
+    /* Appended native profile status; all earlier observer offsets stay stable. */
+    int profileSave;
 };
 
 static inline int yard_can_continue(const Yard *y){

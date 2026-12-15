@@ -60,6 +60,12 @@ jobs:
           /tmp/gh-campaign full
           gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/campaign_storage_test.c -o /tmp/gh-campaign-storage
           /tmp/gh-campaign-storage
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/profile_test.c -o /tmp/gh-profile
+          /tmp/gh-profile
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/profile_storage_test.c -o /tmp/gh-profile-storage
+          /tmp/gh-profile-storage
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/profile_device_test.c -o /tmp/gh-profile-devices
+          /tmp/gh-profile-devices
           gcc -std=c99 -O2 -Wall -Wextra -Werror test/frame_clock_test.c -o /tmp/mx-clock
           /tmp/mx-clock
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/cargo_pair_test.c -o /tmp/gh-cargo-pairs

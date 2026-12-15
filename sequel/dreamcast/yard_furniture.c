@@ -104,7 +104,7 @@ static Vec authored_anchor(const Facade *g,int bay){
 #endif
     return anchor;
 }
-static inline void decode_furnishing(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f,int visual){
+static inline void decode_furnishing(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f,int visual,Vec *extent){
     const Piece *b=y->body+bay;const Facade *g=y->building+b->group;
     const YardFurnitureState *s=&y->furnishings[bay][slot];
     int attached=s->state==Y_FIXED||(s->state==Y_FALL&&!(y->furniturePendingStored[bay]&(UINT64_C(1)<<slot)));
@@ -124,7 +124,11 @@ static inline void decode_furnishing(const Yard *y,int bay,int slot,const YFurni
         if(s->state==Y_FALL&&b->state==Y_REST){
             float floor=0;
             if(b->support>0&&b->support<=y->count&&y->body[b->support-1].state==Y_FIXED)floor=y->body[b->support-1].p.y+1.5f;
-            float bottom=floor+yard_furniture_bounds(f).y;if(f->p.y<bottom)f->p.y=bottom;
+            Vec bounds=yard_furniture_bounds(f);
+            float bottom=floor+bounds.y;if(f->p.y<bottom)f->p.y=bottom;
+            /* Clamping changes position only. A caller that also needs
+               these same extents can keep the exact result just used. */
+            if(extent){*extent=bounds;extent=NULL;}
         }
     }
     else if((s->state==Y_LOOSE||s->state==Y_HELD) && s->support && s->support<=Y_FURNITURE_ACTIVE){
@@ -133,16 +137,21 @@ static inline void decode_furnishing(const Yard *y,int bay,int slot,const YFurni
     }else{
         f->p=(Vec){s->x/64.f,s->y/64.f,s->z/64.f};f->roll=s->roll*(3.14159265f/128);f->tilt=s->tilt*(3.14159265f/128);
     }
+    if(extent)*extent=yard_furniture_bounds(f);
 }
 static void furnishing_at(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f){
-    decode_furnishing(y,bay,slot,p,f,1);
+    decode_furnishing(y,bay,slot,p,f,1,NULL);
 }
 static void collider_at(const Yard *y,int bay,int slot,const YFurniturePart *p,YardFurnishing *f){
-    decode_furnishing(y,bay,slot,p,f,0);
+    decode_furnishing(y,bay,slot,p,f,0,NULL);
 }
 static int furniture_collider_at(const Yard *y,int bay,int slot,YardFurnishing *f){
     const YFurniturePart *p=part(y,bay,slot);if(!p)return 0;
     collider_at(y,bay,slot,p,f);return 1;
+}
+static int furniture_collider_extent_at(const Yard *y,int bay,int slot,YardFurnishing *f,Vec *extent){
+    const YFurniturePart *p=part(y,bay,slot);if(!p)return 0;
+    decode_furnishing(y,bay,slot,p,f,0,extent);return 1;
 }
 int yard_furniture_at(const Yard *y,int bay,int slot,YardFurnishing *f){
     const YFurniturePart *p=part(y,bay,slot);if(!p)return 0;
@@ -761,7 +770,7 @@ float yard_furniture_trace(const Yard *y,Vec eye,Vec aim,float best,int *bay,int
                 if(!(accepted[word]&bit))continue;
             }else if(!changed_ray_near(y,s,i,a,eq,aq,reach))continue;
         }
-        YardFurnishing f;if(!furniture_collider_at(y,i,a,&f))continue;Vec r=yard_furniture_bounds(&f);float lo=0,hi=best;
+        YardFurnishing f;Vec r;if(!furniture_collider_extent_at(y,i,a,&f,&r))continue;float lo=0,hi=best;
         if(ray_axis(f.p.x-eye.x,r.x,aim.x,&lo,&hi)&&ray_axis(f.p.y-eye.y,r.y,aim.y,&lo,&hi)&&ray_axis(f.p.z-eye.z,r.z,aim.z,&lo,&hi)&&hi>0&&lo<best){best=lo;*bay=i;*slot=a;}
     }return best;
 }

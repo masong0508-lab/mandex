@@ -75,8 +75,9 @@ static inline void ghh_reset_adapter(GhHandheld *h,unsigned held){
 }
 static inline void ghh_campaign_status(GhHandheld *h){
     Yard *y=&h->yard;
-    if(y->hubLevels!=gh_campaign_cleared()||y->hubMissions!=gh_campaign_missions()||y->hubSave!=gh_campaign_save_status())h->dirty=1;
-    y->hubLevels=gh_campaign_cleared();y->hubMissions=gh_campaign_missions();y->hubSave=gh_campaign_save_status();
+    int status=gh_native_save_status(gh_campaign_save_status(),y->profileSave);
+    if(y->hubLevels!=gh_campaign_cleared()||y->hubMissions!=gh_campaign_missions()||y->hubSave!=status)h->dirty=1;
+    y->hubLevels=gh_campaign_cleared();y->hubMissions=gh_campaign_missions();y->hubSave=status;
     if(y->hubMissions){y->campaignKit=1;y->unlocked=1;}
 }
 static inline void ghh_enter_hub(GhHandheld *h,GhHandheldInput in,unsigned navigation){

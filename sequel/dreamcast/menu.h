@@ -91,7 +91,7 @@ static inline void gh_dc_draw_menu(uint16_t *dst,const GhDcMenu *m){
     gh_dc_menu_rect(dst,25,62,206,1,slate);
     if(m->confirm){
         gh_text(dst,25,75,"Restart from the market?",paper,1);
-        gh_text(dst,25,89,"Current run progress is lost.",gold,1);
+        gh_text(dst,25,89,"Earned records are kept.",gold,1);
         gh_dc_menu_rect(dst,25,112,96,25,slate);
         gh_dc_menu_rect(dst,130,112,101,25,slate);
         gh_text(dst,32,121,"A  CONFIRM",gold,1);
