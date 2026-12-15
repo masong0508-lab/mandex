@@ -1,0 +1,64 @@
+name: Mandex portable WebAssembly compiler
+on:
+  push:
+    branches: [codex/mandex-wasm-diagnostics]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compiler:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Locate LLVM 14
+        run: |
+          if [ ! -x /usr/bin/clang-14 ] || [ ! -x /usr/bin/wasm-ld-14 ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y clang-14 lld-14
+          fi
+      - name: Capture compiler and required shared libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p diagnostic/compiler/bin diagnostic/compiler/lib
+          cp -L /usr/bin/clang-14 diagnostic/compiler/bin/clang.bin
+          cp -L /usr/bin/wasm-ld-14 diagnostic/compiler/bin/wasm-ld
+          cp -a "$(/usr/bin/clang-14 -print-resource-dir)" diagnostic/compiler/resources
+          ldd /usr/bin/clang-14 /usr/bin/wasm-ld-14 > diagnostic/ldd.txt
+          python3 - <<'PY'
+          import pathlib,re,shutil
+          root=pathlib.Path('diagnostic')
+          for line in (root/'ldd.txt').read_text().splitlines():
+              found=re.search(r'=> (/\S+)',line)
+              if not found: continue
+              path=pathlib.Path(found.group(1))
+              if re.match(r'lib(c|m|pthread|dl|rt|resolv|util|anl)\.so',path.name): continue
+              shutil.copyfile(path,root/'compiler/lib'/path.name)
+          wrapper='''#!/bin/sh
+          WASM_COMPILER_ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+          export LD_LIBRARY_PATH="$WASM_COMPILER_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export PATH="$WASM_COMPILER_ROOT/bin:$PATH"
+          exec "$WASM_COMPILER_ROOT/bin/clang.bin" -resource-dir "$WASM_COMPILER_ROOT/resources" "$@"
+          '''
+          dest=root/'compiler/bin/clang';dest.write_text(wrapper);dest.chmod(0o755)
+          PY
+          diagnostic/compiler/bin/clang --version > diagnostic/compiler-version.txt
+          make -C sequel/web CLANG="$PWD/diagnostic/compiler/bin/clang"
+          cp sequel/web/build/market.wasm diagnostic/market-reference.wasm
+          cp sequel/web/build/gastronomical-horrors.html diagnostic/market-reference.html
+          tar -C diagnostic -czf diagnostic/portable-clang14.tar.gz compiler
+          cd diagnostic
+          sha256sum portable-clang14.tar.gz market-reference.wasm market-reference.html > SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mandex-wasm-compiler
+          path: |
+            diagnostic/portable-clang14.tar.gz
+            diagnostic/market-reference.wasm
+            diagnostic/market-reference.html
+            diagnostic/compiler-version.txt
+            diagnostic/ldd.txt
+            diagnostic/SHA256SUMS
+          retention-days: 7
+          compression-level: 0
