@@ -23,7 +23,7 @@ Original native saves retain their existing IDs. Current payloads use 8,148 byte
 
 The sequel saves its destruction campaign, earned original-story records, optional contact ledgers and preferences in the browser, on supported DS cartridge storage, on 3DS SD and on Dreamcast VMU. The new profile journals are separate from the existing campaign checkpoints, preserve older records and expose pending, failed and retry states. Restart resets the current visit while retaining earned profile records. [Browser save recovery](sequel/README.md#browser-story-and-contact-records) · [Native storage requirements and recovery](sequel/README.md#native-progress-and-options)
 
-The browser retains the actual hub scene while visiting the story, practice jobs and campaign during the same page session. Explicit Rebuild or a page reload resets that scene. Native ports rebuild the hub on return; neither implementation saves current-job physical damage across shutdown. See the sequel guide for per-platform detail budgets and the outstanding DS heavy-collapse pauses.
+The browser retains the actual hub scene while visiting the story, practice jobs and campaign during the same page session. Explicit Rebuild or a page reload resets that scene. Native ports retain the current hub through side-view Story, property-campaign and District Streets trips. A separate native 3D job replaces that visit, and Restart clears it. Neither implementation saves current-job physical damage across shutdown. See the sequel guide for per-platform detail budgets and the outstanding DS heavy-collapse pauses.
 
 ## Historical development notes
 
