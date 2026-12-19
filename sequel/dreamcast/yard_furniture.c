@@ -728,18 +728,97 @@ static int changed_ray_near(const Yard *y,const YardFurnitureState *s,int bay,in
     int32_t a=dy*aim[2]-dz*aim[1],b=dz*aim[0]-dx*aim[2],c=dx*aim[1]-dy*aim[0];
     return a>=-limit&&a<=limit&&b>=-limit&&b<=limit&&c>=-limit&&c<=limit;
 }
+/* The ARM9 route measurement did not improve with this prefilter. Keep
+   its previous query path while using the cheaper host-verified traversal
+   on the floating-point native ports. Test builds can inspect its bounds. */
+#if !defined(GH_HANDHELD_DS) || defined(GH_RECIPE_RAY_TEST)
+typedef struct { int32_t middle[3],direction[3],distance[3];int valid; } FurnitureRecipeRay;
+static int recipe_coordinate(Vec p,uint32_t exclusive){
+    uint32_t bits[3];memcpy(bits,&p,sizeof bits);
+    return (bits[0]&0x7fffffffu)<exclusive&&(bits[1]&0x7fffffffu)<exclusive&&(bits[2]&0x7fffffffu)<exclusive;
+}
+static FurnitureRecipeRay recipe_ray_begin(Vec eye,Vec aim,float reach){
+    FurnitureRecipeRay ray={0};uint32_t limit;memcpy(&limit,&reach,sizeof limit);
+    /* Do these camera-wide guards and endpoints once per ray, using the
+       IEEE magnitude order already used by the native broad phases. This
+       rejects NaN/infinity without repeated DS soft-float comparisons. */
+    if((limit&0x7fffffffu)>0x43000000u||((limit&0x80000000u)&&(limit&0x7fffffffu))||
+       !recipe_coordinate(aim,0x3f800001u)||!recipe_coordinate(eye,0x47000000u))return ray;
+    Vec end={eye.x+aim.x*reach,eye.y+aim.y*reach,eye.z+aim.z*reach};
+    int32_t begin[3]={yard_trunc_scaled(eye.x,9),yard_trunc_scaled(eye.y,9),yard_trunc_scaled(eye.z,9)};
+    int32_t finish[3]={yard_trunc_scaled(end.x,9),yard_trunc_scaled(end.y,9),yard_trunc_scaled(end.z,9)};
+    for(int axis=0;axis<3;axis++){
+        ray.middle[axis]=begin[axis]+finish[axis];ray.direction[axis]=finish[axis]-begin[axis];
+        ray.distance[axis]=ray.direction[axis]<0?-ray.direction[axis]:ray.direction[axis];
+    }
+    ray.valid=1;return ray;
+}
+static FurnitureRecipeRay recipe_ray(const Facade *g,const Piece *b,const FurnitureRecipeRay *world){
+    FurnitureRecipeRay ray={0};
+    /* Authored Q9 boxes are immutable. A fixed, unturned bay needs no
+       world-space furnishing decode to reject a definite ray miss. Keep
+       all large/nonfinite or unauthored orientations on the original path.
+       Sixteen Q9 units cover endpoint/origin truncation and cancellation
+       near +/-32768 in the original world-space add/subtract operations.
+       The slab's |direction|<.00001 parallel rule adds less than one Q9
+       unit over the guarded 128-metre segment. All survivors retain the
+       original world-space arithmetic below. */
+    if(!world->valid||b->roll||b->tilt||g->side< -1||g->side>1||(g->front!=1&&g->front!=-1)||
+       !recipe_coordinate(b->p,0x47000000u))return ray;
+    ray=*world;
+    ray.middle[0]-=2*yard_trunc_scaled(b->p.x,9);ray.middle[1]-=2*yard_trunc_scaled(b->p.y,9);ray.middle[2]-=2*yard_trunc_scaled(b->p.z,9);
+    if(g->side){
+        int x=ray.middle[0];ray.middle[0]=ray.middle[2];ray.middle[2]=g->side>0?-x:x;
+        x=ray.direction[0];ray.direction[0]=ray.direction[2];ray.direction[2]=g->side>0?-x:x;
+        x=ray.distance[0];ray.distance[0]=ray.distance[2];ray.distance[2]=x;
+    }
+    if(g->front<0){ray.middle[2]=-ray.middle[2];ray.direction[2]=-ray.direction[2];}
+    return ray;
+}
+static int recipe_ray_near(const FurnitureRecipeRay *ray,const YFurniturePart *part){
+    if(!ray->valid)return 1;
+    int32_t d[3],r[3];
+    for(int axis=0;axis<3;axis++){
+        d[axis]=2*(int32_t)part->p[axis]-ray->middle[axis];r[axis]=2*((int32_t)part->r[axis]+16);
+        int32_t span=r[axis]+ray->distance[axis];if(d[axis]< -span||d[axis]>span)return 0;
+    }
+    /* Separating axes for the finite ray segment and the expanded box.
+       These only reject; every survivor still uses the unchanged float
+       slabs below, preserving nearest-hit distances and ordered ties. */
+    for(int axis=0;axis<3;axis++){
+        int a=(axis+1)%3,b=(axis+2)%3;
+        int64_t cross=(int64_t)d[a]*ray->direction[b]-(int64_t)d[b]*ray->direction[a];
+        int64_t span=(int64_t)r[a]*ray->distance[b]+(int64_t)r[b]*ray->distance[a];
+        if(cross< -span||cross>span)return 0;
+    }
+    return 1;
+}
+#endif
 float yard_furniture_trace(const Yard *y,Vec eye,Vec aim,float best,int *bay,int *slot){
     /* Fixed furniture is queried only in intersected rooms. Detached pieces
        are queried by identity, even after being thrown into another street. */
     YardRayQuery fixed;yard_fixed_ray_query(y,eye,aim,best,&fixed);
+#ifndef GH_HANDHELD_DS
+    FurnitureRecipeRay rayWorld={0};int rayReady=0;
+#endif
     for(int i=0;i<y->count;i++){
         const Piece *b=y->body+i;if(b->kind!=Y_ROOM||b->state!=Y_FIXED)continue;
         if(b->group>=0&&(!(fixed.mask&(1u<<b->group))||i<fixed.first[b->group]||i>=fixed.end[b->group]))continue;
         float lo=0,hi=best;
         if(!ray_axis(b->p.x-eye.x,b->r.x+.5f,aim.x,&lo,&hi)||!ray_axis(b->p.z-eye.z,b->r.z+.5f,aim.z,&lo,&hi)||!ray_axis(b->p.y-eye.y,b->r.y+1.5f,aim.y,&lo,&hi))continue;
         const YFurnitureRecipe *r=recipe(y,i);if(!r)continue;
+#ifndef GH_HANDHELD_DS
+        if(!rayReady){rayWorld=recipe_ray_begin(eye,aim,best);rayReady=1;}
+        FurnitureRecipeRay ray=recipe_ray(y->building+b->group,b,&rayWorld);
+#endif
         for(int a=0;a<r->count;a++)if(y->furnishings[i][a].state==Y_FIXED){
+#ifndef GH_HANDHELD_DS
+            const YFurniturePart *part=furnitureParts+furnitureIndices[r->first+a];
+            if(!recipe_ray_near(&ray,part))continue;
+            YardFurnishing f;collider_at(y,i,a,part,&f);Vec extent=yard_furniture_bounds(&f);lo=0;hi=best;
+#else
             YardFurnishing f;collider_at(y,i,a,furnitureParts+furnitureIndices[r->first+a],&f);Vec extent=yard_furniture_bounds(&f);lo=0;hi=best;
+#endif
             if(ray_axis(f.p.x-eye.x,extent.x,aim.x,&lo,&hi)&&ray_axis(f.p.y-eye.y,extent.y,aim.y,&lo,&hi)&&ray_axis(f.p.z-eye.z,extent.z,aim.z,&lo,&hi)&&hi>0&&lo<best){best=lo;*bay=i;*slot=a;}
         }
     }

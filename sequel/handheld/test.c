@@ -218,6 +218,42 @@ static void hub_context(void){
     assert(!hh.yard.active&&gh_state()->area==GH_TOWN&&!gh_campaign_active());
     puts("HH_HUB_PASS no objectives/credit,options,visible facing civilians,calm/fear/clear dialogue,wall obstruction,district route");
 }
+static void hub_side_view_returns(void){
+    const int rows[]={0,1,3};
+    for(unsigned route=0;route<sizeof rows/sizeof *rows;route++){
+        campaign_checkpoint(1);tap(HH_X);hub_dispatch();
+        uint8_t before[GH_CAMPAIGN_SAVE_BYTES],after[GH_CAMPAIGN_SAVE_BYTES];
+        gh_campaign_encode(before);
+        int bay=hh.yard.building[1].first;
+        assert(yard_furniture_damage(&hh.yard,bay,0,.56f,(Vec){0}));
+        hh.yard.body[bay].broken|=1u<<13; /* Physical-state fixture. */
+        Piece damaged=hh.yard.body[bay];
+        YardFurnitureState furnishing=hh.yard.furnishings[bay][0];
+        Vec position=hh.yard.eye;float time=hh.yard.time;
+        for(int row=0;row<rows[route];row++)tap(HH_DOWN);
+        tap(HH_A);assert(!hh.yard.active&&hh.yard.hub);
+        update(HH_RIGHT,4);update(0,1);
+        tap(HH_START);tap(HH_DOWN);update(HH_A,0);
+        assert(hh.yard.active&&hh.yard.hub&&!hh.yard.board&&!hh.menu);
+        assert(!memcmp(&damaged,&hh.yard.body[bay],sizeof damaged));
+        assert(!memcmp(&furnishing,&hh.yard.furnishings[bay][0],sizeof furnishing));
+        assert(!memcmp(&position,&hh.yard.eye,sizeof position)&&hh.yard.time==time);
+        assert(gh_campaign_cursor()==1&&!gh_campaign_active());
+        gh_campaign_encode(after);assert(!memcmp(before,after,sizeof before));
+        update(HH_A,0);assert(!hh.yard.vy&&!hh.yard.charging);
+        /* Both explicit Restart paths discard only the suspended visit. */
+        update(0,0);hub_dispatch();tap(HH_DOWN);tap(HH_A);
+        assert(!hh.yard.active&&hh.yard.hub);
+        if(route&1){tap(HH_START);tap(HH_DOWN);tap(HH_DOWN);tap(HH_DOWN);tap(HH_A);}
+        else tap(HH_START|HH_SELECT);
+        assert(!hh.yard.hub&&!hh.yard.active&&gh_campaign_cursor()==1);
+        gh_campaign_encode(after);assert(!memcmp(before,after,sizeof before));
+        tap(HH_START);tap(HH_DOWN);update(HH_A,0);
+        assert(hh.yard.hub&&hh.yard.eye.z==-14&&hh.yard.time==0);
+        assert(!hh.yard.body[bay].broken&&hh.yard.furnishings[bay][0].state==Y_FIXED);
+    }
+    puts("HH_HUB_RETURN_PASS public campaign/story/district trips retain damaged city and position; both restart paths reset visit, preserve checkpoint");
+}
 static void hub_retry(void){
     campaign_checkpoint(251);gh_campaign_resume();gh_campaign_set_save_status(GH_CAMPAIGN_SAVE_FAILED);
     tap(HH_START);tap(HH_DOWN);tap(HH_A);
@@ -605,5 +641,5 @@ static void hub_scenes(const char *dir){
 }
 int main(int argc,char **argv){
     if(argc>1&&!strcmp(argv[1],"--campaign-exit")){campaign_transitions();campaign_fresh_entries();return 0;}
-    controls();menus();story_transitions();mandatory_job_selection();restored_story_kit();campaign_menu_entry();hub_context();hub_retry();hub_menu_charge();hub_menu_grip();campaign_transitions();campaign_fresh_entries();campaign_touch_latch();campaign_live_clear();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);hub_scenes(argc>1?argv[1]:NULL);return 0;
+    controls();menus();story_transitions();mandatory_job_selection();restored_story_kit();campaign_menu_entry();hub_context();hub_side_view_returns();hub_retry();hub_menu_charge();hub_menu_grip();campaign_transitions();campaign_fresh_entries();campaign_touch_latch();campaign_live_clear();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);hub_scenes(argc>1?argv[1]:NULL);return 0;
 }

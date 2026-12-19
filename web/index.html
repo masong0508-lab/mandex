@@ -1429,6 +1429,7 @@ const TNT_FUSE_TICKS=24;
 function movedTntBoom(a){
   if(a.dead)return;
   a.dead=true;a.fuse=0;
+  if(a.ch)a.ch.tntDirty=true;
   const x=Math.floor(a.wx/V),y=Math.floor(a.wy/V);
   if(x>=-7&&x<COLS+7&&y>=-7&&y<ROWS+7)explQ.push([x,y]);
   chip(a.wx,a.wy,'#ffb84a',0,-110);
@@ -1465,6 +1466,10 @@ function updateMovingTnt(){
         else if(!ch.tntWarned){popText(a.wx,a.wy-22,'TNT SURVIVED!','#9debc1',18);ch.tntWarned=true}
       }
     }
+    // Unarmed charges need no per-voxel countdown work. Deaths invalidate
+    // this hint so the last destroyed charge retires in this same update.
+    // Assess actual impacts above before deciding there is no live fuse.
+    if(!ch.tntFused&&ch.tntDirty===false){ch.tntImpact=0;ch.tntHit=null;continue}
     let fused=false,anyTnt=false;
     for(const a of ch.cells){
       if(a.dead||a.m!==TNT)continue;
@@ -1475,7 +1480,7 @@ function updateMovingTnt(){
       if(!a.dead)anyTnt=true;
     }
     // Retire rubble bodies from TNT scans when their last charge dies.
-    ch.hasTnt=anyTnt;ch.tntFused=fused;ch.tntImpact=0;ch.tntHit=null;
+    ch.hasTnt=anyTnt;ch.tntFused=fused;ch.tntDirty=false;ch.tntImpact=0;ch.tntHit=null;
   }
   tntLiveFuses=live;
 }
@@ -1795,7 +1800,7 @@ function supportPass(){
   }
 }
 function recompute(ch){
-  let M=0,I=0;ch.hasTnt=false;ch.tntFused=false;
+  let M=0,I=0;ch.hasTnt=false;ch.tntFused=false;ch.tntDirty=false;
   for(const a of ch.cells){if(a.m===TNT&&!a.dead){ch.hasTnt=true;if(a.fuse>0)ch.tntFused=true}
     const d=MAT[a.m].d;M+=d;I+=d*(a.lx*a.lx+a.ly*a.ly+V*V/6)}
   ch.m=Math.max(.2,M);ch.I=Math.max(1,I)

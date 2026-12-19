@@ -203,6 +203,7 @@ for mode in float fixed;do
   "./mobile_tnt_$mode"
 done
 if command -v node >/dev/null 2>&1;then node browser_mobile_tnt_test.js;fi
+sh run_tnt_idle_scan_tests.sh
 echo "--- read-only shot readiness and actual power stock (float/fixed/browser) ---"
 for mode in float fixed;do
   flags=""

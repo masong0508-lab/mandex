@@ -256,6 +256,7 @@ int main(void) {
         const GhState *game=gh_state();
         int grounded=game->grounded,punch=game->punch_ticks,parts=game->wreck.parts;
         int area=game->area,campaign_active=gh_campaign_active();
+        if(actions&GH_RESTART)yard.hub=0; /* Restart discards the suspended city visit. */
         gh_advance_input(&input,actions,steps);
         (void)save_campaign(&clock,&phase,&previousBlank,&lastAudio,&yard,&menu);
         if(campaign_active&&!gh_campaign_active()){

@@ -150,7 +150,8 @@ static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
     }
     unsigned chord=HH_START|HH_SELECT;
     if((navigation&chord)==chord&&(pressed&chord)){
-        h->menu=h->guide=0;ghh_reset_adapter(h,navigation);gh_step(GH_RESTART);return 1;
+        h->menu=h->guide=0;h->yard.hub=0;
+        ghh_reset_adapter(h,navigation);gh_step(GH_RESTART);return 1;
     }
     if(pressed&HH_START){
         h->menu=!h->menu;h->guide=0;h->row=0;ghh_reset_adapter(h,navigation);return 1;
@@ -169,7 +170,7 @@ static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
             else{
                 int row=h->row;h->menu=0;ghh_reset_adapter(h,navigation);
                 if(row==HH_CITY)ghh_enter_hub(h,in,navigation);
-                if(row==HH_RESTART)gh_step(GH_RESTART);
+                if(row==HH_RESTART){h->yard.hub=0;gh_step(GH_RESTART);}
             }
         }
         return h->dirty;

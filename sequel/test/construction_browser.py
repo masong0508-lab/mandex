@@ -211,12 +211,14 @@ def main():
     args=parser.parse_args()
     args.output.mkdir(parents=True,exist_ok=True)
     source=args.html.resolve(strict=True).read_text(encoding="utf-8")
-    marker="world=salvageYard(sound,job,hub);"
-    assert source.count(marker)==1, "Could not expose the test scene handle"
-    source=source.replace(marker,marker+"window.constructionWorld=world;")
     marker="return {active,frame,enter,enterHub:"
     assert source.count(marker)==1, "Could not expose the production draw handle"
-    source=source.replace(marker,"window.drawConstruction=()=>{render(world,1,true);hud();};"+marker)
+    # Resolve the live controller world when observed. Travel can either
+    # restore its retained hub or construct a new job; the harness must not
+    # depend on the spelling of that production selection expression.
+    source=source.replace(marker,
+        'Object.defineProperty(window,"constructionWorld",{get:()=>world});'
+        "window.drawConstruction=()=>{render(world,1,true);hud();};"+marker)
     errors=[];reports=[]
     method={"status":"running","capture_method":"Packaged production renderer with test-only camera staging",
             "input":"Real keyboard and touch handlers for fracture, grab and throw",

@@ -370,9 +370,9 @@ static void queue_moving_tnt(MxWorld *w, real x, real y){
   w->expl[w->nexpl][1]=(int16_t)cy;
   w->nexpl++;
 }
-static void destroy_moving_tnt(MxWorld *w, MxCell *a){
+static void destroy_moving_tnt(MxWorld *w, MxChunk *ch, MxCell *a){
   if(a->dead)return;
-  a->dead=1;a->fuse=0;
+  a->dead=1;a->fuse=0;ch->tnt_dirty=1;
   ev(w,EV_CELL,a->wx,a->wy,MX_TNT,0,0);
   queue_moving_tnt(w,a->wx,a->wy);
 }
@@ -1097,6 +1097,9 @@ static void blast_moving_tnt(MxWorld *w,real x,real y){
 }
 /* Once per GAME frame, never once per physics substep. Inactive chunks and
    TNT-free chunks are skipped, so normal stages incur no cell scan. */
+#ifdef MX_TNT_SCAN_PROFILE
+static unsigned tnt_scan_cells;
+#endif
 static void update_moving_tnt(MxWorld *w){
   /* Keep the HUD honest at almost zero cost: reuse the same per-charge
      loop that already decrements every fuse once per frame. */
@@ -1118,13 +1121,25 @@ static void update_moving_tnt(MxWorld *w){
         else if(!ch->tnt_warned){ev(w,EV_TNT_SAFE,a->wx,a->wy,0,0,0);ch->tnt_warned=1;}
       }
     }
+    /* Most detached charges are safely unarmed. Their fuse state cannot
+       change without arm_moving_tnt or a marked charge death, so avoid a
+       whole rubble-body walk until one of those events happens. Keep the
+       impact assessment above: a new hit must still ignite this frame. */
+#ifndef MX_REFERENCE_IDLE_TNT_SCAN
+    if(!ch->tnt_fused&&!ch->tnt_dirty){
+      ch->tnt_impact=0;ch->tnt_hit=-1;continue;
+    }
+#endif
     int still_fused=0,any_tnt=0;
     for(int k=0;k<ch->count;k++){
+#ifdef MX_TNT_SCAN_PROFILE
+      ++tnt_scan_cells;
+#endif
       MxCell *a=&ch->cells[k];
       if(a->dead||a->m!=MX_TNT)continue;
       if(a->fuse){
         a->fuse--;
-        if(!a->fuse)destroy_moving_tnt(w,a);
+        if(!a->fuse)destroy_moving_tnt(w,ch,a);
         else {
           still_fused=1;
           w->tnt_live++;
@@ -1138,6 +1153,7 @@ static void update_moving_tnt(MxWorld *w){
        no further per-frame cell scans for exhausted bodies. */
     ch->has_tnt=(uint8_t)any_tnt;
     ch->tnt_fused=(uint8_t)still_fused;
+    ch->tnt_dirty=0;
     ch->tnt_impact=0;ch->tnt_hit=-1;
   }
 }
@@ -1160,7 +1176,7 @@ static void process_expl(MxWorld *w){
 /* ---- structural integrity: overhang-limited support, unsupported -> rigid chunk ---- */
 static void recompute(MxChunk *ch){
   real M = 0, I = 0;
-  ch->has_tnt=ch->tnt_fused=0;
+  ch->has_tnt=ch->tnt_fused=ch->tnt_dirty=0;
   for(int i = 0; i < ch->count; i++){
     MxCell *a = &ch->cells[i];
     if(a->m==MX_TNT&&!a->dead){ch->has_tnt=1;if(a->fuse)ch->tnt_fused=1;}
@@ -1347,7 +1363,7 @@ static void impact_damage(MxWorld *w, MxChunk *ch, MxCell *a, int ci, int cj, re
     fracture=rmul(fracture,R(0.22));
   a->h-=fracture;
   if(a->h<=0){
-    if(a->m==MX_TNT)destroy_moving_tnt(w,a);
+    if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);
     else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,0,0);}
   }
   real s = rdiv(rmul(vn, ch->m), RI(375));
@@ -1706,8 +1722,8 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
               real dm=rmul(-vn-R(22.5),R(0.04));
               a->h-=rmul(dm,(a->m==MX_TNT && (o->m==MX_RUBBER||o->m==MX_SAND))?R(0.22):RI(1));
               o->h-=rmul(dm,(o->m==MX_TNT && (a->m==MX_RUBBER||a->m==MX_SAND))?R(0.22):RI(1));
-              if(a->h<=0){if(a->m==MX_TNT)destroy_moving_tnt(w,a);else a->dead=1;}
-              if(o->h<=0){if(o->m==MX_TNT)destroy_moving_tnt(w,o);else o->dead=1;}
+              if(a->h<=0){if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);else a->dead=1;}
+              if(o->h<=0){if(o->m==MX_TNT)destroy_moving_tnt(w,och,o);else o->dead=1;}
             }
           }
 #ifdef MX_REFERENCE_CONTACT_COST
@@ -1789,7 +1805,7 @@ static void settle(MxWorld *w, MxChunk *ch, int keep_upright){
   for(int i = 0; i < ch->count; i++){
     MxCell *a = &ch->cells[i];
     if(a->dead) continue;
-    if(a->m==MX_TNT && a->fuse){destroy_moving_tnt(w,a);continue;}
+    if(a->m==MX_TNT && a->fuse){destroy_moving_tnt(w,ch,a);continue;}
     real wx,wy;
     chunk_cell_world(ch->x,ch->y,cs,sn,a->lx,a->ly,&wx,&wy);
     int gx = rfloor(wx), gy = rfloor(wy), ok = 0;
@@ -2140,7 +2156,7 @@ static MX_HOT void man_plow(MxWorld *w){
       touched = 1; hit = 1; ax += a->wx; ay += a->wy; cnt++;
       real cost = rmul(a->h, cost_per_hp);
       if(E >= cost){ E -= cost;
-        if(a->m==MX_TNT)destroy_moving_tnt(w,a);
+        if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);
         else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,rmul(m->vx,R(0.25)),rmul(m->vy,R(0.25)));}
       }
       else { a->h -= rdiv(E, cost_per_hp); E = 0; }
@@ -2810,7 +2826,7 @@ static real walk_hit(MxWorld *w, real cx, real cy, real hw, real hh, real dmg, i
       if(dy<0)dy=0;
       if(rmul(dx,dx)+rmul(dy,dy)>=rmul(RC,RC))continue;
       hit = 1; dealt += a->h < dmg ? a->h : dmg; a->h -= dmg;
-      if(a->h <= 0){if(a->m==MX_TNT)destroy_moving_tnt(w,a);else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,0,0);} }
+      if(a->h <= 0){if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,0,0);} }
     }
     if(hit) wake_chunk(ch);
   }

@@ -2403,6 +2403,15 @@ void yard_enter_story(Yard *y,int job,YardPad pad){
     y->story=1;reset(y,job);y->cursor=job;y->previous=y->blocked=pad.keys;
 }
 void yard_enter_hub(Yard *y,YardPad pad){
+    /* Side-view trips leave this allocation untouched. Resume the physical
+       city rather than rebuilding damaged rooms, furnishings and residents.
+       A different 3D job still replaces it; Restart explicitly clears hub. */
+    if(y->hub&&!y->active){
+        y->story=0;y->active=1;y->board=y->cursor=y->request=0;
+        y->campaignEarned=0;y->events=0;
+        hub_menu_reset(y,pad.keys);
+        return;
+    }
     y->story=0;reset(y,Y_NIGHT);y->hub=1;y->pitch=0;y->aim=(Vec){0,0,1};
     y->previous=y->blocked=pad.keys;
 }
