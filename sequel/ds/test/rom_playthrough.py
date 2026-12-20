@@ -106,8 +106,15 @@ def play(rom, state):
         advance(0, 100)
         assert value("bath_complete") and value("y") == 95
 
+        # Native profiles retain the earned eel visit across Restart, as
+        # checked by handheld/profile_adapter_test.c. The active scene and
+        # actor position must still return to the market entrance.
+        assert value("visits") == 1, "Missing earned eel visit before Restart"
         tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
-        assert (value("area"), value("visits"), value("x")) == (0, 0, 32)
+        restarted = (value("area"), value("visits"), value("x"))
+        assert restarted == (0, 1, 32), (
+            "Restart must reset area/position and preserve the earned eel visit", restarted)
+        print(f"DS Restart profile passed: area={restarted[0]}, visits={restarted[1]}, x={restarted[2]}.")
         walk(345)
         punch_wall("shutter_hits")
         walk(397)
