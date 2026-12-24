@@ -264,7 +264,7 @@ const char *gh_prompt(void)
     case BATH_DOOR:      return "USE  After Hours baths";
     case MARKET_DOOR:    return "USE  Midnight market";
     case TOWEL:          return state.bath_bare ? "USE  Put towel on" : "USE  Hang up towel";
-    case BATHER:         return invited ? "Dance in my lap?  USE to join" : "Kiss me?  USE to kiss";
+    case BATHER:         return invited ? (state.bath_bare?"Sex?  USE to join":"Dance in my lap?  USE to join") : "Kiss me?  USE to kiss";
     case SHUTTER:        return "PUNCH  Buckled shutter";
     case BRICKS:         return "PUNCH  Bricked dumbwaiter";
     case LADDER:         return state.y == GH_ROOF ? "USE  Climb down" : "USE  Climb ladder";
@@ -815,20 +815,20 @@ static void bench_scene(void)
         state.walk_distance = 0;
     }
     switch (remaining) {
-    case GH_BENCH_GREETING: say("Still wearing those shades?"); break;
-    case GH_BENCH_REPLY: say("I like watching you stare."); break;
-    case GH_BENCH_WELCOME: say("Come sit on my lap. Can I kiss you?"); break;
-    case GH_BENCH_SETTLE: say("Yes. Slowly, handsome."); break;
-    case GH_BENCH_CORE: say("He leads you by the hand."); break;
-    case GH_BENCH_DANCE: say("You settle between his thighs."); break;
-    case GH_BENCH_ROCK:  say("His palms guide the roll of your hips."); break;
+    case GH_BENCH_GREETING: say("You came back."); break;
+    case GH_BENCH_REPLY: say("You saved me a seat."); break;
+    case GH_BENCH_WELCOME: say(state.bath_bare?"Want to have sex?":"Want to stay after closing?"); break;
+    case GH_BENCH_SETTLE: say(state.bath_bare?"Yes. Slowly, handsome.":"Yes. Take my hand."); break;
+    case GH_BENCH_CORE: say("Here. Let me turn around."); break;
+    case GH_BENCH_DANCE: say("A little closer?"); break;
+    case GH_BENCH_ROCK:  say("Right there."); break;
     case GH_BENCH_ROCK-76: say("\"Closer,\" he murmurs."); break;
-    case GH_BENCH_STEAM: say("He lifts the towel. Your breath catches."); break;
-    case GH_BENCH_STEAM-132: say("Two knocks. You grind to the beat."); break;
-    case GH_BENCH_STEAM-264: say("Again, you whisper. His grip tightens."); break;
-    case GH_BENCH_KISS:  say(state.bath_bare?"A kiss on bare skin.":"A kiss at the hem."); break;
-    case GH_BENCH_PAT:   say("Smack!"); break;
-    case GH_BENCH_STAND: say("You grin."); break;
+    case GH_BENCH_STEAM: say("Follow my lead."); break;
+    case GH_BENCH_STEAM-132: say("Slow down a little."); break;
+    case GH_BENCH_STEAM-264: say("Like this? Yes."); break;
+    case GH_BENCH_KISS:  say(state.bath_bare?"Stay here a minute.":"Just one more dance."); break;
+    case GH_BENCH_PAT:   say("The last train just left."); break;
+    case GH_BENCH_STAND: say("We can walk."); break;
     case GH_BENCH_OUTRO: say("Same time tomorrow?"); break;
     case GH_BENCH_RETURN: say("Who said I was leaving?"); break;
     case 0:              say("Warm tile underfoot. The pipes hum."); break;

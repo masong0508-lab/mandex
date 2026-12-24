@@ -4990,7 +4990,9 @@ function jigStep(m,dt){
   j.slv+=(-90*j.slx-1.3*j.slv)*dt;j.slx=clamp(j.slx+j.slv*dt,-1.5,1.5);      // the soda: slow pendulum, barely damped
   const kb=400*(1+j.tau),cb=4.6*(1+.5*j.tau)*(1-.3*Math.min(1,sod));j.bvx+=j.slx*sod*70*dt;
   j.bvx+=(-kb*j.bx-cb*j.bvx)*dt;j.bvy+=(-kb*j.by-cb*j.bvy)*dt;
-  j.rvx+=(-250*j.rx-4*j.rvx)*dt;j.rvy+=(-250*j.ry-4*j.rvy)*dt;
+  const load=Math.min(1,j.fl)**2;
+  j.rvx+=(-250*j.rx-5*j.rvx-42*j.bx)*dt;
+  j.rvy+=(-250*j.ry-5*j.rvy+36*j.by-23*load)*dt;
   j.bx=clamp(j.bx+j.bvx*dt,-JIG_MAX,JIG_MAX);j.by=clamp(j.by+j.bvy*dt,-JIG_MAX,JIG_MAX);
   j.rx=clamp(j.rx+j.rvx*dt,-JIG_MAX,JIG_MAX);j.ry=clamp(j.ry+j.rvy*dt,-JIG_MAX,JIG_MAX);
   skStep(j,dt,mag<150?dvx:0,mag<150?dvy:0);   // BODYPHYS
@@ -5225,7 +5227,9 @@ let valveUsedThisLevel=false,OUTFIT_RUMPLED=false,liveBody=null;
 function liveBodyGeometry(m,t){
   const a=inflationSample(m,t),f=a.fill,width=Math.exp(a.aspect),height=Math.exp(-2*a.aspect);
   const ry=(17+f*13.5)*height;
-  return {cy:Math.min(-2+f*6.5,54-1.05*ry),rx:(22+f*17)*width,ry,depth:(17+f*21)*width,z:6+f*9};
+  const load=Math.min(1,f)**2,lag=clamp(m.jg?.ry||0,-1,1),brace=m.mode==='fly'?0:1;
+  const weight=load*(brace*2.4-lag*1.1);
+  return {cy:Math.min(-2+f*6.5+weight,54-1.05*ry),rx:(22+f*17)*width,ry,depth:(17+f*21)*width,z:6+f*9+load*2.2};
 }
 // Used by unscoped authored reference poses and canonical sprite baking.
 function frontBody(f){return liveBody||{cy:-2+f*14,rx:22+f*16,ry:17+f*20,depth:17+f*12,z:6+f*10}}

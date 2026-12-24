@@ -1244,7 +1244,7 @@ static void draw_all(void){
          follow its real skin tone, including Wolfman grey fur. */
       const float f=m->inf;
       const float rx=14+f*13,ry=11+f*12;
-      const float bx=x+face*f*7,by=y+10+f*3;
+      const float bx=x+face*f*(7+f)+m->bx*1.3f,by=y+10+f*3+m->by*2;
       soft_oval(bx,by,rx+2,ry+2,Z_MAN+.30f,belly_tone[1]);
       soft_oval(bx,by,rx,ry,Z_MAN+.40f,belly_tone[0]);
       soft_oval(bx-rx*.34f,by-ry*.43f,rx*.24f,ry*.22f,

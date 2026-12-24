@@ -1507,8 +1507,8 @@ static void draw_man(const View *v){
     const float f=RTOF(m->inf);
     const int rx=(int)(p*(2.7f+2.0f*f)+0.5f);
     const int ry=(int)(p*(2.5f+1.9f*f)+0.5f);
-    const int bx=x+face*(int)(p*1.3f*f+0.5f);
-    const int by=y+2*p+(int)(p*.7f*f+0.5f);
+    const int bx=x+face*(int)(p*(1.3f*f+.32f*f*f)+0.5f);
+    const int by=y+2*p+(int)(p*(.7f*f+.45f*RTOF(m->by))+0.5f);
     if(!man_tone_ready)apply_outfit(0);
     oval(v->s,bx,by,rx+1,ry+1,man_tone[2][1]);
     oval(v->s,bx,by,rx,ry,man_tone[0][2]);

@@ -1999,6 +1999,10 @@ static void seated_guest(int x,int sink,int head_dx,int head_dy,int hand_x,int h
     joint(elbow_x,elbow_y,hand_x,hand_y,4,p[LOW],p[SKIN]);
     plot(elbow_x+2,elbow_y-1,p[LIGHT]); hand_at(hand_x+1,hand_y,p[SKIN],p[LIGHT]);
 }
+#ifndef GH_CLASSIC_INVITATION
+#define GH_CLASSIC_INVITATION 0
+#endif
+static void nov_approach_turn(int,int,int);
 static void approach_turn(int x,int hip,int tilt);
 static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int bare,int tick,int turn) {
     const Color *p=man_colors;
@@ -2014,7 +2018,8 @@ static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int b
     rect(knee_x-2,knee_y-1,3,1,p[LIGHT]); plot(knee_x+1,knee_y+1,p[MID]);
     int torso_x=x+tilt;
     if(turn) {
-        approach_turn(x,hip_y,tilt);
+        if(GH_CLASSIC_INVITATION)approach_turn(x,hip_y,tilt);
+        else nov_approach_turn(x,hip_y,tilt);
     } else {
         cel(torso_x-7,hip_y-17,1,turned_body,14,p);
         int brow=hip_y-27-(flex>4);
@@ -2550,6 +2555,8 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
 }
 
 #include "after_hours.h"
+#include "november_stage.h"
+#include "lantern_duet.h"
 
 static void invitation_interlude(const GhState *s) {
     int t=s->bench_ticks;
@@ -3289,6 +3296,7 @@ void gh_draw(void) {
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}
     if(s->area==GH_WORKSITE && s->work_story && s->briefing_ticks){story_briefing(s);return;}
+    if(!GH_CLASSIC_INVITATION && s->area==GH_BATH && s->bench_ticks>0){ld_scene(s);return;}
     /* Retain the street-scale lean on the way in and on release. */
     if(s->area==GH_BATH && s->kiss_ticks>4 && s->kiss_ticks<=GH_KISS_TICKS-4){
         lantern_kiss(GH_KISS_TICKS-4-s->kiss_ticks,GH_KISS_TICKS-8,0);

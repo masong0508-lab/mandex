@@ -290,17 +290,9 @@ All editions use the same RGB555 artwork. The DS paints directly into the hidden
 <details>
 <summary>After the rooftop ending · bathhouse Easter egg</summary>
 
-Return to the baths after lifting the lid. The bather offers a dance on one of every eight eligible visits until you accept. The invitation is picked when you enter the baths. Walk over and press Use to join.
+Return to the baths after lifting the lid. One of every eight eligible visits offers a second invitation until you accept it. The game picks the invitation when you enter. Keep the towel on for the dance. Hanging it up at the hook changes the invitation to an explicit adult encounter. Walk to the bather and press Use to accept the displayed invitation.
 
-The 22.6-second encounter opens with a room pan and a conversation under the lanterns. The bather turns his palm toward Mandex, who replies with a hand at his glasses. After Mandex says yes, the two kiss, draw breath and lean in again. The camera follows Mandex to the bench. From behind, Mandex braces one palm on the seat and rests his other arm over a raised knee. His planted hand and foot stay put as his weight shifts. You can follow the bather’s near arm from shoulder to wrist. His far hand comes back into view at the corner of the shared towel as he lifts it.
-
-The conversation and bench close-ups use the same painted character designs on browser, DS, 3DS and Dreamcast. Warm lantern light falls across Mandex’s swept hair and teal glasses and catches the bather’s silver hair. The over-the-shoulder view carries those details through the turn.
-
-The reverse shot follows your choice at the hook. If Mandex kept his teal wrap, its folds widen against the seat as he settles. If he hung it up, his back and hips stay bare until the bather lifts the shared towel.
-
-In the reverse angle, Mandex braces one hand on the bench while the bather bends his elbow to reach across. The towel dance lasts six seconds. After the pickup, the front view shows both seated figures down to their feet. Each shifts his weight on the cushion while his feet stay planted. Mandex leans into a slow sway, answers two quicker accents and settles back as the bather follows. Steam curls past the ends of the bench. The camera returns to the room before the farewell.
-
-As the bather asks about tomorrow, Mandex reaches for his open palm. His fingers curl around the offered hand and his thumb brushes the knuckles. The camera pulls back for his answer.
+The 22.6-second scene returns to the November 30 pixel art. Watch the mirror and the rolled arm of the bench as the camera changes between front, reverse and over-the-shoulder views. The extended scene keeps the animated turn, the two costume choices, and the farewell.
 
 When the scene ends, you have control beside the bench. Tap a direction or press Use, Jump or Punch to stand up early. Press Jump or Punch again to use that action. You can walk back to the vendors with your discoveries intact. Accepting the invitation uses it for that play session.
 

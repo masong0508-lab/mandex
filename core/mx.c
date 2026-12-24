@@ -3841,6 +3841,15 @@ static void man_jiggle(MxWorld *w, real dt){
     m->rvx -= rmul(dvx, JIG_RGAIN); m->rvy -= rmul(dvy, JIG_RGAIN);
     if(mag > RI(20)){ m->sq = RI(1); m->sqx = dvx; m->sqy = dvy; }        /* hard hit: squash along the impact */
   }
+  /* Pressure braces the upper abdomen. Lower tissue settles later,
+     and the hips counter the torso before rebounding independently. */
+  real fill = rclamp(m->inf,0,RI(1));
+  real load = rmul(fill,fill);
+  real lower = m->mode==MAN_FLY ? 0 : rmul(load,R(0.31));
+  m->bvy += rmul(rmul(RI(400),lower)+rmul(rmul(RI(95),fill),lower-m->by),dt);
+  m->bvx -= rmul(rmul(rmul(RI(95),fill),m->bx),dt);
+  m->rvx -= rmul(rmul(RI(42),m->bx),dt);
+  m->rvy += rmul(rmul(RI(36),m->by-lower)-rmul(RI(23),load),dt);
   m->bvx += rmul(rmul(-RI(400), m->bx) - rmul(RI(7), m->bvx), dt); m->bvy += rmul(rmul(-RI(400), m->by) - rmul(RI(7), m->bvy), dt);
   m->rvx += rmul(rmul(-RI(250), m->rx) - rmul(RI(6), m->rvx), dt); m->rvy += rmul(rmul(-RI(250), m->ry) - rmul(RI(6), m->rvy), dt);
   m->bx = rclamp(m->bx + rmul(m->bvx, dt), -JIG_MAX, JIG_MAX); m->by = rclamp(m->by + rmul(m->bvy, dt), -JIG_MAX, JIG_MAX);

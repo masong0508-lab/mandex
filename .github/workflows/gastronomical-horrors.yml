@@ -74,8 +74,10 @@ jobs:
           /tmp/gh-ragdoll-math
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/brickwork_test.c sequel/core/scene.c -o /tmp/gh-brick
           /tmp/gh-brick
-          gcc -std=c99 -O2 -Wall -Wextra sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion
+          gcc -std=c99 -O2 -Wall -Wextra -DGH_CLASSIC_INVITATION=1 sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion
           /tmp/gh-motion
+          gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/duet_motion.c sequel/core/scene.c -o /tmp/gh-duet
+          /tmp/gh-duet
           gcc -std=c99 -O2 -Wall -Wextra -DGH_DS_VRAM sequel/test/after_hours_test.c sequel/core/scene.c -o /tmp/gh-pages
           gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_RASTER_CLIP sequel/test/after_hours_test.c sequel/core/scene.c -o /tmp/gh-page-reference
           /tmp/gh-pages > /tmp/gh-pages.actual

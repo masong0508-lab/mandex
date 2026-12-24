@@ -8,6 +8,8 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
+from shutil import copyfile
 
 from desmume.controls import Keys, keymask
 from desmume.emulator import DeSmuME
@@ -71,6 +73,7 @@ def play(rom, state):
         raise AssertionError(f"Walk stopped at {position} on the way to {target}")
 
     def punch_wall(field):
+        assert value(field) == 0, f"{field} damaged before first input: {value(field)}"
         for hits in range(1, 4):
             tap(b)
             assert value(field) == hits, f"{field} expected {hits}, got {value(field)}"
@@ -283,4 +286,11 @@ if __name__ == "__main__":
                            if line.endswith(" b state")), 16)
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
-    play(args.rom, address)
+    # The clock test punches the market shutter. DeSmuME keys battery
+    # saves by cartridge name, including when it uses a shared save folder.
+    # Use identical bytes under a fresh name. Keep saves within this run.
+    with TemporaryDirectory(prefix="gh-route-") as workspace:
+        isolated = Path(workspace) / (Path(workspace).name + ".nds")
+        copyfile(args.rom, isolated)
+        assert isolated.read_bytes() == args.rom.read_bytes()
+        play(isolated, address)

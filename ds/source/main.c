@@ -1330,7 +1330,7 @@ static void draw_man(const View *v){
       spr_man_jr(v->buf, x, y, v->ppc, face, pose, frame, &jg, (int)sn, (int)cs);}
   }
   if(m->inf > 0 && (m->mode == MAN_AIM || m->mode == MAN_FLY))
-    spr_man_inflation(v->buf,x,y,v->ppc,face,(int)((m->inf*100)>>12),frame);
+    spr_man_inflation(v->buf,x+(m->bx*v->ppc)/12288,y+(m->by*v->ppc)/8192,v->ppc,face,(int)((m->inf*100)>>12),frame);
 }
 
 #ifndef MX_DS_PARTICLE_VIEW_CULL
