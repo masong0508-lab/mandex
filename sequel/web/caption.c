@@ -26,6 +26,7 @@ int gh_board_selection(void) {
 const char *gh_location_name(void) {
     const GhState *s = gh_state();
     if (s->board_open) return "Contact directory";
+    if (s->area == GH_CAMPAIGN) return gh_campaign_title();
     if (s->area == GH_TOWN) return gh_chapter_name(s->town.district+1);
     if (s->area == GH_WRECK) return s->town.active?gh_town_name(s->town.route):gh_chapter_name(s->wreck.theme + 1);
     if (s->area == GH_WORKSITE) return gh_chapter_name(s->site.theme + 1);
@@ -62,3 +63,17 @@ int gh_route_percent(void) {
 }
 
 int gh_story_yard_dispatch(void){return gh_story_yard_job(gh_state());}
+
+/* The browser copies one bounded checkpoint through Wasm-owned memory;
+   callers never need GhState offsets or an allocator. */
+uint8_t *gh_campaign_save_buffer(void){
+    static uint8_t bytes[GH_CAMPAIGN_SAVE_BYTES];
+    return bytes;
+}
+
+uint8_t *gh_profile_save_buffer(void){
+    static uint8_t bytes[GH_PROFILE_BYTES];
+    return bytes;
+}
+int gh_profile_save_size(void){return GH_PROFILE_BYTES;}
+int gh_profile_key_size(void){return GH_PROFILE_META_BYTES;}

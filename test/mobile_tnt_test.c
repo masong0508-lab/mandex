@@ -105,8 +105,8 @@ int main(void){
   CHECK(!ch->active&&ch->cells[0].dead&&W.nexpl==1,
         "forced settling cannot silently swallow an already burning fuse");
   scene();ch=charge(R(30.5),R(30.5));
-  destroy_moving_tnt(&W,&ch->cells[0]);
-  destroy_moving_tnt(&W,&ch->cells[0]);
+  destroy_moving_tnt(&W,ch,&ch->cells[0]);
+  destroy_moving_tnt(&W,ch,&ch->cells[0]);
   CHECK(W.nexpl==1&&events(EV_CELL)==1,"direct hits queue one blast and one destruction effect");
   /* Off-axis impact on a long wall must not arm TNT far from the actual
      contact. A second fixture proves two TNT cells remain independent. */

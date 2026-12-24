@@ -22,6 +22,7 @@
 #include "mx.h"
 #include "mx_walk_latch.h"
 #include "mx_meta.h"
+#include "mx_replay_bind.h"
 #include "mx_trial_nav.h"
 #include "mx_contract_card.h"
 #include "mx_options_menu.h"
@@ -1329,7 +1330,7 @@ static void draw_man(const View *v){
       spr_man_jr(v->buf, x, y, v->ppc, face, pose, frame, &jg, (int)sn, (int)cs);}
   }
   if(m->inf > 0 && (m->mode == MAN_AIM || m->mode == MAN_FLY))
-    spr_man_inflation(v->buf,x,y,v->ppc,face,(int)((m->inf*100)>>12),frame);
+    spr_man_inflation(v->buf,x+(m->bx*v->ppc)/12288,y+(m->by*v->ppc)/8192,v->ppc,face,(int)((m->inf*100)>>12),frame);
 }
 
 #ifndef MX_DS_PARTICLE_VIEW_CULL
@@ -2000,7 +2001,7 @@ static void save_load(void){
   if(mx_meta_unpack_opt(&stats, &o, &opt, b, MX_SAVE_MAX)){ outfit_sel = o; saved_n = mx_meta_pack_opt(&stats, outfit_sel, &opt, saved_blob, sizeof saved_blob); }
 }
 static void save_sync(void){
-  if(save_off) return;
+  if(save_off || replay.playing) return;
   u8 b[MX_SAVE_MAX]; int n = mx_meta_pack_opt(&stats, outfit_sel, &opt, b, sizeof b);
   if(n <= 0 || (n == saved_n && memcmp(b, saved_blob, n) == 0)) return;
   if(card_save_write(b, n)){ memcpy(saved_blob, b, n); saved_n = n; } else save_off = 1;
@@ -2059,6 +2060,8 @@ static void draw_result_bottom(void){
   memset(buf_bot,C_UIBG,sizeof buf_bot);
   gfx_ell(buf_bot,128,160,34,4,C_BLACK);
   spr_man_result_draw(buf_bot,&results.body,&pose);
+  if(!replay.playing && mx_replay_available(&replay))
+    gfx_text_c(buf_bot,128,14,mx_replay_offer(&replay),C_GOLD,C_UIBG,1);
   if(results.pose.contacts){
     gfx_text(buf_bot,5,64,"L/R",C_GOLD,1);
     gfx_text(buf_bot,5,73,"HOLD SIDES",C_WHITE,1);
@@ -2115,6 +2118,20 @@ static void load_level(int l){
   part_free_hint = 0;
 #endif
   ev_ft = 0; fx = RI(88); fy = RI(38);
+  mx_replay_record(&replay,&world);
+}
+
+static void replay_begin(void){
+  if(!mx_replay_available(&replay))return;
+  /* Settle earned result-scene counters before watching; playback itself
+     and its return-to-title must not introduce a later save delta. */
+  save_sync();
+  replay.playing=1;load_level(replay.initial.level);
+  mx_replay_start(&replay,&world);app=ST_PLAY;music_set(music_pref);
+}
+static void replay_exit(void){
+  sel_level=replay.initial.level;load_level(sel_level);
+  app=ST_TITLE;mx_replay_leave(&replay);music_set(0);
 }
 
 /* The title picture (art/title.h, made by tools/gen_title.py from the HTML title): the whole landscape with the man dropping butt-first on a landlord.  It is
@@ -2495,7 +2512,7 @@ int main(void){
        on every punch press; Y remains the sound shortcut everywhere else.
        This must depend on the CURRENT gameplay mode, not the level number,
        since a sling level can transition into walking mid-run. */
-    if(!opt_open && (down & KEY_Y) &&
+    if(!replay.playing && !opt_open && (down & KEY_Y) &&
        !(app == ST_PLAY && world.state == MX_PLAY && world.man.mode == MAN_WALK)){
       music_pref = !music_pref; opt.music_off=!music_pref;
       music_set(music_pref && app != ST_PAUSE && world.state == MX_PLAY);
@@ -2506,12 +2523,17 @@ int main(void){
     if(!opt_open && app == ST_TITLE){ if((up & KEY_L) && !combo_held) debug_on = !debug_on; }      /* on the title L and R act on release, so a held L+R+SELECT never trips the profiler or the outfit cycle first */
     /* On-foot L already means give up this walk and return to the sling.
        It must not also change the debug overlay (or saved view preference). */
-    else if(!opt_open && world.state==MX_PLAY && (down & KEY_L) &&
+    else if(!replay.playing && !opt_open && world.state==MX_PLAY && (down & KEY_L) &&
             !(app == ST_PLAY && world.state == MX_PLAY && world.man.mode == MAN_WALK))
       debug_on = !debug_on;
 
     /* ---------------- input ---------------- */
-    if(app == ST_TITLE && ach_open){
+    if(replay.playing){
+      int touch_action=(down&KEY_TOUCH)&&t.py>=168;
+      if((down&KEY_B)||(touch_action&&t.px>=128))replay_exit();
+      else if((down&KEY_X)||touch_action){if(replay.ended)replay_begin();else mx_replay_speed(&replay);}
+      down=held=up=0;
+    } else if(app == ST_TITLE && ach_open){
       if((down & KEY_B) || ((down & KEY_TOUCH) && hit(&t, 0, 168, 70, 24))){ ach_open = 0; sfx_play(SFX_CLICK, 64); }
       if((down & KEY_RIGHT) || ((down & KEY_TOUCH) && hit(&t, 140, 168, 30, 24))){ ach_page = (ach_page + 1) % ACH_PAGES; sfx_play(SFX_CLICK, 64); }
       if((down & KEY_LEFT) || ((down & KEY_TOUCH) && hit(&t, 90, 168, 30, 24))){ ach_page = (ach_page + ACH_PAGES - 1) % ACH_PAGES; sfx_play(SFX_CLICK, 64); }
@@ -2587,7 +2609,13 @@ int main(void){
         music_set(0);
       }
     } else if(world.state != MX_PLAY){
-      int action=result_input(down,held,up,&t);
+      int action=MX_RC_NO_ACTION;
+      /* A fresh Replay choice must not steal a body grab or override
+         Continue/Menu when several controls arrive in the same scan. */
+      int replay_choice=((down&KEY_X)&&!(held&KEY_TOUCH))||((down&KEY_TOUCH)&&t.py<28);
+      if(replay_choice && !(held&(KEY_L|KEY_R|KEY_SELECT|KEY_A|KEY_START|KEY_B)) &&
+         !results.body.moving && mx_replay_available(&replay))replay_begin();
+      else action=result_input(down,held,up,&t);
       if(action!=MX_RC_NO_ACTION){
         mx_result_controls_reset(&results);
         if(held&(KEY_L|KEY_R|KEY_SELECT))combo_held=1;
@@ -2751,17 +2779,18 @@ int main(void){
         last_sim_vblank=now;
       }
 #endif
-      if(world.state==MX_PLAY && world.man.mode==MAN_WALK){
+      requested_steps=mx_replay_budget(&replay,requested_steps);
+      if(!replay.playing && world.state==MX_PLAY && world.man.mode==MAN_WALK){
         mx_walk_poll(&walk_latch,world.man.in_ax,(world.man.in_jump?MX_WALK_JUMP:0u)|
             (world.man.in_punch?MX_WALK_PUNCH:0u)|(world.man.in_stomp?MX_WALK_STOMP:0u));
       }else walk_latch=(MxWalkLatch){0};
       DS_PERF_MARK(1);
       cpuStartTiming(0);
-      for(unsigned step=0;step<requested_steps;step++){
+      for(unsigned step=0;step<requested_steps && !(replay.playing&&replay.ended);step++){
         /* Keep the original one-step post-win/lose effects every frame;
            stop only OPTIONAL catch-ups after an outcome has been reached. */
         if(step>0 && world.state!=MX_PLAY)break;
-        if(world.man.mode==MAN_WALK && world.state==MX_PLAY){
+        if(!replay.playing && world.man.mode==MAN_WALK && world.state==MX_PLAY){
           MxWalkCommand c=mx_walk_tick(&walk_latch);
           mx_walk_input(&world,c.axis,c.buttons&MX_WALK_JUMP,c.buttons&MX_WALK_PUNCH,c.buttons&MX_WALK_STOMP);
         }else walk_latch=(MxWalkLatch){0};
@@ -2781,6 +2810,7 @@ int main(void){
       /* a hit wakes the wobble lattice, which is what costs time: the core caps the cells it walks (wob_budget) and this loop moves that cap with the measured cost,
          at once (one slow frame is enough) and back up slowly.  Only when the cap is already at its floor are the other quality switches touched. */
       { int load = phys_ticks + draw_ticks; lite = load > 460000 ? 1 : load < 330000 ? 0 : lite; }      /* a 60 Hz frame is ~560 000 ticks: what counts is physics + drawing, not physics alone */
+      if(!replay.playing){
       if(phys_ticks > 330000){ fast_frames = 0;
         if(wob_budget > DS_WOB_MIN){ wob_budget = wob_budget * 2 / 3; if(wob_budget < DS_WOB_MIN) wob_budget = DS_WOB_MIN; mx_set_wobble_budget(&world, wob_budget); slow_frames = 0; }
         else if(++slow_frames >= 2){ slow_frames = 0;
@@ -2792,10 +2822,11 @@ int main(void){
           if(!world.wob_enabled) mx_set_wobble(&world, 1);
           else if(world.substeps < MX_DS_MAX_SUBSTEPS) mx_set_substeps(&world, world.substeps + 1); } }
       else { slow_frames = 0; fast_frames = 0; }
+      }
       for(int a; (a = mx_meta_next_unlock(&stats)) >= 0; ){ toast_push(a); } outfit_scan(0);
       update_parts();
       if(world.state != MX_PLAY){
-        if(was_state == MX_PLAY){
+        if(was_state == MX_PLAY && !replay.playing){
           end_t = 0;
           if(world.state == MX_WIN){
             new_best = world.score > 0 && (uint32_t)world.score > stats.best[world.level];
@@ -2901,6 +2932,15 @@ int main(void){
             button(buf_bot,PAUSE_BTNS[k].x,162,PAUSE_BTNS[k].w,27,PAUSE_BTNS[k].label);
         }
       }
+    }
+    if(replay.playing){
+      gfx_rect(buf_top,0,0,256,22,C_UIBG);
+      gfx_text_c(buf_top,128,2,mx_replay_label(&replay),C_GOLD,C_UIBG,1);
+      gfx_text_c(buf_top,128,12,replay.ended?"X AGAIN   B EXIT":"X SPEED   B EXIT",C_WHITE,C_UIBG,1);
+      gfx_rect(buf_bot,0,168,256,24,C_UIBG);
+      button(buf_bot,3,169,122,22,replay.ended?"X AGAIN":"X SPEED");
+      button(buf_bot,131,169,122,22,"B EXIT");
+      bot_dirty=1;
     }
     if(opt_open && app==ST_PAUSE)options_bottom(buf_bot);
     if(debug_on || opt.monitor){

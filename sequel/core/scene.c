@@ -1999,6 +1999,10 @@ static void seated_guest(int x,int sink,int head_dx,int head_dy,int hand_x,int h
     joint(elbow_x,elbow_y,hand_x,hand_y,4,p[LOW],p[SKIN]);
     plot(elbow_x+2,elbow_y-1,p[LIGHT]); hand_at(hand_x+1,hand_y,p[SKIN],p[LIGHT]);
 }
+#ifndef GH_CLASSIC_INVITATION
+#define GH_CLASSIC_INVITATION 0
+#endif
+static void nov_approach_turn(int,int,int);
 static void approach_turn(int x,int hip,int tilt);
 static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int bare,int tick,int turn) {
     const Color *p=man_colors;
@@ -2014,7 +2018,8 @@ static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int b
     rect(knee_x-2,knee_y-1,3,1,p[LIGHT]); plot(knee_x+1,knee_y+1,p[MID]);
     int torso_x=x+tilt;
     if(turn) {
-        approach_turn(x,hip_y,tilt);
+        if(GH_CLASSIC_INVITATION)approach_turn(x,hip_y,tilt);
+        else nov_approach_turn(x,hip_y,tilt);
     } else {
         cel(torso_x-7,hip_y-17,1,turned_body,14,p);
         int brow=hip_y-27-(flex>4);
@@ -2550,6 +2555,8 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
 }
 
 #include "after_hours.h"
+#include "november_stage.h"
+#include "lantern_duet.h"
 
 static void invitation_interlude(const GhState *s) {
     int t=s->bench_ticks;
@@ -3234,6 +3241,47 @@ static void crisis_scene(const GhState *s){
 
 #include "wreck_scene.h"
 
+static void campaign_scene(const GhState *s){
+    int cursor=s->campaign.cursor,job=gh_campaign_mission_at(cursor);
+    int cleared=cursor-gh_campaign_jobs_before(cursor),done=cursor==GH_CAMPAIGN_END;
+    wreck_sky(0,done?9:job>=0?job:0,s->frame);
+    rect(10,12,236,170,UI_INK);rect(10,12,236,3,UI_AMBER);
+    gh_text(surface,22,23,done?"CAMPAIGN COMPLETE":"THE ROAD TO THE GRAND BANQUET",UI_MINT,1);
+    const char *title=gh_campaign_mission_title(job);
+    gh_text(surface,128-label_length(title)*6,39,title,CREAM,2);
+    static const char *const line1[]={
+        "The tram blocks the city's first road.",
+        "The first 250 properties are clear.",
+        "Five hundred addresses delivered.",
+        "The dock routes are the next obstacle.",
+        "A thousand properties. Two towers left.",
+        "The final estate is cleared."};
+    static const char *const line2[]={
+        "Drop it, then bring down Crown Tower.",
+        "Throw Express 08 through its depot.",
+        "Use debris to ring both foundry bells.",
+        "Topple the rows and the warehouse.",
+        "Break both independent support frames.",
+        "Drop the span and three marked cars."};
+    static const char *const next[]={"NEXT: PROPERTIES 1-250","NEXT: PROPERTIES 251-500",
+        "NEXT: PROPERTIES 501-750","NEXT: PROPERTIES 751-1000",
+        "NEXT: THE FINAL PROPERTY 1001","NEXT: THE GRAND BANQUET"};
+    gh_text(surface,22,65,done?"The last freight reaches the banquet.":job>=0?line1[job]:"The next property is ready.",UI_TEXT,1);
+    gh_text(surface,22,78,done?"Crown's runaway feast engine rests.":job>=0?line2[job]:"Continue the road through the city.",UI_TEXT,1);
+    gh_text(surface,22,96,done?"ALL 1001 PROPERTIES / ALL SIX JOBS":job>=0?next[job]:"USE TO CONTINUE",UI_AMBER,1);
+    char number[5];gh_four_digits(cleared,number);
+    gh_text(surface,22,113,number,UI_MINT,1);gh_text(surface,49,113,"/ 1001 PROPERTIES",UI_MUTED,1);
+    int jobs=gh_campaign_jobs_before(cursor);
+    for(int i=0;i<6;i++){
+        rect(22+i*36,128,29,5,i<jobs?UI_MINT:i==job?UI_AMBER:UI_SLATE);
+        char label[2]={(char)('1'+i),0};gh_text(surface,33+i*36,136,label,i<jobs?CREAM:UI_MUTED,1);
+    }
+    const char *saved=s->campaign.save_status==GH_CAMPAIGN_SAVED?"Checkpoint saved":
+        s->campaign.save_status==GH_CAMPAIGN_SAVE_FAILED?"Save failed - keep this session open":"Checkpoint kept for this session";
+    gh_text(surface,22,150,saved,s->campaign.save_status==GH_CAMPAIGN_SAVE_FAILED?UI_AMBER:UI_MUTED,1);
+    gh_text(surface,22,166,done?"USE  Explore the hub":"USE  Begin mission   PUNCH  Hub",UI_TEXT,1);
+}
+
 #ifdef GH_DS_VRAM
 void gh_draw_page(uint16_t *page) {
     surface=page;
@@ -3241,12 +3289,14 @@ void gh_draw_page(uint16_t *page) {
 void gh_draw(void) {
 #endif
     const GhState *s=gh_state();
+    if(s->area==GH_CAMPAIGN){campaign_scene(s);return;}
     if(s->area==GH_WRECK){wreck_scene(s);return;}
     if(s->area==GH_TOWN){town_scene(s);return;}
     if(s->crisis.active){crisis_scene(s);return;}
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}
     if(s->area==GH_WORKSITE && s->work_story && s->briefing_ticks){story_briefing(s);return;}
+    if(!GH_CLASSIC_INVITATION && s->area==GH_BATH && s->bench_ticks>0){ld_scene(s);return;}
     /* Retain the street-scale lean on the way in and on release. */
     if(s->area==GH_BATH && s->kiss_ticks>4 && s->kiss_ticks<=GH_KISS_TICKS-4){
         lantern_kiss(GH_KISS_TICKS-4-s->kiss_ticks,GH_KISS_TICKS-8,0);

@@ -5,6 +5,8 @@
       <span class="ticket" id="job-ticket">Wreck Run &nbsp; / &nbsp; Midnight Salvage</span>
       <div id="brief"><strong id="job"></strong><span id="bearing"></span></div>
       <span id="order" role="status"></span>
+      <small id="yard-save" hidden></small>
+      <p id="hub-dialogue" role="status" hidden></p>
       <div id="tally"><i></i><i></i><i hidden></i></div>
     </div>
     <div id="salvage-tools">
@@ -26,6 +28,7 @@
       <span id="power-name">Body sling</span> <span aria-hidden="true">›</span>
       <i id="power-meter"></i>
     </button>
+    <button id="hub-use" hidden>Use</button>
     <div id="hints">
       <span><kbd>WASD</kbd> Move</span><span><kbd>Drag</kbd> Look</span><span><kbd>Click / F</kbd> <b id="strike-key">Punch</b></span>
       <span><kbd>Q</kbd> <b id="sling-key">Charge · Release to fly</b></span><span><kbd>Space</kbd> Jump</span>
@@ -37,10 +40,24 @@
     </div>
     <small id="salvage-fps"></small>
   </div>
+  <dialog id="hub-board" aria-labelledby="hub-title">
+    <p class="eyebrow">Midnight Market · City dispatch</p>
+    <h2 id="hub-title">Where next?</h2>
+    <p id="hub-campaign-progress"></p>
+    <div class="hub-choices">
+      <button id="campaign-entry"><strong id="campaign-label">Start campaign</strong><span id="hub-campaign-next"></span></button>
+      <button id="hub-original"><strong>Original story</strong><span>Return to Mandex's market visit and follow the winking stew.</span></button>
+      <button id="hub-practice"><strong>Practice jobs</strong><span>Choose any of the six 3D jobs for a separate free play run.</span></button>
+      <button id="hub-districts"><strong>District streets</strong><span>Visit the neighborhood doors and their independent property jobs.</span></button>
+    </div>
+    <p id="hub-campaign-save"></p>
+    <button id="hub-retry-save" hidden>Retry save</button>
+    <button id="hub-explore">Keep exploring</button>
+  </dialog>
   <dialog id="job-board" aria-labelledby="board-title">
     <div class="board-head">
       <svg aria-hidden="true" class="speed-mark" viewBox="0 0 65 52"><path d="M0 49 19 3h12L12 49zm18 0L37 3h12L30 49Z" fill="#ff7052"/><path d="M36 49 55 3h10L46 49Z" fill="#ffcf58"/></svg>
-      <h2 id="board-title"><small>Mandex  /  Night shift</small>Wreck Run <em>3D</em></h2>
+      <h2 id="board-title"><small>Mandex  /  Night shift</small><span id="board-label">Wreck Run</span> <em id="board-kind">3D</em></h2>
       <div class="job-progress"><span id="job-count"></span><div aria-hidden="true" id="punches"></div></div>
       <button id="resume-job" aria-label="Resume job">×</button>
     </div>
@@ -191,6 +208,7 @@
       <div><strong>Punch and jump</strong>Click or press F to punch or cancel a charge. Space jumps. Hold Shift for slow motion.</div>
       <div><strong>Winch kit</strong>Clear one job to unlock the kit. Hold Q or Pull to catch an object and release to throw.</div>
       <div><strong>Building access</strong>Walk through an open doorway. Follow the steps up or down. At the landing, walk around the stairwell to start the next flight. Watch for missing floors after a collapse.</div>
+      <div><strong>City hub</strong>Walk up to the dispatch sign to choose your next route. Press T or tap Use. Away from dispatch, face a nearby resident and use the same action to talk.</div>
       <div><strong>Pause and rebuild</strong>Press J or tap Menu to pause. Press R to rebuild the street. Cleared jobs stay marked for the session.</div>
     </div>
     <footer>
@@ -200,5 +218,5 @@
       <button id="menu-resume">Resume</button>
     </footer>
   </dialog>
-  <p id="salvage-error" role="alert" hidden>Midnight Salvage needs WebGL 2. You can still use the winch in the regular Wreck Run. <button id="go-back">Return to the campaign</button></p>
+  <p id="salvage-error" role="alert" hidden><span id="salvage-error-message">The city and its 3D jobs need WebGL 2. The original story and arcade remain available.</span><button id="go-back">Return to the original story</button></p>
 </section>

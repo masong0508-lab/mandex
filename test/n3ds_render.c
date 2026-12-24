@@ -36,6 +36,12 @@ int stub_snd_plays;
 #define main n3ds_main
 #include "../3ds/main.c"
 #undef main
+#ifdef MX_NATIVE_POLISH_WORK
+#define REPLAY_PORT "3DS"
+#define REPLAY_OPTIONS console_opt
+#define REPLAY_SAVE n3_save_sync
+#include "native_replay_probe.h"
+#endif
 
 static const char *OUT = "/tmp/n3r";
 static int fails;
@@ -993,6 +999,9 @@ static int n3_rect_scene_probe(void){
   return 0;
 }
 int main(int argc, char **argv){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(getenv("MX_NATIVE_REPLAY_PROBE"))return native_replay_probe();
+#endif
   if(getenv("N3DS_WALL_PROBE"))return n3_wall_probe();
   if(getenv("N3DS_RECT_SCENE_PROBE")){
     if(n3_sky_probe()||n3_rect_scene_probe())return 1;

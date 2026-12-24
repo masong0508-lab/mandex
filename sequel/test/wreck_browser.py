@@ -4,7 +4,7 @@ import os
 from pathlib import Path
 
 from playwright.sync_api import sync_playwright
-from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, hold, on_screen, open_game, tap, tick
+from browser_playthrough import HTML, OBSERVE, TEST_CLOCK, hold, on_screen, open_game, tap, tick, enter_city_hub, open_city_dispatch
 
 KEY = "mandex.gh.wreck.v1"
 
@@ -110,7 +110,9 @@ def choose_route(page):
 
 def touch_launch(page):
     use = page.locator('[data-bit="16"]')
-    use.tap(force=True)
+    enter_city_hub(page, True)
+    open_city_dispatch(page, True)
+    page.locator("#hub-districts").tap()
     assert tick(page, 4)["area"]==5
     page.keyboard.down("ArrowRight")
     tick(page,64)
@@ -136,7 +138,10 @@ def touch_launch(page):
 
 
 def town_roundtrip(page):
-    assert tap(page, "e")["area"] == 5
+    enter_city_hub(page)
+    open_city_dispatch(page)
+    page.locator("#hub-districts").click()
+    assert tick(page, 3)["area"] == 5
     hold(page,"ArrowRight",171)
     assert tap(page,"e")["area"] == 4
     assert page.locator("#screen").get_attribute("aria-label").endswith("property 41")
@@ -152,7 +157,10 @@ def town_roundtrip(page):
     data=page.evaluate("k=>JSON.parse(localStorage.getItem(k))",key)
     assert data[2]==1 and sum(data)==1,data
     reload_game(page)
-    assert tap(page,"e")["area"]==5
+    enter_city_hub(page)
+    open_city_dispatch(page)
+    page.locator("#hub-districts").click()
+    assert tick(page,3)["area"]==5
     hold(page,"ArrowRight",171)
     assert tap(page,"e")["area"]==4
     assert page.locator("#screen").get_attribute("aria-label").endswith("property 42")
@@ -181,11 +189,16 @@ def main():
         arrive(page, 2)
         reload_game(page)
         arrive(page, 2)
-        # A malformed checkpoint must never put the player beyond the finale.
+        # A malformed legacy key must not erase the valid earned profile.
         page.evaluate("k => localStorage.setItem(k, '1002')", KEY)
         reload_game(page)
-        arrive(page, 1)
+        arrive(page, 2)
         desk.close()
+        # With no profile fallback, the same malformed key starts at area 1.
+        invalid = browser.new_context(offline=True)
+        invalid.add_init_script(OBSERVE + TEST_CLOCK + "localStorage.setItem('mandex.gh.wreck.v1','1002');")
+        arrive(open_game(invalid, html, False, errors), 1)
+        invalid.close()
         town=browser.new_context(offline=True)
         town.add_init_script(OBSERVE + TEST_CLOCK)
         town_roundtrip(open_game(town,html,False,errors))

@@ -34,6 +34,7 @@ function marketRenderer(canvas) {
     layout(location=4) in vec4 paint;
     layout(location=5) in vec2 angles;
     layout(location=6) in vec3 origin;
+    layout(location=7) in vec2 restAngles;
     out vec3 normal,pos,tint;
     flat out vec3 tangent,bitangent;
     out vec2 uv;
@@ -45,10 +46,22 @@ function marketRenderer(canvas) {
       float extra=floor(max(paint.w,0.)/32.);
       tint=paint.rgb;layer=paint.w-extra*32.;
       vec3 v=corner*extent;
-      normal=face;
+      normal=normalize(face/max(abs(extent),vec3(.0001)));
       // These axes follow the actual UV winding on each box face.
       tangent=face.y!=0.?vec3(1.,0.,0.):vec3(-face.z,0.,face.x);
       bitangent=face.y!=0.?vec3(0.,0.,1.):vec3(0.,-1.,0.);
+      tangent=normalize(tangent-normal*dot(tangent,normal));
+      vec3 across=cross(normal,tangent);
+      bitangent=across*sign(dot(across,bitangent));
+      if(any(notEqual(restAngles,vec2(0.)))){
+        mat2 r=turn(restAngles.x),p=turn(restAngles.y);
+        v.xy=r*v.xy;v.yz=p*v.yz;
+        normal.xy=r*normal.xy;normal.yz=p*normal.yz;
+        tangent.xy=r*tangent.xy;tangent.yz=p*tangent.yz;
+        bitangent.xy=r*bitangent.xy;bitangent.yz=p*bitangent.yz;
+      }
+      // The diagonal fracture edge exposes the pale core beneath paint.
+      if(abs(face.y)>.001&&abs(face.y)<.999)tint=mix(tint,vec3(.76,.73,.65),.58);
       // Keep the authored world alignment in the material's rest frame.
       // Geometry and lighting axes rotate; the same point keeps its UV.
       vec3 surface=v+origin;
@@ -59,7 +72,7 @@ function marketRenderer(canvas) {
       }else if(any(notEqual(angles,vec2(0.)))){
         mat2 r=turn(angles.x),p=turn(angles.y);
         v.xy=r*v.xy;v.yz=p*v.yz;
-        normal.xy=r*face.xy;normal.yz=p*normal.yz;
+        normal.xy=r*normal.xy;normal.yz=p*normal.yz;
         tangent.xy=r*tangent.xy;tangent.yz=p*tangent.yz;
         bitangent.xy=r*bitangent.xy;bitangent.yz=p*bitangent.yz;
       }
@@ -359,12 +372,12 @@ function marketRenderer(canvas) {
   const elements=gl.createBuffer();
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(indices),gl.STATIC_DRAW);
-  function batch(capacity,prioritized=false) {
+  function batch(capacity,prioritized=false,mesh=geometry,faces=elements,construction=false) {
     const vao=gl.createVertexArray(),buffer=gl.createBuffer();
-    const data=new Float32Array(capacity*15);
+    const stride=construction?17:15,data=new Float32Array(capacity*stride);
     const ranks=prioritized?new Float64Array(capacity):null;
     const heap=prioritized?new Uint16Array(capacity):null;
-    let count=0,heapReady=false,eyeX=0,eyeY=0,eyeZ=0;
+    let count=0,heapReady=false,eyeX=0,eyeY=0,eyeZ=0,clock=0;
     function sink(root){
       const index=heap[root],rank=ranks[index];
       while(root*2+1<capacity){
@@ -376,21 +389,24 @@ function marketRenderer(canvas) {
       heap[root]=index;
     }
     gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,elements);
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,faces);
     function attribute(i,size,stride,offset) {
       gl.enableVertexAttribArray(i);
       gl.vertexAttribPointer(i,size,gl.FLOAT,false,stride*4,offset*4);
       if(i>=2)gl.vertexAttribDivisor(i,1);
     }
-    gl.bindBuffer(gl.ARRAY_BUFFER,geometry);
+    gl.bindBuffer(gl.ARRAY_BUFFER,mesh);
     attribute(0,3,6,0);attribute(1,3,6,3);
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-    attribute(2,3,15,0);attribute(3,3,15,3);attribute(4,4,15,6);attribute(5,2,15,10);attribute(6,3,15,12);
+    attribute(2,3,stride,0);attribute(3,3,stride,3);attribute(4,4,stride,6);attribute(5,2,stride,10);attribute(6,3,stride,12);
+    if(construction)attribute(7,2,stride,15);
+    else {gl.disableVertexAttribArray(7);gl.vertexAttrib2f(7,0,0);}
     function box(x,y,z,w,h,d,color,skin=0,roll=0,pitch=0,floors=1,anchor=null,ox=0,oy=0,oz=0) {
       let slot=count;
       if(prioritized){
         const dx=x-eyeX,dy=y-eyeY,dz=z-eyeZ;
-        const rank=(dx*dx+dy*dy+dz*dz)/(1+.25*(w*w+h*h+d*d));
+        const priority=anchor?.state==="held"?.00001:anchor?.recent>clock?.16:1;
+        const rank=priority*(dx*dx+dy*dy+dz*dz)/(1+.25*(w*w+h*h+d*d));
         if(count===capacity){
           // A district-wide collapse can leave more visible parts than
           // the fixed GPU budget. Keep nearby, larger pieces rather than
@@ -409,19 +425,20 @@ function marketRenderer(canvas) {
         if(count===capacity)throw Error("Market instance buffer full");
         count++;
       }
-      let n=slot*15;
+      let n=slot*stride;
       data[n++]=x;data[n++]=y;data[n++]=z;
       data[n++]=w;data[n++]=h;data[n++]=d;
       data[n++]=((color>>16)&255)/255;data[n++]=((color>>8)&255)/255;
       data[n++]=(color&255)/255;data[n++]=skin+32*(floors-1);data[n++]=roll;data[n++]=pitch;
-      data[n++]=(anchor?.mapX??x)+ox;data[n++]=(anchor?.mapY??y)+oy;data[n]=(anchor?.mapZ??z)+oz;
+      data[n++]=(anchor?.mapX??x)+ox;data[n++]=(anchor?.mapY??y)+oy;data[n++]=(anchor?.mapZ??z)+oz;
+      if(construction){data[n++]=anchor?.restRoll||0;data[n]=anchor?.restPitch||0;}
     }
-    return {box,get count(){return count;},clear(x=0,y=0,z=0){
-      count=0;heapReady=false;eyeX=x;eyeY=y;eyeZ=z;
+    return {box,get count(){return count;},clear(x=0,y=0,z=0,time=0){
+      count=0;heapReady=false;eyeX=x;eyeY=y;eyeZ=z;clock=time;
     },upload(){
       if(!count)return;
       gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
-      gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*15);
+      gl.bufferData(gl.ARRAY_BUFFER,data,gl.DYNAMIC_DRAW,0,count*stride);
     },draw(vertices=36){
       if(!count)return;
       gl.bindVertexArray(vao);gl.drawElementsInstanced(gl.TRIANGLES,vertices,gl.UNSIGNED_BYTE,0,count);
@@ -501,6 +518,33 @@ function marketRenderer(canvas) {
     gl.enable(gl.CULL_FACE);
   }
   const fbo=gl.createFramebuffer(),depth=gl.createRenderbuffer(),wet=gl.createTexture();
+  // Four tiny immutable meshes cover both complementary panel halves and
+  // both wall axes. Roofs use the cube mesh with an independent rest basis.
+  const prismElements=gl.createBuffer(),prismIndices=[];
+  for(let face=0;face<6;face++){const n=face*4;prismIndices.push(n,n+1,n+2,n,n+2,n+3);}
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,prismElements);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER,new Uint8Array(prismIndices),gl.STATIC_DRAW);
+  function prismMesh(shape){
+    const polygon=yardPanelPolygon(shape),vertices=[];
+    const point=(u,v,n)=>shape>2?[-n,v,u]:[u,v,n];
+    function face(points){
+      const a=points[0],b=points[1],c=points[2],u=b.map((v,i)=>v-a[i]),v=c.map((v,i)=>v-a[i]);
+      const normal=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+      const length=Math.hypot(...normal);for(let i=0;i<3;i++)normal[i]/=length;
+      for(const p of points)vertices.push(...p,...normal);
+    }
+    face(polygon.map(([u,v])=>point(u,v,.5)));
+    face(polygon.slice().reverse().map(([u,v])=>point(u,v,-.5)));
+    for(let i=0;i<4;i++){
+      const a=polygon[i],b=polygon[(i+1)%4];
+      face([point(...a,-.5),point(...b,-.5),point(...b,.5),point(...a,.5)]);
+    }
+    const buffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(vertices),gl.STATIC_DRAW);return buffer;
+  }
+  const meshes=[geometry,...[1,2,3,4].map(prismMesh)];
+  const construction=meshes.map((m,i)=>batch(i?512:1024,true,m,i?prismElements:elements,true));
+  const wetConstruction=meshes.map((m,i)=>batch(i?512:1024,true,m,i?prismElements:elements,true));
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D,wet);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -590,9 +634,17 @@ function marketRenderer(canvas) {
         mirrorWorld=world;mirrorAge=0;
       }
     }
-    main.clear(p.x,eyeY,p.z);wetMain.clear(p.x,-eyeY,p.z);smoke.clear();windows.clear();
+    main.clear(p.x,eyeY,p.z,world.time);wetMain.clear(p.x,-eyeY,p.z,world.time);smoke.clear();windows.clear();
+    for(const list of construction)list.clear(p.x,eyeY,p.z,world.time);
+    for(const list of wetConstruction)list.clear(p.x,-eyeY,p.z,world.time);
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz)=>{
-      const mask=boxView(x,y,z,w,h,d,roll,pitch);
+      const mask=boxView(x,y,z,w,h,d,roll||anchor?.restRoll,pitch||anchor?.restPitch);
+      if(anchor?.shape||anchor?.restRoll||anchor?.restPitch){
+        const shape=anchor.shape||0;
+        if(mask&1)construction[shape].box(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz);
+        if(mask&2)wetConstruction[shape].box(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz);
+        return;
+      }
       if(skin===-3){
         if(mask&1)windows.box(x,y,z,w,h,d,color,skin,roll,pitch);
         if(mask&2)wetMain.box(x,y,z,w,h,d,color);
@@ -602,6 +654,7 @@ function marketRenderer(canvas) {
       if(mask&2)wetMain.box(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz);
     });
     main.upload();wetMain.upload();windows.upload();
+    for(const list of construction)list.upload();for(const list of wetConstruction)list.upload();
     chips.clear();
     for(const a of world.chips)if(a.life>0){
       if(!inView(a.x,a.y,a.z,.6))continue;
@@ -699,8 +752,8 @@ function marketRenderer(canvas) {
       const point=world.line||p;
       gl.uniform3f(solid.u.flashPoint,point.x,point.y,point.z);
       gl.uniform1f(solid.u.flash,world.flash);
-      if(reflecting){wetMain.draw();wetCity.draw();}
-      else{main.draw();city.draw();}
+      if(reflecting){wetMain.draw();for(const list of wetConstruction)list.draw();wetCity.draw();}
+      else{main.draw();for(const list of construction)list.draw();city.draw();}
       gl.disable(gl.CULL_FACE);
       if(chips.count){use(shards,mirror);chips.draw(3);}
       // Shade only exposed sky and pavement. Keep the opaque depth

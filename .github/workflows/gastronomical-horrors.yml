@@ -38,7 +38,9 @@ jobs:
   browser:
     name: Gameplay and offline browser playthrough
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    # Slow package mirrors have consumed 16 minutes before browser testing.
+    # Leave time for the complete unchanged route and recording assertions.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -54,6 +56,16 @@ jobs:
           /tmp/gh-wreck
           gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/town_test.c -o /tmp/gh-town
           /tmp/gh-town
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/campaign_test.c -o /tmp/gh-campaign
+          /tmp/gh-campaign full
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/campaign_storage_test.c -o /tmp/gh-campaign-storage
+          /tmp/gh-campaign-storage
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/profile_test.c -o /tmp/gh-profile
+          /tmp/gh-profile
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/profile_storage_test.c -o /tmp/gh-profile-storage
+          /tmp/gh-profile-storage
+          gcc -std=c99 -Wall -Wextra -Werror -O2 sequel/core/market.c sequel/test/profile_device_test.c -o /tmp/gh-profile-devices
+          /tmp/gh-profile-devices
           gcc -std=c99 -O2 -Wall -Wextra -Werror test/frame_clock_test.c -o /tmp/mx-clock
           /tmp/mx-clock
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/cargo_pair_test.c -o /tmp/gh-cargo-pairs
@@ -62,8 +74,10 @@ jobs:
           /tmp/gh-ragdoll-math
           gcc -std=c99 -O2 -Wall -Wextra sequel/test/brickwork_test.c sequel/core/scene.c -o /tmp/gh-brick
           /tmp/gh-brick
-          gcc -std=c99 -O2 -Wall -Wextra sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion
+          gcc -std=c99 -O2 -Wall -Wextra -DGH_CLASSIC_INVITATION=1 sequel/test/bench_motion_test.c sequel/core/scene.c -o /tmp/gh-motion
           /tmp/gh-motion
+          gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/duet_motion.c sequel/core/scene.c -o /tmp/gh-duet
+          /tmp/gh-duet
           gcc -std=c99 -O2 -Wall -Wextra -DGH_DS_VRAM sequel/test/after_hours_test.c sequel/core/scene.c -o /tmp/gh-pages
           gcc -std=c99 -O2 -Wall -Wextra -DGH_REFERENCE_RASTER_CLIP sequel/test/after_hours_test.c sequel/core/scene.c -o /tmp/gh-page-reference
           /tmp/gh-pages > /tmp/gh-pages.actual
@@ -96,31 +110,90 @@ jobs:
           node sequel/test/yard_furnishings.js
           node sequel/test/yard_furniture_physics.js
           node sequel/test/yard_furniture_winch.js
+          node sequel/test/yard_hub_persistence.js
           node sequel/test/yard_rail_approaches.js
           node sequel/test/yard_reactions.js
           node sequel/test/yard_render_budget.js
           node sequel/test/yard_damage.js
+          node sequel/test/yard_layers.js
+          node sequel/test/yard_layer_render.js
+          node sequel/test/yard_interpolation.js
+          node sequel/test/yard_member_budget.js
+          node sequel/test/yard_member_contacts.js
           node sequel/test/yard_normals.js
           gcc -std=c99 -O2 -Wall -Wextra -Werror sequel/test/wreck_relief_test.c -o /tmp/gh-relief
           /tmp/gh-relief
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: campaign-native-evidence
+          path: sequel/handheld/build/images/city-*.ppm
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
       - name: Install the WebAssembly toolchain and browser
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends clang lld ffmpeg libegl1 libgles2 libgl1-mesa-dri
           python -m pip install playwright
           python -m playwright install --with-deps chromium
+      - name: Verify original browser replay on desktop and phone
+        run: python test/browser_replay_live.py --out-dir test/output/browser-replay
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: original-browser-replay-evidence
+          path: test/output/browser-replay
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
       - name: Verify surface anchors and reflected lighting in GLES
         env:
           EGL_PLATFORM: surfaceless
           LIBGL_ALWAYS_SOFTWARE: '1'
         run: node sequel/test/yard_surface_motion.js
       - name: Build and play the standalone HTML
+        id: browser_build
         run: |
           make -C sequel/web
           test -s sequel/web/build/gastronomical-horrors.html
-          python sequel/test/browser_playthrough.py
-          python sequel/test/wreck_browser.py
+          node sequel/test/profile_storage.js
+          browser_suite_failures=0
+          for browser_suite in browser_playthrough wreck_browser campaign_browser profile_browser; do
+            if ! python "sequel/test/${browser_suite}.py"; then
+              browser_suite_failures=$((browser_suite_failures + 1))
+            fi
+          done
+          test "$browser_suite_failures" -eq 0
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: campaign-hub-evidence
+          path: sequel/test/output/campaign
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: browser-profile-evidence
+          path: sequel/test/output/profile
+          if-no-files-found: warn
+          retention-days: 7
+          overwrite: true
+      - name: Exercise layered construction and capture visible results
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' }}
+        run: python sequel/test/construction_browser.py
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: layered-construction-evidence
+          path: sequel/test/output/construction
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       - name: Play and record the offline Midnight Salvage job
+        if: ${{ !cancelled() && steps.browser_build.outcome == 'success' }}
         run: python sequel/test/salvage_browser.py --record midnight-salvage.mp4
       - uses: actions/upload-artifact@v7
         with:

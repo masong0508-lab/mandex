@@ -73,6 +73,28 @@ static inline void ghh_reset_adapter(GhHandheld *h,unsigned held){
     h->blocked=held;h->input=(GhInputLatch){0};h->presentation.shown=0;
     h->controls=(GhYardControls){.touch_previous=h->touch_previous};h->clock_reset=1;h->dirty=1;
 }
+static inline void ghh_campaign_status(GhHandheld *h){
+    Yard *y=&h->yard;
+    int status=gh_native_save_status(gh_campaign_save_status(),y->profileSave);
+    if(y->hubLevels!=gh_campaign_cleared()||y->hubMissions!=gh_campaign_missions()||y->hubSave!=status)h->dirty=1;
+    y->hubLevels=gh_campaign_cleared();y->hubMissions=gh_campaign_missions();y->hubSave=status;
+    if(y->hubMissions){y->campaignKit=1;y->unlocked=1;}
+}
+static inline void ghh_enter_hub(GhHandheld *h,GhHandheldInput in,unsigned navigation){
+    ghh_reset_adapter(h,navigation);
+    gh_campaign_suspend();
+    if(gh_campaign_missions())h->yard.campaignKit=1;
+    yard_enter_hub(&h->yard,ghh_yard_pad(&h->controls,in,0,0));
+    ghh_campaign_status(h);
+}
+/* A completed job is earned before any menu action can rebuild it. The
+   accepted result survives Yard.done being reset until the adapter exits. */
+static inline void ghh_campaign_result(GhHandheld *h){
+    if(h->yard.story==2&&!h->yard.campaignEarned&&h->yard.done&&
+       gh_campaign_complete_job(h->yard.job)){
+        h->yard.campaignEarned=1;h->dirty=1;
+    }
+}
 /* Return true when a picture is required. The campaign is never stepped
    while a menu or native job is open. Mode exits block held buttons. */
 static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
@@ -82,42 +104,62 @@ static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
     h->touch_previous=(unsigned)in.touch;
     h->clock_reset=0;
     if(h->yard.active){
-        int board=h->yard.board,cursor=h->yard.cursor,option=h->yard.option;
+        ghh_campaign_result(h);
+        int board=h->yard.board,cursor=h->yard.cursor,option=h->yard.option,hub=h->yard.hub;
+        int talking=h->yard.talkTicks>0;
         int tools=h->yard.tools;YPeopleSettings people=h->yard.people.prefs;
         unsigned settings=h->yard.settings;
-        YardPad pad=ghh_yard_pad(&h->controls,in,board,ticks);
+        GhHandheldInput yard_input=in;
+        if(in.touch&&h->controls.touch_previous){yard_input.touch=0;touch_press=0;}
+        if(!in.touch)h->controls.touch_previous=0;
+        YardPad pad=ghh_yard_pad(&h->controls,yard_input,board,ticks);
+        if(touch_press&&hub&&!board&&in.touch_y>=172)pad.keys|=Y_Y;
         if(touch_press&&board){
-            if(in.touch_y>=24&&in.touch_y<41){pad.keys|=Y_RIGHT;}
+            if(board==4&&in.touch_y>=HH_HUB_TOP&&in.touch_y<HH_HUB_TOP+yard_hub_rows(&h->yard)*HH_HUB_STEP){
+                h->yard.cursor=(in.touch_y-HH_HUB_TOP)/HH_HUB_STEP;pad.keys|=Y_A;
+            }else if(board!=4&&in.touch_y>=24&&in.touch_y<41){pad.keys|=Y_RIGHT;}
             else if(board==1&&in.touch_y>=45&&in.touch_y<147){
-                h->yard.cursor=(in.touch_y-45)/17;pad.keys|=Y_A;
+                int job=(in.touch_y-45)/17;
+                if(!h->yard.story||job==h->yard.job){h->yard.cursor=job;pad.keys|=Y_A;}
             }else if(board==2&&in.touch_y>=45&&in.touch_y<150){
                 h->yard.option=(h->yard.option<5?0:5)+(in.touch_y-45)/21;pad.keys|=Y_A;
             }
         }
         yard_update(&h->yard,pad,ticks);
+        ghh_campaign_result(h);
         if(!h->yard.active){
-            int story=h->yard.story,job=h->yard.job,done=h->yard.done;
-            h->yard.story=0;ghh_reset_adapter(h,navigation);
-            if(story&&done&&gh_story_yard_job(gh_state())==job){gh_step(0);gh_step(GH_USE);gh_step(0);}
+            int story=h->yard.story,job=h->yard.job,done=h->yard.done,request=h->yard.request;
+            h->yard.story=0;h->yard.request=0;ghh_reset_adapter(h,navigation);
+            if(hub){
+                if(request==1)gh_campaign_resume();
+                else if(request==2&&gh_campaign_active())gh_campaign_suspend();
+                else if(request==4)gh_hub_districts();
+            }else if(story==2){
+                if(request==Y_REQUEST_CONTINUE&&h->yard.campaignEarned)gh_campaign_resume();
+                else ghh_enter_hub(h,in,navigation);
+                h->yard.campaignEarned=0;
+            }else if(story==1&&done&&gh_story_yard_job(gh_state())==job){gh_step(0);gh_step(GH_USE);gh_step(0);}
+            else if(!story)ghh_enter_hub(h,in,navigation);
             return 1;
         }
         int changed=board!=h->yard.board||cursor!=h->yard.cursor||option!=h->yard.option||settings!=h->yard.settings||
-            tools!=h->yard.tools||memcmp(&people,&h->yard.people.prefs,sizeof people);
+            hub!=h->yard.hub||talking!=(h->yard.talkTicks>0)||tools!=h->yard.tools||memcmp(&people,&h->yard.people.prefs,sizeof people);
         if(changed)h->dirty=1;
         if(board!=h->yard.board)h->clock_reset=1;
         return changed||(!h->yard.board&&ticks)||h->dirty;
     }
     unsigned chord=HH_START|HH_SELECT;
     if((navigation&chord)==chord&&(pressed&chord)){
-        h->menu=h->guide=0;ghh_reset_adapter(h,navigation);gh_step(GH_RESTART);return 1;
+        h->menu=h->guide=0;h->yard.hub=0;
+        ghh_reset_adapter(h,navigation);gh_step(GH_RESTART);return 1;
     }
     if(pressed&HH_START){
         h->menu=!h->menu;h->guide=0;h->row=0;ghh_reset_adapter(h,navigation);return 1;
     }
     if(h->menu){
         if(pressed&HH_L){h->muted=!h->muted;h->dirty=1;}
-        if(touch_press&&in.touch_y>=52&&in.touch_y<148){
-            h->row=(in.touch_y-52)/24;pressed|=HH_A;
+        if(touch_press&&in.touch_y>=HH_MENU_TOP&&in.touch_y<HH_MENU_TOP+HH_MENU_ROWS*HH_MENU_STEP){
+            h->row=(in.touch_y-HH_MENU_TOP)/HH_MENU_STEP;pressed|=HH_A;
         }
         if(h->guide){if(pressed&(HH_A|HH_B|HH_X)){h->guide=0;h->dirty=1;}}
         else if(pressed&HH_B){h->menu=0;ghh_reset_adapter(h,navigation);}
@@ -127,8 +169,8 @@ static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
             if(h->row==HH_GUIDE){h->guide=1;h->dirty=1;}
             else{
                 int row=h->row;h->menu=0;ghh_reset_adapter(h,navigation);
-                if(row==HH_CITY)yard_enter(&h->yard,ghh_yard_pad(&h->controls,in,1,0));
-                if(row==HH_RESTART)gh_step(GH_RESTART);
+                if(row==HH_CITY)ghh_enter_hub(h,in,navigation);
+                if(row==HH_RESTART){h->yard.hub=0;gh_step(GH_RESTART);}
             }
         }
         return h->dirty;
@@ -139,12 +181,30 @@ static inline int ghh_update(GhHandheld *h,GhHandheldInput in,unsigned ticks){
     if(in.touch&&h->controls.touch_previous)unblocked.touch=0;
     if(!in.touch)h->controls.touch_previous=0;
     unsigned actions=ghh_campaign_keys(unblocked);
+    if(gh_wreck_entrance(gh_state())&&(actions&GH_USE)&&!(actions&(GH_JUMP|GH_PUNCH))&&!(h->input.polled&GH_USE)){
+        ghh_enter_hub(h,in,navigation);return 1;
+    }
+    int campaign=gh_campaign_job();
+    if(campaign>=0&&(actions&GH_USE)&&!(actions&(GH_JUMP|GH_PUNCH))&&
+       !(h->input.polled&GH_USE)&&gh_campaign_begin_job(campaign)){
+        ghh_reset_adapter(h,navigation);
+        if(gh_campaign_missions())h->yard.campaignKit=1;
+        yard_enter_story(&h->yard,campaign,ghh_yard_pad(&h->controls,in,0,0));
+        h->yard.story=2;return 1;
+    }
     int story=gh_story_yard_job(gh_state());
     if(story>=0&&(actions&GH_USE)&&!(actions&(GH_JUMP|GH_PUNCH))&&!(h->input.polled&GH_USE)){
         ghh_reset_adapter(h,navigation);
+        if(gh_campaign_missions())h->yard.campaignKit=1;
         yard_enter_story(&h->yard,story,ghh_yard_pad(&h->controls,in,0,0));return 1;
     }
+    int campaign_active=gh_campaign_active(),area=gh_state()->area;
     gh_advance_input(&h->input,actions,ticks);
+    if(campaign_active&&!gh_campaign_active()){
+        ghh_enter_hub(h,in,navigation);return 1;
+    }
+    if(campaign_active!=gh_campaign_active()||(campaign_active&&area!=gh_state()->area))
+        ghh_reset_adapter(h,navigation);
     return h->dirty||gh_present_needed(&h->presentation,gh_state(),ticks);
 }
 #endif

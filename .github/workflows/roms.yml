@@ -236,13 +236,25 @@ jobs:
           printf 'MANDEX ALL-PORT BUILDS (commit %s, hardware FPS not verified)\n\nPLAYABLE FILES:\n  mandex.nds             Nintendo DS: DraStic / melonDS / DeSmuME / flashcart\n  mandex_nosound.nds     Nintendo DS: same game with sound disabled\n  mandex.cdi             Dreamcast disc image: Flycast / redream\n  3ds/mandex.3dsx        Nintendo 3DS homebrew launcher (not a .3ds cartridge ROM)\n  mandex.html            Browser: open directly as a local standalone web page\n\nDEVELOPER / DIAGNOSTIC FILES:\n  mandex.elf             Dreamcast developer loader\n  3ds/mandex.elf         3DS developer binary\n  stage0_red_crt.nds     Early-boot diagnostic ROM\n  stage1_red.nds         Early-boot diagnostic ROM\n  stage2_green.nds       Early-boot diagnostic ROM\n  stage4_yellow.nds      Early-boot diagnostic ROM\n\nConsole binaries are automated builds, not guaranteed hardware-validated.\n' "${{ github.sha }}" > README.txt
           cat >> README.txt <<'TXT'
 
-          RECOVERED CONTRACTS:
-            The existing 1,110 campaign levels remain, with 480 separate contracts (96 recovered and 384 added).
+          CONTRACT DIRECTORY:
+            The existing 1,110 campaign levels remain, with 504 separate contracts
+            in 122 groups (96 recovered and 408 added).
             Dispatch districts occupy groups 111-116. Match the tube colors or
             read the inlet order on the job card. The routes change between jobs.
+            Civic districts occupy groups 117-122: Westgate Offices, Crown
+            Shopping Court, Northbank Hotel, Municipal Works, Riverside Clinic
+            and Summit Residences. Each offers Survey, Rebound, Foundation and
+            Security jobs. The earlier 480 contract IDs and progress are retained.
             DS / 3DS: press SELECT on the title selector to switch catalogs.
             Dreamcast: hold B and press D-pad RIGHT on the title selector.
             Browser: open the Contracts tab in level selection.
+
+          NATIVE SAVE UPGRADE:
+            Current v4 payloads use 8,148 bytes; 3DS and Dreamcast journals use
+            8,160 bytes. DS EEPROM and each padded VMU slot remain 8,192 bytes.
+            Loading a 480-contract save keeps its existing records and leaves
+            the 24 appended civic jobs empty. Use newly written saves with this
+            release or later. See NATIVE-ARCHIVE-SAVES.md for PR 58/59 recovery.
 
           DREAMCAST CONTROLS
             Use the stick or D-pad to browse levels and groups. Center the stick

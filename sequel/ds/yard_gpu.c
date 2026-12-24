@@ -5,9 +5,14 @@
 #include "../handheld/yard_render.h"
 #include <nds.h>
 
-#define R8(a) (*(volatile uint8_t *)(a))
-#define R16(a) (*(volatile uint16_t *)(a))
-#define R32(a) (*(volatile uint32_t *)(a))
+/* Host verification supplies guarded register/VRAM storage through this
+   address seam; ROMs still issue the same direct volatile accesses. */
+#ifndef GH_DS_GPU_ADDRESS
+#define GH_DS_GPU_ADDRESS(a) ((uintptr_t)(a))
+#endif
+#define R8(a) (*(volatile uint8_t *)GH_DS_GPU_ADDRESS(a))
+#define R16(a) (*(volatile uint16_t *)GH_DS_GPU_ADDRESS(a))
+#define R32(a) (*(volatile uint32_t *)GH_DS_GPU_ADDRESS(a))
 #define G_CONTROL R16(0x04000060)
 #define G_STATUS R32(0x04000600)
 #define G_MATRIX R32(0x04000440)
@@ -23,8 +28,12 @@
 #define G_END R32(0x04000504)
 #define G_FLUSH R32(0x04000540)
 enum { MATERIALS=7,DIRECTIONS=32,TEXTURE_BYTES=192,
+       PALETTE_BYTES=32,ATLAS_BYTES=MATERIALS*DIRECTIONS*TEXTURE_BYTES,
+       PALETTE_BANK_BYTES=64*1024,
        POLY_OPAQUE=(31<<16)|(3<<6),TEXTURE_FLAGS=(3<<26)|(3<<16) };
-static uint8_t saved_d,saved_e;
+_Static_assert(PALETTE_BYTES+ATLAS_BYTES<=PALETTE_BANK_BYTES,
+               "DS lighting cache must fit beside the VRAM E palette");
+static uint8_t saved_d,saved_e,atlas_ready;
 static GhDsGpuStats stats;
 static uint8_t light_average[MATERIALS*DIRECTIONS];
 
@@ -49,11 +58,10 @@ static int direction_index(int u,int v,int n){
     else angle=v<0?(u<0?5:7):(u<0?3:1);
     return (n< -64?0:n<0?1:n<64?2:3)*8+angle;
 }
-static void textures(void){
+static void textures(volatile uint16_t *atlas,volatile uint16_t *palette){
     /* Four-bit lighting indices retain the same 16 response levels as the
        CPU path. Filtered normals, rather than random color grain, generate
        all three mip levels. 43,008 texture bytes and one 32-byte palette. */
-    volatile uint16_t *atlas=(volatile uint16_t *)0x06800000;
     for(int m=0;m<MATERIALS;m++)for(int d=0;d<DIRECTIONS;d++){
         int lu,lv,ln;direction(d,&lu,&lv,&ln);
         unsigned average=0;
@@ -73,13 +81,25 @@ static void textures(void){
         }
         light_average[m*DIRECTIONS+d]=(uint8_t)((average+32)/64);
     }
-    volatile uint16_t *palette=(volatile uint16_t *)0x06880000;
     for(unsigned i=0;i<16;i++){
         unsigned gray=(55+14*i)*31/255;if(gray>31)gray=31;
         palette[i]=(uint16_t)(0x8000|gray|(gray<<5)|(gray<<10));
     }
 }
+void gh_ds_gpu_prepare(void){
+    if(atlas_ready)return;
+    /* The market uses A/B/C. E's first32 bytes are the existing palette;
+       its otherwise unused tail retains the exact43,008-byte atlas across
+       2D visits. Generate once before gameplay, without a main-RAM copy.
+       Disabled/LCDC/texture-palette mappings retain the bank's contents. */
+    uint8_t previous_e=R8(0x04000244);
+    R8(0x04000244)=0x80;
+    textures((volatile uint16_t *)GH_DS_GPU_ADDRESS(0x06880000+PALETTE_BYTES),
+             (volatile uint16_t *)GH_DS_GPU_ADDRESS(0x06880000));
+    R8(0x04000244)=previous_e;atlas_ready=1;
+}
 void gh_ds_gpu_enter(void){
+    gh_ds_gpu_prepare();
     swiWaitForVBlank();
     saved_d=R8(0x04000243);saved_e=R8(0x04000244);
     R32(0x04000000)|=1<<7; /* blank while the shared VRAM map changes */
@@ -87,11 +107,13 @@ void gh_ds_gpu_enter(void){
     G_STATUS=1u<<29; /* empty FIFO; no stack operations are used below */
     while(G_STATUS&(1u<<27)){}
     R8(0x04000240)=0x80;R8(0x04000244)=0x80;
-    textures();
+    volatile uint32_t *atlas=(volatile uint32_t *)GH_DS_GPU_ADDRESS(0x06800000);
+    const volatile uint32_t *cached=(const volatile uint32_t *)GH_DS_GPU_ADDRESS(0x06880000+PALETTE_BYTES);
+    for(unsigned i=0;i<ATLAS_BYTES/4;i++)atlas[i]=cached[i];
     R8(0x04000240)=0x83;R8(0x04000244)=0x83;
     R8(0x04000241)=0x81;R8(0x04000243)=0x89;
     /* B and D are transparent RGB555 HUD pages. Bank C/sub stays intact. */
-    volatile uint32_t *hud=(volatile uint32_t *)0x06000000;
+    volatile uint32_t *hud=(volatile uint32_t *)GH_DS_GPU_ADDRESS(0x06000000);
     for(unsigned i=0;i<2u*256*256/2;i++)hud[i]=0;
     G_CONTROL=1;G_TEXTURE=0;G_PALETTE=0;G_POLY=POLY_OPAQUE;
     R16(0x04000354)=0x7fff;R16(0x04000340)=0;
@@ -180,4 +202,4 @@ void gh_ds_gpu_end(void){
     G_CONTROL=1|(3<<12);G_FLUSH=0;
 }
 GhDsGpuStats gh_ds_gpu_stats(void){return stats;}
-unsigned gh_ds_gpu_scratch(void){return sizeof stats+sizeof saved_d+sizeof saved_e+sizeof light_average;}
+unsigned gh_ds_gpu_scratch(void){return sizeof stats+sizeof saved_d+sizeof saved_e+sizeof atlas_ready+sizeof light_average;}

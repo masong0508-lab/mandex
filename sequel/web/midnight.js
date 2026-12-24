@@ -31,8 +31,9 @@ function yardPerformance(mode=0,mobile=false){
   q.configure(mode);return q;
 }
 
-function midnightSalvage(clearCampaign,onStoryComplete) {
+function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
   let storyJob=-1,storyUnavailable=false;
+  let campaignJob=-1,campaignEarned=false,campaignReported=false,hub=false,hubTalk=0;
   const storyBriefs=[
     "Ferry clearance: bring down the stranded tram and unsafe Crown Tower.",
     "Supply route: guide the express cargo into the depot.",
@@ -46,7 +47,9 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
   const byId=id=>document.getElementById(id);
   const section=byId("salvage"),main=document.querySelector("main");
   const board=byId("job-board");
-  let cleared=0,tools=false;
+  const hubBoard=byId("hub-board"),dispatch={x:0,y:2.2,z:-10};
+  const residentNames=["Ada","Leon","Mina","Jules","Rosa","Theo","Sam","Inez"];
+  let cleared=campaign.info().practice||0,tools=false;
   const optionIds=["corner-model","impact-view","yard-hints","yard-meter","yard-bump"];
   const prefsKey="mandex.gh.yard.display.v1";
   const saved=(()=>{try{return localStorage.getItem(prefsKey)||"";}catch{return "";}})();
@@ -88,6 +91,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
   }
   const views=["jobs","options","guide"];
   function menuPage(page){
+    if(hub&&page==="jobs")page="options";
     for(const name of views){
       byId("yard-"+name).hidden=page!==name;
       byId("view-"+name).setAttribute("aria-pressed",String(page===name));
@@ -101,7 +105,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     Splat:"Wide goo splash on landing",Turbo:"Launch 35% faster",Quake:"Dive for a harder quake",
     Breaker:"Punch through the first wall",Burp:"Tap again to burp in flight","Air valve":"Inflate for a wider hit"};
   const keys=new Set(),holds=new Map();
-  let canvas,render,world,audio,noise,lastSound=0,drag=null,stick=null;
+  let canvas,render,world,hubWorld,audio,noise,lastSound=0,drag=null,stick=null;
   let strafeStick=0,walkStick=0,elapsed=0,frames=0,interval=0,workMs=0,dirty=true;
   const reduced=matchMedia("(prefers-reduced-motion: reduce)");
   const coarse=matchMedia("(pointer:coarse)");
@@ -204,12 +208,20 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     write("sling-key",tools?"Hold to pull · Release to throw":"Charge · Release to fly");
     dirty=true;
   }
-  function rebuild(job=world?.job??0) {
-    resetInput();game.gh_sling_reset();world=salvageYard(sound,job);applyKit();displayOptions();
-    byId("next-job").hidden=true;
-    write("job-ticket",(storyJob>=0?"Chapter "+(storyJob+3)+" / ":"Wreck Run  /  ")+jobs[job].querySelector("strong").textContent);
-    write("next-job",storyJob>=0?"Continue story →":"Next job →");
-    write("menu-next",storyJob>=0?"Continue story →":"Next job →");
+  function rebuild(job=world?.job??0,returning=false) {
+    if(campaignJob>=0&&job!==campaignJob||storyJob>=0&&job!==storyJob)return;
+    resetInput();hubTalk=0;game.gh_sling_reset();
+    // Travel pauses the actual city, including its finite parts and reward
+    // ledger. Only an explicit Rebuild replaces that session's hub inventory.
+    const retained=hub&&returning&&hubWorld;
+    world=retained||salvageYard(sound,job,hub);
+    if(hub){if(!retained)world.player.pitch=0;hubWorld=world;}
+    applyKit();displayOptions();
+    byId("next-job").hidden=!campaignEarned;
+    write("job-ticket",hub?"Midnight Market / City hub":
+      (campaignJob>=0?"Campaign / ":storyJob>=0?"Chapter "+(storyJob+3)+" / ":"Practice / ")+jobs[job].querySelector("strong").textContent);
+    write("next-job",campaignJob>=0?"Continue campaign →":storyJob>=0?"Continue story →":"Next job →");
+    write("menu-next",campaignJob>=0?"Continue campaign →":storyJob>=0?"Continue story →":"Next job →");
     section.toggleAttribute("data-dawn",world.daylight);
     const extra=byId("tally").children[2];
     extra.hidden=!world.rush;
@@ -218,24 +230,48 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     section.toggleAttribute("data-docks",world.docks);
     dirty=true;canvas.focus({preventScroll:true});
   }
-  function exit() {
+  function closeOverlay(){
     if(board.open)board.close();
-    const completed=storyJob>=0 && world?.finished?storyJob:-1;
-    storyJob=-1;
+    if(hubBoard.open)hubBoard.close();
     resetInput();clearCampaign();section.hidden=true;main.inert=false;
     if(audio)audio.suspend().catch(()=>{});
+  }
+  function exit(original=false) {
+    const completed=storyJob>=0 && world?.finished?storyJob:-1;
+    const wasStory=storyJob>=0,wasCampaign=campaignJob>=0,wasHub=hub;
+    closeOverlay();storyJob=campaignJob=-1;hub=false;
     if(completed>=0)onStoryComplete(completed);
+    else if(wasCampaign){
+      if(original)campaign.unavailable();else campaign.leave();
+    }else if(!wasStory&&!wasHub&&!original){campaign.hub();}
+    else if(!wasStory){campaign.original();}
     byId("screen").focus({preventScroll:true});
   }
   function fail(error) {
     console.warn(error.message);
     render=null;if(storyJob>=0)storyUnavailable=true;byId("salvage-error").hidden=false;byId("salvage-hud").hidden=true;
+    write("salvage-error-message",campaignJob>=0?
+      "This mission needs WebGL 2. Your campaign checkpoint is kept; return to the original story and resume when 3D is available.":
+      "The city and its 3D jobs need WebGL 2. The original story and arcade remain available.");
+    write("go-back","Return to the original story");
     byId("go-back").focus();
   }
-  function enter(job=0,story=false) {
+  function enter(job=0,story=false,mode="practice") {
     if(active())return false;
     if(story && storyUnavailable)return false;
     storyJob=story?job:-1;
+    campaignJob=mode==="campaign"?job:-1;campaignEarned=campaignReported=false;hub=mode==="hub";
+    section.toggleAttribute("data-hub",hub);
+    section.toggleAttribute("data-campaign",campaignJob>=0);
+    section.setAttribute("aria-label",hub?"Midnight Market city hub":campaignJob>=0?"Campaign mission":"Wreck Run 3D");
+    byId("hub-use").hidden=!hub;
+    byId("hub-dialogue").hidden=true;
+    byId("yard-save").hidden=!hub&&campaignJob<0;
+    byId("view-jobs").hidden=hub;
+    write("jobs",hub?"Options":"Menu");
+    write("menu-leave",hub?"‹ Original story":story?"‹ Story":"‹ City hub");
+    byId("leave").setAttribute("aria-label",hub?"Return to original story":story?"Return to story":"Return to city hub");
+    byId("leave").title=byId("leave").getAttribute("aria-label");
     if(inheritMeter)byId("yard-meter").checked=byId("show-performance").checked;
     clearCampaign();main.inert=true;section.hidden=false;
     byId("salvage-error").hidden=true;byId("salvage-hud").hidden=false;
@@ -252,10 +288,11 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     }
     try {
       if(!render)render=marketRenderer(canvas);
-      rebuild(job);
+      rebuild(job,true);
       render(world,perf.scale,reduced.matches);hud();
       if(story){write("order",storyBriefs[job]);enableSound();}
-      else showJobs();
+      else if(campaignJob>=0){write("order",campaign.info().brief);enableSound();}
+      else if(!hub)showJobs();
     }catch(e){fail(e);}
     return true;
   }
@@ -286,33 +323,37 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       if(drag?.id===e.pointerId && !drag.moved && e.button===0)world.pulse();
     };
   }
-  byId("enter-yard").onclick=()=>enter();
   byId("rebuild").onclick=()=>rebuild();
   function showJobs() {
+    cleared|=campaign.info().practice||0;
     resetInput();
-    menuPage("jobs");
-    byId("menu-resume").textContent=(world.time?"Resume":"Play")+" 0"+(world.job+1);
-    byId("menu-next").hidden=!world.finished;
+    menuPage(hub?"options":"jobs");
+    board.toggleAttribute("data-hub-menu",hub);
+    write("board-label",hub?"City":"Wreck Run");
+    write("board-kind",hub?"Hub":"3D");
+    byId("menu-resume").textContent=hub?"Return to street":(world.time?"Resume":"Play")+" 0"+(world.job+1);
+    byId("menu-next").hidden=hub||!(campaignJob>=0?campaignEarned:world.finished);
     byId("menu-rebuild").hidden=!world.time;
     byId("job-count").textContent=jobs.filter((_,i)=>cleared&(1<<i)).length+" / "+jobs.length+" cleared";
     for(const [job,card] of jobs.entries()){
-      card.disabled=storyJob>=0 && storyJob!==job;
+      card.disabled=hub||(storyJob>=0&&storyJob!==job)||(campaignJob>=0&&campaignJob!==job);
       card.toggleAttribute("data-current",world.job===job);
       card.toggleAttribute("data-won",!!(cleared&(1<<job)));
       const status=cleared&(1<<job)?"✓  Cleared  ·  ":"";
       card.querySelector("b").textContent=status+(world.job===job?(world.time?"Resume":"Play  →"):"Start job  →");
     }
     stamps.forEach((stamp,i)=>stamp.classList.toggle("won",!!(cleared&(1<<i))));
-    const unlocked=cleared!==0;
+    const unlocked=cleared!==0||campaign.info().missions>0;
     const kit=byId("switch-kit");
     kit.disabled=!unlocked || world.flying;
     write("switch-kit",!unlocked?"Winch locked":tools?"Use Mandex":"Equip winch");
-    write("kit-info",storyJob>=0?storyBriefs[storyJob]:!unlocked?"Clear any job to unlock the winch and pulse.":world.flying?
+    write("kit-info",campaignJob>=0?campaign.info().brief+" "+campaign.info().save:
+      storyJob>=0?storyBriefs[storyJob]:!unlocked?"Clear any job to unlock the winch and pulse.":world.flying?
       "Land before changing kit.":"Switching jobs restores your powers. Your campaign stays paused.");
     board.showModal();
     brief(world.job);
-    jobs[world.job].focus({preventScroll:true});
-    if(world.job)jobs[world.job].scrollIntoView({block:"nearest"});
+    if(hub)byId("view-options").focus({preventScroll:true});
+    else{jobs[world.job].focus({preventScroll:true});if(world.job)jobs[world.job].scrollIntoView({block:"nearest"});}
   }
   board.addEventListener("keydown",e=>{
     if(e.altKey || e.metaKey || e.ctrlKey)return;
@@ -328,14 +369,18 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
   });
   byId("jobs").onclick=showJobs;
   byId("switch-kit").onclick=()=>{
-    if(!cleared || world.flying)return;
+    if(!(cleared||campaign.info().missions>0)||world.flying)return;
     tools=!tools;applyKit();board.close();
   };
   byId("power3d").onclick=()=>{enableSound();world.cycle();canvas.focus({preventScroll:true});};
-  byId("menu-leave").onclick=exit;
+  byId("menu-leave").onclick=()=>exit();
   byId("menu-rebuild").onclick=()=>{board.close();rebuild();};
   byId("next-job").onclick=byId("menu-next").onclick=()=>{
-    if(!world.finished)return;
+    if(campaignJob>=0){
+      if(!campaignEarned)return;
+      closeOverlay();campaignJob=-1;hub=false;campaign.continue();return;
+    }
+    if(hub||!world.finished)return;
     if(storyJob>=0){exit();return;}
     if(board.open)board.close();
     rebuild((world.job+1)%jobs.length);
@@ -343,13 +388,93 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
   byId("menu-resume").onclick=byId("resume-job").onclick=()=>board.close();
   for(const [job,card] of jobs.entries()){
     card.onclick=()=>{
-      if(storyJob>=0 && storyJob!==job)return;
+      if(hub||storyJob>=0&&storyJob!==job||campaignJob>=0&&campaignJob!==job)return;
       board.close();
       if(world.job!==job)rebuild(job);
     };
   }
   board.onclose=()=>{if(active())canvas.focus({preventScroll:true});};
-  byId("leave").onclick=byId("go-back").onclick=exit;
+  byId("leave").onclick=()=>exit();
+  byId("go-back").onclick=()=>exit(true);
+  function hubTarget(){
+    if(!hub||!world||world.flying||world.charging)return null;
+    const p=world.player;
+    if(Math.abs(p.y-1.86)<.2&&Math.abs(p.vy||0)<.2&&Math.hypot(p.x-dispatch.x,p.z-dispatch.z)<=3.5)
+      return {dispatch:true};
+    let target=null,nearest=3;
+    for(const person of world.population.visible){
+      if(person.enemy||person.state==="down"||Math.abs(person.y-(p.y-1.86))>1)continue;
+      const dx=person.x-p.x,dz=person.z-p.z,d=Math.hypot(dx,dz);
+      if(d>nearest||(dx*Math.sin(p.yaw)+dz*Math.cos(p.yaw))/Math.max(.01,d)<.45)continue;
+      if(!world.population.canSee(person,p,d))continue;
+      target=person;nearest=d;
+    }
+    return target;
+  }
+  function updateDispatch(){
+    const info=campaign.info();
+    write("campaign-label",info.complete?"Campaign ending":info.cursor?"Continue campaign":"Start campaign");
+    write("hub-campaign-progress",info.levels.toLocaleString()+" / 1,001 properties · "+info.missions+" / 6 missions");
+    write("hub-campaign-next",(info.level?"Property "+info.level+" · ":"")+info.title+". "+info.brief);
+    write("hub-campaign-save",info.save);
+    byId("hub-retry-save").hidden=!info.failed;
+  }
+  function useHub(){
+    if(!hub||!render||board.open||hubBoard.open)return;
+    const target=hubTarget();
+    if(!target)return;
+    resetInput();
+    if(target.dispatch){
+      updateDispatch();hubBoard.showModal();byId("campaign-entry").focus();return;
+    }
+    const name=residentNames[target.id%residentNames.length],info=campaign.info();
+    const frightened=target.alarm||target.evading||target.brace;
+    const lines=["The stairs are open. Try the rooms above the shops.",
+      "Dispatch has the route. Walk up to the sign at the south end of the street.",
+      "Every room has its own stock. Once it is broken, it stays broken until a rebuild.",
+      "The workshops and apartments are open. Take a look around."];
+    write("hub-dialogue",name+": "+(frightened?"Mind the falling masonry! Give us a little room to get clear.":
+      info.complete?"The deliveries made it. The city can finally sit down to dinner.":lines[target.id%lines.length]));
+    hubTalk=6;byId("hub-dialogue").hidden=false;dirty=true;
+  }
+  byId("hub-use").onclick=useHub;
+  function chooseHub(action){
+    if(!hub)return;
+    closeOverlay();hub=false;storyJob=campaignJob=-1;
+    if(action==="practice")enter();
+    else campaign[action]();
+  }
+  byId("campaign-entry").onclick=()=>chooseHub("start");
+  byId("hub-original").onclick=()=>chooseHub("original");
+  byId("hub-practice").onclick=()=>chooseHub("practice");
+  byId("hub-districts").onclick=()=>chooseHub("districts");
+  byId("hub-explore").onclick=()=>hubBoard.close();
+  byId("hub-retry-save").onclick=()=>{campaign.retry();updateDispatch();hubHud();};
+  hubBoard.onclose=()=>{resetInput();if(active())canvas.focus({preventScroll:true});};
+  function hubHud(){
+    const target=hubTarget(),p=world.player;
+    write("job","Explore the city");
+    write("order",target?.dispatch?"T / Use · Visit dispatch for your next route.":target?
+      "T / Use · Talk to "+residentNames[target.id%residentNames.length]+".":"Walk to dispatch, visit the rooms, or meet a resident.");
+    write("bearing",Math.round(Math.hypot(p.x-dispatch.x,p.z-dispatch.z))+" m to dispatch");
+    write("hub-use",target?.dispatch?"Use · Dispatch":target?"Talk · "+residentNames[target.id%residentNames.length]:"Use · Come closer");
+    byId("hub-use").disabled=!target;
+    byId("next-job").hidden=true;
+    byId("hub-dialogue").hidden=hubTalk<=0;
+    markGoal(dispatch,"Dispatch");
+    write("yard-save",campaign.info().save);
+  }
+  function recordCompletion(){
+    if(hub||!world.finished)return;
+    if(campaignJob<0&&!(cleared&(1<<world.job))){
+      cleared|=1<<world.job;
+      campaign.completePractice?.(world.job);
+    }
+    if(campaignJob>=0&&!campaignReported){
+      campaignReported=true;
+      campaignEarned=!!campaign.complete(campaignJob);
+    }
+  }
   const grip=()=>keys.has("KeyQ") || [...holds.values()].includes("grab");
   function endPointer(e) {
     if(!active())return;
@@ -387,12 +512,13 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     pad.firstElementChild.style.transform="translate("+31*strafeStick+"px,"+-31*walkStick+"px)";
   };
   window.addEventListener("keydown",e=>{
-    if(!active() || board.open || e.ctrlKey || e.altKey || e.metaKey)return;
+    if(!active() || board.open || hubBoard.open || e.ctrlKey || e.altKey || e.metaKey)return;
     if(e.code==="Escape"){e.preventDefault();exit();return;}
     if(!render || e.target.closest?.("button") && e.code==="Space")return;
-    if(!/^(Key[WASDQEFRJ]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
+    if(!/^(Key[WASDQEFRJT]|Arrow(Left|Right|Up|Down)|Space|Shift(Left|Right))$/.test(e.code))return;
     e.preventDefault();
     if(e.repeat)return;
+    if(e.code==="KeyT"){useHub();return;}
     enableSound();
     const already=grip();keys.add(e.code);
     if(motionKeys.has(e.code))pendingKeys.add(e.code);
@@ -447,8 +573,7 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     const span=w.rush && w.deck.state==="fixed";
     const goal=w.arcade?w.fronts[w.progress&1]:w.rush?(span?w.piers[0]:
       w.cars.find(car=>car.mark && !(w.progress&car.mark)) || w.tram):w.docks?(slab || w.tower):w.foundry?w.bells[w.rung&1]:w.trainDown?(w.express?w.dock:w.tower):w.tram;
-    if(w.finished)cleared|=1<<w.job;
-    byId("next-job").hidden=!w.finished || w.time-w.finished<.55;
+    byId("next-job").hidden=hub||!(campaignJob>=0?campaignEarned:w.finished)||(!!w.finished&&w.time-w.finished<.55);
     section.toggleAttribute("data-impact",w.impactView && !reduced.matches && w.cutaway>.25 && w.cutaway<2.95);
     section.toggleAttribute("data-charging",w.charging);
     if(tools)write("pull3d","Pull");
@@ -518,8 +643,13 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     const property=w.propertyPrompt();
     const contact=grip || w.flying?null:w.trace();
     const sight=contact?.target,fixture=contact?.member?.fixture;
+    const piece=contact?.member,local=w.fragmentTarget(contact);
+    const pieceName=piece?({cladding:"Painted cladding",plaster:"Plaster lining",stud:"Wall stud",wallPlate:"Wall plate",
+      roofSkin:"Roof panel",rafter:"Rafter",ridge:"Ridge beam",roofTie:"Roof tie",column:"Column",beam:"Beam",
+      floor:"Floor slab",glass:"Glass panel",mullion:"Window frame",wall:"Wall panel",lintel:"Lintel",stair:"Stair section"})[piece.role]||"Building fragment":"";
     const structure=sight?.material && sight.state==="fixed";
     write("structure",fixture?fixture.label+" · "+(contact.member.state==="fixed"?"Breakable":"Loose piece"):
+      piece&&(piece.parent||piece.secondary||piece.state!=="fixed")?pieceName+" · "+(piece.state==="fixed"?"Breakable":"Loose piece"):
       property?.enter?property.name+" · Walk in":property&&w.interior?
       (property.climbing?"Stairs":property.room)+" · Floor "+(property.floor+1)+
       (property.totalFurnishings&&!property.furnishings?" · Cleared":""):w.guardWarning>0?"Guard nearby · Energy "+Math.round(w.stamina):structure?
@@ -528,21 +658,30 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       sight?.kind==="pier"||sight?.kind==="rail-support"?"Railway support · Breakable":
       sight?.kind==="rail-span"?"Railway span · Breakable":w.country.label);
     if(storyJob>=0 && w.finished)write("order","Route secured · Continue story to return to the campaign.");
+    if(campaignJob>=0){
+      const info=campaign.info();
+      write("yard-save",info.save);
+      if(campaignEarned)write("order",info.complete?"Route secured · Continue to the Grand Banquet.":
+        "Route secured · Continue to property "+info.level+".");
+    }
     if(!tools){
       const action=touch?"Sling":"Q";
-      write("target",w.charging?Math.round(100*w.charge)+"%  ·  Release":w.diving?"Belly slam":
+      write("target",w.held?"Release to throw":w.winching?"Pulling…":w.charging?Math.round(100*w.charge)+"%  ·  Release":w.diving?"Belly slam":
         w.flying?action+" · "+(w.airMove || "Belly slam"):w.fist>0?"Punch":
+        local?action+" · Grab fragment":
         property?.more?"Walk around to climb again":property?.climbing?"Follow the steps":
         tips[w.power] || action+" · Hold to launch");
-      write("pull3d",w.flying?(w.airMove || "Dive"):"Sling");
+      write("pull3d",w.held?"Throw":w.winching||local?"Grab":w.flying?(w.airMove || "Dive"):"Sling");
+      if(hub)hubHud();
       return;
     }
     const target=grip?null:recall?w.weight:recovery?w.tram:sight;
-    const name=target?.mark?"Gold car":target===sight&&fixture?fixture.label:target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:target.beam?"Beam":"Bay",pier:"Pier","rail-support":"Railway support","rail-span":"Railway span","parked-tram":"Parked tram",crate:"Cargo",deck:"Track"})[target.kind]:"";
+    const name=target?.mark?"Gold car":target===sight&&fixture?fixture.label:target===sight&&piece?pieceName:target?({slab:"Slab",weight:"Weight",express:"Express 08",freight:"Freight",van:"Van",tram:"Night tram",room:target.beam?"Beam":"Bay",pier:"Pier","rail-support":"Railway support","rail-span":"Railway span","parked-tram":"Parked tram",crate:"Cargo",deck:"Track"})[target.kind]:"";
     write("target",aiming || (w.foundry && w.held && !w.finished)?"":w.held?"Release to throw":target?.kind==="slab"?blast+" · Tip slab":w.winching?"Pulling…":name?grab+" · "+name:"");
+    if(hub)hubHud();
   }
   function frame(ms) {
-    if(!render || board.open)return;
+    if(!render || board.open || hubBoard.open)return;
     const started=performance.now();
     if(ms>250){frames=interval=workMs=0;}
     const slow=keys.has("ShiftLeft") || keys.has("ShiftRight");
@@ -560,6 +699,8 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       jumpSample=jump;
       world.step(dt,walkStick+axis("KeyW","KeyS"),strafeStick+axis("KeyD","KeyA"),
         jump,keys.has("KeyF")||held.includes("pulse"));
+      recordCompletion();
+      if(hubTalk>0)hubTalk=Math.max(0,hubTalk-dt);
       pendingKeys.clear();
       const p=world.player;
       game.gh_sling_step(dt,(p.x-x)/dt,p.speedY,(p.z-z)/dt,Math.sin(p.yaw),Math.cos(p.yaw),
@@ -570,9 +711,10 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
     // At 120/144 Hz many callbacks fall between simulation ticks.
     // Their time still counts toward presentation rate and render scale.
     interval+=ms;
-    if(!steps && !dirty)return;
+    if(!steps && !dirty && !world.activeMembers.length && !world.held?.bay)return;
     dirty=false;
     world.renderTier=perf.tier;
+    world.renderAlpha=Math.max(0,Math.min(1,elapsed/(1000/60)));
     try {render(world,perf.scale,reduced.matches);hud();}catch(e){fail(e);return;}
     if(ms>0){frames++;workMs+=Math.max(0,performance.now()-started);}
     if(interval>=1250){
@@ -582,5 +724,6 @@ function midnightSalvage(clearCampaign,onStoryComplete) {
       frames=interval=workMs=0;
     }
   }
-  return {active,frame,enter,enterStory:job=>enter(job,true),storyAvailable:()=>!storyUnavailable};
+  return {active,frame,enter,enterHub:()=>enter(0,false,"hub"),enterCampaign:job=>enter(job,false,"campaign"),
+    enterStory:job=>enter(job,true),storyAvailable:()=>!storyUnavailable};
 }

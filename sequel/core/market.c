@@ -22,6 +22,7 @@ static uint32_t visit_seed;
 static int visit_index, invitation_slot, invited;
 static uint8_t completed_jobs[GH_JOB_BYTES], mastered_jobs[GH_JOB_BYTES], wrecked_jobs[GH_JOB_BYTES], sky_jobs[GH_JOB_BYTES], pace_jobs[GH_JOB_BYTES];
 static int board_dir, board_repeat;
+static int profile_restart;
 
 static int clamp(int n, int low, int high)
 {
@@ -87,7 +88,9 @@ static void enter_street(int area, int x)
 
 void gh_init(void)
 {
+    profile_restart=0;
     previous_buttons = 0;
+    state.campaign=(GhCampaign){0};
     state.wreck=(GhWreck){0};
     state.town=(GhTown){0};
     gh_people_defaults(&state.crowd);
@@ -138,6 +141,8 @@ const GhState *gh_state(void)
 static void next_story(void);
 static void return_work(void);
 #include "wreck_run.h"
+#include "campaign_run.h"
+#include "profile_run.h"
 
 static enum Interest nearby(void)
 {
@@ -225,6 +230,8 @@ static int wreck_link_available(void){
 
 const char *gh_prompt(void)
 {
+    if(state.area==GH_CAMPAIGN)return gh_campaign_complete()?
+        "USE  Return to hub":"USE  Enter mission    PUNCH  Hub";
     if(state.area==GH_WRECK)return wreck_prompt();
     if(state.area==GH_TOWN)return town_prompt();
     if(state.crisis.active){
@@ -257,7 +264,7 @@ const char *gh_prompt(void)
     case BATH_DOOR:      return "USE  After Hours baths";
     case MARKET_DOOR:    return "USE  Midnight market";
     case TOWEL:          return state.bath_bare ? "USE  Put towel on" : "USE  Hang up towel";
-    case BATHER:         return invited ? "Dance in my lap?  USE to join" : "Kiss me?  USE to kiss";
+    case BATHER:         return invited ? (state.bath_bare?"Sex?  USE to join":"Dance in my lap?  USE to join") : "Kiss me?  USE to kiss";
     case SHUTTER:        return "PUNCH  Buckled shutter";
     case BRICKS:         return "PUNCH  Bricked dumbwaiter";
     case LADDER:         return state.y == GH_ROOF ? "USE  Climb down" : "USE  Climb ladder";
@@ -808,20 +815,20 @@ static void bench_scene(void)
         state.walk_distance = 0;
     }
     switch (remaining) {
-    case GH_BENCH_GREETING: say("Still wearing those shades?"); break;
-    case GH_BENCH_REPLY: say("I like watching you stare."); break;
-    case GH_BENCH_WELCOME: say("Come sit on my lap. Can I kiss you?"); break;
-    case GH_BENCH_SETTLE: say("Yes. Slowly, handsome."); break;
-    case GH_BENCH_CORE: say("He leads you by the hand."); break;
-    case GH_BENCH_DANCE: say("You settle between his thighs."); break;
-    case GH_BENCH_ROCK:  say("His palms guide the roll of your hips."); break;
+    case GH_BENCH_GREETING: say("You came back."); break;
+    case GH_BENCH_REPLY: say("You saved me a seat."); break;
+    case GH_BENCH_WELCOME: say(state.bath_bare?"Want to have sex?":"Want to stay after closing?"); break;
+    case GH_BENCH_SETTLE: say(state.bath_bare?"Yes. Slowly, handsome.":"Yes. Take my hand."); break;
+    case GH_BENCH_CORE: say("Here. Let me turn around."); break;
+    case GH_BENCH_DANCE: say("A little closer?"); break;
+    case GH_BENCH_ROCK:  say("Right there."); break;
     case GH_BENCH_ROCK-76: say("\"Closer,\" he murmurs."); break;
-    case GH_BENCH_STEAM: say("He lifts the towel. Your breath catches."); break;
-    case GH_BENCH_STEAM-132: say("Two knocks. You grind to the beat."); break;
-    case GH_BENCH_STEAM-264: say("Again, you whisper. His grip tightens."); break;
-    case GH_BENCH_KISS:  say(state.bath_bare?"A kiss on bare skin.":"A kiss at the hem."); break;
-    case GH_BENCH_PAT:   say("Smack!"); break;
-    case GH_BENCH_STAND: say("You grin."); break;
+    case GH_BENCH_STEAM: say("Follow my lead."); break;
+    case GH_BENCH_STEAM-132: say("Slow down a little."); break;
+    case GH_BENCH_STEAM-264: say("Like this? Yes."); break;
+    case GH_BENCH_KISS:  say(state.bath_bare?"Stay here a minute.":"Just one more dance."); break;
+    case GH_BENCH_PAT:   say("The last train just left."); break;
+    case GH_BENCH_STAND: say("We can walk."); break;
     case GH_BENCH_OUTRO: say("Same time tomorrow?"); break;
     case GH_BENCH_RETURN: say("Who said I was leaving?"); break;
     case 0:              say("Warm tile underfoot. The pipes hum."); break;
@@ -1116,7 +1123,17 @@ void gh_step(unsigned buttons)
     int old_x=state.x,old_y=state.y,old_area=state.area;
     previous_buttons = buttons;
     if (pressed & GH_RESTART) {
-        gh_init();
+        if(state.campaign.active){
+            gh_campaign_resume();previous_buttons=buttons;return;
+        }
+        GhCampaign campaign=state.campaign;
+        if(profile_restart){
+            uint8_t progress[GH_PROFILE_BYTES];
+            gh_profile_encode(progress);gh_init();
+            (void)gh_profile_restore(progress,sizeof progress,0);
+            gh_profile_keep_on_restart();
+        }else gh_init();
+        state.campaign=campaign;
         previous_buttons = buttons;
         return;
     }
@@ -1127,6 +1144,12 @@ void gh_step(unsigned buttons)
     if (state.impact_ticks > 0) --state.impact_ticks;
     if (state.bell_ring_ticks > 0) --state.bell_ring_ticks;
     if(state.slam_ticks>0)--state.slam_ticks;
+    if(state.area==GH_CAMPAIGN){
+        if(pressed&GH_PUNCH)gh_campaign_suspend();
+        else if((pressed&GH_USE)&&gh_campaign_complete())gh_campaign_suspend();
+        else if((pressed&GH_USE)&&gh_campaign_level())gh_campaign_resume();
+        return;
+    }
     if(state.area==GH_WRECK){wreck_step(buttons,pressed,direction);return;}
     if(state.area==GH_TOWN){town_step(buttons,pressed,direction);return;}
     if(state.crisis.active){crisis_step(pressed,direction);return;}

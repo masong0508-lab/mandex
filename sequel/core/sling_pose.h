@@ -30,7 +30,7 @@ static inline void sling_step(SlingPose *p,float dt,float vx,float vy,float vz,
     /* Original Mandex spring rates and gains. The launch stretches
        back along the flight path, a landing compresses vertically. */
     sling_spring(&p->belly,-.45f*(dy+thrust*.65f),400,7,dt);
-    sling_spring(&p->hip,-.35f*(dy+thrust*.48f),250,6,dt);
+    sling_spring(&p->hip,-.35f*(dy+thrust*.48f)+dt*32*p->belly.x,250,6,dt);
     sling_spring(&p->sway,-.45f*side,280,9,dt);
     sling_spring(&p->towel,-.38f*thrust+.18f*dy,115,5,dt);
     p->lean+=((flying?(diving?.43f:1.f):0)-p->lean)*dt*17;

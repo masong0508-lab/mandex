@@ -5,20 +5,23 @@ const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const source=fs.readFileSync(require('path').join(__dirname,'../web/index.html'),'utf8');
 const a=source.indexOf('const WALKS=['),b=source.indexOf('function batBlock(t,m)',a);
 assert(a>=0&&b>a,'landlord AI source range unavailable');
+const rng=source.indexOf('let simulationSeed='),rngEnd=source.indexOf('function killTarget(',rng);
+assert(rng>=0&&rngEnd>rng,'production simulation RNG source range unavailable');
 const scene=`
 let man={mode:'fly',x:0,y:0},targets=[],chunks=[],V=8,G=900;
 const SCARES=['EEK!'];let floorY=Infinity;
 const solidAt=(x,y)=>y>=floorY;
 const lordSay=(t,s)=>{t.lastSay=s};
 const fightOn=()=>true;
-`+source.slice(a,b)+`
+`+source.slice(rng,rngEnd)+source.slice(a,b)+`
 const makeT=()=>({
   x:200,y:160,kind:'bat',alive:true,face:1,stun:0,wind:0,
-  swing:0,pan:0,cd:4,blink:1,pan:0,say:0,dodge:0,
+  swing:0,pan:0,cd:4,blink:-1,pan:0,say:0,dodge:0,
   range:40,cover:null,mv:0,t:0,heal:3
 });
 let t=makeT();man.x=t.x+149;man.y=t.y;
 lordAI(t,1/60);
+if(!(t.blink>=2&&t.blink<5.5))throw Error('expired blink did not use the simulation RNG');
 if(!(t.swing>0))throw Error('bat did not react to a flying player at 149px');
 t=makeT();man.x=t.x+150;man.y=t.y;
 lordAI(t,1/60);

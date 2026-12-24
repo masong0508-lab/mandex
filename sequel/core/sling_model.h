@@ -83,7 +83,7 @@ static inline SlingPoint sling_fit(int row,int i,int side,int trunks){
     p.x*=side;
     return p;
 }
-static void sling_pelvis(const SlingFrame *f,float waist,int trunks){
+static void sling_pelvis(const SlingFrame *f,float waist,int trunks,float load,float drift,float recoil){
     /* In each panel the upper facets catch more light. Shadow the
        centre seam and the turn under each leg separately. */
     static const unsigned tones[2][5][8]={
@@ -104,6 +104,13 @@ static void sling_pelvis(const SlingFrame *f,float waist,int trunks){
             SlingPoint a={0},b={0};
             for(int i=0;i<9;i++){
                 SlingPoint q=sling_fit(row,i,s,trunks);
+                /* Anchor waist, centre seam and leg hems. */
+                if(row && row<5 && i>3 && i<8){
+                    float blend=(row==2||row==3?1.f:.45f)*(i==4?.35f:i==7?.65f:1.f);
+                    q.z-=blend*(.54f*load+.19f*recoil);
+                    q.x+=blend*(.23f*load*s+.19f*drift);
+                    q.y+=blend*(.22f*recoil+.13f*drift*s-.16f*load);
+                }
                 SlingPoint next=sling_point(f,q.x,waist+q.y,q.z);
                 if(row && i){
                     unsigned c=tones[trunks][row-1][i-1];
@@ -166,15 +173,16 @@ static void sling_dress(const SlingPose *p,float charge,int diving,unsigned cuff
             sling_box(f,x,foot-.76f,kick+2.94f,3.65f,1.38f,1.73f,light);
         }
     }
-    sling_pelvis(f,waist,(wardrobe&SLING_TRUNKS)!=0);
+    float load=air*air;
+    sling_pelvis(f,waist,(wardrobe&SLING_TRUNKS)!=0,load,sway,hip-.32f*belly);
     sling_ring(f,&r,0,waist+.55f,0,6.8f,5.7f,0,0,0);
     if(wardrobe&SLING_TRUNKS){
         sling_box(f,0,waist-.08f,5.8f,2.7f,1.75f,.55f,gold);
         sling_box(f,0,waist-.08f,6.12f,1.1f,.8f,.15f,red);
     }
-    float soft=.78f*belly,wide=air*3.5f-.32f*belly;
-    float front=1.55f+air*2+.42f*belly;
-    sling_ring(f,&r,sway*.4f,-2.65f+soft*.55f,front*.72f,7.8f+wide*.55f,6.9f+wide*.5f,skin,skin,low);
+    float soft=.78f*belly-.58f*load,wide=air*3.5f-.32f*belly;
+    float front=1.55f+air*2+.81f*load+.42f*belly;
+    sling_ring(f,&r,sway*.4f,-2.65f+soft*.55f,front*(.72f+.12f*load),7.8f+wide*.64f,6.9f+wide*.71f,skin,skin,low);
     sling_ring(f,&r,sway*.5f,.15f+soft,front,8.15f+wide,7.2f+wide,light,skin,low);
     sling_box(f,sway*.5f,-.15f+soft,front+7.24f+wide,1.4f,.72f,.36f,0xa45247);
     sling_ring(f,&r,sway*.24f,3.45f+soft*.55f,1,7.65f+wide*.75f,6+wide*.8f,light,skin,low);

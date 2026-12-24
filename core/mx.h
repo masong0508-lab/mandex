@@ -180,6 +180,7 @@ typedef struct {
   real tnt_impact;     /* peak exact TNT-voxel collision speed this frame */
   int16_t tnt_hit;     /* index of the actual struck TNT voxel; -1 when none */
   uint8_t has_tnt, tnt_fused, tnt_warned; /* bounded state; no extra arrays or heap */
+  uint8_t tnt_dirty;   /* charge death needs one rescan; occupies existing padding */
   MxCell cells[MX_CHUNK_CELLS];
 } MxChunk;
 
