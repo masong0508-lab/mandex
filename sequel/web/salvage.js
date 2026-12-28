@@ -1163,7 +1163,7 @@ function salvageYard(sound,job=0,hub=false) {
   }
   function deferMember(m){
     if(deferredMembers.has(m))return;
-    m.deferredAt=world.time;deferredMembers.add(m);
+    m.fallAt=m.deferredAt=world.time;deferredMembers.add(m);
   }
   function activate(m){
     if(m.state==="spent"||activeMembers.includes(m))return;
@@ -1317,12 +1317,46 @@ function salvageYard(sound,job=0,hub=false) {
     a.x-=nx*correction*invA;a.y-=ny*correction*invA;a.z-=nz*correction*invA;
     b.x+=nx*correction*invB;b.y+=ny*correction*invB;b.z+=nz*correction*invB;
   }
+  // A rotating, bounded set of overflow pieces can continue their arcs
+  // without entering the detailed pair solver. Wait for actual contact
+  // with a surviving plate or street before damping the stored velocity.
+  let fallCursor;
+  function stepDeferred(){
+    const count=Math.min(192,deferredMembers.size);
+    for(let i=0;i<count;i++){
+      if(!fallCursor)fallCursor=deferredMembers.values();
+      let next=fallCursor.next();
+      if(next.done){fallCursor=deferredMembers.values();next=fallCursor.next();}
+      if(next.done)break;
+      const m=next.value;
+      if(m.state!=="loose"||m.bay.building.furnitureActive===false||m.tip)continue;
+      const step=Math.min(.1,world.time-m.fallAt);
+      if(!(step>0))continue;
+      m.fallAt=world.time;
+      const bottom=m.y-memberHalfY(m);
+      m.prevX=m.x;m.prevY=m.y;m.prevZ=m.z;m.prevRoll=m.roll;m.prevPitch=m.pitch;
+      m.poseAt=world.time;m.poseDt=step;
+      m.x+=m.vx*step;m.z+=m.vz*step;m.y+=(m.vy-10*step)*step;m.vy-=20*step;
+      m.roll+=m.wr*step;m.pitch+=m.wp*step;
+      const hy=memberHalfY(m);
+      if(m.vy<0){
+        const support=floorBelow(m,bottom),floor=support?support.y+support.h*.5:0;
+        if(m.y-hy<=floor){
+          m.y=floor+hy;m.vy=m.vy < -2?-m.vy*m.p.bounce:0;
+          const drag=m.vy>0?.63:Math.max(0,1-9*step);
+          m.vx*=drag;m.vz*=drag;m.wr*=drag;m.wp*=drag;
+        }
+      }
+      addFixtureCollider(m);
+    }
+  }
   function stepMembers(dt){
     const grid=memberGrid;
     grid.clear();
     let used=0;
     for(let i=activeMembers.length-1;i>=0;i--)if(activeMembers[i].state!=="loose")activeMembers.splice(i,1);
     promoteMembers();
+    stepDeferred();
     const stats=world.debrisStats||(world.debrisStats={});
     stats.active=activeMembers.length;stats.deferred=deferredMembers.size;stats.integrated=stats.coarse=stats.pairs=0;
     for(let i=activeMembers.length-1;i>=0;i--){
@@ -1793,6 +1827,84 @@ function salvageYard(sound,job=0,hub=false) {
       b.roll*=.85;b.pitch*=.85;
     }
   }
+  // The unsupported wing folds about its last intact edge. Motion at
+  // the broken joint carries through the stack with a longer lever arm.
+  function fallVelocity(g,b,x,z){
+    const u=g.width>1?(2*b.i-g.width+1)/(g.width-1):0;
+    const row=b.j?g.rows[b.j-1]:null,lower=row?.[b.i];
+    if(lower?.state==="falling"&&lower.age===0){
+      x=lower.vx*1.068;z=lower.vz*1.068;b.spin=lower.spin;
+    }else{
+      let cant=0;
+      if(lower&&lower.state!=="fixed"){
+        cant=Number(row[b.i-1]?.state==="fixed")-Number(row[b.i+1]?.state==="fixed");
+        if(lower.state==="loose"||lower.state==="falling"){
+          x+=clamp(lower.vx*.23,-4.8,4.8);z+=clamp(lower.vz*.23,-4.8,4.8);
+        }
+      }
+      b.spin=cant*1.6-u*.92;
+      if(g.side)z+=cant*1.35-u*.28;else x+=cant*1.35-u*.28;
+    }
+    b.vx=clamp(x,-8,8);b.vz=clamp(z,-8,8);b.vy=0;b.age=0;b.state="falling";
+  }
+  // Test only the leading edge, once as it crosses another building.
+  // Weak blows bruise a real column or deck. A hard strike can open a
+  // gap and wake the neighbouring building's own load solver.
+  function fallNeighbour(b,prevX,prevZ,reachX,reachZ,oldX,oldZ,bottom,oldBottom){
+    const vx=b.vx,vz=b.vz,down=-b.vy;
+    if(vx*vx+vz*vz<.04&&down<3)return false;
+    for(const g of buildings){
+      if(g===b.building||g.standing<=0||bottom>=g.standing*3)continue;
+      const dx=b.x-g.x,dz=b.z-g.z;
+      const px=g.halfX+reachX-Math.abs(dx),pz=g.halfZ+reachZ-Math.abs(dz);
+      if(px<=0||pz<=0)continue;
+      const col=clamp(Math.floor(((g.side?dz:dx)+g.width*1.5)/3),0,g.width-1);
+      const top=Math.min(g.standing-1,Math.floor((2*b.y-bottom-.001)/3));
+      for(let j=Math.max(0,Math.floor(bottom/3));j<=top;j++){
+        const o=g.rows[j][col];if(o.state!=="fixed")continue;
+        const roof=oldBottom>=3*(j+1)-.001&&bottom<=3*(j+1);
+        const axis=px<pz,sign=(axis?dx:dz)>0?1:-1;
+        const speed=roof?down:-(axis?vx:vz)*sign;
+        const travel=Math.abs(axis?b.x-prevX:b.z-prevZ)+(axis?reachX-oldX:reachZ-oldZ);
+        if(speed<.8||(!roof&&(axis?px:pz)>travel+.07))continue;
+        const mass=b.material.mass,share=mass/(mass+o.material.mass);
+        const energy=mass*speed*speed/148;
+        const tx=vx*share,ty=-down*share*(roof?1:.18),tz=vz*share;
+        const survived=chipped(o,energy);
+        if(survived){
+          const u=g.side?b.z-o.z:b.x-o.x,d=g.side?-g.side*(b.x-o.x):b.z-o.z;
+          const m=roof?o.members.find(m=>m.role==="floor"&&(m.l>0)===(d>0)):
+            o.frame.columns[Number(u>0)+2*Number(d>0)];
+          if(m?.state==="fixed"){
+            m.damage=Math.min(1,m.damage+energy*1.65/m.p.strength);
+            if(m.damage>=1)releaseMember(m,tx,ty,tz);
+          }
+        }else detach(o,tx,ty,tz);
+        if(roof)b.vy=survived?0:b.vy*share;
+        else if(axis)b.vx=survived?-vx*.12:vx*share;
+        else b.vz=survived?-vz*.12:vz*share;
+        if(survived||energy>.38){
+          if(roof)b.y+=3*(j+1)-bottom;
+          else if(axis)b.x+=sign*px;else b.z+=sign*pz;
+          detach(b,b.vx*.76,b.vy*.22,b.vz*.76);sound("crack");return true;
+        }
+        return false;
+      }
+    }
+    return false;
+  }
+  function crushJoint(g,b,speed){
+    const upper=g.rows[b.j+1]?.[b.i];
+    if(speed<5||upper?.state!=="falling"||upper.y-b.y>3.48||
+       Math.abs(upper.x-b.x)>2.8||Math.abs(upper.z-b.z)>2.8)return;
+    const kick=Math.min(18,speed)*b.material.mass/(b.material.mass+upper.material.mass);
+    upper.vy=Math.min(0,upper.vy+kick*.66);
+    const u=b.spin*kick*.36;
+    upper.vx=clamp(upper.vx*.72+(g.side?0:u),-10,10);
+    upper.vz=clamp(upper.vz*.72+(g.side?u:0),-10,10);
+    upper.spin*=-.62;
+  }
+
   function checkLoads(g) {
     const bays=g.rows.flat(),strength=m=>m?.state==="fixed"?Math.max(0,255-Math.floor(m.damage*255)):0;
     const cells=bays.map(b=>({fixed:b.state==="fixed"?1:0,mass:Math.round(b.material.mass*16),steel:b.beam?1:0,
@@ -1808,7 +1920,7 @@ function salvageYard(sound,job=0,hub=false) {
         let x=0,z=0,total=0;
         for(let q=0;q<4;q++){const a=strength(support.frame.columns[q]);x+=(q&1)?a:-a;z+=(q&2)?a:-a;total+=a;}
         x=total?-x/total:0;z=total?-z/total:0;
-        b.vx=g.side?-g.side*z:x;b.vz=g.side?x:z;b.vy=0;b.offset=base*3;b.age=b.spin=0;b.state="falling";
+        fallVelocity(g,b,g.side?-g.side*z:x,g.side?x:z);b.offset=base*3;
         for(const m of b.fixtureParts||[])if(m.state==="fixed")releaseMember(m,b.vx,0,b.vz);
         for(const m of b.members)if(m.riders)loseMemberSupport(m);
         population.react(b,"structure",3);
@@ -1834,14 +1946,33 @@ function salvageYard(sound,job=0,hub=false) {
   function collapse(g,dt) {
     g.fall.age+=dt;let remaining=false;
     for(const row of g.rows)for(const b of row)if(b.state==="falling"){
-      while(b.offset>=3&&g.rows[Math.round(b.offset/3)-1][b.i].state!=="fixed")b.offset-=3;
-      b.age+=dt;b.x+=b.vx*dt;b.y+=b.vy*dt-10*dt*dt;b.z+=b.vz*dt;b.vy-=20*dt;
-      b.roll=clamp(b.roll-b.vx*.08*dt,-1,1);b.pitch=clamp(b.pitch+b.vz*.08*dt,-1,1);
-      b.vx-=b.roll*6*dt;b.vz+=b.pitch*6*dt;
-      if(b.y>b.offset+1.5){remaining=true;continue;}
-      b.y=b.offset+1.5;const speed=-b.vy;
-      if(b.offset>=3&&speed>6){
-        const below=g.rows[Math.round(b.offset/3)-1][b.i];
+      const prevX=b.x,prevZ=b.z;
+      let sr=Math.abs(Math.sin(b.roll)),cr=Math.cos(b.roll),st=Math.abs(Math.sin(b.pitch)),ct=Math.cos(b.pitch);
+      let h=sr*b.w+cr*b.h;
+      const oldX=.5*(cr*b.w+sr*b.h),oldZ=.5*(st*h+ct*b.d),oldBottom=b.y-.5*(ct*h+st*b.d);
+      b.age+=dt;
+      const shear=b.spin*clamp((b.age-.2)*3,0,1)*2.2;
+      b.vx=clamp(b.vx+((g.side?0:shear)-b.roll*2.5)*dt,-11,11);
+      b.vz=clamp(b.vz+((g.side?shear:0)+b.pitch*2.5)*dt,-11,11);
+      b.x+=b.vx*dt;b.y+=b.vy*dt-10*dt*dt;b.z+=b.vz*dt;b.vy-=20*dt;
+      b.roll=clamp(b.roll-(b.vx*.18+b.roll*.38)*dt,-1.18,1.18);
+      b.pitch=clamp(b.pitch+(b.vz*.18-b.pitch*.38)*dt,-1.18,1.18);
+      sr=Math.abs(Math.sin(b.roll));cr=Math.cos(b.roll);st=Math.abs(Math.sin(b.pitch));ct=Math.cos(b.pitch);
+      h=sr*b.w+cr*b.h;
+      const rx=.5*(cr*b.w+sr*b.h),rz=.5*(st*h+ct*b.d),bottom=b.y-.5*(ct*h+st*b.d);
+      if(fallNeighbour(b,prevX,prevZ,rx,rz,oldX,oldZ,bottom,oldBottom))continue;
+      const level=Math.floor((oldBottom+.0001)/3);
+      let below=null;
+      if(level>0&&level<=g.standing&&bottom<=level*3){
+        const dx=b.x-g.x,dz=b.z-g.z,along=g.side?dz:dx,across=g.side?dx:dz;
+        const col=clamp(Math.floor((along+g.width*1.5)/3),0,g.width-1);
+        const o=g.rows[level-1][col];
+        if(Math.abs(along)<g.width*1.5+(g.side?rz:rx)-.1&&Math.abs(across)<g.depth*.5+(g.side?rx:rz)-.1&&o.state==="fixed")below=o;
+      }
+      if(!below&&bottom>0){remaining=true;continue;}
+      b.offset=below?level*3:0;b.y+=b.offset-bottom;
+      const speed=-b.vy;crushJoint(g,b,speed);
+      if(below&&speed>6){
         for(const m of below.members)if(m.role==="floor"&&m.state==="fixed"){
           m.damage+=speed*.11/m.p.strength;if(m.damage>=1)releaseMember(m,b.vx,-speed*.25,b.vz);
         }

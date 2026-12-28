@@ -34,7 +34,7 @@ static void ld_pair(int t,int bare){
     int center=128+(end?0:sway);
     ld_set(t,end?ease(-6,8,local,140):ease(8,-7,local,240),end);
     for(int i=0;i<2;i++){
-        const Color *p=i?lover_colors:man_colors;
+        const Color *p=i?ld_pewter:ld_brunette;
         int d=i?-1:1;
         int bob=swell(t+i*48,85,4),x=center-d*(67-approach);
         int lean=end?ease(4,-2,local,80):ease(0,10,local-94,88);
@@ -42,25 +42,34 @@ static void ld_pair(int t,int bare){
         int hip=x-d*5;
         ld_arm(hip-d*10,133,hip-d*15,187,25,p);
         ld_arm(hip+d*10,133,hip+d*14,187,24,p);
-        ld_arm(x,117,hx-d*7,72+bob,26,p);
-        nov_close_cel(hip-22,84+bob,nov_chest_close,19,2,5*d,2,p);
-        ld_oval(hip,119,21,14,p[SKIN]);
+        line(hip-d*21,145,hip-d*24,175,p[MID]);
+        line(hip+d*19,145,hip+d*21,175,p[LIGHT]);
+        ld_arm(x,102,hx-d*6,73+bob,26,p);
+        ld_torso(x,83+bob,hip,2,d,i,t+i*17);
+        ld_mass(hip+2*d,119+bob/2,21,16,p);
         ld_face(hx,hy,d,i,2,1+lean/2,t+i*14,!end&&local%120<51&&i==(local<120),0);
         for(int j=-24;j<=24;j++){
             int h=j*j/111;
             int u=hip+j,y=127-h/2+bob/2;
             if(!bare||i){
-                rect(u,y,1,26-h,INK);rect(u,y+1,1,23-h,i?PLUM:TEAL);
-                rect(u,y+1,1,3,i?ROSE:JADE);plot(u,y,i?PEACH:AQUA);
-                if((j+23)%11==0)rect(u,y+6,1,12,i?WINE:SHADOW_TEAL);
+                int f=(j+24)*d+48;
+                rect(u,y,1,26-h,LD_NIGHT);
+                rect(u,y+1,1,24-h,i?LD_LACQUER:LD_TIDE);
+                if(f%13<5)rect(u,y+4,1,18-h-(f%13)*2,i?WINE:LD_SHORE);
+                if(f%13==5)rect(u,y+5,1,10,i?RED:LD_AZURE);
+                rect(u,y+1,1,3,i?RED:LD_AZURE);plot(u,y+1,i?LD_AMBER:LD_FOAM);
+                plot(u,y+21-h,i?LD_GILT:LD_FOAM);
             }else rect(u,y-2,1,12-h,p[SKIN]);
         }
         int out=hip-21*d;
         int rest=8+swell(t+i*37,91,5);
-        ld_bend(x-15*d,94+bob,out-d*9,112+bob,out+d*5,122+rest,14,p);
-        ld_palm(out+d*6,123+rest,d,3,p);
+        /* Offset the weight shift between the two actors. */
+        int dip=ease(0,7,local-12-i*18,35)-ease(0,7,local-95-i*14,37);
+        int shrug=swell(t+i*37,93,3);
+        ld_bend(x-16*d,93+bob-shrug,out-d*(12+dip/2),111+bob+dip/2,out+d*5,122+rest+dip,15,p);
+        ld_palm(out+d*6,123+rest+dip,d,3,p);
         int wx=center-d*(hands+4),wy=hand_y+2*i;
-        ld_bend(x+16*d,91+bob,(x+wx)/2+d*5,118+bob,wx,wy,13,p);
+        ld_bend(x+10*d,90+bob+shrug,(x+wx)/2+d*6,116+bob-dip,wx,wy,14,p);
         ld_palm(wx,wy,d,hands<6?3:1,p);
     }
     ld_mist(t);
@@ -72,22 +81,22 @@ static void ld_kiss(int t,int duration){
     int seat=128+swell(t,61,5)-2;
     int y=75+swell(t+12,55,4);
     ld_set(t,ease(7,-6,t,duration),0);
-    int left=seat-38-ease(27,0,t-5,17)-release-pause;
-    int right=seat+38+ease(21,0,t,19)+release+pause;
-    ld_bust(right,y-4,-1,1,4,-7,t+5);
+    int left=seat-42-ease(25,0,t-5,17)-release-pause;
+    int right=seat+42+ease(22,0,t,19)+release+pause;
+    ld_bust(right,y-1,-1,1,4,-7,t+5);
     ld_bust(left,y,1,0,4,6,t);
-    ld_face(right,y-4,-1,1,4,-3,t+25,0,t>12&&t<duration-9);
+    ld_face(right,y-1,-1,1,4,-3,t+25,0,t>12&&t<duration-9);
     ld_face(left,y,1,0,4,-7,t,0,0);
     int touch=ease(0,33,t,24)-ease(0,21,t-duration+18,18);
     int palm=left+14,py=y+67-touch;
-    ld_bend(right+39,144,right+13,168,palm+16,py+13,25,lover_colors);
+    ld_bend(right+39,144,right+13,168,palm+16,py+13,25,ld_pewter);
     caress(left+6,y+7,touch,t);
     ld_mist(t);
 }
 /* The two hips slide on independent arcs. The inner edges part as the
    knees open. Fingers and folds travel with their own side, never the camera. */
 static void ld_reverse(int t,int bare){
-    const Color *p=man_colors;
+    const Color *p=ld_brunette;
     int open=ease(0,13,t-18,55)-ease(0,13,t-184,54);
     int sway=swell(t,113,16)-8,breathe=swell(t+8,71,4);
     int x=128+sway,y=112-swell(t+12,43,7);
@@ -139,7 +148,7 @@ static void ld_reverse(int t,int bare){
     if(!bare){rect(x-19,y-12,39,27,TEAL);rect(x-19,y-12,39,3,AQUA);}
 }
 static void ld_lap(int t,int bare){
-    const Color *p=man_colors,*g=lover_colors;
+    const Color *p=ld_brunette,*g=ld_pewter;
     int fast=ease(0,6,t-45,35)-ease(0,6,t-125,42);
     int beat=t<128?t:128+(t-128)*3/5;
     int rock=swell(beat,64,12)+swell(beat,32,fast);
@@ -194,7 +203,23 @@ static void ld_scene(const GhState *s){
     if(t<60){
         ld_set(t,ease(-12,9,t,60),0);
         int y=77+ease(10,0,t,38);
-        rect(44,y-10,168,35,INK);rect(45,y-9,166,1,BRASS);rect(45,y+23,166,1,BRASS);
+        int spread=ease(0,18,t,24);
+        rect(44,y-10,168,35,LD_NIGHT);
+        for(int d=-1;d<=1;d+=2){
+            int x=128+d*83;
+            rect(45,y+7+d*16,166,1,BRASS);
+            line(x,y-6,x,y+20,LD_GILT);
+            line(x,y-6,x-d*3,y-9,LD_GILT);
+            line(x,y+20,x-d*3,y+23,LD_GILT);
+            line(x,y+7,x+d*spread,y+7,LD_CORAL);
+            disk(x+d*spread,y+7,2,LD_GILT);
+            ld_oval(128,y+7+d*16,6,3,LD_NIGHT);
+            line(124,y+7+d*16,128,y+7+d*16-2,LD_GILT);
+            line(128,y+7+d*16-2,132,y+7+d*16,LD_GILT);
+            line(124,y+7+d*16,128,y+7+d*16+2,LD_GILT);
+            line(128,y+7+d*16+2,132,y+7+d*16,LD_GILT);
+        }
+        gh_text(surface,52,y+1,"LAST LANTERNS",LD_LACQUER,2);
         gh_text(surface,51,y,"LAST LANTERNS",CREAM,2);
         ld_mist(t);
     }else if(t<240){

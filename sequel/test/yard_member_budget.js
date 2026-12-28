@@ -1,7 +1,7 @@
 // Saturation cannot teleport finite architecture or strand it after slots free.
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const source=fs.readFileSync(__dirname+'/../web/salvage.js','utf8');
-const yard=vm.runInNewContext(source.replace('world,{step,trace','world,{releaseMember,step,trace')+'\nsalvageYard');
+const yard=vm.runInNewContext(source.replace('world,{step,trace','world,{stepDeferred,memberHalfY,releaseMember,step,trace')+'\nsalvageYard');
 function scene(){const w=yard(()=>{},0);w.population.configure({pedestrians:0,enemies:0});return w;}
 const pose=m=>[m.x,m.y,m.z,m.roll,m.pitch,m.vx,m.vy,m.vz,m.wr,m.wp];
 const parts=w=>w.tower.rows.flat().flatMap(b=>b.members.flatMap(m=>m.layerParts||[m]));
@@ -19,6 +19,17 @@ const parts=w=>w.tower.rows.flat().flatMap(b=>b.members.flatMap(m=>m.layerParts|
   }
   assert(w.activeMembers.length<=768&&new Set(w.activeMembers).size===w.activeMembers.length);
   assert(w.deferredMembers.size>0,'Excess finite members must remain pending for physical work');
+  const m=w.deferredMembers.values().next().value;
+  Object.assign(m,{x:0,y:12,z:-67,vx:2,vy:-3,vz:4,wr:0,wp:0});
+  function wait(ticks){for(let i=0;i<ticks;i++){w.time+=1/60;w.stepDeferred();}}
+  wait(12);
+  assert(w.deferredMembers.has(m)&&Math.abs(m.y-11)<.01&&Math.abs(m.x-.4)<.01&&Math.abs(m.z+66.2)<.01);
+  const plate=w.tower.floorPlates[0][0],half=w.memberHalfY(m),top=plate.y+plate.h*.5;
+  Object.assign(m,{x:plate.x,y:top+half+1.5,z:plate.z,vx:0,vy:0,vz:0});
+  wait(48);
+  assert(w.deferredMembers.has(m)&&Math.abs(m.y-half-top)<.02);
+  w.tower.standing=0;wait(12);
+  assert(m.y-half>top-.6&&m.y-half<top-.2);
 }
 console.log('950 fresh nearby releases preserve their exact admission poses and velocities.');
 

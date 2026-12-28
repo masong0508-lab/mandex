@@ -75,6 +75,7 @@ test: build/yard_fragment_contact_work_test build/yard_fragment_contact_work_ds_
 	./build/yard_furniture_trace_work_test
 	./build/yard_furniture_trace_work_ds_test
 	node ../test/structure_load_parity.js build/structure_load_test
+	node ../test/yard_cascade.js
 
 build/yard_hub_resume_test: yard_hub_resume_test.c $(CITY_SOURCES) $(CITY_HEADERS) | build
 	$(CC) -std=c11 -O2 -Wall -Wextra -Werror $(CITY_FLAGS) $< $(CITY_SOURCES) -lm -o $@

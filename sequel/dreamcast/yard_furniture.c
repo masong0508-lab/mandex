@@ -1045,9 +1045,45 @@ static inline int furniture_cell(float x){
 #endif
     return yard_floor_int(x/5);
 }
+/* Eviction preserves the exact pose at admission. On subsequent physics
+   ticks, keep unsupported stored poses falling even when there is no room
+   in the pair solver. Unstored fittings already ride their parent section.
+   Rotate the starting bay so a busy street cannot starve the end of town. */
+static void pending_gravity(Yard *y,float dt){
+    if(!y->furniturePendingCount||!y->count)return;
+    unsigned left=4*Y_FURNITURE_ADMIT;
+    int bay=(int)((y->furnitureTick*11u)%(unsigned)y->count);
+    for(int i=0;i<y->count&&left;i++,bay=bay+1==y->count?0:bay+1){
+        uint64_t bits=y->furniturePendingStored[bay]&y->furniturePending[bay];
+        while(bits&&left){
+            int slot=__builtin_ctzll(bits);bits&=bits-1;
+            YardFurnitureState *s=&y->furnishings[bay][slot];
+            if(s->state!=Y_FALL)continue;
+            --left;
+            YardFurnishing f;Vec r;
+            if(!furniture_collider_extent_at(y,bay,slot,&f,&r))continue;
+            Vec v=pending_speed(y,bay,slot);
+            float bottom=f.p.y-r.y;
+            f.p.x+=v.x*dt;f.p.z+=v.z*dt;
+            v.y-=20*dt;f.p.y+=v.y*dt;
+            if(v.y<0){
+                float floor=yard_floor_below(y,f.p,r,bottom+.035f,NULL);
+                if(f.p.y-r.y<=floor){
+                    f.p.y=floor+r.y;
+                    v.y=v.y < -2.5f?-v.y*(f.material==YM_WOOD?.23f:.12f):0;
+                    v.x*=.63f;v.z*=.63f;
+                }
+            }
+            unsigned id=bay*Y_FURNITURE_SLOTS+slot;
+            store_pose(s,f.p,f.roll,f.tilt);
+            pending_velocity(y,bay,slot,v,y->furnitureSupportNext[id]>>14);
+        }
+    }
+}
 void yard_furniture_step(Yard *y,float dt){
     if(!y->furnitureTickOpen)yard_furniture_begin_tick(y);
     priority_changed(y);wake_supports(y);dependency_work(y);admit_pending(y);
+    pending_gravity(y,dt);
     int16_t head[128]={0},next[Y_FURNITURE_ACTIVE];
     Vec bounds[Y_FURNITURE_ACTIVE],starts[Y_FURNITURE_ACTIVE];
     float inverseMass[Y_FURNITURE_ACTIVE],floors[Y_FURNITURE_ACTIVE];

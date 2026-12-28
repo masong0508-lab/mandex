@@ -96,6 +96,25 @@ static void pressure_and_priority(void){
     assert(fabsf(frozen.p.x-before.x)<.016f&&fabsf(frozen.p.y-before.y)<.016f&&fabsf(frozen.p.z-before.z)<.016f);
     Vec v=pending_speed(&world,(int)(last/Y_FURNITURE_SLOTS),(int)(last%Y_FURNITURE_SLOTS));
     assert(v.x==2&&v.y==-3&&v.z==4);indices();
+    /* With no free motion slot the stored high item still follows gravity,
+       then lands on a real deck and drops again when that support goes. */
+    int bay=(int)(last/Y_FURNITURE_SLOTS),slot=(int)(last%Y_FURNITURE_SLOTS);
+    for(int t=0;t<12;t++)pending_gravity(&world,1.f/60);
+    assert(yard_furniture_at(&world,bay,slot,&frozen));
+    assert(victim->state==Y_FALL&&frozen.p.y>10.8f&&frozen.p.y<11.2f);
+    assert(frozen.p.x>.3f&&frozen.p.x<.5f&&frozen.p.z>before.z+.6f&&frozen.p.z<before.z+1);
+    Piece *base=&world.body[world.building[0].first];
+    float half=yard_furniture_bounds(&frozen).y;
+    store_pose(victim,(Vec){base->p.x,4.5f+half,base->p.z},frozen.roll,frozen.tilt);
+    pending_velocity(&world,bay,slot,(Vec){0},1);
+    for(int t=0;t<48;t++)pending_gravity(&world,1.f/60);
+    assert(yard_furniture_at(&world,bay,slot,&frozen));
+    assert(victim->state==Y_FALL&&fabsf(frozen.p.y-half-3)<.02f);
+    world.building[0].standing=0;
+    for(int t=0;t<12;t++)pending_gravity(&world,1.f/60);
+    assert(yard_furniture_at(&world,bay,slot,&frozen));
+    assert(frozen.p.y-half>2.4f&&frozen.p.y-half<2.8f);
+    indices();
     puts("YARD_PRIORITY_PASS held and visible pieces survive pressure; deferred pose/velocity retained without floor snap");
 }
 static void support_wake(void){

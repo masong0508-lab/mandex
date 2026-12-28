@@ -126,11 +126,16 @@ a disconnected section falls independently while a supported neighboring wing
 can remain standing. Broken beams and floor strips can cut those alternative
 paths. Falling sections can crush lower slabs and overload the frame beneath.
 
-The former whole-row damage threshold and preset row delays have been removed.
-Gravity moves the released sections, and their impact speed drives subsequent
-damage. All editions use equivalent integer load-transfer rules. This is a
-bounded gameplay frame model using the game's physical architectural members;
-it does not claim a full engineering simulation or fine voxel resolution.
+Try **Glass Arcade** to see the difference between a dropped span and a
+sideways blow. Losing the footings under a bay can pull the upper floors
+inward. A hit from the side transfers some of that motion up the building.
+A falling section can miss the next tower, scrape a column or break through
+and start a second collapse. Direction, weight, speed and the remaining
+supports decide which happens. The next tower gets its own load check.
+
+All editions use the same integer load-transfer rules. Moving bays use
+rotated bounding boxes, a simplified model for real-time play. In a crowded
+collapse the game limits how many fragments receive full collision updates.
 The browser continues using WebGL 2, and each console retains its native
 rendering path. Press **R** in the browser or choose **Rebuild** on the native
 job board to restore the street and its original finite inventory.
@@ -266,6 +271,11 @@ Follow the highlighted target and the directional indicator. Use at a ground val
 The ten chapter endings run for 124 seconds across 62 exchanges. Each uses the same two-second clock as before. There are no extra contact requirements.
 
 ## Cinematic presentation
+
+Each of the ten chapter endings has its own moving backdrop. Look for the
+ferry at the wharf, the signals changing as the train passes Tess and the
+garden opening under the glass roof. The lights at the top track your
+chapter. The marker beneath the portraits points to the speaker.
 
 Watch the listener as well as the speaker. Mandex follows the other actor with his eyes, and each of the twelve characters has a distinct silhouette and gestures. Dialogue drives the speaker's mouth. The first and last shots of each of the 32 route briefings show the contact, while the middle shot maps the current objectives.
 

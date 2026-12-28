@@ -26,6 +26,7 @@ static inline int gh_cine_role(const char *speaker){
 typedef struct {
     int left,facing,bob,nod,gesture,blink,mouth;
     int lean,brow,gaze,hand,phase;
+    int speaking,question,accent,follow,smile;
 } GhCinePose;
 
 enum { GH_CINE_PALM, GH_CINE_POINT, GH_CINE_HEART, GH_CINE_FIST };
@@ -64,20 +65,38 @@ static inline GhCinePose gh_cine_act(int role,int tick,int duration,int beat,int
     if(tick>duration)tick=duration;
     int t=tick*120/duration,lead=role==GH_CINE_MANDEX;
     int key=(role*7+beat*11)%17;
+    int question=0,exclaim=0;
+    if(line)for(const char *ch=line;*ch;++ch){
+        if(*ch=='?')question=1;
+        if(*ch=='!')exclaim=1;
+    }
     int reaction=gh_cine_pulse(t,34+key,54+key,88+key,4);
     int emphasis=gh_cine_pulse(t,6,26+key,57,4);
     int reply=gh_cine_pulse(t,60,82,118,4);
     int eye=t-(42+key*2);
     int blink=eye<0||eye>7?0:eye<=1||eye>=6?1:2;
     int gesture=speaking?gh_cine_pulse(t,6,28+key,66,20)+gh_cine_pulse(t,64,82+key,118,14):0;
+    /* A raised question pitches the head up at the end. Loose details
+       (tips of hair, pendants and cloth) settle after the shoulders.
+       Sample the same motion at two phases so seeking and skipped
+       frames give identical results on all four platforms. */
+    int accent=speaking?emphasis+reply:reaction;
+    int follow=speaking?gh_cine_pulse(t,12,32+key,65,4)+gh_cine_pulse(t,66,88,120,4):
+                       gh_cine_pulse(t,40+key,60+key,96+key,4);
+    int lift=question?gh_cine_pulse(t,70,98,120,3):0;
+    int cue=(role+beat)%4;
+    if(exclaim)cue=GH_CINE_FIST;
+    else if(question)cue=GH_CINE_PALM;
     return (GhCinePose){
         lead?7:145,lead?1:-1,
         speaking?reply/2-emphasis/2:reaction/2,
-        speaking?gh_cine_pulse(t,28,47,62,3)-reply/2:reaction,
+        speaking?gh_cine_pulse(t,28,47,62,3)-reply/2-lift:reaction-lift,
         gesture,blink,speaking?gh_cine_mouth(line,t,role):0,
         speaking?emphasis+reply:reaction/2,
-        speaking?emphasis-reply/2:reaction/2,
-        t>=60+key&&t<79+key?0:1,(role+beat)%4,t
+        speaking?emphasis-reply/2+lift:reaction/2+lift,
+        t>=60+key&&t<79+key?0:1,cue,t,
+        speaking,question,accent,follow-accent,
+        !question&&(exclaim||role==GH_CINE_RAFE||role==GH_CINE_IVY||beat>=4)
     };
 }
 static inline GhCinePose gh_cine_pose(int role,int tick,int duration){

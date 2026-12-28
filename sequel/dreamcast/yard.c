@@ -1492,6 +1492,125 @@ static void winch(Yard *y,float dt,unsigned keys,unsigned pressed){
 static unsigned structural_strength(const Piece *b,int slot){
     return b->broken&(1u<<slot)?0:255-b->memberDamage[slot];
 }
+/* A severed wing takes a moment about its last sound edge. The lower
+   storey hands the motion to the next storey with a longer lever arm.
+   A symmetric cut has no preferred side. Use the actual velocity of
+   the failed support, not a random demolition direction. */
+static Vec fall_velocity(Yard *y,const Facade *g,int index,Vec bias){
+    int col=(index-g->first)%g->width,row=(index-g->first)/g->width;
+    Piece *b=y->body+index;
+    const Piece *lower=row?b-g->width:NULL;
+    float u=g->width>1?(2.f*col-g->width+1)/(g->width-1):0;
+    int cant=0;
+    if(lower&&lower->state==Y_FALL&&lower->age==0){
+        bias.x=lower->v.x*1.068f;bias.z=lower->v.z*1.068f;
+        b->spin=lower->spin;
+    }else{
+        if(lower&&lower->state!=Y_FIXED){
+            int left=col&&lower[-1].state==Y_FIXED;
+            int right=col+1<g->width&&lower[1].state==Y_FIXED;
+            cant=left-right;
+            if(lower->state==Y_LOOSE||lower->state==Y_FALL){
+                bias.x+=limit(lower->v.x*.23f,-4.8f,4.8f);
+                bias.z+=limit(lower->v.z*.23f,-4.8f,4.8f);
+            }
+        }
+        /* The broken span folds towards its unsupported centre. */
+        b->spin=cant*1.6f-u*.92f;
+        Vec edge=city_axis(g,(Vec){cant*1.35f-u*.28f,0,0});
+        bias.x+=edge.x;bias.z+=edge.z;
+    }
+    bias.x=limit(bias.x,-8,8);bias.z=limit(bias.z,-8,8);return bias;
+}
+
+/* The fall solver limits both angles to 1.18 radians. Evaluate the
+   absolute rotating extents without four trigonometric calls per bay.
+   These even/odd polynomials cover just that interval. */
+static inline float fall_sin(float x){
+    float u=x*x;return fabsf(x)*(1-u*(1.f/6-u*(1.f/120-u*(1.f/5040-u/362880))));
+}
+static inline float fall_cos(float x){
+    float u=x*x;return 1-u*(.5f-u*(1.f/24-u*(1.f/720-u/40320)));
+}
+static Vec fall_bounds(const Piece *b){
+    float sr=fall_sin(b->roll),cr=fall_cos(b->roll),st=fall_sin(b->tilt),ct=fall_cos(b->tilt);
+    float h=sr*b->r.x+cr*b->r.y;
+    return (Vec){cr*b->r.x+sr*b->r.y,ct*h+st*b->r.z,st*h+ct*b->r.z};
+}
+/* Resolve one closing contact against a fixed bay. Work is bounded by
+   the lots containing this moving envelope and the rows it crosses.
+   Damage is proportional to normal kinetic energy. A solid wall stops
+   the leading section. A failed wall takes momentum out of it. */
+static int fall_neighbour(Yard *y,Piece *b,const Facade *home,Vec previous,Vec extent,Vec prior,float bottom,float oldBottom){
+    float vx=b->v.x,vz=b->v.z,down=-b->v.y;
+    if(vx*vx+vz*vz<.04f&&down<3)return 0;
+    float reachX=extent.x,reachZ=extent.z;
+    for(int i=0;i<y->buildingCount;i++){
+        Facade *g=y->building+i;
+        if(g==home||g->standing<=0||!g->width||bottom>=g->standing*3)continue;
+        float depth=(g->depth?g->depth:7)*.5f,half=g->width*1.5f;
+        float dx=b->p.x-g->x,dz=b->p.z-g->z;
+        float px=reachX+(g->side?depth:half)-fabsf(dx),pz=reachZ+(g->side?half:depth)-fabsf(dz);
+        if(px<=0||pz<=0)continue;
+        int col=(int)(((g->side?dz:dx)+half)*(1.f/3));
+        col=col<0?0:col>=g->width?g->width-1:col;
+        int top=(int)((b->p.y+extent.y-.001f)*(1.f/3));
+        if(top>=g->standing)top=g->standing-1;
+        for(int j=(int)(fmaxf(bottom,0)*(1.f/3));j<=top;j++){
+            int k=g->first+j*g->width+col;
+            if(k>=g->end)break;
+            Piece *o=y->body+k;if(o->state!=Y_FIXED)continue;
+            int roof=oldBottom>=3*(j+1)-.001f&&bottom<=3*(j+1);
+            int axis=px<pz;
+            float delta=axis?dx:dz,sign=delta>0?1.f:-1.f;
+            float speed=roof?down:-(axis?vx:vz)*sign;
+            float travel=fabsf(axis?b->p.x-previous.x:b->p.z-previous.z)+(axis?extent.x-prior.x:extent.z-prior.z);
+            if(speed<.8f||(!roof&&(axis?px:pz)>travel+.07f))continue;
+            float mass=profile[b->material].mass,other=profile[o->material].mass;
+            float share=mass/(mass+other);
+            float energy=mass*speed*speed*(1.f/148);
+            Vec v={vx*share,-down*.18f*share,vz*share};
+            if(roof)v.y=-speed*share;
+            int survived=chipped(y,o,energy);
+            if(survived){
+                /* Use the nearest real column. A blow on the roof tests
+                   the slab first and cantilevers may still survive. */
+                float u=g->side?b->p.z-o->p.z:b->p.x-o->p.x;
+                float d=g->side?-g->side*(b->p.x-o->p.x):b->p.z-o->p.z;
+                int slot=roof?(d>0?16:0):1+(u>0)+2*(d>0);
+                YardMember m;if(yard_member(g,o,k,slot,&m))damage_member(y,o,slot,&m,energy*1.65f,v);
+            }else detach(y,o,v);
+            if(roof)b->v.y=survived?0:b->v.y*share;
+            else if(axis)b->v.x=survived?-vx*.12f:vx*share;
+            else b->v.z=survived?-vz*.12f:vz*share;
+            if(survived||energy>.38f){
+                if(roof)b->p.y+=3*(j+1)-bottom;
+                else if(axis)b->p.x+=sign*px;
+                else b->p.z+=sign*pz;
+                detach(y,b,(Vec){b->v.x*.76f,b->v.y*.22f,b->v.z*.76f});
+                return 1;
+            }
+            return 0;
+        }
+    }
+    return 0;
+}
+/* Squeeze the next storey on impact. A continuous column absorbs part
+   of its downward velocity and buckles around the crushed joint. */
+static void crush_joint(const Facade *g,Piece *b,int index,float speed){
+    if(index+g->width>=g->end||speed<5)return;
+    Piece *upper=b+g->width;
+    if(upper->state!=Y_FALL||upper->p.y-b->p.y>3.48f||
+       fabsf(upper->p.x-b->p.x)>2.8f||fabsf(upper->p.z-b->p.z)>2.8f)return;
+    float share=profile[b->material].mass/(profile[b->material].mass+profile[upper->material].mass);
+    float kick=fminf(speed,18)*share;
+    upper->v.y=fminf(0,upper->v.y+kick*.66f);
+    Vec impulse=city_axis(g,(Vec){b->spin*kick*.36f,0,0});
+    upper->v.x=limit(upper->v.x*.72f+impulse.x,-10,10);
+    upper->v.z=limit(upper->v.z*.72f+impulse.z,-10,10);
+    upper->spin*=-.62f;
+}
+
 static void structural_fall(Yard *y,Facade *g,int index){
     Piece *b=y->body+index;int row=(index-g->first)/g->width,base=row;
     while(base>0&&y->body[index-(row-base+1)*g->width].state!=Y_FIXED)base--;
@@ -1503,7 +1622,8 @@ static void structural_fall(Yard *y,Facade *g,int index){
         x+=(q&1)?strength:-strength;z+=(q&2)?strength:-strength;total+=strength;
     }
     Vec v={total?-x/total:0,0,total?-z/total:0};v=city_axis(g,v);
-    b->v=v;b->offset=base*3.f;b->age=b->spin=0;b->state=Y_FALL;
+    v=fall_velocity(y,g,index,v);
+    b->v=v;b->offset=base*3.f;b->age=0;b->state=Y_FALL;
     yard_furniture_release(y,index,v);yard_furniture_support_changed(y,index);
     yp_react(y,b->p,YP_EVENT_STRUCTURE,3);
     if(!g->direction){g->age=0;cue(y,Y_RUMBLE,b->p.x,b->p.z);}
@@ -1557,15 +1677,36 @@ static void structure(Yard *y,Facade *g,float dt){
     g->age+=dt;int left=0;
     for(int index=g->first;index<g->end;index++){
         Piece *b=y->body+index;if(b->state!=Y_FALL)continue;
-        int col=(index-g->first)%g->width;
-        while(b->offset>=3&&y->body[g->first+((int)(b->offset/3)-1)*g->width+col].state!=Y_FIXED)b->offset-=3;
-        b->age+=dt;advance(&b->p,b->v,dt);b->p.y-=10*dt*dt;b->v.y-=20*dt;
-        b->roll=limit(b->roll-b->v.x*.08f*dt,-1,1);b->tilt=limit(b->tilt+b->v.z*.08f*dt,-1,1);
-        b->v.x-=b->roll*6*dt;b->v.z+=b->tilt*6*dt;
-        if(b->p.y>b->offset+1.5f){left=1;continue;}
-        b->p.y=b->offset+1.5f;float speed=-b->v.y;
-        if(b->offset>=3&&speed>6){
-            Piece *below=y->body+g->first+((int)(b->offset/3)-1)*g->width+col;
+        Vec previous=b->p;
+        Vec prior=fall_bounds(b);float oldBottom=b->p.y-prior.y;
+        b->age+=dt;
+        float bend=limit((b->age-.2f)*3,0,1);
+        Vec shear=city_axis(g,(Vec){b->spin*bend*2.2f,0,0});
+        b->v.x=limit(b->v.x+(shear.x-b->roll*2.5f)*dt,-11,11);
+        b->v.z=limit(b->v.z+(shear.z+b->tilt*2.5f)*dt,-11,11);
+        advance(&b->p,b->v,dt);b->p.y-=10*dt*dt;b->v.y-=20*dt;
+        b->roll=limit(b->roll-(b->v.x*.18f+b->roll*.38f)*dt,-1.18f,1.18f);
+        b->tilt=limit(b->tilt+(b->v.z*.18f-b->tilt*.38f)*dt,-1.18f,1.18f);
+        Vec extent=fall_bounds(b);float bottom=b->p.y-extent.y;
+        if(fall_neighbour(y,b,g,previous,extent,prior,bottom,oldBottom))continue;
+        /* Only a crossed deck can catch a section. Reproject the contact
+           into the live floor plan as a bay drifts off its original stack. */
+        int level=(int)((oldBottom+.0001f)*(1.f/3));
+        Piece *below=NULL;
+        if(level>0&&level<=g->standing&&bottom<=level*3){
+            float dx=b->p.x-g->x,dz=b->p.z-g->z;
+            float along=g->side?dz:dx,across=g->side?dx:dz;
+            int col=(int)((along+g->width*1.5f)*(1.f/3));
+            col=col<0?0:col>=g->width?g->width-1:col;
+            int k=g->first+(level-1)*g->width+col;
+            if(k<g->end&&fabsf(along)<g->width*1.5f+(g->side?extent.z:extent.x)-.1f&&
+               fabsf(across)<(g->depth?g->depth:7)*.5f+(g->side?extent.x:extent.z)-.1f&&y->body[k].state==Y_FIXED)below=y->body+k;
+        }
+        if(!below&&bottom>0){left=1;continue;}
+        b->offset=below?level*3.f:0;
+        b->p.y+=b->offset-bottom;float speed=-b->v.y;
+        crush_joint(g,b,index,speed);
+        if(below&&speed>6){
             YardMember slab;
             static const unsigned char floors[]={0,16,17,18};
             for(unsigned q=0;q<sizeof floors;q++)if(yard_member(g,below,(int)(below-y->body),floors[q],&slab))
