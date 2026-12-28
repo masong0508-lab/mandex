@@ -263,11 +263,11 @@ The original ten chapters, 34 story routes, 5,000 contacts and the original eigh
 
 Follow the highlighted target and the directional indicator. Use at a ground valve; jump to reach a suspended fuse; punch an exposed green clamp from within reach. A bright floor surge sweeps across the arena; jumping avoids it, while a hit briefly staggers you. There is no game-over or lost inventory. The left-hand EXIT returns to Lantern Wharf and the NEXT door resumes the same finale from its first phase without repeating the completed signal route. A clean clear is tracked separately from completion. Optional contacts, sparring, exploration and patrols are still independent of the mandatory story.
 
-The chapter resolutions now retain all 32 original dialogue beats and add 30 new ones (62 beats, 124 seconds total). The new scenes explain the connected machine failures, give the district crews a stake in the ending, and let Rafe return in the main story. The structure stays linear with optional hub breaks; there are no new contact-count requirements or branching locks.
+The ten chapter endings run for 124 seconds across 62 exchanges. Each uses the same two-second clock as before. There are no extra contact requirements.
 
 ## Cinematic presentation
 
-All 62 chapter-resolution beats now have animated, fully dressed speaking-character close-ups over the actual district scenery. Twelve speaking roles have distinct hairstyles, work clothes, expressions and gestures; Mandex retains his familiar head sprite, and the stew has its own animated pot shot. The first and last shots of each of the 32 route briefings show its local contact, while the middle shot retains the real objective map. No story content, input timing or live camera state changes.
+Watch the listener as well as the speaker. Mandex follows the other actor with his eyes, and each of the twelve characters has a distinct silhouette and gestures. Dialogue drives the speaker's mouth. The first and last shots of each of the 32 route briefings show the contact, while the middle shot maps the current objectives.
 
 In After Hours, the bather draws Mandex closer by the chin. Watch the lanterns catch in his glasses as the two lean in. Their dialogue appears below the shot, with the exit controls above. The browser also sends those lines to its accessible caption.
 
@@ -292,7 +292,7 @@ All editions use the same RGB555 artwork. The DS paints directly into the hidden
 
 Return to the baths after lifting the lid. One of every eight eligible visits offers a second invitation until you accept it. The game picks the invitation when you enter. Keep the towel on for the dance. Hanging it up at the hook changes the invitation to an explicit adult encounter. Walk to the bather and press Use to accept the displayed invitation.
 
-The 22.6-second scene returns to the November 30 pixel art. Watch the mirror and the rolled arm of the bench as the camera changes between front, reverse and over-the-shoulder views. The extended scene keeps the animated turn, the two costume choices, and the farewell.
+The 22.6-second scene returns to the November 30 pixel art. Watch the mirror and the rolled arm of the bench as the camera changes between front, reverse and over-the-shoulder views. The extended scene keeps both costume choices and the animated turn. Watch for the last train crossing the bridge as the two men decide how to get home.
 
 When the scene ends, you have control beside the bench. Tap a direction or press Use, Jump or Punch to stand up early. Press Jump or Punch again to use that action. You can walk back to the vendors with your discoveries intact. Accepting the invitation uses it for that play session.
 
@@ -311,3 +311,9 @@ Each supported canopy is optional: punch an upright twice to break it, watch the
 Every real punch on an ordinary barrier now launches a bounded pool of physical fragments: wood, metal, brick and glass have different restitution and friction. Wreckage bounces, settles, rotates and remains visible for several seconds instead of disappearing with the impact flash. Each worksite has six optional ground cargo props: punch one to knock it into motion, hit it again to break it, or let a moving crate strike another. A sufficiently fast landing onto cargo also breaks it; normal jumps and walking do not. The existing gate and objective rules remain unchanged. Ordinary barrier impacts also retain damped head, arm and leg recovery on the covered player. Controls stay live. Physics is fixed-point, bounded to 24 fragments, ten props and three frames. A live-slot bitmask preserves circular fragment allocation and skips empty slots during simulation and rendering. When all live cargo has zero horizontal velocity, the engine skips the complete cargo-pair pass, retaining the original contact order as soon as any cargo can transfer momentum. It skips integration while idle; transient objects reset on area changes. No new save fields, audio, or required tasks.
 
 Broken story barriers, discoveries and the rooftop ending carry between areas. Native profiles preserve those earned records. **Start + Select** on either Nintendo handheld or **Start + Y** on Dreamcast restarts the active scene while retaining them. The browser has its separate **Restart** control.
+
+## Three-dimensional scenes
+
+The web demolition simulation distinguishes sliding glass, steel and rough masonry. Collision impulses resist slip without reversing it. The debris grid reuses its buckets and keeps exact cell identities in distant settlements. Near the street, soft contact shadows fade as people, vehicles and debris leave the ground. Dust slows in the air and hot chips cool faster than masonry.
+
+The DS and 3DS reserve drawing capacity for the road and skyline in a collapse. Nearby actors cast ground shadows when the geometry budget permits. The native simulation reuses furniture admission calculations during each update. Existing saves and mission unlocks keep their previous format.

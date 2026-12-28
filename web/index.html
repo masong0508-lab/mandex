@@ -3674,6 +3674,8 @@ function drawFront(pose,fk,t,o){
    curls(Array.from({length:6},(_,k)=>[k%2?.9:-.9,-13+k*2.6,k%2?1:-1]));
    if(bgrp)ctx.restore();
    for(const q of[-1,1]){ctx.strokeStyle='rgba(170,90,50,.5)';ctx.lineWidth=1.2;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(q*10+wo[0],12.4+wo[1]);ctx.quadraticCurveTo(q*19+wo[0],15+wo[1],q*26+wo[0],11.6+wo[1]);ctx.stroke()}}   // the fold under each roll
+  // Keep the tie and the collar behind the chin when Gerald looks down.
+  if(o&&o.beforeHead)o.beforeHead();
   if(o&&o.head){ctx.save();ctx.translate(o.head[0],o.head[1]);ctx.translate(0,-30);ctx.rotate(o.head[2]||0);ctx.translate(0,30)}
   if(WORK)workVestF(neutralPose,body&&body.regions.belly);
   ell(0,-31,10,6,SKD);blob([pEll(-14,-44,4,5)],{ow:1.5,sd:1.2,hl:0});blob([pEll(14,-44,4,5)],{ow:1.5,sd:1.2,hl:0});
@@ -4018,8 +4020,10 @@ function newFace(k,t,x){
     const r=x&&x.bub||0;if(r>0){const bx=2.4+r*.85,by=5+r*.5;ctx.fillStyle='rgba(205,240,255,.55)';ctx.strokeStyle='rgba(120,190,230,.95)';ctx.lineWidth=1.3;ctx.beginPath();ctx.arc(bx,by,r,0,6.3);ctx.fill();ctx.stroke();
       ctx.fillStyle='rgba(255,255,255,.9)';ctx.beginPath();ctx.ellipse(bx-r*.35,by-r*.4,r*.28,r*.16,-.6,0,6.3);ctx.fill()}}
   else if(k==='sad'){
-    for(const s of[-1,1]){eye(s,0,4.6,5,0,.9,2.3);ctx.fillStyle='rgba(150,215,255,.5)';ctx.beginPath();ctx.ellipse(s*6,3.2,3.4,1.1,0,0,6.3);ctx.fill();brow(s,10,-6.4,2.6,-9.6)}
-    ctx.strokeStyle='#7fd4ff';ctx.lineWidth=2.6;ctx.lineCap='round';for(const s of[-1,1]){ctx.beginPath();ctx.moveTo(s*8.4,4.4);ctx.quadraticCurveTo(s*10.6,11,s*9.4,16);ctx.stroke();ell(s*9.4,18.4,2,2.9,'#7fd4ff')}
+    for(const s of[-1,1]){eye(s,0,4.6,5,x.glance||0,.9,2.3);ctx.fillStyle='rgba(150,215,255,.5)';ctx.beginPath();ctx.ellipse(s*6,3.2,3.4,1.1,0,0,6.3);ctx.fill();brow(s,10,-6.4,2.6,-9.6)}
+    ctx.strokeStyle='#7fd4ff';ctx.lineWidth=2.6;ctx.lineCap='round';for(const s of[-1,1]){
+      const tear=x.tear==null?1:Math.max(0,x.tear-(s>0?.25:0));
+      ctx.beginPath();ctx.moveTo(s*8.4,4.4);ctx.quadraticCurveTo(s*(8.4+2.2*tear),4.4+6.6*tear,s*(8.4+tear),4.4+11.6*tear);ctx.stroke();if(tear>0)ell(s*(8.4+tear),4.4+14*tear,2*tear,2.9*tear,'#7fd4ff')}
     blush(.18);nose();mustache(1.2);ctx.strokeStyle=OUT;ctx.lineWidth=1.9;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(-4.6,14);ctx.quadraticCurveTo(0,10.4,4.6,14);ctx.stroke()}
 }
 
@@ -6961,7 +6965,7 @@ function cutTie(){const OU='#5a2f1b';ctx.fillStyle='#fff';for(const s of[-1,1]){
   ctx.strokeStyle='#8fb0ff';ctx.lineWidth=1.4;for(let k=0;k<4;k++){ctx.beginPath();ctx.moveTo(-3.6+k*.3,-18+k*7);ctx.lineTo(3.6-k*.3,-14+k*7);ctx.stroke()}}
 // Gerald's office shirt.  mode 1 = clean and tucked; 2 = wrecked (untucked, sweat pits, a ketchup stain, a popped button, collar open);
 // 3 = straining (every button about to go).  Sleeves are caps over the shoulder joints so they sit right in every arm pose.
-function cutShirt(mode){mode=mode||1;const OU='#5a2f1b',base=mode===2?'#e6ecf4':'#f6f9ff';ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
+function cutShirt(mode,pose){mode=mode||1;const OU='#5a2f1b',base=mode===2?'#e6ecf4':'#f6f9ff';ctx.save();ctx.lineJoin='round';ctx.lineCap='round';
   const hem=mode===2?7:15,lop=mode===2?3:0;
   ctx.beginPath();ctx.moveTo(-15,-28);ctx.quadraticCurveTo(0,-23,15,-28);ctx.bezierCurveTo(22,-14,27,2,26,11);
   if(mode===2){ctx.lineTo(24,hem+3);ctx.lineTo(16,hem+lop);ctx.lineTo(9,hem+4);ctx.lineTo(1,hem+1);ctx.lineTo(-8,hem+5);ctx.lineTo(-17,hem+2);ctx.lineTo(-25,hem+lop+3)}
@@ -6978,8 +6982,16 @@ function cutShirt(mode){mode=mode||1;const OU='#5a2f1b',base=mode===2?'#e6ecf4':
   ctx.strokeStyle='#bccade';ctx.lineWidth=1.1;ctx.beginPath();ctx.moveTo(0,-19);ctx.lineTo(0,hem+4);ctx.stroke();
   const bt=[-12,-3,6,mode===2?99:13];ctx.fillStyle=mode===3?'#fff':'#8fa2c4';for(const y of bt){if(y>hem||y===99)continue;ctx.beginPath();ctx.arc(0,y,1.35,0,6.3);ctx.fill();ctx.strokeStyle=OU;ctx.lineWidth=.6;ctx.stroke()}
   if(mode===2){ctx.fillStyle='#f2b88c';ctx.strokeStyle=OU;ctx.lineWidth=1;ctx.beginPath();ctx.ellipse(0,9.2,3.4,1.9,0,0,6.3);ctx.fill();ctx.stroke()}   // the popped button's gap, and a peek of belly
-  for(const q of[-1,1]){ctx.beginPath();ctx.ellipse(q*22.5,-19,6.4,7.4,q*.5,0,6.3);ctx.fillStyle=base;ctx.fill();ctx.strokeStyle=OU;ctx.lineWidth=1.4;ctx.stroke();   // sleeve caps
-    ctx.strokeStyle='rgba(110,130,170,.55)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(q*17,-14);ctx.quadraticCurveTo(q*22,-11,q*27,-14);ctx.stroke()}
+  for(const q of[-1,1]){
+    const elbow=q<0?pose.armL:pose.armR;
+    const tilt=elbow?Math.atan2(elbow[1]+20.5,q*elbow[0]-21.5):.38;
+    ctx.save();ctx.scale(q,1);ctx.translate(21.5,-20.5);ctx.rotate(tilt);
+    ctx.beginPath();ctx.moveTo(-6,-5);ctx.quadraticCurveTo(0,-10,10,-7);
+    ctx.lineTo(10,7);ctx.quadraticCurveTo(-2,9,-6,5);
+    ctx.fillStyle=base;ctx.fill();ctx.strokeStyle=OU;ctx.lineWidth=1.4;ctx.stroke();
+    ctx.strokeStyle='#b8c5df';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(7,-6);ctx.lineTo(7,6);ctx.stroke();
+    ctx.restore()
+  }
   // collar: two points, folded; open one button lower when wrecked
   const cy=mode===2?-17:-25;for(const q of[-1,1]){ctx.beginPath();ctx.moveTo(q*1,cy-1);ctx.lineTo(q*9,-29);ctx.lineTo(q*11,cy+(mode===2?-3:3));ctx.closePath();ctx.fillStyle='#fff';ctx.fill();ctx.strokeStyle=OU;ctx.lineWidth=1.3;ctx.stroke()}
   ctx.restore()}
@@ -6991,16 +7003,124 @@ function cutShirtBack(mode){const OU='#5a2f1b';ctx.save();ctx.lineJoin='round';c
   for(const q of[-1,1]){ctx.beginPath();ctx.ellipse(q*22.5,-19,6.4,7.2,q*.5,0,6.3);ctx.fillStyle=mode===2?'#e6ecf4':'#f6f9ff';ctx.fill();ctx.strokeStyle=OU;ctx.stroke()}
   ctx.restore()}
 // Gerald: the same body, no cape, khaki shorts (or boxers), optional tie.  feetY = where his feet land
-function cutGerald(x,feetY,s,o){o=o||{};const sb=BR,sd=BRD,sw=WORK,st=THONG,swf=WOLF;WORK=false;if(o.wolf===true)o.wolf=3;THONG=WOLF=o.wolf>=3;setFur(WOLF);if(o.wolf>=3){BR='#8c909e';BRD='#656979'}else if(!o.boxers){BR='#c9b37a';BRD='#9c8650'}
-  const op={nocape:true},T=cutT;if(o.belly)op.belly=o.belly;const breath=Math.sin(T*1.6);op.head=o.head||[breath*.34,-breath*.5,breath*.012];
+// Acting runs on the shot clock so replay, fast text and skipped frames
+// all land on the same animation key. No per-frame simulation state.
+function cutEase(t,start,duration){
+  const x=Math.max(0,Math.min(1,(t-start)/duration));return x*x*(3-2*x)
+}
+function cutBeat(t,start,rise,fall){
+  return cutEase(t,start,rise)-cutEase(t,start+rise,fall)
+}
+function cutPerformance(o,T){
+  const sc=CUTS[cutI],shot=cgK(sc.cuts,T),age=T-sc.cuts[shot];
+  const breath=Math.sin(T*2.7),end=CUTS===CUT_E1||CUTS===CUT_E2;
+  const hero=(CUTS===CUT&&cutI>=6)||end;
+  const h=o.head||[0,0,0],head=[h[0]+.38*breath,h[1]-.56*breath,h[2]+.012*breath];
+  const acting={...o,head,hero};
+  if(CUTS===CUT&&cutI===0){
+    const greet=cutEase(T,1.38,.43),swing=Math.sin((T-1.8)*9);
+    const settle=cutEase(T,4.28,.69),wave=greet-settle;
+    const arc=cutBeat(T,1.38,.23,.25)+cutBeat(T,4.28,.35,.4);
+    acting.armR=[27+13*wave,-8-14*wave,26+(20+6*swing)*wave+21*arc,16-62*wave];
+    head[0]+=2*wave;head[2]-=.065*wave;
+    if(shot===2)acting.face=age<.55?'cool':'pick'
+  }else if(CUTS===CUT&&cutI===1&&shot===2){
+    const drop=cutEase(age,.26,.53);head[0]-=2.2*drop;head[1]+=2.5*drop;
+    head[2]+=.16*drop;acting.fx={glance:1.35-2.9*cutEase(age,.15,.12),tear:cutEase(age,.45,.6)}
+  }else if(CUTS===CUT&&cutI===2){
+    head[0]+=2.1;head[2]+=.08*cutBeat(age,.45,.17,.38);acting.fx={glance:1.6}
+  }else if(CUTS===CUT&&cutI===3){
+    const slump=cutEase(T,.28,2.8),nod=cutBeat(age,.38,.48,.22);
+    head[1]+=2*nod;head[2]+=.14*nod-.07*slump;
+    acting.face=shot===2?'bliss':nod>.84?'sleep':o.face;
+    acting.armL=[-27,-8,-29-5*slump,16-3*slump];
+    acting.armR=[28,-8,28+2*slump,15-4*slump]
+  }else if(CUTS===CUT&&cutI===4){
+    const recoil=cutBeat(age,.57,.095,.34),stare=cutEase(age,.25,.3);
+    head[1]-=shot===2?4*stare+2*recoil:1.5*stare;
+    head[2]+=.12*recoil;acting.fx={glance:1.9*(1-stare)};
+    if(shot===2&&age>.43)acting.face='scream'
+  }else if(CUTS===CUT&&cutI===5){
+    const throwUp=cutEase(T,1.55,.43),settle=cutEase(T,2.32,.66);
+    const arm=d=>[d*(27+13*throwUp),-8-12*throwUp,d*(26+20*throwUp+13*cutBeat(T,1.55,.2,.28)),16-58*throwUp+9*settle+2*Math.sin(T*4+d)];
+    acting.armL=arm(-1);acting.armR=arm(1);
+    head[1]+=3*cutBeat(T,.42,.75,.45)-2*throwUp;
+    head[2]+=.07*Math.sin(T*6.6);acting.sq=.06*cutBeat(T,1.53,.17,.41)
+  }else if(CUTS===CUT3){
+    head[0]+=1.4*Math.sin(age*2.8);head[2]-=.09*cutBeat(age,.22,.21,.42);
+    if(cutI===3)head[1]+=1.8*cutBeat(age,.05,.1,.25)
+  }
+  if(hero){
+    acting.boxers=true;
+    const flex=o.pose==='flex',clock=end?age:T,up=cutEase(clock,.14,.49);
+    const recoil=cutBeat(clock,.1,.17,.24),lift=cutBeat(clock,.29,.27,.39);
+    head[1]+=2.2*recoil-1.7*lift;head[2]+=.06*Math.sin(age*2.1);
+    if(flex){
+      const arm=d=>{
+        const u=clock-(d<0?.06:0),raise=cutEase(u,.14,.49),arc=cutBeat(u,.13,.25,.26);
+        const pulse=Math.sin(T*4+d)*1.45;
+        return [d*(29+10*raise),-7-14*raise+pulse*.42,d*(32+2*raise+22*arc),16-63*raise+pulse]
+      };
+      acting.armL=arm(-1);acting.armR=arm(1);
+      acting.pose=up>.51?'flex':'up'
+    }
+    acting.sq=.078*(lift-recoil);
+    acting.capeTime=end||cutI===7?T+2:T
+  }
+  return acting
+}
+// Cross-sections stay pinned at the shoulders. The delayed wave at the hem
+// travels around both stripes and follows through after Gerald stops.
+function cutCape(t){
+  const edge=(q,j)=>{
+    const v=j/12,u=t-v*.18,open=cutEase(u,.16,.55);
+    const wind=(24+8*Math.sin(t*4-v*4))*v*v*open;
+    return [q*(18+15*v)-wind,-28+73*v+3*v*Math.sin(t*4-v*6+q)-5*v*v*open]
+  };
+  const bands=(q,j)=>{const a=edge(-1,j),b=edge(1,j);return [a[0]+q*(b[0]-a[0]),a[1]+q*(b[1]-a[1])]};
+  const strip=(l,r,lo,hi,c,w=0)=>{const pts=[];
+    for(let i=lo;i<=hi;i++)pts.push(...bands(l,i));
+    for(let i=hi;i>=lo;i--)pts.push(...bands(r,i));cgP(pts,c,w,OUT)};
+  strip(0,1,0,12,TOW,1.6);strip(.08,.17,0,12,TOWS);strip(.64,.82,0,12,TOWS);
+  strip(.03,.97,9,10,TOWS);strip(.03,.97,11,12,TOWS);
+  strip(.028,.054,2,11,'rgba(255,255,255,.62)')
+}
+function cutFlyingTowel(t){
+  const enter=cutEase(t,3.18,.85),reveal=cutEase(t,4.12,.83);
+  const x=-140+575*enter,y=272-160*cutBeat(t,3.19,.57,.68)+42*reveal;
+  ctx.save();ctx.translate(x,y);ctx.rotate(-.62+enter*.8+Math.sin(t*7)*.105);
+  const scale=.68+.45*enter+reveal*3.6;ctx.scale(scale,scale);
+  function ribbon(y0,y1,col,w){
+    const pts=[];
+    for(let j=0;j<=18;j++)pts.push(-128+256*j/18,y0+10*Math.sin(t*8-j*.55));
+    for(let j=18;j>=0;j--)pts.push(-128+256*j/18,y1+10*Math.sin(t*8-j*.55));
+    cgP(pts,col,w,'#6d183f')
+  }
+  ribbon(-57,57,'#ff80b2',2);ribbon(-42,-35,'#c62566');ribbon(35,42,'#c62566');
+  ribbon(-48,-45,'#ffdbe6');ribbon(46,48,'#ffdbe6');ctx.restore()
+}
+
+function cutGerald(x,feetY,s,o){o=cutPerformance(o||{},cutT);const sb=BR,sd=BRD,sw=WORK,st=THONG,swf=WOLF;WORK=false;if(o.wolf===true)o.wolf=3;THONG=WOLF=o.wolf>=3;setFur(WOLF);if(o.wolf>=3){BR='#8c909e';BRD='#656979'}else if(!o.boxers){BR='#c9b37a';BRD='#9c8650'}
+  const op={nocape:true,fx:o.fx},T=cutT;if(o.belly)op.belly=o.belly;const breath=Math.sin(T*1.6);op.head=o.head||[breath*.34,-breath*.5,breath*.012];
   if(o.armL){op.armL=o.armL;op.armR=o.armR}
   else if((o.pose||'up')==='up'){const a=Math.sin(T*2.1),b=Math.sin(T*2.1+1.2);op.armL=[-35-a*1.2,-12+b*1.5,-33-a*2.2,-34+b*3];op.armR=[35+a*1.2,-12+b*1.5,33+a*2.2,-34+b*3]}   // arms drift with the breathing
-  if(o.walk!=null){const ph=o.walk;for(const q of[-1,1]){const w=ph+(q>0?Math.PI:0),sn=Math.sin(w),lf=Math.max(0,Math.cos(w));const L=[q*(12+3*sn),39-lf*3,q*(13+9*sn),55-lf*7];if(q<0)op.legL=L;else op.legR=L}}const shm=o.wolf>=3||o.noshirt?0:(o.shirt!=null?o.shirt:(CUTS&&CUTS[cutI]&&CUTS[cutI].shirt!=null?CUTS[cutI].shirt:1)),ti=o.tie;if(shm||ti)op.after=()=>{if(shm)cutShirt(shm);if(ti)cutTie()};WOLFH=o.wolf&&o.wolf<3?o.wolf:0;
+  if(o.walk!=null){const ph=o.walk;for(const q of[-1,1]){const w=ph+(q>0?Math.PI:0),sn=Math.sin(w),lf=Math.max(0,Math.cos(w));const L=[q*(12+3*sn),39-lf*3,q*(13+9*sn),55-lf*7];if(q<0)op.legL=L;else op.legR=L}}const shm=o.wolf>=3||o.noshirt?0:(o.shirt!=null?o.shirt:(CUTS&&CUTS[cutI]&&CUTS[cutI].shirt!=null?CUTS[cutI].shirt:1)),ti=o.tie;if(shm||ti)op.beforeHead=()=>{
+    if(shm)cutShirt(shm,op);
+    if(ti){
+      ctx.save();ctx.translate(0,-21);
+      ctx.rotate(.05*Math.sin(T*3)+(o.walk!=null?.14*Math.sin(o.walk):0));
+      ctx.scale(1,.86);ctx.translate(0,28);cutTie();ctx.restore()
+    }
+  };WOLFH=o.wolf&&o.wolf<3?o.wolf:0;
   const bz=breath*.006+(o.sq||0);
   // On wide shots, the feet share a real contact shadow with the ground.
   if(feetY>=350&&feetY<=445&&o.shadow!==false)cgShadow(x+(o.dx||0),feetY+2,18*s,3.2*s,.22);
   ctx.save();ctx.translate(x+(o.dx||0),feetY-48*s+(o.dy||0));
   ctx.scale(s*(1-bz*.25),s*(1+bz*.4));
+  // The shoe sole sits at y=64 in the front rig. Keep it on the
+  // ground in full figures and leave the portrait lens framing alone.
+  if(feetY>=350&&feetY<=445)ctx.translate(0,-16);
+  if(o.hero)cutCape(o.capeTime);
   drawFront(o.pose||'up',o.face||'cool',cutT*.8+.3,op);ctx.restore();BR=sb;BRD=sd;WORK=sw;THONG=st;WOLF=swf;WOLFH=0;setFur(WOLF)}
 function cutFlag(k,f){const b=1<<k;if(!(cutFx&b)){cutFx|=b;f()}}
 function cutWork(f){applyOutfit(outfitById('workman'),time);try{f()}finally{applyOutfit(outfitCur,time)}}
@@ -7335,7 +7455,7 @@ function cgDecree(t){ctx.save();ctx.globalAlpha=.4;cgR(-222,-162,460,350,'#000')
    R.forEach((r,i)=>{ctx.fillStyle=i%2?'rgba(120,90,40,.07)':'rgba(0,0,0,0)';ctx.fillRect(-206,-92+i*40,412,34);if(t>.4+i*.45){cutFlag(3+i,()=>SFX.pop());ctx.font='bold 21px "Trebuchet MS",Impact,sans-serif';ctx.textAlign='left';ctx.fillStyle='#333';ctx.fillText(r[0],-200,-66+i*40);ctx.textAlign='right';ctx.fillStyle=r[1]==='Gerald'?'#2a8a2a':'#b02020';ctx.fillText(r[1],200,-66+i*40)}});
    ctx.strokeStyle='#2a3a8a';ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(-190,150);ctx.bezierCurveTo(-170,120,-150,170,-130,138);ctx.bezierCurveTo(-120,124,-100,150,-70,140);ctx.stroke();ctx.fillStyle='#999';ctx.fillRect(-200,153,150,1.6);
    cgR(-232,-188,34,64,'#b8b8c0',2,6);cgR(-228,-184,26,56,'#d8d8e0',0,5);
-   if(t>3.4){const k=Math.min(1,(t-3.4)*5),sc=2.2-1.2*k;ctx.save();ctx.translate(110,110);ctx.rotate(-.35);ctx.scale(sc,sc);ctx.globalAlpha=Math.min(1,k*1.6);ctx.strokeStyle='#d12b2b';ctx.lineWidth=5;ctx.strokeRect(-70,-24,140,48);ctx.lineWidth=1.6;ctx.strokeRect(-65,-19,130,38);ctx.fillStyle='#d12b2b';ctx.font='bold 34px "Trebuchet MS",Impact,sans-serif';ctx.textAlign='center';ctx.fillText('FINAL',0,12);ctx.restore();cutOnce(()=>SFX.thud(.7))}
+   if(t>3.4){const k=Math.min(1,(t-3.4)*5),sc=2.2-1.2*k;ctx.save();ctx.translate(42,105);ctx.rotate(-.35);ctx.scale(sc,sc);ctx.globalAlpha=Math.min(1,k*1.6);ctx.strokeStyle='#d12b2b';ctx.lineWidth=5;ctx.strokeRect(-70,-24,140,48);ctx.lineWidth=1.6;ctx.strokeRect(-65,-19,130,38);ctx.fillStyle='#d12b2b';ctx.font='bold 34px "Trebuchet MS",Impact,sans-serif';ctx.textAlign='center';ctx.fillText('FINAL',0,12);ctx.restore();if(k>=.8)cutFlag(10,()=>SFX.thud(.7))}
    ctx.restore()}
 // the lawyer's office, wide: wood panelling, window, diplomas, clock, plant, floor
 function cgOfficeWide(){ctx.fillStyle=cgLG(0,0,0,395,[0,'#4a3a30',1,'#2e241e']);ctx.fillRect(0,0,W,H);for(let x=0;x<W;x+=60){cgLine(x,0,x,395,'rgba(0,0,0,.35)',2);cgLine(x+2,0,x+2,395,'rgba(255,220,170,.08)',1.5)}cgLine(0,260,W,260,'#2a1e16',5);cgLine(0,263,W,263,'rgba(255,220,170,.12)',2);
@@ -7348,7 +7468,7 @@ function cgDesk(x,y,w){cgR(x,y,w,16,cgLG(0,y,0,y+16,[0,'#9a6a40',1,'#6a4224']),3
 function cgStreetNight(t){cgSky('#1b1f33','#4a4f6b',395);ctx.fillStyle='#262a40';for(const[bx,bw,bh]of[[0,120,170],[130,90,120],[640,110,190],[770,140,140],[900,80,200]]){ctx.fillRect(bx,395-bh,bw,bh);ctx.fillStyle='rgba(255,220,130,.5)';for(let i=0;i<9;i++)if(cgRnd(i+bx)>.55)ctx.fillRect(bx+10+(i%3)*30,395-bh+12+((i/3)|0)*34,14,18);ctx.fillStyle='#262a40'}cgRoad(395,'#3a3a46')}
 function cgSunsetStreet(sx,sy){cgSky('#ff8a4a','#ffe0a8',395);cgSun(sx,sy,46,cutT);ctx.fillStyle='rgba(120,60,50,.5)';for(const[bx,bw,bh]of[[330,60,150],[392,90,200],[560,70,130],[860,100,210]])ctx.fillRect(bx,395-bh,bw,bh);cgR(0,395,W,H-395,cgLG(0,395,0,H,[0,'#7a6a5a',1,'#4a3c30']));cgLine(0,396,W,396,CO,3)}
 function cgStorm(t){cgSky('#1c0a34','#6a2a8a',395);for(let i=0;i<4;i++){ctx.fillStyle=['#2a1048','#381660','#46207a','#2a1048'][i];ctx.beginPath();ctx.moveTo(0,160+i*30);for(let x=0;x<=W;x+=40)ctx.lineTo(x,150+i*30+Math.sin(x*.012+i*2+t*.4)*26);ctx.lineTo(W,0);ctx.lineTo(0,0);ctx.fill()}}
-function cgBolt(t,ox){const f=Math.sin(t*31)*Math.sin(t*7.3);if(f>.55){ctx.fillStyle='rgba(255,255,255,.35)';ctx.fillRect(0,0,W,H);ctx.lineJoin='round';let x=ox+((t*97)%560),y=0;const pts=[[x,y]];while(y<400){y+=45;x+=(Math.sin(y*7+t)*40);pts.push([x,y])}for(const[w,c]of[[14,'rgba(190,150,255,.4)'],[7,'rgba(230,210,255,.8)'],[3.4,'#fff']]){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke()}}}
+function cgBolt(t,ox){const f=cutBeat(t,.18,.035,.28)+cutBeat(t,1.92,.055,.34)+cutBeat(t,3.27,.07,.33);if(f>0){ctx.fillStyle='rgba(255,255,255,'+.16*f+')';ctx.fillRect(0,0,W,H);ctx.lineJoin='round';let x=ox+((t*97)%560),y=0;const pts=[[x,y]];while(y<400){y+=45;x+=(Math.sin(y*7+t)*40);pts.push([x,y])}for(const[w,c]of[[14,'rgba(190,150,255,.4)'],[7,'rgba(230,210,255,.8)'],[3.4,'#fff']]){ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.stroke()}}}
 const GER_SAD={face:'sad',armL:[-27,-8,-26,16],armR:[27,-8,26,16],head:[0,5,0]};
 const CUT=[
  // 1. suburb: wide / low angle / from inside the house
@@ -7372,7 +7492,7 @@ const CUT=[
  {lines:["A Tuesday. Papers.","Brenda got the house, the dog, the boat, and the good towels.","Gerald got the couch. And one pink towel."],hl:2,cuts:[0,1.2,5.6],draw(t){const k=cgK(this.cuts,t);
    if(k===0){cgStreetNight(t);cgLamppost(70,395,1);for(let i=0;i<3;i++)cgE(260+i*190,440+i*22,50-i*8,6,'rgba(120,160,230,.25)');cutRain(t,395);cutFlag(1,()=>SFX.whoosh());cgShadow(330,396,70,9,.4);cutGerald(330,395,1.6,Object.assign({tie:1},GER_SAD))}
    else if(k===1){cgWood('#5a3a22','#2e1c10');ctx.save();ctx.globalAlpha=.9;cgE(70,330,48,48,'#3a2414',3);cgE(70,330,38,38,'#2a1a0e');cgE(70,330,34,34,0,2,'rgba(255,255,255,.14)');cgR(106,312,28,32,0,5,12,'#e8e8f0');ctx.restore();
-     cgLine(840,60,900,300,'#1a1a24',7);cgLine(900,300,906,318,'#c9a43a',7);cgR(822,36,26,30,'#2a3a8a',2,4);ctx.save();ctx.translate(480,200);ctx.rotate(-.025);ctx.scale(1.0,1.0);cgDecree(t);ctx.restore()}
+     cgLine(840,60,900,300,'#1a1a24',7);cgLine(900,300,906,318,'#c9a43a',7);cgR(822,36,26,30,'#2a3a8a',2,4);ctx.save();ctx.translate(480,200);ctx.rotate(-.025);ctx.scale(1.0,1.0);cgDecree(t-this.cuts[k]);ctx.restore()}
    else{cgSky('#1b1f33','#3a4066',540);cgBokeh(t,['#ffd78a','#8ab4ff','#ff9a9a'],16);cutRain(t,9999);cutGerald(480,624,4.6,Object.assign({tie:1},GER_SAD))}}},
  // 3. lawyer: wide / over the shoulder / Dennis close / the calculator
  {lines:["His lawyer, Dennis: $400 an hour.","Dennis's entire strategy: \"Ooh. That's rough.\"","Gerald paid. Gerald paid it all."],hl:-1,cuts:[0,1.5,3.1,4.6],draw(t){const k=cgK(this.cuts,t);
@@ -7411,29 +7531,31 @@ const CUT=[
      cutGeraldBack(190+Math.sin(t*12)*4,630,3.5,{boxers:1});
      cgRearPanel(t-1.6,796,266,.65,false,'RENTAL REAR VIEW');
      cutBubble(640,140,"RENT'S DUE, GERALD.",1)}
-   else{cgSky('#ff7a3c','#ffd7a0',540);cgBokeh(t,['#fff1c0','#ffb070','#ff8a5a'],14);cutGerald(480,624,4.6,{boxers:1,face:'sad',belly:[1.3,1.22],armL:[-27,-8,-26,16],armR:[27,-8,26,16],head:[0,5,0]})}}},
+   else{if(t>4.67&&t<5.1)cutFlag(2,()=>SFX.crack());cgSky('#ff7a3c','#ffd7a0',540);cgBokeh(t,['#fff1c0','#ffb070','#ff8a5a'],14);cutGerald(480,624,4.6,{boxers:1,face:'sad',belly:[1.3,1.22],armL:[-27,-8,-26,16],armR:[27,-8,26,16],head:[0,5,0]})}}},
  // 6. the snap: wide storm / low angle / extreme close-up
  {lines:["Gerald snapped.","The sky snapped. Part of the roof snapped.","And something old, pink and terry-cloth answered. Damp. Determined."],hl:2,cuts:[0,1.6,3.2],shake:[0,5,8],tilt:[0,-.07,.05],draw(t){const k=cgK(this.cuts,t);
    const G=(s,x,y,extra)=>cutGerald(x,y,s,Object.assign({boxers:1,face:t<1.8?'sad':'scream',belly:[1.3,1.22],armL:[-27,-8,-26,16],armR:[27,-8,26,16]},extra||{}));
+   if(t>1.92&&t<2.3)cutFlag(5,()=>SFX.crunch(.7));
+   if(t>3.22&&t<3.55)cutFlag(6,()=>SFX.whoosh());
    if(k===0){cgStorm(t);ctx.fillStyle='#1c0e2c';for(const[bx,bw,bh]of[[0,110,230],[110,70,160],[760,90,200],[850,110,260]])ctx.fillRect(bx,395-bh,bw,bh);cgR(0,395,W,H-395,cgLG(0,395,0,H,[0,'#2a1a3a',1,'#120a1c']));cgBolt(t,200);cutRain(t,395);cgShadow(480,397,60,8,.45);G(1.3,480,395)}
-   else if(k===1){cgStorm(t);for(let i=0;i<10;i++){ctx.strokeStyle='rgba(255,255,255,'+(.04+i*.01)+')';ctx.lineWidth=40;ctx.beginPath();ctx.arc(480,-120,200+i*80,.2,2.9);ctx.stroke()}cgBolt(t,150);cutRain(t,9999);ctx.save();ctx.globalAlpha=.25;ctx.fillStyle=cgRG(480,300,10,420,[0,'#ff7ab8',1,'rgba(255,122,184,0)']);ctx.fillRect(0,0,W,H);ctx.restore();cgDebris(t,395,14);G(3.8,480,560,{dx:Math.sin(t*60)*5,dy:Math.cos(t*47)*3})}
-   else{ctx.fillStyle=cgLG(0,0,0,H,[0,'#2a1048',1,'#7a2a9a']);ctx.fillRect(0,0,W,H);cgBolt(t,300);ctx.save();ctx.globalAlpha=.3;ctx.fillStyle=cgRG(480,230,10,460,[0,'#ff7ab8',1,'rgba(255,122,184,0)']);ctx.fillRect(0,0,W,H);ctx.restore();cutRain(t,9999);G(6.4,480,790,{dx:Math.sin(t*60)*7,dy:Math.cos(t*47)*4})}}},
+   else if(k===1){cgStorm(t);for(let i=0;i<10;i++){ctx.strokeStyle='rgba(255,255,255,'+(.04+i*.01)+')';ctx.lineWidth=40;ctx.beginPath();ctx.arc(480,-120,200+i*80,.2,2.9);ctx.stroke()}cgBolt(t,150);cutRain(t,9999);ctx.save();ctx.globalAlpha=.25;ctx.fillStyle=cgRG(480,300,10,420,[0,'#ff7ab8',1,'rgba(255,122,184,0)']);ctx.fillRect(0,0,W,H);ctx.restore();cgDebris(t,395,14);G(3.8,480,560,{dy:-13*cutBeat(t,1.84,.19,.47)})}
+   else{ctx.fillStyle=cgLG(0,0,0,H,[0,'#2a1048',1,'#7a2a9a']);ctx.fillRect(0,0,W,H);cgBolt(t,300);ctx.save();ctx.globalAlpha=.3;ctx.fillStyle=cgRG(480,230,10,460,[0,'#ff7ab8',1,'rgba(255,122,184,0)']);ctx.fillRect(0,0,W,H);ctx.restore();cutRain(t,9999);G(6.4,480,790,{dy:9*cutBeat(t,3.86,.13,.4)});cutFlyingTowel(t)}}},
  // 7. the reveal: low-angle hero / face / wide with the logo
  {lines:["GERALD FITZGERALD IS DEAD.","In his place: a sticky, shirtless, furious man in red underwear and a damp pink towel.","Behold: MANDEX."],hl:2,cuts:[0,1.8,3.4],shake:[6,5,3],tilt:[.05,-.04,0],draw(t){const k=cgK(this.cuts,t);cutOnce(()=>SFX.boom());
    const rays=(cy,sp)=>{cgSky('#ff6a2c','#ffd23f',395);ctx.save();ctx.translate(480,cy);ctx.rotate(t*sp);for(let i=0;i<20;i++){ctx.rotate(Math.PI/10);ctx.fillStyle=i%2?'rgba(255,255,255,.2)':'rgba(255,70,30,.26)';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(1000,-80);ctx.lineTo(1000,80);ctx.closePath();ctx.fill()}ctx.restore();
      for(let r=0;r<9;r++)for(let c=0;c<16;c++){const d=Math.hypot(c*64-480,r*64-cy);if(d>230)cgE(c*64+(r%2)*32,r*64,2+d/260,2+d/260,'rgba(120,30,0,.16)')}};
    const ground=()=>{cgR(0,395,W,H-395,cgLG(0,395,0,H,[0,'#7a4a2e',1,'#3a2214']));cgLine(0,396,W,396,CO,3);for(let i=0;i<20;i++){const x=cgRnd(i)*W,y=400+cgRnd(i+8)*130;cgE(x,y,10+cgRnd(i+3)*24,3,'rgba(0,0,0,.25)')}for(let i=0;i<16;i++){const x=cgRnd(i+60)*W,y=402+cgRnd(i+90)*120;cgP([x,y,x+12,y-4,x+18,y+4,x+4,y+8],['#a4553a','#6b4a2e','#8a8a92'][i%3],1.8)}};
-   if(k===0){rays(260,.25);cutClassic(()=>cutGerald(480,480,2.7,{boxers:1,pose:'flex',face:'cool',belly:[1.12,1.08]}))}
+   if(k===0){rays(260,.25);cutClassic(()=>cutGerald(480,480-24*cutBeat(t,.19,.36,.35),2.7,{boxers:1,pose:'flex',face:'cool',belly:[1.12,1.08]}))}
    else if(k===1){rays(230,.4);cutClassic(()=>cutGerald(480,624,4.6,{boxers:1,pose:'flex',face:'cool',belly:[1.12,1.08]}));for(let i=0;i<8;i++){const ph=(t*1.5+i*.37)%1;cgSpark(80+(i*131)%800,90+(i*83)%300-ph*30,6+ph*10,i%2?'#fff':'#ffe66a')}}
    else{rays(260,.25);ground();cgShadow(480,397,110,12,.45);cutClassic(()=>cutGerald(480,395,1.9,{boxers:1,pose:'flex',face:'cool',belly:[1.12,1.08]}));
      for(let i=0;i<10;i++){const ph=(t*1.2+i*.31)%1,sx=120+((i*173)%720),sy=130+((i*97)%240)-ph*30;if(sx>360&&sx<600&&sy>170)continue;cgSpark(sx,sy,5+ph*10,i%2?'#fff':'#ffe66a')}
-     const q=Math.min(1,(t-3.4)*2.2+.2);ctx.save();ctx.translate(480,140);ctx.rotate(-.04);ctx.scale(.4+.6*q,.4+.6*q);cgLogo('MANDEX',0,32,100);ctx.restore()}
-   if(t<.55){ctx.fillStyle='rgba(255,255,255,'+(1-t/.55)+')';ctx.fillRect(0,0,W,H)}}},
+     const q=.2+.8*cutEase(t,3.4,.31)+.13*cutBeat(t,3.54,.15,.24);ctx.save();ctx.translate(480,108);ctx.rotate(-.04);ctx.scale(.4+.6*q,.4+.6*q);cgLogo('MANDEX',0,32,100);ctx.restore()}
+   if(t<.36){ctx.fillStyle='rgba(255,224,237,'+(.84*(1-t/.36))+')';ctx.fillRect(0,0,W,H)}}},
  // 8. the mission: wide / the landlord's face / low-angle hero
  {lines:["The mission is simple.","EVICT. EVERY. LANDLORD.","LEVEL 1: SUBURBAN EVICTION"],hl:1,cuts:[0,1.6,3.1],shake:[0,3,5],tilt:[0,.04,-.05],draw(t){const k=cgK(this.cuts,t);cutOnce(()=>SFX.ding());
    const dusk=()=>{cgSky('#ff9a5a','#ffe6b0',395);cgSun(120,150,34,t);cgHills(395,'#c98a6a','#b0725a','#8a5a4a');cutCloud(560+t*4,70,1,'#ffd9b0');cutCloud(300,110,.7,'#ffd0a0');cgGrass(395,145,'#6aa85a','#336a30')};
    if(k===0){dusk();ctx.fillStyle=cgLG(0,395,0,H,[0,'#d9d2c0',1,'#a89f88']);ctx.beginPath();ctx.moveTo(588,395);ctx.lineTo(640,395);ctx.lineTo(760,H);ctx.lineTo(460,H);ctx.fill();cutHouse(560,395);cutFence(410,548,396);cutFence(806,960,396);ctx.fillStyle='rgba(10,14,30,.22)';ctx.fillRect(0,0,W,H);
-     ctx.save();ctx.translate(250,395);ctx.scale(1.9,1.9);ctx.translate(0,-48);cgShadow(0,48,38,5,.4);cutClassic(()=>drawFront('flex','cool',t*.8+.3,{}));ctx.restore();ctx.save();ctx.translate(710,395);ctx.scale(2.2,2.2);drawLandlordScared(t);ctx.restore()}
+     cutClassic(()=>cutGerald(250,395,1.9,{pose:'flex',face:'cool',boxers:1}));ctx.save();ctx.translate(710,395);ctx.scale(2.2,2.2);drawLandlordScared(t);ctx.restore()}
    else if(k===1){cgSky('#ff9a5a','#ffe6b0',540);cgBokeh(t,['#fff1c0','#ffb070'],12);ctx.fillStyle='rgba(140,70,50,.5)';ctx.beginPath();ctx.moveTo(0,420);ctx.lineTo(0,300);ctx.lineTo(200,190);ctx.lineTo(400,300);ctx.lineTo(400,420);ctx.fill();
      ctx.save();ctx.translate(560,525);ctx.scale(5.6,5.6);drawLandlordScared(t);ctx.restore();cutBubble(250,170,"Oh no.",1,28)}
    else{cgSky('#ff9a5a','#ffe0a8',540);ctx.save();ctx.translate(480,640);ctx.rotate(t*.1);for(let i=0;i<18;i++){ctx.rotate(Math.PI/9);ctx.fillStyle=i%2?'rgba(255,255,255,.16)':'rgba(255,90,40,.18)';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(1100,-90);ctx.lineTo(1100,90);ctx.closePath();ctx.fill()}ctx.restore();
@@ -7814,7 +7936,8 @@ function cutGraphicDirection(sc,t){
   const cuts=sc.cuts||[0],shot=cgK(cuts,t),age=Math.max(0,t-cuts[shot]);
   const accent=mode===1?'#e7a9cf':mode===3?'#d3b9ea':'#edce82';
   ctx.save();
-  // Quiet cinematography labels instead of flying comic cards and swishes.
+  // Let the shot breathe once the title has been read.
+  ctx.globalAlpha=1-cutEase(t,.82,.45);
   ctx.fillStyle='rgba(7,11,21,.73)';ctx.fillRect(18,26,280,25);
   ctx.fillStyle=accent;ctx.fillRect(18,26,3,25);
   ctx.fillStyle='#f7eede';ctx.textAlign='left';ctx.font='bold 13px sans-serif';
@@ -7822,6 +7945,7 @@ function cutGraphicDirection(sc,t){
   ctx.fillStyle='rgba(8,12,22,.72)';ctx.fillRect(W-260,26,115,25);
   ctx.fillStyle=accent;ctx.font='bold 11px monospace';
   ctx.fillText('SHOT '+(shot+1)+' / '+cuts.length,W-248,43);
+  ctx.globalAlpha=1;
   const impact=(sc.shake||[])[shot]||0;
   if(shot>0&&impact>=6&&age<.12){
     ctx.fillStyle='rgba(255,236,194,'+(.13*(1-age/.12))+')';
@@ -7880,7 +8004,7 @@ function drawMobileCutscene(){
   const sc=CUTS[cutI],cs=cutCam(cutI,cutT),scale=W/960,frameH=540*scale,frameY=72;
   ctx.fillStyle='#0b101e';ctx.fillRect(0,0,W,H);
   ctx.save();ctx.beginPath();ctx.rect(0,frameY,W,frameH);ctx.clip();ctx.translate(0,frameY);ctx.scale(scale,scale);ctx.translate(480+cs.sx,270+cs.sy);ctx.rotate(cs.r);ctx.scale(cs.z,cs.z);ctx.translate(-cs.x,-cs.y);
-  const portraitW=W,portraitH=H;try{W=960;H=540;sc.draw(cutT)}finally{W=portraitW;H=portraitH;ctx.restore()}
+  const portraitW=W,portraitH=H;try{W=960;H=540;sc.draw(cutT);cutVig();cutTrans(sc.tr,cutT)}finally{W=portraitW;H=portraitH;ctx.restore()}
   uiText('Scene '+(cutI+1)+' / '+CUTS.length,14,12,W-144,44,{size:20,color:'#ffd23f',align:'left'});btn(W-118,12,106,44,'SKIP >>',endCut,{size:15});
   const boxY=frameY+frameH+12,boxH=Math.min(360,H-boxY-82),read=Math.max(0,Math.min(1,(cutT-.4)*CPS/Math.max(1,cutTotal())));
   panel(12,boxY,W-24,boxH);ctx.fillStyle='#ffd23f';ctx.fillRect(26,boxY+10,(W-52)*read,3);

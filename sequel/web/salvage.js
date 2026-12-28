@@ -234,6 +234,14 @@ function salvageYard(sound,job=0,hub=false) {
   const MAX_MEMBERS=768,activeMembers=world.activeMembers=[];
   const deferredMembers=world.deferredMembers=new Set();
   let deferredCursor=null,memberCursor=0,memberPairQuery=0;
+  // Signed, non-overlapping integer coordinates for the two spatial grids.
+  // Unbounded countryside travel uses an exact fallback outside this window.
+  function cellKey(x,y,z){
+    if(x>=-1024&&x<1024&&z>=-1024&&z<1024&&y>=-128&&y<128)
+      return ((y+128)*2048+x+1024)*2048+z+1024;
+    return x+","+y+","+z;
+  }
+  const memberGrid=new Map(),pairBuckets=[];
   const fixtureGrid=new Map(),fixtureImpactGrid=new Map();
   let fixtureQuery=0;
   const memberMaterial={concrete:{density:2.4,strength:1.5,bounce:.12},steel:{density:7.8,strength:3.2,bounce:.22},
@@ -892,6 +900,16 @@ function salvageYard(sound,job=0,hub=false) {
     const sr=Math.sin(r),cr=Math.cos(r),sp=Math.sin(t),cp=Math.cos(t),b=old||(m.bounds=[]);
     b[0]=r;b[1]=t;b[2]=w;b[3]=h;b[4]=d;
     b[8]=rr;b[9]=rt;
+    // The common uncut box has no local rest rotation.
+    if(!rr&&!rt){
+      b[10]=cr;b[11]=cp*sr;b[12]=sp*sr;
+      b[13]=-sr;b[14]=cp*cr;b[15]=sp*cr;
+      b[16]=0;b[17]=-sp;b[18]=cp;
+      b[5]=.5*(Math.abs(cr)*w+Math.abs(sr)*h);
+      b[6]=.5*(Math.abs(b[11])*w+Math.abs(b[14])*h+Math.abs(sp)*d);
+      b[7]=.5*(Math.abs(b[12])*w+Math.abs(b[15])*h+Math.abs(cp)*d);
+      return b;
+    }
     const a=Math.cos(rr),e=Math.sin(rr),c=Math.cos(rt),s=Math.sin(rt);
     // Columns of R(pitch) R(roll) R(restPitch) R(restRoll). The same
     // rest basis drives the prism shader, contact bounds and ray clipping.
@@ -937,7 +955,7 @@ function salvageYard(sound,job=0,hub=false) {
     for(let x=x0;x<=x1;x++)
       for(let y=y0;y<=y1;y++)
         for(let z=z0;z<=z1;z++){
-          const key=x+","+y+","+z;let cell=fixtureGrid.get(key);
+          const key=cellKey(x,y,z);let cell=fixtureGrid.get(key);
           if(!cell)fixtureGrid.set(key,cell=new Set());cell.add(m);cells.push(key);
         }
     if(solid)indexFixtureImpact(m,true);
@@ -947,7 +965,7 @@ function salvageYard(sound,job=0,hub=false) {
     for(let ix=Math.floor((x-hx)/4);ix<=Math.floor((x+hx)/4);ix++)
       for(let iy=Math.floor((y-hy)/4);iy<=Math.floor((y+hy)/4);iy++)
         for(let iz=Math.floor((z-hz)/4);iz<=Math.floor((z+hz)/4);iz++){
-          const cell=index.get(ix+","+iy+","+iz);if(!cell)continue;
+          const cell=index.get(cellKey(ix,iy,iz));if(!cell)continue;
           // State changes can remove entries from this Set during the visit.
           for(const m of cell)if(m.fixtureQuery!==stamp&&!(m.state==="fixed"&&m.bay.state!=="fixed")){
             m.fixtureQuery=stamp;visit(m);
@@ -1274,7 +1292,20 @@ function salvageYard(sound,job=0,hub=false) {
     const closing=(a.vx-b.vx)*nx+(a.vy-b.vy)*ny+(a.vz-b.vz)*nz;
     const invA=1/a.mass,invB=1/b.mass,den=invA+invB;
     if(closing>0){
-      const J=(1+Math.min(a.p.bounce,b.p.bounce))*closing/den;
+      // Suppress tiny rebound impulses in resting piles. Tangential drag is
+      // capped by both Coulomb friction and the impulse needed to stop slip.
+      const restitution=closing<.65?0:Math.min(a.p.bounce,b.p.bounce);
+      const J=(1+restitution)*closing/den;
+      const tx=a.vx-b.vx-closing*nx,ty=a.vy-b.vy-closing*ny,tz=a.vz-b.vz-closing*nz;
+      const slip=tx*tx+ty*ty+tz*tz;
+      if(slip>1e-8){
+        const mu=a.material==="glass"||b.material==="glass"?.17:
+                 a.material==="steel"||b.material==="steel"?.28:.48;
+        const drag=Math.min(1/den,mu*J/Math.sqrt(slip));
+        const fa=drag*invA,fb=drag*invB;
+        a.vx-=tx*fa;a.vy-=ty*fa;a.vz-=tz*fa;
+        b.vx+=tx*fb;b.vy+=ty*fb;b.vz+=tz*fb;
+      }
       a.vx-=J*invA*nx;a.vy-=J*invA*ny;a.vz-=J*invA*nz;
       b.vx+=J*invB*nx;b.vy+=J*invB*ny;b.vz+=J*invB*nz;
       a.wr=clamp(a.wr+(dx*ny-dy*nx)*J*invA*.1,-5,5);
@@ -1287,7 +1318,9 @@ function salvageYard(sound,job=0,hub=false) {
     b.x+=nx*correction*invB;b.y+=ny*correction*invB;b.z+=nz*correction*invB;
   }
   function stepMembers(dt){
-    const grid=new Map();
+    const grid=memberGrid;
+    grid.clear();
+    let used=0;
     for(let i=activeMembers.length-1;i>=0;i--)if(activeMembers[i].state!=="loose")activeMembers.splice(i,1);
     promoteMembers();
     const stats=world.debrisStats||(world.debrisStats={});
@@ -1318,7 +1351,10 @@ function salvageYard(sound,job=0,hub=false) {
         if(speed>7 && (m.material==="masonry" || m.material==="concrete"))
           billow(m.x,floor,m.z,m.vx,m.vz,Math.min(.85,speed*.04));
         m.vy=speed>2?speed*m.p.bounce:0;
-        const friction=Math.max(0,1-(speed>2?.38:7*step));
+        // Concrete grips the road while glass slides. At constant gravity
+        // scale the slow-contact drag by elapsed time, including distant ticks.
+        const grip=m.material==="glass"?.59:m.material==="steel"?.78:m.material==="wood"?.92:1.12;
+        const friction=Math.max(0,1-grip*(speed>2?.38:7*step));
         m.vx*=friction;m.vz*=friction;m.wr*=friction;m.wp*=friction;
         if(speed<2 && m.vx*m.vx+m.vz*m.vz+m.wr*m.wr+m.wp*m.wp<.08){
           tipToGround(m,support);continue;
@@ -1331,16 +1367,24 @@ function salvageYard(sound,job=0,hub=false) {
         z0=Math.floor((m.z-bounds[7])/5),z1=Math.floor((m.z+bounds[7])/5),stamp=++memberPairQuery;
       let checked=0;
       for(let x=x0;x<=x1&&checked<24;x++)for(let y=y0;y<=y1&&checked<24;y++)for(let z=z0;z<=z1&&checked<24;z++){
-        const list=grid.get(x+","+y+","+z);if(!list)continue;
+        const list=grid.get(cellKey(x,y,z));if(!list)continue;
         for(const other of list){
           if(other.memberPairQuery===stamp)continue;
           other.memberPairQuery=stamp;memberCollision(m,other);stats.pairs++;if(++checked>=24)break;
         }
       }
       for(let x=x0;x<=x1;x++)for(let y=y0;y<=y1;y++)for(let z=z0;z<=z1;z++){
-        const key=x+","+y+","+z;let list=grid.get(key);if(!list)grid.set(key,list=[]);list.push(m);
+        const key=cellKey(x,y,z);let list=grid.get(key);
+        if(!list){
+          list=pairBuckets[used]||(pairBuckets[used]=[]);
+          used++;grid.set(key,list);
+        }
+        list.push(m);
       }
     }
+    // Release references to unloaded buildings, retaining ordinary bucket capacity.
+    for(let i=0;i<used;i++)pairBuckets[i].length=0;
+    if(pairBuckets.length>4096)pairBuckets.length=4096;
     // Collision correction can also move an earlier piece. Refresh only
     // changed cell ranges once, after the bounded active pass has finished.
     for(const m of activeMembers)addFixtureCollider(m);
@@ -1450,7 +1494,7 @@ function salvageYard(sound,job=0,hub=false) {
     let tz=alongZ?((iz+(sz>0?1:0))*4-p.z)/v.z:Infinity;
     const stamp=++fixtureQuery;
     for(let cell=0;cell<80;cell++){
-      const group=fixtureGrid.get(ix+","+iy+","+iz);
+      const group=fixtureGrid.get(cellKey(ix,iy,iz));
       if(group)for(const m of group)if((m.state==="rest"||m.state==="loose")&&m.fixtureQuery!==stamp){
         m.fixtureQuery=stamp;intersect(m,m.bay);
       }
@@ -2157,11 +2201,24 @@ function salvageYard(sound,job=0,hub=false) {
     settleRubble(dt);
     population.step(dt);
     for(const p of dust)if(p.life>0){
-      p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt*.57;p.size+=dt*2;
+      const drag=1/(1+2.1*dt);
+      p.vx=(p.vx+.62*dt)*drag;p.vz*=drag;p.vy=(p.vy+.56*dt)*drag;
+      p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.life-=dt*.57;p.size+=dt*(.8+1.9*p.life);
     }
     for(const p of chips)if(p.life>0){
       p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;p.vy-=22*dt;p.life-=dt*.71;
-      if(p.y<0){p.y=0;p.vy*=-.4;}
+      const hot=p.color===0xffbe5d;
+      if(hot)p.life-=dt*.93;
+      if(p.y<p.size*.16){
+        p.y=p.size*.16;
+        if(p.vy<0){
+          const hard=p.vy<-1.2;
+          p.vy=hard?-p.vy*(hot?.23:.36):0;
+          const drag=hard?.67:1/(1+14*dt);
+          p.vx*=drag;p.vz*=drag;
+          if(!hard&&p.vx*p.vx+p.vz*p.vz<.04)p.life=0;
+        }
+      }
     }
     const complete=arcade?world.progress===3:rush?world.progress===7:
       docks?world.lanes===3 && world.towerDown:foundry?world.rung===3:world.trainDown && (express?world.delivered:world.towerDown);

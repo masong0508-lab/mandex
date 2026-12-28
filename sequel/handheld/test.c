@@ -587,6 +587,61 @@ static void raster(void){
     }
     puts("HH_RASTER_PASS reciprocaldepth order,near/frustum clipping,anchored normaltiles");
 }
+static void street_contact_test(void){
+    static Yard y;
+    y.people.count=1;
+    YPerson *actor=y.people.active;
+    *actor=(YPerson){.p={0,0,6},.rig=-1,.building=-1};
+    for(int state=0;state<5;state++){
+        actor->state=state==1?YP_FALLEN:YP_STANDING;
+        actor->building=state==2?1:-1;
+        actor->p.y=state==3?.08f:0;
+        actor->p.z=state==4?26.f:6.f;
+        raster_reset();render.eye.y=1.86f;
+        population(&y);
+        assert(street_shadows.count==(state==0));
+        unsigned before=render.stats.faces;
+        memcpy(saved,frame.image,sizeof saved);
+        street_contacts(&y,0,4);
+        assert(render.stats.faces==before+(state==0));
+        if(!state){
+            int changed=0;
+            for(int i=0;i<256*192;i++)changed+=saved[i]!=frame.image[i];
+            assert(changed>25);
+            render.limit=(int)render.stats.faces;
+            street_contacts(&y,0,4);
+            assert(render.stats.faces==before+1);
+        }
+    }
+    puts("HH_CONTACT_PASS articulated street actor, indoor/fallen/elevated/distant exclusions, face cap");
+}
+/* Reproduce the pressure spike after the tram clips the tower. When
+   near fragments monopolised the frame the bottom of this view turned
+   to sky, even at street level. Read the scene depth before HUD paint. */
+static void collapse_coverage(void){
+    static Yard y;
+    yard_enter_story(&y,Y_NIGHT,(YardPad){.connected=1});
+    for(int t=0;t<296;t++){
+        YardPad pad={.connected=1,.keys=t<45||(t>=221&&t<266)?Y_X:0,
+            .y=t>=205&&t<221?127:0};
+        yard_update(&y,pad,1);
+    }
+    assert(y.trainDown&&y.fragments.count);
+    y.eye=(Vec){0,12,-9};y.yaw=0;y.pitch=0;y.cutaway=0;y.interior=-1;
+    for(int low=0;low<=1;low++){
+        yard_handheld_draw(&y,frame.image,low);
+        unsigned lit=0,total=0,upper=0;
+        for(int r=0;r<render.h;r++)for(int c=0;c<render.w;c++){
+            int solid=depth[r*render.w+c]!=0;
+            if(r>=render.h*3/4){total++;lit+=solid;}
+            if(r<render.h/2)upper+=solid;
+        }
+        assert(lit*10>total*9&&upper>total/5);
+        assert(render.stats.faces<=render.stats.face_limit);
+        printf("HH_COLLAPSE_COVERAGE_PASS %d pixels wide, ground %u/%u, skyline %u, faces %u/%u\n",
+            render.w,lit,total,upper,render.stats.faces,render.stats.face_limit);
+    }
+}
 static void scenes(const char *dir){
     static Yard y;uint32_t job_hash[Y_JOBS];clock_t start=clock();
     for(int job=0;job<Y_JOBS;job++){
@@ -641,5 +696,5 @@ static void hub_scenes(const char *dir){
 }
 int main(int argc,char **argv){
     if(argc>1&&!strcmp(argv[1],"--campaign-exit")){campaign_transitions();campaign_fresh_entries();return 0;}
-    controls();menus();story_transitions();mandatory_job_selection();restored_story_kit();campaign_menu_entry();hub_context();hub_side_view_returns();hub_retry();hub_menu_charge();hub_menu_grip();campaign_transitions();campaign_fresh_entries();campaign_touch_latch();campaign_live_clear();rooms_through_controls();raster();scenes(argc>1?argv[1]:NULL);hub_scenes(argc>1?argv[1]:NULL);return 0;
+    controls();menus();story_transitions();mandatory_job_selection();restored_story_kit();campaign_menu_entry();hub_context();hub_side_view_returns();hub_retry();hub_menu_charge();hub_menu_grip();campaign_transitions();campaign_fresh_entries();campaign_touch_latch();campaign_live_clear();rooms_through_controls();raster();street_contact_test();collapse_coverage();scenes(argc>1?argv[1]:NULL);hub_scenes(argc>1?argv[1]:NULL);return 0;
 }

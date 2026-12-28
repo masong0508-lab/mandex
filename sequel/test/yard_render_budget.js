@@ -9,6 +9,7 @@ const capacity={city:2400,main:12000,smoke:168,fork:72,windows:1200,wetCity:2400
 for(const prefix of ['construction','wetConstruction'])for(let i=0;i<5;i++){
   names.push(prefix+i);capacity[prefix+i]=i?512:1024;
 }
+names.push('contacts');capacity.contacts=192;
 const vaos=[],programs=[],uniforms='eye right up look lens mirror tiles flashPoint flash dawn normals relief wet reflectRoad clouds foundry docks placement'.split(' ');
 const gl=new Proxy({
   createShader(type){return {type};},shaderSource(s,text){s.source=text;},
@@ -53,6 +54,7 @@ function draw(scene){
 // Fill each opaque list with small distant candidates, then submit the
 // closest substantial piece. It must survive regardless of input order.
 const originalObjects=vm.runInContext('marketObjects',context);
+{
 const fixtureScene=yard(()=>{},0);fixtureScene.renderTier=2;
 Object.assign(fixtureScene.player,{x:0,y:1.86,z:0,yaw:0,pitch:-.08});
 context.capacityBoxes=Array.from({length:12250},(_,i)=>[(i%70-35)*.02,1,100+(Math.floor(i/70)%30)*.2,.04,.04,.04,0x454b51]);
@@ -88,6 +90,7 @@ for(const name of ['construction1','wetConstruction1']){
 }
 context.marketObjects=originalObjects;
 
+}
 // Use actual bay destruction and the real finite furniture inventory. This
 // reproduces the previously overflowing end-of-demolition view in every job.
 const views=[
@@ -107,9 +110,11 @@ for(let job=0;job<6;job++){
     Object.assign(canvas,{clientWidth:view.w,clientHeight:view.h});
     Object.assign(scene.player,view);scene.renderTier=view.tier;
     const result=draw(scene);
+    assert((result.contacts?.count||0)<=[42,88,192][view.tier],"Contact shadow tier overflow");
     assert(result.main?.count>0,`${job}/${view.name}: the destroyed site disappeared`);
     assert.equal(bays.reduce((n,b)=>n+b.members.length,0),count,'Render selection must preserve the physical inventory');
   }
   jobs.push({job,members:count,active:scene.activeMembers.length});
 }
+assert(peaks.contacts>0,"No street contacts were rendered");
 console.log(JSON.stringify({check:'bounded destruction rendering',frames,peaks,jobs}));

@@ -815,22 +815,22 @@ static void bench_scene(void)
         state.walk_distance = 0;
     }
     switch (remaining) {
-    case GH_BENCH_GREETING: say("You came back."); break;
-    case GH_BENCH_REPLY: say("You saved me a seat."); break;
-    case GH_BENCH_WELCOME: say(state.bath_bare?"Want to have sex?":"Want to stay after closing?"); break;
+    case GH_BENCH_GREETING: say("Thought you'd miss the train."); break;
+    case GH_BENCH_REPLY: say("You kept a light on."); break;
+    case GH_BENCH_WELCOME: say(state.bath_bare?"Want to have sex?":"One dance before we go?"); break;
     case GH_BENCH_SETTLE: say(state.bath_bare?"Yes. Slowly, handsome.":"Yes. Take my hand."); break;
-    case GH_BENCH_CORE: say("Here. Let me turn around."); break;
+    case GH_BENCH_CORE: say("Your turn."); break;
     case GH_BENCH_DANCE: say("A little closer?"); break;
     case GH_BENCH_ROCK:  say("Right there."); break;
     case GH_BENCH_ROCK-76: say("\"Closer,\" he murmurs."); break;
-    case GH_BENCH_STEAM: say("Follow my lead."); break;
-    case GH_BENCH_STEAM-132: say("Slow down a little."); break;
-    case GH_BENCH_STEAM-264: say("Like this? Yes."); break;
-    case GH_BENCH_KISS:  say(state.bath_bare?"Stay here a minute.":"Just one more dance."); break;
-    case GH_BENCH_PAT:   say("The last train just left."); break;
-    case GH_BENCH_STAND: say("We can walk."); break;
-    case GH_BENCH_OUTRO: say("Same time tomorrow?"); break;
-    case GH_BENCH_RETURN: say("Who said I was leaving?"); break;
+    case GH_BENCH_STEAM: say("You still know the steps."); break;
+    case GH_BENCH_STEAM-132: say("Slower. Like the first time."); break;
+    case GH_BENCH_STEAM-264: say("I remember."); break;
+    case GH_BENCH_KISS:  say("There..."); break;
+    case GH_BENCH_PAT:   say("There goes..."); break;
+    case GH_BENCH_STAND: say("There goes our train."); break;
+    case GH_BENCH_OUTRO: say("Walk you home?"); break;
+    case GH_BENCH_RETURN: say("Take the long way."); break;
     case 0:              say("Warm tile underfoot. The pipes hum."); break;
     default: break;
     }

@@ -31,7 +31,7 @@ typedef struct { float x,y,q,uq,vq; } Projected;
 #endif
 typedef struct {
     uint16_t *pixels;
-    int w,h,low,bump,limit,material_level;
+    int w,h,low,bump,limit,material_level,compact;
     float lens,hx,hy,sy,cy,sp,cp;
     Vec eye;
     Vec view[3];
@@ -206,8 +206,25 @@ typedef struct {
     int64_t q0,qx,qy;
     float u0,ux,uy,v0,vx,vy;
     int material,lu,lv,ln,flat;
-    uint16_t palette[16];
+    const uint16_t *palette;
 } Paint;
+/* A clipped polygon and adjacent faces share one base pigment. Only
+   the shade index depends on the normal, the view and the bump setting.
+   A single entry also works for callers drawing triangles directly. */
+static struct {unsigned color;int valid;uint16_t shades[16];} pigment;
+static const uint16_t *shade_palette(unsigned color){
+    if(pigment.valid&&pigment.color==color)return pigment.shades;
+    for(unsigned i=0;i<16;i++){
+        unsigned gain=55+14*i;
+        unsigned rr=((color>>16)&255)*gain/255,gg=((color>>8)&255)*gain/255,bb=(color&255)*gain/255;
+        if(rr>255)rr=255;
+        if(gg>255)gg=255;
+        if(bb>255)bb=255;
+        pigment.shades[i]=ghh_rgb((rr<<16)|(gg<<8)|bb);
+    }
+    pigment.valid=1;pigment.color=color;
+    return pigment.shades;
+}
 /* UV perspective correction is performed at both ends of each eight pixel
    block. The inner loop uses integer normal/light dot products and a palette.
    UVs are local to the rigid object, so the grooves travel with a throw. */
@@ -275,15 +292,7 @@ static void triangle(Projected a,Projected b,Projected c,unsigned color,int mate
     Paint p={(int64_t)((a.q+qx*(.5f-a.x)+qy*(.5f-a.y))*256),(int64_t)(qx*256),(int64_t)(qy*256),
         a.uq+ux*(.5f-a.x)+uy*(.5f-a.y),ux,uy,
         a.vq+vx*(.5f-a.x)+vy*(.5f-a.y),vx,vy,
-        clampi(material,0,MATERIALS-1),lu,lv,ln,clampi(6+(127*ln>>10),2,15),{0}};
-    for(unsigned i=0;i<16;i++){
-        unsigned gain=55+14*i;
-        unsigned rr=((color>>16)&255)*gain/255,gg=((color>>8)&255)*gain/255,bb=(color&255)*gain/255;
-        if(rr>255)rr=255;
-        if(gg>255)gg=255;
-        if(bb>255)bb=255;
-        p.palette[i]=ghh_rgb((rr<<16)|(gg<<8)|bb);
-    }
+        clampi(material,0,MATERIALS-1),lu,lv,ln,clampi(6+(127*ln>>10),2,15),shade_palette(color)};
     if(b.y<a.y){Projected t=a;a=b;b=t;}if(c.y<a.y){Projected t=a;a=c;c=t;}if(c.y<b.y){Projected t=b;b=c;c=t;}
     edge_half(a,b,a,c,&p);edge_half(b,c,a,c,&p);render.stats.triangles++;
 }
@@ -323,13 +332,18 @@ static void polygon(Vertex *v,int count,unsigned color,int material,int lu,int l
     render.stats.faces++;
 }
 #endif
+#ifndef GH_DS_GPU
+static inline int visible_center(Vec c,Vec r,float far){
+    float radius=r.x+r.y+r.z;
+    return c.z+radius>.18f&&c.z-radius<far&&fabsf(c.x)-radius<c.z*render.hx&&fabsf(c.y)-radius<c.z*render.hy;
+}
+#endif
 static int visible(Vec p,Vec r,float far){
 #ifdef GH_DS_GPU
     int center[3];relative_fixed(p,center);
     return visible_fixed(center,fixed(r.x,7)+fixed(r.y,7)+fixed(r.z,7),fixed(far,7));
 #else
-    Vec c=camera(p);float radius=r.x+r.y+r.z;
-    return c.z+radius>.18f&&c.z-radius<far&&fabsf(c.x)-radius<c.z*render.hx&&fabsf(c.y)-radius<c.z*render.hy;
+    return visible_center(camera(p),r,far);
 #endif
 }
 #ifdef GH_DS_GPU
@@ -478,11 +492,11 @@ static __attribute__((noinline)) void unrotated_box(const int center[3],const in
     }
     render.stats.boxes++;
 }
-static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor){
+static void box_with_reach(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor,int reach){
     int slot=render.object_slot++;
     if(render.stats.faces>=(unsigned)render.limit)return;
     int center[3],extent[]={fixed(r.x,7),fixed(r.y,7),fixed(r.z,7)};relative_fixed(p,center);
-    if(!visible_fixed(center,extent[0]+extent[1]+extent[2],105*128))return;
+    if(!visible_fixed(center,extent[0]+extent[1]+extent[2],reach*128))return;
     int64_t distance=(int64_t)center[0]*center[0]+(int64_t)center[1]*center[1]+(int64_t)center[2]*center[2];
     int detail=distance>48*48*128*128?3:distance>30*30*128*128?2:distance>18*18*128*128?1:0;
     if(render.material_level>=0)detail=render.material_level;
@@ -523,16 +537,22 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
     render.stats.boxes++;
 }
 #else
-static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor){
-    if(render.stats.faces>=(unsigned)render.limit||!visible(p,r,render.low?105:155))return;
-    const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
-    float sr=rotation->sr,cr=rotation->cr,st=rotation->st,ct=rotation->ct;
-    Vec axis[3]={local_rotate((Vec){1,0,0},sr,cr,st,ct),local_rotate((Vec){0,1,0},sr,cr,st,ct),
-        local_rotate((Vec){0,0,1},sr,cr,st,ct)};
-    Vec center,projected_axis[3];
-    center=camera(p);
-    if(!roll&&!tilt){projected_axis[0]=mulv(render.view[0],r.x);projected_axis[1]=mulv(render.view[1],r.y);projected_axis[2]=mulv(render.view[2],r.z);}
-    else{projected_axis[0]=mulv(view_direction(axis[0]),r.x);projected_axis[1]=mulv(view_direction(axis[1]),r.y);projected_axis[2]=mulv(view_direction(axis[2]),r.z);}
+static void box_with_reach(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor,int reach){
+    if(render.stats.faces>=(unsigned)render.limit)return;
+    Vec center=camera(p),axis[3],projected_axis[3];
+    if(!visible_center(center,r,reach))return;
+    if(!roll&&!tilt){
+        projected_axis[0]=mulv(render.view[0],r.x);projected_axis[1]=mulv(render.view[1],r.y);projected_axis[2]=mulv(render.view[2],r.z);
+    }else{
+        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+        float sr=rotation->sr,cr=rotation->cr,st=rotation->st,ct=rotation->ct;
+        axis[0]=local_rotate((Vec){1,0,0},sr,cr,st,ct);
+        axis[1]=local_rotate((Vec){0,1,0},sr,cr,st,ct);
+        axis[2]=local_rotate((Vec){0,0,1},sr,cr,st,ct);
+        projected_axis[0]=mulv(view_direction(axis[0]),r.x);
+        projected_axis[1]=mulv(view_direction(axis[1]),r.y);
+        projected_axis[2]=mulv(view_direction(axis[2]),r.z);
+    }
     Vec points[8];
     /* Transform a centre andthree half-axes once, then reuse their sums.
        The old eight world transforms dominated soft-floatARM9 time. */
@@ -566,6 +586,13 @@ static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Ve
     render.stats.boxes++;
 }
 #endif
+static void box(Vec p,Vec r,float roll,float tilt,unsigned color,int material,Vec anchor){
+#ifdef GH_DS_GPU
+    box_with_reach(p,r,roll,tilt,color,material,anchor,105);
+#else
+    box_with_reach(p,r,roll,tilt,color,material,anchor,render.low?105:155);
+#endif
+}
 /* Damaged skins and loose panels keep their authored diagonal cut. The
    intact path still uses the existing cached/axis-aligned box fast paths.
    Apply a falling bay after a member's rest pose, rather than adding two
@@ -701,6 +728,43 @@ static void ground_surface(Vec p,Vec r,unsigned color,int material){
     }
 }
 #endif
+/* Project a short, tapered ground shadow away from the same sun used
+   for the people and streets. Only standing street actors qualify. Keep
+   it out of interiors and off the treads, where the ground plane would
+   put the contact on the wrong surface. Each actor costs one quad.
+   Defer these until after the solid ground and all interaction geometry,
+   ahead of the distant facades. No second population or physics pass. */
+enum { STREET_SHADOWS=12 };
+typedef struct {uint8_t indices[STREET_SHADOWS],count;} StreetShadows;
+static StreetShadows street_shadows;
+static void street_contacts(const Yard *y,float road_x,float road_z){
+    if(!street_shadows.count||render.stats.faces>=(unsigned)render.limit)return;
+    /* Heights allow for the DS street's layered top patches and paint.
+       The raised kerbs still win the depth test. Offsets are in Q7 metres
+       and trace a 1.65m actor against the shared (-.49,.78,-.39) sun. */
+    static const int8_t dx[]={-3,-43,93,122},dz[]={-43,10,126,85};
+    for(int i=0;i<street_shadows.count&&render.stats.faces<(unsigned)render.limit;i++){
+        Vec foot=y->people.active[street_shadows.indices[i]].p;
+        int street=fabsf(foot.x-road_x)<9.f||fabsf(foot.z-road_z)<7.f;
+        unsigned color=street?0x2b3847:0x334541;
+#ifdef GH_DS_GPU
+        int xx=fixed(foot.x,7)-render.origin_fixed[0],zz=fixed(foot.z,7)-render.origin_fixed[2];
+        int yy=(street?7:0)-render.origin_fixed[1];
+        if(xx< -32640||xx>32639||zz< -32640||zz>32639||yy< -32768||yy>32767)continue;
+        GhDsFixedVertex q[4];
+        for(int k=0;k<4;k++)q[k]=(GhDsFixedVertex){xx+dx[k],yy,zz+dz[k],0,0};
+        gh_ds_gpu_fixed_quad(q,color,YM_CONCRETE,-62,-49,99,3,0);
+        render.stats.faces++;render.stats.triangles+=2;
+#else
+        Vertex q[4];
+        for(int k=0;k<4;k++){
+            Vec c=camera((Vec){foot.x+dx[k]/128.f,street?.055f:0.f,foot.z+dz[k]/128.f});
+            q[k]=(Vertex){c.x,c.y,c.z,dx[k]/8.f,dz[k]/8.f};
+        }
+        polygon(q,4,color,YM_CONCRETE,-62,-49,99);
+#endif
+    }
+}
 static void ground(const Yard *y){
     if(render.stats.faces>=(unsigned)render.limit)return;
     int cell_x=yard_cell(y->eye.x),cell_z=yard_cell(y->eye.z-4);
@@ -738,6 +802,7 @@ static void ground(const Yard *y){
         box(addv(base,(Vec){s*2.1f,c*2.1f,0}),(Vec){.09f,2.1f,.09f},-a,0,0x7c8a93,YM_STEEL,base);
         box(addv(base,(Vec){s*4.25f,c*4.25f,0}),(Vec){.3f,.2f,.3f},-a,0,0xffd487,YM_GLASS,base);
     }
+    street_contacts(y,x,z);
 }
 static void vehicle(const Piece *b,int index){
     Vec anchor={(float)(index*3),0,0};
@@ -1018,15 +1083,16 @@ static void room(const Yard *y,int i,int pass){
         YardFurnishing parts[Y_FURNITURE_SLOTS];int n=yard_furnishings_fixed(y,i,parts);
         for(int part=0;part<n&&render.stats.faces<(unsigned)render.limit;part++){
             const YardFurnishing *f=parts+part;if(f->state!=Y_FIXED)continue;
-            if(!visible(f->p,f->r,render.low?24:32))continue;
+            /* The furniture range is strictly inside the normal draw
+               distance. Make one frustum test and reuse its centre. */
             unsigned before=render.stats.faces;
-            box(f->p,f->r,f->roll,f->tilt,f->color,f->material,f->anchor);
+            box_with_reach(f->p,f->r,f->roll,f->tilt,f->color,f->material,f->anchor,render.low?24:32);
             if(render.stats.faces>before)render.stats.furniture++;
         }
     }
     if(b->state!=Y_FIXED&&b->state!=Y_FALL){
         if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,b->color,b->material,(Vec){i*2.f,0,0});
-    }else if(!pass||(!render.low&&pass==1)||b->broken||yard_construction_partial(b)||b->state==Y_FALL){
+    }else if(!pass||(!render.low&&!render.compact&&pass==1)||b->broken||yard_construction_partial(b)||b->state==Y_FALL){
         for(int slot=0;slot<Y_MEMBER_COUNT&&render.stats.faces<(unsigned)render.limit;slot++){
             if(slot>=19&&slot<=22)continue; /* Actual12treads are drawn by stairs(). */
             YardMember base;if(!yard_member(g,b,i,slot,&base))continue;
@@ -1056,6 +1122,27 @@ static void room(const Yard *y,int i,int pass){
 }
 static void rooms(const Yard *y,int pass){
     for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++)if(room_band[i]==pass&&i!=y->interior){
+        /* A collapsing tower may carry dozens of moving bays. A lost
+           support beam does not imply a missing window. Keep the intact
+           outward face at distance and turn it with its own falling bay.
+           Holes, missing panes and damaged skins stay on the exact path. */
+        if(pass&&render.compact){
+            const Piece *b=y->body+i;
+            if(b->state!=Y_FIXED||b->broken||yard_construction_partial(b)){
+                if(b->state!=Y_FALL&&b->state!=Y_FIXED)continue;
+                const Facade *g=y->building+b->group;
+                float delta=g->side?render.eye.x-b->p.x:render.eye.z-b->p.z;
+                int side=delta<0?-1:1,slot=side<0?7:8;
+                unsigned mask=(1u<<slot)|(1u<<(slot+2))|(1u<<(slot+4));
+                if((b->broken&mask)||b->layersBroken[slot]||b->layersBroken[slot+4])continue;
+                YardMember pane;
+                if(!yard_member(g,b,i,slot+2,&pane))continue;
+                pane.p.y=b->p.y;pane.r.y=1.36f;
+                if(g->side)pane.r.z=1.42f;else pane.r.x=1.42f;
+                construction_box(pane,pane.p,b);
+                continue;
+            }
+        }
 #ifdef GH_DS_GPU
         const MergedFacade *merged=merged_facade+y->body[i].group;
         if(pass>0&&merged->valid&&merged->first_visible>=0){
@@ -1085,6 +1172,7 @@ static void stairs(const Yard *y){
     }
 }
 static void population(const Yard *y){
+    street_shadows.count=0;
     static const unsigned outfits[]={0x648c9c,0xc49169,0x779e76,0x926d9e,0xb2a66f};
     static const unsigned skins[]={0xe2b996,0xbc8966,0x946047,0x70483b};
     for(int i=0;i<y->people.count&&render.stats.faces<(unsigned)render.limit;i++){
@@ -1109,7 +1197,12 @@ static void population(const Yard *y){
             box(joints[YP_HAND_A],(Vec){.08f,.09f,.07f},0,0,skin,YM_CONCRETE,(Vec){0});
             box(joints[YP_HAND_B],(Vec){.08f,.09f,.07f},0,0,skin,YM_CONCRETE,(Vec){0});
         }
-        if(render.stats.faces>before)render.stats.people++;
+        if(render.stats.faces>before){
+            render.stats.people++;
+            if(street_shadows.count<STREET_SHADOWS&&p->state==YP_STANDING&&p->building<0&&
+               p->p.y==0&&fabsf(p->p.x-render.eye.x)<22&&fabsf(p->p.z-render.eye.z)<22)
+                street_shadows.indices[street_shadows.count++]=(uint8_t)i;
+        }
     }
 }
 static const YFragment *selected_fragment(const Yard *y,int index,uint32_t serial){
@@ -1288,13 +1381,13 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
         .bump=!(y->settings&Y_NO_BUMP),.limit=low?1150:3400};
 #endif
     render.stats.face_limit=(unsigned)render.limit;render.stats.width=(unsigned)render.w;render.stats.height=(unsigned)render.h;
-    render.stats.scratch_bytes=sizeof normals+sizeof room_band+yard_handheld_hands_scratch()+YC_RENDER_ROTATION_BYTES;
+    render.stats.scratch_bytes=sizeof normals+sizeof room_band+sizeof street_shadows+yard_handheld_hands_scratch()+YC_RENDER_ROTATION_BYTES;
 #ifdef GH_DS_GPU
     render.stats.scratch_bytes+=sizeof box_axes_cache+sizeof far_packet+sizeof object_packet+sizeof object_stamp+sizeof room_shell_drawn+
         sizeof far_pose+sizeof merged_facade+sizeof hud_page+sizeof hud_next+gh_ds_gpu_scratch();
 #endif
 #ifndef GH_DS_GPU
-    render.stats.scratch_bytes+=sizeof depth+sizeof small_image;
+    render.stats.scratch_bytes+=sizeof depth+sizeof small_image+sizeof pigment;
 #endif
     render.lens=render.w*.82f;render.hx=render.w*.5f/render.lens;render.hy=render.h*.5f/render.lens;
     float cut=y->cutaway>0?clampf(fminf((3.1f-y->cutaway)*2.8f,y->cutaway*1.8f),0,1):0;cut=cut*cut*(3-2*cut);
@@ -1344,14 +1437,33 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
             }
         }
     }
+    /* A collapsing tower can fill the entire draw list with loose
+       fittings. Keep room for moving actors, a solid street and the
+       skyline, under exactly the same geometry cap. Held pieces and
+       the current interior retain the first draw slots. */
+    const int budget=render.limit;
+    render.limit=budget-(render.low?680:1080);
     if(y->interior>=0&&y->interior<y->count&&room_band[y->interior]==0)room(y,y->interior,0);
     stairs(y);rooms(y,0);now=render_clock();render.stats.stages[1]=now-stage;stage=now;
+    render.limit=budget-(render.low?620:900);
     fragments(y);now=render_clock();render.stats.fragments_ticks=now-stage;
+    render.limit=budget-(render.low?540:780);
     uint32_t part=now;population(y);now=render_clock();render.stats.population_ticks=now-part;
+    render.limit=budget-(render.low?460:660);
     part=now;objects(y);now=render_clock();render.stats.objects_ticks=now-part;
     render.stats.stages[2]=now-stage;stage=now;
+    render.limit=budget;
     ground(y);now=render_clock();render.stats.stages[3]=now-stage;stage=now;
-    rooms(y,1);rooms(y,2);now=render_clock();render.stats.stages[4]=now-stage;stage=now;
+    render.compact=render.stats.faces>(unsigned)budget/2;
+    rooms(y,1);rooms(y,2);
+    if(render.compact){
+        for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++){
+            if((room_band[i]!=1&&room_band[i]!=2)||i==y->interior)continue;
+            const Piece *b=y->body+i;
+            if(b->state!=Y_FIXED||b->broken||yard_construction_partial(b))room(y,i,room_band[i]);
+        }
+    }
+    now=render_clock();render.stats.stages[4]=now-stage;stage=now;
 #ifdef GH_DS_GPU
     hud_cached(dst,y);
 #else

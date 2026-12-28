@@ -115,6 +115,18 @@ static void mutations(void){
     assert(world.furnitureRestRevision<UINT_MAX);
     while(compare_next(&actual,&expected)>=0){}
 }
+static void empty_bucket_revision(void){
+    /* A compact query must remember empty buckets too. Move an existing
+       rank into that cell after the first result and expect it exactly once. */
+    begin();put_rest(0,(Vec){.5f,1,.5f});put_rest(1,(Vec){54,1,54});
+    RestQuery q;rest_query(&world,&q,(Vec){0,1,0},(Vec){1,1,1});
+    Reference expected=reference(&q);
+    assert(compare_next(&q,&expected)==(int)identities[0]);
+    assert(!world.furnitureRestHead[yf_hash(-1,0)]);
+    put_rest(1,(Vec){-.5f,1,.5f});
+    assert(compare_next(&q,&expected)==(int)identities[1]);
+    assert(compare_next(&q,&expected)==-1);
+}
 static void work_bound(void){
     begin();populate(192);RestQuery q;rest_query(&world,&q,(Vec){0,1,0},(Vec){20,20,20});
     part_calls=0;measuring=1;unsigned returned=0;
@@ -124,7 +136,7 @@ static void work_bound(void){
     assert(returned==192&&part_calls>0&&part_calls<=192);
 }
 int main(void){
-    static_queries();mutations();
+    static_queries();mutations();empty_bucket_revision();
     printf("YARD_REST_QUERY_PARITY_PASS %u ordered results and termination checks; wake,move,append,reindex,revision wrap\n",comparisons);fflush(stdout);
     work_bound();puts("YARD_REST_QUERY_WORK_PASS one recipe lookup per eligible head across the complete query");return 0;
 }

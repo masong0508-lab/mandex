@@ -278,7 +278,25 @@ static void frame_residency(void){
     assert(generated==6&&recorded_count==count&&!memcmp(recorded,expected,count*sizeof *expected));
     puts("HH_GPU_RESIDENCY_PASS same-frame collision fallback, retained warm entries, next-frame admission and expanded reuse; identical geometry");
 }
+static void contact_packets(void){
+    view((Vec){96.f,1.86f,0.f},0,0,0);
+    adjoining.people.active[0].p=(Vec){97.f,0.f,7.f};
+    street_shadows=(StreetShadows){.indices={0,0},.count=2};
+    recorded_count=0;render.limit=1;
+    street_contacts(&adjoining,96,4);
+    assert(recorded_count==1&&render.stats.faces==1);
+    assert(recorded[0].vertex[0].x==125&&recorded[0].vertex[0].z==853);
+    for(int i=0;i<4;i++)assert(recorded[0].vertex[i].y==7);
+    adjoining.people.active[0].p=(Vec){117.f,0.f,19.f};
+    render.limit=2;
+    street_contacts(&adjoining,96,4);
+    assert(recorded_count==2&&render.stats.faces==2);
+    for(int i=0;i<4;i++)assert(recorded[1].vertex[i].y==0);
+    assert(recorded[1].color!=recorded[0].color);
+    street_shadows.count=0;
+}
 int main(void){
+    contact_packets();
     shared_faces();
     merged_rooms();
     rotation_cache();

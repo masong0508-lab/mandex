@@ -66,7 +66,12 @@ function marketRenderer(canvas) {
       // Geometry and lighting axes rotate; the same point keeps its UV.
       vec3 surface=v+origin;
       vec2 metricUV=vec2(dot(surface,tangent),dot(surface,bitangent));
-      if(layer==-1.||layer==-2.){
+      if(layer==-4.){
+        // The first face of the shared mesh lies in XY. Lay it on the
+        // road at the real ground contact. Extent.z stores opacity.
+        v=vec3(v.x,0.,v.y);
+        normal=vec3(0.,1.,extent.z);
+      }else if(layer==-1.||layer==-2.){
         v=right*v.x+up*v.y;
         normal=vec3(angles,extent.z);
       }else if(any(notEqual(angles,vec2(0.)))){
@@ -105,6 +110,12 @@ function marketRenderer(canvas) {
       // Shade reflected geometry from the virtual camera below the road.
       // The nearby fill lamp stays at its physical position above it.
       vec3 viewingEye=eye*vec3(1.,mirror,1.);
+      if(layer==-4.){
+        vec2 q=2.*uv-1.;
+        float radius=dot(q,q);
+        float density=1.-smoothstep(.04,1.,radius);
+        pixel=vec4(tint,normal.z*density*density);return;
+      }
       if(layer==-3.){
         vec2 q=uv-.5;
         vec2 bevel=smoothstep(vec2(.472),vec2(.496),abs(q))*sign(q);
@@ -118,7 +129,13 @@ function marketRenderer(canvas) {
         float grazing=1.-abs(dot(n,facing));
         float sky=.5+.5*reflect(-facing,n).y;
         vec3 pane=mix(tint,vec3(.82,.91,1.),sky*sky);
-        pixel=vec4(pane,.14+.26*rim+.32*grazing*grazing);return;
+        // Cool panes pick up the low sun. The narrow lobe only appears
+        // when the view and the reflected ray actually align.
+        vec3 sun=normalize(vec3(-.28,.23,1.));
+        float gleam=max(0.,dot(reflect(-facing,n),sun));
+        gleam*=gleam;gleam*=gleam;gleam*=gleam;gleam*=gleam;gleam*=gleam;
+        pane+=vec3(1.,.63,.29)*gleam;
+        pixel=vec4(pane,.14+.26*rim+.32*grazing*grazing+.19*gleam);return;
       }
       if(layer<0.){
         vec2 q=uv*2.-1.;
@@ -129,7 +146,11 @@ function marketRenderer(canvas) {
           vec2 offset=vec2(normal.y,normal.y*.41+normal.x*.22);
           float cloud=texture(tiles,vec3(uv*.81+offset,20.)).r;
           float density=smoothstep(.20,.83,cloud+.13*fade);
-          vec3 shade=tint*(1.13-.28*uv.y+.24*(cloud-.5));
+          // Rim-lit dust at the outward front. Denser material shades
+          // its own base and changes colour with the time of day.
+          vec3 scatter=dawn?vec3(1.,.81,.60):vec3(.88,.58,.51);
+          vec3 shade=tint*(1.16-.29*uv.y-.16*density+.24*(cloud-.5))
+                    +scatter*(1.-fade)*density*.27;
           pixel=vec4(shade,normal.z*fade*fade*(.31+density));
         }else{
           pixel=vec4(tint,fade*fade*fade*.38);
@@ -198,10 +219,12 @@ function marketRenderer(canvas) {
       if((layer>=8. && layer<16.) || layer==19. || layer==21. ||
          (layer>=26. && layer<29.) || (layer==0. && base.r>.88 && base.g>.38))
         color=max(color,base*1.08);
+      if(flash>0.){
       vec3 light=flashPoint-pos;
       float r2=dot(light,light);
       float incidence=max(0.,dot(n,light)*inversesqrt(max(.0001,r2)));
       color+=vec3(1.,.57,.25)*(flash*10./(1.+r2))*(.15+.85*incidence);
+      }
       float fog=smoothstep(12.,105.,range);
       float height=smoothstep(0.,58.,pos.y);
       vec3 haze=dawn?mix(vec3(1.,.77,.54),vec3(.38,.66,.81),height)
@@ -545,6 +568,9 @@ function marketRenderer(canvas) {
   const meshes=[geometry,...[1,2,3,4].map(prismMesh)];
   const construction=meshes.map((m,i)=>batch(i?512:1024,true,m,i?prismElements:elements,true));
   const wetConstruction=meshes.map((m,i)=>batch(i?512:1024,true,m,i?prismElements:elements,true));
+  // Separate from the opaque, construction and smoke budgets. A single
+  // instanced draw follows the road reflection and precedes all mist.
+  const contacts=batch(192);
   gl.activeTexture(gl.TEXTURE1);
   gl.bindTexture(gl.TEXTURE_2D,wet);
   gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
@@ -655,6 +681,36 @@ function marketRenderer(canvas) {
     });
     main.upload();wetMain.upload();windows.upload();
     for(const list of construction)list.upload();for(const list of wetConstruction)list.upload();
+    contacts.clear();
+    const shadowCap=tier===0?42:tier===1?88:192,range=tier===0?18:tier===1?28:42;
+    const reach=range*range;
+    function contact(x,y,z,w,d,opacity){
+      if(y>2.65||y<-.6||contacts.count>=shadowCap)return;
+      const dx=x-p.x,dz=z-p.z,dist2=dx*dx+dz*dz;
+      if(dist2>=reach||!(inView(x,0,z,Math.max(w,d))&1))return;
+      const gap=Math.max(0,y),fade=Math.min(1,(1-dist2/reach)*4);
+      // The penumbra expands as the body lifts. Ground contact is darkest.
+      const a=opacity*fade*(1-gap/2.65)/(1+gap*.96);
+      if(a<.018)return;
+      contacts.box(x+.19*gap,.018,z+(world.daylight?-.45:.13)*gap,
+        w+.52*gap,d+.52*gap,a,0x080917,-4);
+    }
+    // Prioritize vehicles, then the visible crowd, then small moving debris.
+    for(const b of world.bodies){
+      if(b.building||b.state==="spent"||b.state==="held"||b.y-b.h*.5>2.65)continue;
+      contact(b.x,b.y-b.h*.5,b.z,b.w*1.7,b.d*1.55,.59);
+    }
+    if(world.population)for(const a of world.population.visible){
+      if(contacts.count>=shadowCap)break;
+      contact(a.x,a.y,a.z,a.rig?1.9:1.12,a.rig?1.8:.94,.67);
+    }
+    if(tier)for(const m of world.activeMembers){
+      if(contacts.count>=shadowCap)break;
+      if(m.state!=="loose"||!m.bounds)continue;
+      const b=m.bounds;
+      if(b[5]+b[7]>.32)contact(m.x,m.y-b[6],m.z,3*b[5],3*b[7],.46);
+    }
+    contacts.upload();
     chips.clear();
     for(const a of world.chips)if(a.life>0){
       if(!inView(a.x,a.y,a.z,.6))continue;
@@ -776,6 +832,7 @@ function marketRenderer(canvas) {
     gl.depthMask(false);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    contacts.draw(6);
     if(windows.count){
       gl.enable(gl.CULL_FACE);
       windows.draw();

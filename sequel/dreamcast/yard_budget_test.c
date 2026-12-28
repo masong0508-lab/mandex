@@ -659,6 +659,37 @@ static void dependency_cursor_parity(void){
     reference_dependency_work(&reference);dependency_work(&world);assert(!memcmp(&reference,&world,sizeof world));
     puts("YARD_DEPENDENCY_CURSOR_PASS 49 exact whole-world comparisons across empty, sparse, dense and wrapped scans");
 }
+static void check_furniture_grid(float v){
+    volatile float quotient=v/5;
+    assert(furniture_cell(v)==(int)floorf(quotient));
+    assert(rest_q6(v)==(int64_t)(v*64));
+}
+static void furniture_grid_parity(void){
+    unsigned checks=0;
+    /* Both sides of each local bucket boundary, plus the wider switch
+       points and subnormals where division can underflow to signed zero. */
+    for(int cell=-65536;cell<=65536;cell++){
+        float at=(float)cell*5;
+        check_furniture_grid(nextafterf(at,-INFINITY));
+        check_furniture_grid(at);
+        check_furniture_grid(nextafterf(at,INFINITY));checks+=3;
+    }
+    uint32_t seed=UINT32_C(0x207db6c7);
+    for(unsigned exponent=0;exponent<160;exponent++)for(unsigned i=0;i<4096;i++){
+        seed=seed*1664525u+1013904223u;
+        uint32_t bits=(seed&0x807fffffu)|(exponent<<23);float value;
+        memcpy(&value,&bits,sizeof value);
+        check_furniture_grid(value);checks++;
+    }
+    const uint32_t edges[]={0,1,2,3,4,5,0x02000000u,0x4b800000u,0x4c000000u};
+    for(unsigned i=0;i<sizeof edges/sizeof edges[0];i++)for(unsigned sign=0;sign<2;sign++){
+        uint32_t bits=edges[i]|(sign<<31);float at;memcpy(&at,&bits,sizeof at);
+        check_furniture_grid(nextafterf(at,-INFINITY));
+        check_furniture_grid(at);
+        check_furniture_grid(nextafterf(at,INFINITY));checks+=3;
+    }
+    printf("YARD_FURNITURE_GRID_PASS %u exact 5 m cells and Q6 coordinates, including negative boundaries and underflow\n",checks);
+}
 static void fragment_cell_parity(void){
     unsigned checks=0;
     for(int cell=-65536;cell<=65536;cell++){
@@ -965,7 +996,7 @@ static void fragment_pair_filter_parity(void){
 int main(void){
     release_spike();pressure_and_priority();support_wake();roof_support_wake();fragments_sleep();wide_fragment_pair();fragment_admission_parity();
     pair_motion_parity();pair_bounds_mutation();authored_q9_parity();collider_decode_parity();pending_priority_parity();dependency_cursor_parity();
-    fragment_cell_parity();authored_anchor_parity();recipe_lookup_parity();furniture_bounds_angles_parity();fragment_pair_filter_parity();
+    furniture_grid_parity();fragment_cell_parity();authored_anchor_parity();recipe_lookup_parity();furniture_bounds_angles_parity();fragment_pair_filter_parity();
     admission_memo_parity();furniture_bounds_cache_parity();
     printf("YARD_BUDGET_PASS state_bytes=%zu\n",sizeof world);return 0;
 }

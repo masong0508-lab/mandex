@@ -113,11 +113,11 @@ static void cue(void){
   if(wolf){ switch(sc){ case 0: if(t == 168) sfx_play(SFX_TAUNT, 64); break; case 1: if(t == 90) sfx_play(SFX_POP, 64); break; case 2: if(t == 156) sfx_play(SFX_FART, 64); break; case 3: if(t == 20) sfx_play(SFX_BOING, 64); if(t == 144) sfx_play(SFX_CRACK, 64); if(t == 228) sfx_play(SFX_BOOM, 64); break; case 4: if(t == 1) sfx_play(SFX_CRACK, 64); if(t == 90) sfx_play(SFX_WHOOSH, 64); if(t == 198) sfx_play(SFX_BOING, 64); break; case 5: if(t == 1) sfx_play(SFX_YAWN, 64); if(t == 230) sfx_play(SFX_CRACK, 64); break; case 6: if(t == 1) sfx_play(SFX_POP, 64); if(t == 144) sfx_play(SFX_BOING, 64); if(t == 210) sfx_play(SFX_POP, 64); if(t == 300) sfx_play(SFX_THUD, 64); break; case 7: if(t == 1) sfx_play(SFX_WIN, 64); break; } return; }
   switch(sc){
   case 0: if(t < 130 && t % 14 == 6) sfx_play(SFX_CLICK, 40); if(t == 138) sfx_play(SFX_TARGET, 64); break;
-  case 1: if(t == 1) sfx_play(SFX_THUD, 64); for(int i = 0; i < 6; i++) if(t == 96 + i * 27) sfx_play(SFX_POP, 64); if(t == 336) sfx_play(SFX_THUD, 64); break;
+  case 1: if(t == 1) sfx_play(SFX_THUD, 64); for(int i = 0; i < 6; i++) if(t == 96 + i * 27) sfx_play(SFX_POP, 64); if(t == 278 || t == 336) sfx_play(SFX_THUD, 64); break;
   case 2: if(t >= 90 && t < 186 && t % 12 == 0) sfx_play(SFX_CLICK, 64); if(t == 206) sfx_play(SFX_BOING, 64); if(t == 276) sfx_play(SFX_YAWN, 64); break;
   case 3: if(t == 1) sfx_play(SFX_SNORE, 64); if(t == 114) sfx_play(SFX_WHOOSH, 64); if(t == 252) sfx_play(SFX_BURP, 64); break;
-  case 4: if(t == 10 || t == 26 || t == 42) sfx_play(SFX_THUD, 64); if(t == 96) sfx_play(SFX_WHOOSH, 64); if(t == 240){ sfx_play(SFX_CRACK, 64); sfx_play(SFX_SLAP, 64); } break;
-  case 5: if(t == 1) sfx_play(SFX_CRACK, 64); if(t == 96) sfx_play(SFX_THUD, 64); if(t == 192) sfx_play(SFX_WHOOSH, 64); break;
+  case 4: if(t == 10 || t == 26 || t == 42) sfx_play(SFX_THUD, 64); if(t == 96) sfx_play(SFX_WHOOSH, 64); if(t == 280){ sfx_play(SFX_CRACK, 64); sfx_play(SFX_SLAP, 64); } break;
+  case 5: if(t == 1) sfx_play(SFX_CRACK, 64); if(t == 120) sfx_play(SFX_THUD, 64); if(t == 192) sfx_play(SFX_WHOOSH, 64); break;
   case 6: if(t == 1) sfx_play(SFX_BOOM, 64); if(t == 108) sfx_play(SFX_CRUNCH, 64); if(t == 204) sfx_play(SFX_WIN, 64); break;
   case 7: if(t == 1) sfx_play(SFX_TARGET, 64); if(t == 96) sfx_play(SFX_EEK, 64); if(t == 186) sfx_play(SFX_TAUNT, 64); break;
   }
@@ -231,40 +231,141 @@ static void bubble(u8 *b, int x, int y, const char *s, int tail){      /* speech
   gfx_tri(b, x - 3 + tail, y + 12, x + 5 + tail, y + 12, x + tail * 2, y + 22, C_BLACK); gfx_tri(b, x - 2 + tail, y + 12, x + 4 + tail, y + 12, x + tail * 2, y + 19, C_WHITE);
   gfx_text(b, x - gfx_text_w(s, 1) / 2, y + 4, s, C_BLACK, 1);
 }
-enum { GF_TIE = 1, GF_BOXERS = 2, GF_SAD = 4, GF_WAVE = 8, GF_COOL = 16, GF_ANGRY = 32, GF_FUR = 64, GF_EARS = 128, GF_SNOUT = 256, GF_TAIL = 512, GF_HOWL = 1024, GF_WALK = 2048, GF_SHIVER = 4096, GF_FLIRT = 8192, GF_NOD = 16384, GF_RECOIL = 32768 };
+enum { GF_TIE = 1, GF_BOXERS = 2, GF_SAD = 4, GF_WAVE = 8, GF_COOL = 16, GF_ANGRY = 32, GF_FUR = 64, GF_EARS = 128, GF_SNOUT = 256, GF_TAIL = 512, GF_HOWL = 1024, GF_WALK = 2048, GF_SHIVER = 4096, GF_FLIRT = 8192, GF_NOD = 16384, GF_RECOIL = 32768, GF_CAPE = 65536, GF_FLEX = 131072 };
 static int g_t;                                                   /* the frame counter of the shot being drawn: blinks, breathing, sway */
+/* Shot-local smoothstep. The same time always yields the same acting, even
+   when a slower target presents every second or fourth simulation frame. */
+static int ease_frame(int age,int frames,int distance){
+  if(age<=0)return 0;
+  if(age>=frames)return distance;
+  int u=age*128/frames;
+  int a=(u*u*(384-2*u)+4096)/8192;
+  return (distance*a+(distance<0?-128:128))/256;
+}
+static int beat(int age,int rise,int release,int amp){
+  return ease_frame(age,rise,amp)-ease_frame(age-rise,release,amp);
+}
+
+/* Exposed shoulders give the portrait shots a direction and a weight.
+   Eyes lead the turn, the chin follows, then the shoulders settle. */
+static void shoulders(u8 *b,int x,int y,int s,int fl){
+  int chest=y+8*s+wv(g_t+30,108,2);
+  u8 skin=(fl&GF_FUR)?C_GRAY:C_SKIN;
+  u8 shade=(fl&GF_FUR)?C_UIHI:C_SKIN2;
+  gfx_ell(b,x,chest,9*s,4*s,C_HAIR2);
+  gfx_ell(b,x,chest,9*s-2,4*s-2,(fl&GF_TIE)?C_CLOUD2:shade);
+  gfx_ell(b,x-s,chest+1,8*s-3,4*s-2,(fl&GF_TIE)?C_WHITE:skin);
+  gfx_ell(b,x,y+4*s,3*s,2*s,shade);
+  if(fl & GF_TIE){
+    gfx_tri(b,x-4*s,y+4*s,x,y+6*s,x-2*s,y+7*s,C_CLOUD2);
+    gfx_tri(b,x+4*s,y+4*s,x,y+6*s,x+2*s,y+7*s,C_CLOUD2);
+    gfx_tri(b,x-s,y+6*s,x+s,y+6*s,x,y+8*s,C_SKY0+2);
+  }
+}
+static void acting_eyes(u8 *b,int x,int y,int s,int fl){
+  int lost=fl&GF_SAD,mad=fl&GF_ANGRY;
+  int p=(g_t+41)%129;
+  int blink=beat(p-4,3,5,8);
+  int look=wv(g_t+36,140,s/3);
+  if(mode==0&&sc==1)look=s/3-ease_frame(g_t-12,11,s);
+  if(mode==0&&sc==4)look=-s/2+ease_frame(g_t-14,6,s/2);
+  if(mode==1&&sc==3)look=-s/2+ease_frame(g_t-17,7,s);
+  for(int d=-1;d<=1;d+=2){
+    int cx=x+d*(2*s-s/5),cy=y-s/6;
+    if(fl&GF_CAPE){
+      gfx_ell(b,cx,cy,s+2,s+1,C_GOLD2);
+      gfx_ell(b,cx,cy,s+1,s,C_BLACK);
+      gfx_line(b,cx-s/2,cy-1,cx,cy-s/2,C_CLOUD2);
+      gfx_px(b,cx+s/2,cy+1,C_WHITE);
+      gfx_line(b,cx,cy,x,cy-1,C_BLACK);
+      continue;
+    }
+    int lid=(fl&GF_FLIRT)&&d<0?beat(g_t%100-56,8,18,8):blink;
+    int ry=(s+s/5)*(8-lid)/8;
+    if(mad)ry=ry*3/4;
+    int brow=cy-2*s+wv(g_t+(d==1?6:0),102,s/6);
+    if(!mad&&!lost&&d==1)brow-=beat(g_t%135,17,42,s*2/3);
+    int tilt=lost?-s:mad?s:s/4;
+    if(mad)brow+=s/2;
+    gfx_tline(b,cx+d*s,brow-tilt/2,cx-d*s,brow+tilt/2,s/3+1,C_HAIR2);
+    if(ry<2){
+      gfx_tline(b,cx-s,cy,cx+s,cy+s/6,2,C_HAIR2);
+      continue;
+    }
+    gfx_ell(b,cx,cy,s+1,ry+1,C_HAIR);
+    gfx_ell(b,cx,cy,s,ry,C_WHITE);
+    int ix=cx+look,ir=s/2;
+    if(ix>cx+s-ir)ix=cx+s-ir;
+    if(ix<cx-s+ir)ix=cx-s+ir;
+    int hr=ry*3/4;
+    gfx_ell(b,ix,cy+(lost?ry/5:0),ir,hr,C_BLACK);
+    if(s>6&&hr>=2)gfx_ell(b,ix-ir/3,cy-hr/3,1+s/9,1+s/9,C_WHITE);
+    else if(hr>=2)gfx_px(b,ix-1,cy-1,C_WHITE);
+    if(lost)gfx_line(b,cx-s/2,cy+ry+3,cx+s/2,cy+ry+3,C_SKIN2);
+  }
+}
+
+/* The towel has two pinned corners, followed by nine travelling folds.
+   Motion propagates out from the collar instead of moving the whole asset. */
+static void cape_fold(u8 *b,int x,int y,int s,int tt,int unfurl){
+  int xl=x-4*s,xr=x+4*s,py=y;
+  for(int j=1;j<=10;j++){
+    int trail=wv(tt+80-j*5,80,s*2)*j/10;
+    int wind=ease_frame(unfurl-j*2,36,j*s);
+    int l=x-4*s-wind+trail,r=x+4*s+j*s/3+trail;
+    int ny=y+j*2*s;
+    u8 cloth=j==8||j==10?C_RED2:C_PINK;
+    gfx_tri(b,xl,py,xr,py,l,ny,cloth);gfx_tri(b,l,ny,r,ny,xr,py,cloth);
+    gfx_line(b,xl,py,l,ny,C_HAIR2);gfx_line(b,xr,py,r,ny,C_HAIR2);
+    gfx_line(b,xl+2,py,l+2,ny,C_WHITE);
+    gfx_line(b,xl+5*s/2,py,l+5*s/2,ny,C_RED2);
+    xl=l;xr=r;py=ny;
+  }
+  gfx_line(b,xl,py,xr,py,C_HAIR2);
+}
+
 static void face(u8 *b, int x, int y, int s, int fl){       /* head centred x,y, radius ~5 units */
   const u8 hc = (fl & GF_FUR) ? C_GRAY : C_SKIN, hs2 = (fl & GF_FUR) ? C_DARK : C_SKIN2;
   const int big = s >= 3, blink = (g_t % 110) < 4, wink = (fl & GF_FLIRT) && (g_t % 100) > 60 && (g_t % 100) < 88;
-  if(fl & GF_EARS){ gfx_tri(b, x - 5 * s, y - 3 * s, x - s, y - 5 * s, x - 5 * s, y - 11 * s, C_GRAY); gfx_tri(b, x + 5 * s, y - 3 * s, x + s, y - 5 * s, x + 5 * s, y - 11 * s, C_GRAY); gfx_tri(b, x - 4 * s, y - 4 * s, x - 2 * s, y - 5 * s, x - 4 * s, y - 8 * s, C_PINK); gfx_tri(b, x + 4 * s, y - 4 * s, x + 2 * s, y - 5 * s, x + 4 * s, y - 8 * s, C_PINK); }
+  if(s>=8)shoulders(b,x,y,s,fl);
+  if(fl & GF_EARS){
+    int flickL=beat(g_t%94-3,6,14,s),flickR=beat(g_t%94-11,6,14,s);
+    int ey=y-10*s;
+    if(ey<16)ey=16;
+    for(int d=-1;d<=1;d+=2){
+      int tip=x+d*(6*s+(d<0?flickL:flickR));
+      gfx_tri(b,x+d*5*s,y-2*s,x+d*s,y-5*s,tip,ey,C_HAIR2);
+      gfx_tri(b,x+d*(5*s-1),y-2*s,x+d*2*s,y-5*s,tip-d,ey+2,C_GRAY);
+      gfx_tri(b,x+d*4*s,y-3*s,x+d*3*s,y-5*s,tip-d*s,ey+s,C_PINK);
+    }
+  }
   gfx_ell(b, x, y + (big ? 1 : 0), 5 * s + 1, 5 * s + 1, C_HAIR);                                                          /* outline */
   gfx_ell(b, x, y, 5 * s, 5 * s, hc); gfx_ell(b, x, y + s, 5 * s, 4 * s, hc);
   gfx_ell(b, x + 2 * s, y + 2 * s, 3 * s, 3 * s, hs2);  gfx_ell(b, x, y + s, 4 * s, 3 * s, hc);                           /* soft shadow down the right side, face front */
   gfx_ell(b, x + 5 * s, y, s, 2 * s, hs2); gfx_ell(b, x - 5 * s, y, s, 2 * s, hs2);                                         /* ears */
   gfx_ell(b, x, y - 5 * s, 5 * s, 2 * s, C_HAIR); gfx_rect(b, x - 5 * s, y - 5 * s, s, 3 * s, C_HAIR); gfx_rect(b, x + 4 * s, y - 5 * s, s, 3 * s, C_HAIR);
   if(big){ gfx_tline(b, x - 3 * s, y - 5 * s, x - 2 * s, y - 4 * s, 1, C_HAIR2); gfx_tline(b, x + s, y - 5 * s, x + 2 * s, y - 4 * s, 1, C_HAIR2); }  /* thinning hair: a few strands */
-  int ey = y - s / 2, ew = s / 3 + 1;
-  if(fl & GF_ANGRY){ gfx_tline(b, x - 4 * s, y - 3 * s, x - s, y - s, ew, C_BLACK); gfx_tline(b, x + 4 * s, y - 3 * s, x + s, y - s, ew, C_BLACK); ey = y; }
-  else if(fl & GF_SAD){ gfx_tline(b, x - 4 * s, y - 2 * s, x - s, y - 3 * s, ew, C_BLACK); gfx_tline(b, x + 4 * s, y - 2 * s, x + s, y - 3 * s, ew, C_BLACK); }
-  else if(big){ gfx_tline(b, x - 4 * s, y - 2 * s, x - s, y - 2 * s - s / 2, ew, C_HAIR); gfx_tline(b, x + s, y - 2 * s - s / 2, x + 4 * s, y - 2 * s, ew, C_HAIR); }   /* eyebrows */
-  const int ew2 = 2 * s > 2 ? 2 * s - 1 : 2;
-  if(blink){ gfx_tline(b, x - 3 * s, ey + ew2 / 2, x - 3 * s + ew2, ey + ew2 / 2, 1, C_BLACK); gfx_tline(b, x + s, ey + ew2 / 2, x + s + ew2, ey + ew2 / 2, 1, C_BLACK); }
-  else if(big){                                                                                                                   /* eyes: whites with a pupil that drifts */
-    int dx = wv(g_t, 150, 1);
-    gfx_rect(b, x - 3 * s, ey - 1, ew2 + 1, ew2 + 2, C_WHITE); gfx_rect(b, x + s, ey - 1, ew2 + 1, ew2 + 2, C_WHITE);
-    gfx_rect(b, x - 3 * s + (ew2 + 1) / 2 - 1 + dx, ey + 1, s - 1 + (s > 3), ew2 - 1, C_BLACK); gfx_rect(b, x + s + (ew2 + 1) / 2 - 1 + dx, ey + 1, s - 1 + (s > 3), ew2 - 1, C_BLACK);
-  } else { gfx_rect(b, x - 3 * s, ey, ew2, ew2, C_BLACK); gfx_rect(b, x + s, ey, ew2, ew2, C_BLACK); }
-  if(wink){
-    gfx_rect(b,x-3*s,ey-1,ew2+1,ew2+2,hc);
-    gfx_tline(b,x-3*s,ey+ew2/2,x-3*s+ew2,ey+ew2/2,2,C_HAIR);
-    gfx_tline(b,x+s,y-2*s,x+4*s,y-3*s,2,C_HAIR2);
+  int ew=s/3+1;
+  if(s>=3){
+    /* Temple locks and one light ridge across the swept fringe. */
+    gfx_ell(b,x-s,y-5*s,4*s,2*s,C_HAIR);
+    gfx_tri(b,x-4*s,y-5*s,x-s,y-4*s,x-3*s,y-2*s,C_HAIR);
+    gfx_line(b,x-3*s,y-6*s,x+s,y-5*s,C_DIRT);
+    gfx_line(b,x-2*s,y-6*s-1,x+2*s,y-5*s,C_DIRT);
+    acting_eyes(b,x,y,s,fl);
+  }else{
+  int ey = y - s / 2;
+  if(blink||wink)gfx_line(b,x-3*s,ey,x-s,ey,C_BLACK);
+  else gfx_rect(b,x-3*s,ey,2*s,2*s,C_BLACK);
+  if(blink)gfx_line(b,x+s,ey,x+3*s,ey,C_BLACK);
+  else gfx_rect(b,x+s,ey,2*s,2*s,C_BLACK);
   }
   if(big && !(fl & GF_FUR)){ gfx_ell(b, x - 4 * s, y + 2 * s, s, s / 2 + 1, C_PINK); gfx_ell(b, x + 4 * s, y + 2 * s, s, s / 2 + 1, C_PINK); }   /* blush */
   if(fl & GF_SAD){ gfx_tline(b, x - 2 * s, y + 3 * s, x + 2 * s, y + 3 * s, ew, C_BLACK); gfx_tline(b, x - 2 * s, y + 3 * s, x - 3 * s, y + 4 * s, ew, C_BLACK); gfx_tline(b, x + 2 * s, y + 3 * s, x + 3 * s, y + 4 * s, ew, C_BLACK); }
   else if(fl & GF_ANGRY){ gfx_rect(b, x - 2 * s, y + 2 * s, 4 * s, 2 * s, C_BLACK); gfx_rect(b, x - 2 * s + 1, y + 2 * s + 1, 4 * s - 2, s, C_WHITE); }
   else { gfx_tline(b, x - 2 * s, y + 3 * s, x, y + 3 * s + s, ew, C_BLACK); gfx_tline(b, x, y + 3 * s + s, x + 3 * s, y + 2 * s, ew, C_BLACK); }
   if(fl & GF_SNOUT){ gfx_ell(b, x, y + 2 * s, 3 * s, 2 * s, C_SKIN3); gfx_ell(b, x, y + s, (s + 1) / 2 + 1, (s + 1) / 2 + 1, C_BLACK); }
-  else { gfx_ell(b, x, y + s, s, s, hs2); if(big && !(fl & GF_FUR)){ gfx_ell(b, x - s, y + 2 * s - 1, 2 * s, s / 2 + 1, C_HAIR); gfx_ell(b, x + s, y + 2 * s - 1, 2 * s, s / 2 + 1, C_HAIR); } }   /* nose, and the moustache */
+  else { gfx_ell(b, x, y + s, s, s, hs2); if(big)gfx_ell(b,x-s/4,y+s*3/4,s/2,s/3,C_SKIN3); if(big && !(fl & GF_FUR)){ gfx_ell(b, x - s, y + 2 * s - 1, 2 * s, s / 2 + 1, C_HAIR); gfx_ell(b, x + s, y + 2 * s - 1, 2 * s, s / 2 + 1, C_HAIR); } }   /* nose, and the moustache */
   if(fl & GF_HOWL){ gfx_rect(b, x - 2 * s, y + 2 * s, 4 * s, 3 * s, C_BLACK); gfx_rect(b, x - s, y + 4 * s, 2 * s, s, C_RED); }
 }
 /* Gerald: centre x, feet at fy, s pixels per unit (about 30 units tall) */
@@ -275,7 +376,10 @@ static void gerald(u8 *b, int x, int fy, int s, int fl){
   const int boxers=(fl&GF_BOXERS)!=0;
   const u8 skin=(fl&GF_FUR)?C_GRAY:C_SKIN, shade=(fl&GF_FUR)?C_DARK:C_SKIN2;
   const u8 shirt=boxers?skin:C_WHITE, shirtshade=boxers?shade:C_CLOUD2;
-  const int breathe=s>=2?wv(g_t,100,1):0;
+  const int caped=fl&GF_CAPE;
+  int windup=caped?beat(g_t,11,12,s):0;
+  int release=caped?beat(g_t-12,13,21,s):0;
+  const int breathe=(s>=2?wv(g_t+35,100,s/2):0)+windup-release;
   const int stride=(fl&GF_WALK)?wv(g_t,24,3*s):0;
   const int liftL=stride>0?stride/3:0,liftR=stride<0?-stride/3:0;
   if(fl&GF_SHIVER)x+=wv(g_t,16,s>2?2:1);
@@ -283,6 +387,7 @@ static void gerald(u8 *b, int x, int fy, int s, int fl){
   const int left=x-4*s+stride/2,right=x+4*s-stride/2;
   const int hip=fy-12*s,elbowY=fy-18*s+breathe,shoulderY=fy-23*s+breathe;
   if(fy>=140&&fy<192)gfx_ell(b,x,fy+1,8*s,2*s,C_DARK);  /* planted feet */
+  if(caped)cape_fold(b,x,shoulderY,s,g_t,mode==0&&sc==6&&shot_of()==1?g_t:100);
   if(fl&GF_TAIL){
     int tip=x+11*s+wv(g_t,60,2*s);
     gfx_tline(b,x+4*s,fy-10*s,tip,fy-16*s,3*s,C_HAIR);
@@ -309,6 +414,29 @@ static void gerald(u8 *b, int x, int fy, int s, int fl){
   gfx_tline(b,x,fy-9*s,x,fy-7*s,s>2?2:1,boxers?C_RED2:C_DIRT);
   /* Layer the arms behind the torso. Both elbows and hands are attached.
      The raised hand swings in an arc rather than teleporting above the head. */
+  if(fl&GF_FLEX){
+    for(int d=-1;d<=1;d+=2){
+      int dt=g_t-(d<0?3:0);
+      /* Carry the raised pose across the match cut to the crest. */
+      int continuing=mode==0&&((sc==6&&shot_of()==2)||sc==7);
+      int reach=continuing?256:ease_frame(dt-9,25,256);
+      int ex=x+d*(9*s+reach*2*s/256),ey=shoulderY+5*s-reach*5*s/256;
+      int arc=continuing?0:beat(dt-8,13,14,6*s);
+      int hx=ex+d*(-s+arc),hy=ey+5*s-reach*11*s/256+wv(dt+40,48,s/2);
+      gfx_tline(b,x+d*6*s,shoulderY,ex,ey,4*s+1,C_HAIR2);
+      gfx_ell(b,ex,ey,2*s+1,2*s+1,C_HAIR2);
+      gfx_tline(b,ex,ey,hx,hy,3*s+2,C_HAIR2);
+      gfx_ell(b,hx,hy,2*s,2*s,C_HAIR2);
+      gfx_tline(b,x+d*6*s,shoulderY,ex,ey,4*s-1,shade);
+      gfx_ell(b,ex,ey,2*s,2*s,shade);
+      gfx_tline(b,ex,ey,hx,hy,3*s,skin);
+      gfx_ell(b,x+d*8*s,shoulderY+s-reach*2*s/256,2*s,2*s,skin);
+      gfx_ell(b,hx,hy,2*s-1,2*s-1,skin);
+      gfx_line(b,hx-s,hy-1,hx+s,hy-1,shade);
+      gfx_ell(b,hx-d*s,hy+s,s,s,shade);
+      gfx_line(b,hx-s,hy-s,hx,hy-s,C_SKIN3);
+    }
+  }else{
   int lHandX=x-8*s-stride/4,lHandY=fy-13*s+breathe;
   if(fl&GF_WALK){lHandX=x-8*s-stride/3;lHandY=fy-14*s+stride/4;}
   gfx_tline(b,x-6*s,shoulderY,x-9*s,elbowY,3*s+1,C_HAIR);
@@ -318,29 +446,44 @@ static void gerald(u8 *b, int x, int fy, int s, int fl){
   gfx_ell(b,lHandX,lHandY,s+1,s+1,skin);
   int rElbowX=x+9*s,rElbowY=elbowY,rHandX=x+8*s+stride/3,rHandY=fy-13*s+breathe;
   if(fl&(GF_WAVE|GF_RECOIL)){
-    int w=wv(g_t,(fl&GF_RECOIL)?20:36,(fl&GF_RECOIL)?2*s:s);
-    rElbowX=x+9*s;rElbowY=fy-25*s+breathe;
-    rHandX=x+11*s+w;rHandY=fy-31*s+breathe;
+    int age=mode==0&&sc==0?t-57:g_t+36;
+    int w=wv(age+36,(fl&GF_RECOIL)?20:36,(fl&GF_RECOIL)?2*s:s);
+    rElbowX=x+9*s;rElbowY=elbowY-ease_frame(age,16,7*s);
+    rHandX=x+8*s+ease_frame(age,16,3*s+w)+beat(age,8,10,4*s);
+    rHandY=fy-13*s+breathe-ease_frame(age,18,18*s);
   }else if(fl&GF_WALK){rHandX=x+7*s+stride/3;rHandY=fy-14*s-stride/4;}
   gfx_tline(b,x+6*s,shoulderY,rElbowX,rElbowY,3*s+1,C_HAIR);
   gfx_tline(b,rElbowX,rElbowY,rHandX,rHandY,3*s+1,C_HAIR);
   gfx_tline(b,x+6*s,shoulderY,rElbowX,rElbowY,2*s+1,shirtshade);
   gfx_tline(b,rElbowX,rElbowY,rHandX,rHandY,2*s+1,skin);
   gfx_ell(b,rHandX,rHandY,s+1,s+1,skin);
+  }
   /* Rounded chest and a single continuous abdomen. Side shadow establishes
      volume on a low-resolution screen without a texture or framebuffer. */
   gfx_ell(b,x,fy-18*s+breathe,7*s+1,7*s+1,C_HAIR);
   gfx_ell(b,x,fy-18*s+breathe,7*s,7*s,boxers?shade:shirtshade);
   gfx_ell(b,x-s,fy-19*s+breathe,6*s,6*s,shirt);
   if(boxers){
-    gfx_ell(b,x,fy-14*s,6*s,4*s,shade);
-    gfx_ell(b,x-s,fy-15*s,5*s,3*s,skin);
+    int sway=caped?wv(g_t+10,85,1):0;
+    int bounce=caped?beat(g_t-6,11,14,s)-beat(g_t-17,14,20,s/2):0;
+    gfx_ell(b,x+sway,fy-14*s+bounce,6*s,4*s,shade);
+    gfx_ell(b,x-s+sway,fy-15*s+bounce,5*s,3*s,skin);
     gfx_ell(b,x-2*s,fy-20*s+breathe,2*s,s,skin);
-    if(s>=2){gfx_px(b,x,fy-14*s,C_HAIR);gfx_tline(b,x-5*s,fy-22*s,x-2*s,fy-22*s,1,shade);}
+    if(s>=2){gfx_px(b,x+sway,fy-14*s+bounce,C_HAIR);gfx_tline(b,x-5*s,fy-22*s,x-2*s,fy-22*s,1,shade);}
   }else{
     gfx_ell(b,x,fy-14*s,6*s,3*s,C_WHITE);
     gfx_tline(b,x+4*s,fy-22*s+breathe,x+4*s,fy-15*s,1,C_CLOUD2);
     if(s>=2)for(int i=0;i<3;i++)gfx_px(b,x-s,fy-22*s+i*3*s+breathe,C_GRAY);
+  }
+  if(caped){
+    gfx_tline(b,x-5*s,shoulderY,x,shoulderY+2*s,s+1,C_PINK);
+    gfx_tline(b,x+5*s,shoulderY,x,shoulderY+2*s,s+1,C_PINK);
+    gfx_ell(b,x,shoulderY+2*s,s,s,C_GOLD);
+    gfx_ell(b,x-3*s,fy-16*s,s,s/2,C_SKIN3);
+    gfx_line(b,x-s,fy-9*s,x-s,fy-10*s,C_GOLD);
+    gfx_line(b,x-s,fy-10*s,x,fy-9*s,C_GOLD);
+    gfx_line(b,x,fy-9*s,x+s,fy-10*s,C_GOLD);
+    gfx_line(b,x+s,fy-10*s,x+s,fy-9*s,C_GOLD);
   }
   if(fl&GF_TIE){
     gfx_tri(b,x-2*s,fy-24*s,x+2*s,fy-24*s,x,fy-21*s,C_BLACK);
@@ -352,6 +495,7 @@ static void gerald(u8 *b, int x, int fy, int s, int fl){
   gfx_ell(b,x,fy-24*s+breathe,2*s,3*s,skin);
   int nod=(fl&GF_NOD)?wv(g_t,48,s):0;
   if(fl&GF_RECOIL)nod-=iabs(wv(g_t,22,s));
+  if(caped)nod+=beat(g_t-3,11,17,s)-beat(g_t-24,8,18,s/2);
   face(b,x+((fl&GF_WALK)?stride/8:0),fy-28*s+breathe+nod,s,fl);
 }
 static void towel(u8 *b, int x, int y, int w, int h, int ph, int th){         /* the pink towel, rippling, with two terry stripes */
@@ -430,7 +574,7 @@ static void sc_suburb(u8 *b, int k, int tt){
   sky(b, 0, 150, 0); sun(b, 200, 40, 14); cloud(b, 60 + tt / 6, 36, 2); cloud(b, 170 - tt / 9, 62, 1); hills(b, 140, 0); ground(b, 150);
   if(k == 0){
     fence(b, 0, 110, 152, 2); house(b, 150, 152, 2, 1);
-    int gx = -20 + tt * 2; if(gx > 100) gx = 100;
+    int gx=-20+ease_frame(tt,60,120);
     gerald(b, gx, 176 + (gx < 100 ? -iabs(wv(tt, 12, 3)) : 0), 2, GF_TIE | GF_COOL | (gx >= 100 ? GF_WAVE : GF_WALK));
   } else if(k == 1){
     gfx_rect(b, 0, 150, 256, 42, C_GRASS); house(b, 120, 170, 3, 1);
@@ -457,12 +601,22 @@ static void sc_divorce(u8 *b, int k, int tt){
       int y = 38 + i * 22; if(i & 1) gfx_rect(b, 24, y - 3, 208, 18, C_CLOUD2);
       if(tt > 24 + i * 27){ gfx_text(b, 32, y + 2, ROW[i][0], C_BLACK, 1); gfx_text(b, 224 - gfx_text_w(ROW[i][1], 1), y + 2, ROW[i][1], i < 4 ? C_RED2 : C_GOO2, 1); }
     }
-    if(tt > 24 + 6 * 27 + 20){ gfx_rect(b, 150, 150, 70, 18, C_RED); gfx_text_c(b, 185, 154, "FINAL", C_WHITE, C_RED2, 2); }
+    if(tt>192){
+      int ty=32+ease_frame(tt-192,14,104)-beat(tt-206,5,10,5);
+      gfx_rect(b,99,ty+2,59,16,C_RED2);
+      gfx_rect(b,98,ty,59,16,C_RED);
+      gfx_text_c(b,128,ty+3,"FINAL",C_WHITE,C_RED2,2);
+    }
   } else {
     stars_night(b); rain(b, tt, 40);
     for(int i = 0; i < 8; i++) gfx_ell(b, (int)(hs(i + 40) % 256), (int)(hs(i + 60) % 100) + 20, 6 + (int)(hs(i) % 8), 6 + (int)(hs(i) % 8), i & 1 ? C_GOLD2 : C_UIHI);
-    face(b, 128, 100, 12, GF_SAD);
-    int ty = 112 + (tt * 2) % 70; if(ty < 170) gfx_ell(b, 128 - 12 * 3, ty, 3, 4, C_SKY0 + 7);
+    int x=124+ease_frame(tt,27,7),y=90+ease_frame(tt-17,36,10)+wv(tt,80,1);
+    face(b,x,y,11,GF_SAD|GF_TIE);
+    if(tt>28&&tt<93){
+      int u=tt-28,ty=y+11+u*u/51;
+      gfx_ell(b,x-28,ty,3,4,C_SKY0+7);
+      gfx_px(b,x-29,ty-2,C_WHITE);
+    }
   }
 }
 static void sc_dennis(u8 *b, int k, int tt){
@@ -515,7 +669,7 @@ static void sc_couch(u8 *b, int k, int tt){
     gfx_rect(b, 20, 14, 64, 170, C_WHITE); gfx_rect(b, 28, 20, 50, 158, C_CLOUD2);
     for(int i = 0; i < 3; i++){ gfx_rect(b, 28, 56 + i * 40, 50, 2, C_GRAY); gfx_rect(b, 40 + i * 12, 40 + i * 40, 8, 14, i == 1 ? C_RED : C_GOO2); }
     gerald(b,170,192,3,GF_BOXERS|GF_SAD);
-    if(tt>38){gag_rear(b,216,65,1,tt,0);gfx_text_c(b,205,106,"PANTS: AWOL",C_GOLD,C_BLACK,1);}
+    if(tt>38){gag_rear(b,216,56,1,tt,0);gfx_text_c(b,224,96,"PANTS: AWOL",C_GOLD,C_BLACK,1);}
   } else {
     gfx_rect(b, 0, 0, 256, 192, C_WALL0); gfx_rect(b, 40, 20, 176, 140, C_WHITE); gfx_rect(b, 40, 20, 176, 18, C_RED);
     gfx_text_c(b, 128, 25, "DAY 9", C_WHITE, C_RED2, 1);
@@ -534,7 +688,7 @@ static void sc_landlord(u8 *b, int k, int tt){
     gfx_ell(b,181,22,7,3,C_GOLD);
     landlord(b,tt<28?90-(28-tt)*3:90,128-(tt<28?iabs(wv(tt,10,3)):0),10,tt,0);
     gerald(b,218,190,2,GF_BOXERS|GF_SAD|GF_SHIVER);
-    if(tt > 30) bubble(b, 90, 14, "RENT'S DUE, GERALD.", 0);
+    if(tt > 30) bubble(b, 90, 42, "RENT'S DUE, GERALD.", 0);
     if(tt % 16 < 3 && tt < 48) gfx_text_c(b, 140, 70, "KNOCK", C_GOLD, C_BLACK, 1);
   } else if(k == 1){
     gfx_rect(b, 0, 0, 256, 192, C_UIBG);
@@ -545,20 +699,27 @@ static void sc_landlord(u8 *b, int k, int tt){
   } else {
     gfx_rect(b, 0, 0, 256, 192, C_RED2);
     rays(b, 128, 96, tt, 14, C_RED);
-    face(b, 128, 90, 12, GF_ANGRY);
+    int jaw=beat(tt-12,15,15,8)-beat(tt-40,7,15,5);
+    face(b,128,101+jaw,10,tt<26?GF_SAD:GF_ANGRY);
     { int sp = tt > 40 ? (tt - 40) * 3 : 0; if(sp > 60) sp = 60;                                                  /* the waistband, parting */
       gfx_rect(b, 0, 164, 128 - sp, 14, C_RED); gfx_rect(b, 128 + sp, 164, 128 - sp, 14, C_RED); gfx_rect(b, 0, 164, 128 - sp, 2, C_WHITE); gfx_rect(b, 128 + sp, 164, 128 - sp, 2, C_WHITE); }
-    if(tt > 60){ gfx_text_c(b, 128, 20, "SNAP!", C_GOLD, C_BLACK, 4); }
+    if(tt > 40){ gfx_text_c(b, 128, 17, "SNAP!", C_GOLD, C_BLACK, 3); }
   }
 }
 static void bolt(u8 *b, int x, int y0, int y1, int sd){ int px = x; for(int y = y0; y < y1; y += 12){ int nx = x + (int)(hs(y + sd) % 24) - 12; gfx_tline(b, px, y, nx, y + 12, 2, C_GOLD); gfx_line(b, px, y, nx, y + 12, C_WHITE); px = nx; } }
 static void sc_snap(u8 *b, int k, int tt){
   if(k == 0){
     gfx_rect(b, 0, 0, 256, 192, C_UIBG); for(int i = 0; i < 7; i++) gfx_ell(b, 20 + i * 38, 14 + (i & 1) * 12, 30, 12, C_UIHI); ground(b, 150);
-    bolt(b, 60, 0, 150, 1); bolt(b, 140, 0, 150, 9); bolt(b, 210, 0, 120, 5);
-    if(tt % 8 < 2) gfx_dither(b, 0, 0, 256, 150, C_WHITE);
+    if(tt>=10&&tt<25)bolt(b,60,0,150,1);
+    if(tt>=53&&tt<70)bolt(b,170,0,150,9);
+    if(tt>=62&&tt<78)bolt(b,210,0,120,5);
+    rain(b,tt,30);
+    gerald(b,120,165,3,GF_BOXERS|(tt<40?GF_SAD:GF_ANGRY|GF_RECOIL));
   } else if(k == 1){
     gfx_rect(b, 0, 0, 256, 192, C_UIBG); for(int i = 0; i < 7; i++) gfx_ell(b, 20 + i * 38, 14 + (i & 1) * 12, 30, 12, C_UIHI); ground(b, 150); house(b, 100, 152, 3, 0);
+    rain(b,tt,34);
+    if(tt>=16&&tt<31)bolt(b,160,0,43,1);
+    gerald(b,54,170,3,GF_BOXERS|GF_ANGRY|GF_RECOIL);
     /* The roof remains attached until the snap. It tilts and falls onto the
        wall instead of accelerating up and right off-screen. */
     int impact=tt>24?tt-24:0,lean=impact/4;
@@ -577,33 +738,50 @@ static void sc_snap(u8 *b, int k, int tt){
   } else {
     gfx_rect(b, 0, 0, 256, 192, C_UIBG);
     rays(b, 128, 96, tt, 18, C_RED2);
-    gfx_dither(b, 0, 0, 256, 192, C_UIBG);
-    if(tt > 30){ gfx_ell(b, 128, 96, 40, 40, C_WHITE); gfx_dither(b, 80, 48, 96, 96, C_PINK); }
-    { int x = -50 + tt * 3; if(x > 128) x = 128; towel(b, x - 22, 80 + wv(tt, 30, 6), 44, 30, tt * 3, 0); }
+    int x=-50+ease_frame(tt,56,178),h=18+ease_frame(tt-32,56,34);
+    int y=98-beat(tt,35,34,34)+wv(tt,68,4);
+    if(tt>22){
+      int r=ease_frame(tt-22,45,66)+wv(tt,42,3);
+      if(r>3){gfx_ell(b,128,96,r,r,C_RED);gfx_ell(b,128,96,r-3,r-3,C_SKIN3);}
+    }
+    towel(b,x-h,y-h/2,h*2,h,tt,0);
+    for(int i=0;i<6;i++)sparkle(b,x+(i-3)*17,y+((i&1)?h/2+5:-h/2-4),tt,7*i);
   }
 }
 static void sc_born(u8 *b, int k, int tt){
   if(k == 0){
-    gfx_rect(b, 0, 0, 256, 192, C_WHITE); if(tt > 12) gfx_dither(b, 0, 0, 256, 192, C_PINK);
-    gfx_rect(b, 108, 20, 40, 80, C_GRAY); gfx_ell(b, 128, 20, 20, 12, C_GRAY); gfx_rect(b, 112, 40, 32, 3, C_DARK);   /* headstone */
-    gfx_text_c(b, 128, 28, "R.I.P.", C_DARK, C_GRAY, 1); gfx_text_c(b, 128, 52, "GERALD", C_DARK, C_GRAY, 1); gfx_text_c(b, 128, 62, "FITZGERALD", C_DARK, C_GRAY, 1);
-    gfx_rect(b, 0, 100, 256, 92, C_GRASS2); int ty = 30 + tt; if(ty < 140) gfx_tri(b, 150, ty, 156, ty, 153, ty + 18, C_SKY0 + 4);                      /* the tie, falling */
+    stars_night(b);ground(b,146);rain(b,tt,16);
+    gfx_ell(b,128,153,68,9,C_GRASS2);
+    gfx_ell(b,128,69,45,32,C_DARK);gfx_rect(b,83,70,90,77,C_DARK);
+    gfx_ell(b,126,69,41,29,C_GRAY);gfx_rect(b,85,70,82,73,C_GRAY);
+    gfx_rect(b,80,140,94,7,C_DARK);
+    gfx_text_c(b,126,54,"R.I.P.",C_UIBG,C_CLOUD2,2);
+    gfx_text_c(b,126,80,"GERALD",C_UIBG,C_CLOUD2,2);
+    gfx_text_c(b,126,100,"FITZGERALD",C_UIBG,C_CLOUD2,2);
+    int ty=18+ease_frame(tt-10,76,126)-beat(tt-86,7,10,6);
+    int tx=186+wv(tt,57,10);
+    gfx_tri(b,tx-5,ty,tx+5,ty,tx+wv(tt+7,39,9),ty+18,C_SKY0+4);
+    gfx_line(b,tx-4,ty+1,tx+2,ty+6,C_CLOUD2);
   } else if(k == 1){
-    gfx_rect(b, 0, 0, 256, 192, C_UIBG);
-    rays(b, 128, 96, tt, 12, C_UIHI);
-    int u = tt > 60 ? 60 : tt; int by = 192 - u * 2; spr_man(b, 128, by + 20, 6, 1, POSE_FLEX, tt >> 3);
+    gfx_rect(b,0,0,256,192,C_UIBG);rays(b,128,96,tt,12,C_UIHI);
+    int by=250-ease_frame(tt,30,80)-beat(tt-20,10,20,12);
+    gerald(b,128,by,4,GF_BOXERS|GF_CAPE|GF_FLEX);
   } else {
-    gfx_rect(b, 0, 0, 256, 192, C_RED2);
-    rays(b, 128, 120, tt, 14, C_RED);
-    spr_man(b, 128, 118, 8, 1, POSE_FLEX, tt >> 3);
-    gfx_text_c(b, 128, 18, "MANDEX", C_GOLD, C_BLACK, 4);
+    gfx_rect(b,0,0,256,192,C_RED2);rays(b,128,116,tt,14,C_RED);
+    gfx_ell(b,128,121,72,62,C_GOLD2);
+    gfx_ell(b,128,121,68,58,C_GOLD);
+    gerald(b,128,173,3,GF_BOXERS|GF_CAPE|GF_FLEX);
+    int title=6+ease_frame(tt,16,21)-beat(tt-16,7,13,5);
+    gfx_text_c(b,128,title+3,"MANDEX",C_HAIR,C_BLACK,5);
+    gfx_text_c(b,128,title,"MANDEX",C_GOLD,C_BLACK,5);
+    for(int i=0;i<6;i++)sparkle(b,(i&1?196:60)+wv(tt+i*40,90,8),70+i*16,tt,i*17);
     cut_icon(b,26,72,MX_CUT_CAPE,C_GOLD);cut_icon(b,214,72,MX_CUT_TARGET,C_GOLD);
   }
 }
 static void sc_mission(u8 *b, int k, int tt){
   if(k == 0){
     sky(b, 0, 150, 1); sun(b, 70, 120, 24); hills(b, 140, 0); ground(b, 150); fence(b, 0, 80, 152, 2); house(b, 156, 152, 2, 1);
-    spr_man(b, 66, 128, 6, 1, POSE_FLEX, tt >> 3); landlord(b, 200, 130, 10, tt, 1);
+    gerald(b,66,172,3,GF_BOXERS|GF_CAPE|GF_FLEX); landlord(b,200+beat(tt-28,13,37,10),130,10,tt,1);
   } else if(k == 1){
     sky(b, 0, 192, 1); gfx_tri(b, 0, 192, 0, 120, 100, 192, C_RED2); gfx_tri(b, 256, 192, 256, 120, 156, 192, C_DIRT2);
     landlord(b, 128, 118, 16, tt, 1); bubble(b, 128, 16, "OH NO.", 0);
@@ -611,7 +789,7 @@ static void sc_mission(u8 *b, int k, int tt){
     sky(b, 0, 192, 1);
     rays(b, 128, 150, tt, 14, C_GOLD);
     gfx_rect(b, 0, 150, 256, 42, C_GRASS2);
-    spr_man(b, 128, 120, 8, 1, POSE_FLEX, tt >> 3);
+    gerald(b,128,174,4,GF_BOXERS|GF_CAPE|GF_FLEX);
   }
 }
 
@@ -972,7 +1150,7 @@ static void tower(u8 *b, int x, int gy, int lean, int fall){      /* HQ: lean in
 }
 static void e1_rubble(u8 *b, int k, int tt){
   if(k == 0){ sky(b, 0, 150, 1); sun(b, 190, 100, 20); hills(b, 140, 0); ground(b, 150); smoke(b, 70, 150, tt, 4); smoke(b, 170, 150, tt + 40, 4); rubble(b, 128, 170, 3, 3);
-    spr_man(b, 118, 112, 6, 1, POSE_FLEX, tt >> 3); if(tt > 80) bubble(b, 190, 24, "...IS THAT ALL OF IT?", 0); }
+    gerald(b,118,164,3,GF_BOXERS|GF_CAPE|GF_FLEX); if(tt > 80) bubble(b, 190, 24, "...IS THAT ALL OF IT?", 0); }
   else { sky(b, 0, 150, 1); sun(b, 190, 100, 20); hills(b, 140, 0); ground(b, 150); smoke(b, 190, 150, tt, 4); rubble(b, 70, 172, 3, 9);
     spr_man(b, 70, 120, 5, 1, POSE_IDLE, tt >> 3); landlord(b, 180, 148, 8, tt, 1);
     { int w = tt < 30 ? tt : 30; gfx_rect(b, 210, 40, 2, 60, C_DIRT2); gfx_rect(b, 212, 40, w * 22 / 30, 16, C_WHITE); }
@@ -983,7 +1161,7 @@ static void e1_street(u8 *b, int k, int tt){
   sky(b, 0, 150, 1); sun(b, 40, 80, 18); hills(b, 140, 0); ground(b, 150); gfx_rect(b, 0, 164, 256, 20, C_SKIN3);
   for(int i = 0; i < 7; i++) folk(b, 18 + i * 36, 172 + (i & 1) * 8, tt + i * 7, col[i % 5], i & 1);
   confetti(b, tt, 30);
-  if(k == 0){ brenda(b, 100, 176, 3, tt, 0); spr_man(b, 190, 130, 6, 1, POSE_FLEX, tt >> 3); bubble(b, 90, 16, "YOU DID IT, GERALD!", 0); }
+  if(k == 0){ brenda(b, 100, 176, 3, tt, 0); gerald(b,186,172,3,GF_BOXERS|GF_CAPE|GF_FLEX); bubble(b, 90, 16, "YOU DID IT, GERALD!", 0); }
   else if(k == 1){ brenda(b, 60, 186, 4, tt, 1); spr_man(b, 170, 140, 8, 1, POSE_IDLE, tt >> 3); for(int i = 0; i < 4; i++) gfx_text(b, 100 + i * 20 + wv(tt + i * 9, 50, 6), 70 - ((tt + i * 26) % 60), "<3", C_PINK, 2);
     bubble(b,60,14,"NICE PACKAGE, GERALD.",0);if(tt>80)bubble(b,190,56,"THE BELLY, I MEAN.",0);}
   else {
@@ -1008,7 +1186,7 @@ static void e_title(u8 *b, int k, int tt, int ch){
   (void)k;
   if(ch == 1){ sky(b, 0, 192, 1); rays(b, 128, 150, tt, 14, C_GOLD); confetti(b, tt, 36); gfx_text_c(b, 128, 12, "CHAPTER 1", C_GOLD, C_RED2, 3); gfx_text_c(b, 128, 38, "COMPLETE", C_WHITE, C_RED2, 2); gfx_rect(b, 0, 160, 256, 32, C_GRASS2); }
   else { stars_night(b); moon(b, 128, 90, 44 + wv(tt, 120, 3)); night_hills(b, 150); gfx_text_c(b, 128, 12, "CHAPTER 2", C_GOLD, C_DARK, 3); gfx_text_c(b, 128, 38, "COMPLETE", C_WHITE, C_DARK, 2); }
-  spr_man(b, 128, ch == 1 ? 130 : 138, 7, 1, POSE_FLEX, tt >> 3);
+  gerald(b,128,171,3,GF_BOXERS|GF_CAPE|GF_FLEX);
   cut_icon(b,22,70,MX_CUT_STAR,C_GOLD);
   cut_icon(b,216,70,MX_CUT_STAR,C_GOLD);
 }
@@ -1163,11 +1341,11 @@ static void cut_motion(u8 *b,int k,int tt){
 static void cut_title_bug(u8 *b){
   /* Static shot label, away from actors and beneath the matte.
      No sliding panels, oversized type or decorative swoosh. */
-  if(t>=76)return;
-  gfx_rect(b,8,16,120,15,C_BLACK);
-  gfx_rect(b,8,16,3,15,mode==1?C_PINK:C_GOLD);
-  gfx_text(b,15,20,CUT_LABEL[mode][sc],C_WHITE,1);
-  gfx_text(b,114,20,gfx_int(sc+1),C_GOLD2,1);
+  if(t>=76||TRANS(sc)==4)return;
+  int labelY=sc==NSC()-1?154:13;gfx_rect(b,8,labelY,120,12,C_BLACK);
+  gfx_rect(b,8,labelY,3,12,mode==1?C_PINK:C_GOLD);
+  gfx_text(b,15,labelY+4,CUT_LABEL[mode][sc],C_WHITE,1);
+  gfx_text(b,114,labelY+4,gfx_int(sc+1),C_GOLD2,1);
 }
  
 /* ------------------------------------------------------------------ the narration (bottom screen) */
@@ -1203,7 +1381,8 @@ static void narration(u8 *b){
   gfx_rect(b,251,23,2,132,C_UILINE);
   const char *rows[MAX_ROWS + 4]; int len[MAX_ROWS + 4]; int line_of[MAX_ROWS + 4]; int n = 0;
   for(int i = 0; i < 3; i++){ int n1 = wrap(TXT(sc)[i], rows, len, n); for(int j = n; j < n1; j++) line_of[j] = i; n = n1; }
-  int shown = t * CPS / 60; if(shown > total_chars(sc)) shown = total_chars(sc);
+  int shown = (t > 24 ? t - 24 : 0) * CPS / 60; if(shown > total_chars(sc)) shown = total_chars(sc);
+  if(t>=type_end(sc))shown=total_chars(sc);
   int y = 27 + (n < 8 ? (8 - n) * 2 : 0);
   for(int j = 0; j < n; j++){
     int cnt = shown < len[j] ? shown : len[j]; shown -= cnt;
@@ -1236,7 +1415,7 @@ void intro_draw(u8 *top, u8 *bot){
   cut_motion(top,k,tt);
   trans(top);
   /* Impact shake now falls off on each shot rather than jittering through every line of dialogue. */
-  { int amp = SHAKE(sc, k > 2 ? 2 : k); if(tt >= 24) amp = 0; else amp = amp * (24 - tt) / 24; shake(top, amp); }
+  { int amp = SHAKE(sc, k > 2 ? 2 : k); if(amp>4)amp=4; if(tt >= 16) amp = 0; else amp = amp * (16 - tt) / 16; shake(top, amp); }
   film_fx(top, k, tt);
   cut_title_bug(top);
   /* letterbox bars sliding in, like the browser version */
