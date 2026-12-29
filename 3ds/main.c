@@ -18,6 +18,7 @@
 #include <stdbool.h>
 #include <math.h>
 #include "mx.h"
+#include "mx_swing.h"
 #include "mx_walk_latch.h"
 #include "mx_tile_rows.h"
 #include "mx_tool_feedback.h"
@@ -1114,6 +1115,16 @@ static void draw_cell_layer(const View *v,int layer,int left,int end){
     if(ccx+reach<0 || ccx-reach>=sw || ccy+reach<0 || ccy-reach>=sh)
       continue; /* no visible fragment in this rigid body */
 #endif
+    if(g_dim>=1.0f){
+      MxSwing streaks[2];
+      const int count=mx_swing_trails(ch,streaks);
+      for(int i=0;i<count;i+=mx_opt_fx_stride(&console_opt)){
+        const MxSwing *t=&streaks[i];
+        const int x=VX(v,RTOF(t->x)),y=VY(v,RTOF(t->y));
+        if(x<0||x>=sw||y<0||y>=sh)continue;
+        line(v->s,VX(v,RTOF(t->tx)),VY(v,RTOF(t->ty)),x,y,RGB(255,239,200));
+      }
+    }
     for(int k = 0; k < ch->count; k++){
       const MxCell *a = &ch->cells[k];
       if(a->dead) continue;

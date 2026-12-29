@@ -1751,7 +1751,7 @@ function salvageYard(sound,job=0,hub=false) {
   function fragmentTarget(hit=trace()){
     if(world.flying||world.held||world.winching||player.y>1.9+walkHeight(world.interior,player.x,player.z,player.y-1.86))return null;
     const m=hit?.member;
-    return m&&(m.state==="loose"||m.state==="rest")&&Math.hypot(hit.x-player.x,hit.y-player.y,hit.z-player.z)<=4?m:null;
+    return m&&(m.state==="loose"||m.state==="rest")&&Math.hypot(hit.x-player.x,hit.y-player.y,hit.z-player.z)<=(player.pitch>0?3.4:4)?m:null;
   }
   function grab() {
     let hit=null,local=null;
@@ -1905,6 +1905,85 @@ function salvageYard(sound,job=0,hub=false) {
     upper.spin*=-.62;
   }
 
+  // One pivot for an island of newly disconnected rooms. Follow only
+  // unbroken beam and column links, never a hole or an earlier fall.
+  function swingStart(g,bays,cells){
+    if(g.standing||g.swing||g.rows.length<4)return;
+    const w=g.width,seen=new Uint8Array(bays.length);
+    for(let root=0;root<bays.length;root++){
+      if(seen[root]||bays[root].state!=="falling"||bays[root].age!==0)continue;
+      const queue=[root],low=bays[root].j;
+      let high=low,feet=0,vx=0,vz=0,spread=0;
+      seen[root]=1;
+      for(let a=0;a<queue.length;a++){
+        const k=queue[a],b=bays[k];
+        high=Math.max(high,b.j);
+        if(b.j===low)feet++;
+        vx+=b.vx;vz+=b.vz;spread+=Math.abs(b.vx)+Math.abs(b.vz);
+        for(const j of [b.i?k-1:-1,b.i+1<w?k+1:-1,k-w,k+w]){
+          const o=bays[j];if(!o||seen[j]||o.state!=="falling"||o.age!==0)continue;
+          if(o.j===b.j){
+            if(!cells[k].beam.some((v,q)=>v&&cells[j].beam[q]))continue;
+          }else if(!cells[Math.max(k,j)].column.some(Boolean))continue;
+          seen[j]=1;queue.push(j);
+        }
+      }
+      if(high-low<3)continue;
+      vx/=queue.length;vz/=queue.length;
+      spread=spread/queue.length-Math.abs(vx)-Math.abs(vz);
+      const kick=Math.max(Math.abs(vx),Math.abs(vz));
+      if(kick<.08||(feet===w&&spread<.12&&kick<3))continue;
+      const z=Math.abs(vz)*.65>Math.abs(vx),sign=(z?vz:vx)<0?-1:1;
+      g.swing={z,sign,base:3*low,height:3*(high-low+1),toe:z?g.halfZ:g.halfX,
+        rate:feet===w?-.62:-.89,drive:1.62+Math.min(kick*.17,.95),angle:0,clock:0,rooms:queue.map(k=>bays[k])};
+      for(const b of g.swing.rooms)b.offset=-1;
+      return;
+    }
+  }
+  // Match the native damped rocking, ground catch and overturning
+  // moment. The rotating extents are shared by the entire frame.
+  function swingStep(g,dt){
+    const s=g.swing;if(!s)return false;
+    const {z,sign}=s,stop=Math.PI/2,landed=s.angle>=stop;
+    const oldS=Math.abs(Math.sin(s.angle)),oldC=Math.cos(s.angle);
+    const gap=s.base-10*s.clock*s.clock;
+    s.clock+=dt;
+    if(!landed){
+      if(s.clock<.54)s.rate+=(34*(.072-s.angle)-3.2*s.rate)*dt;
+      else s.rate+=(s.drive+(oldS-2*s.toe/s.height*oldC)*30/s.height)*dt;
+      if(s.base>3&&gap>0&&10*s.clock*s.clock>=s.base&&s.angle<.24)s.rate*=-.34;
+      s.angle=Math.min(stop,s.angle+s.rate*dt);
+      if(s.angle>=stop)s.clock=0;
+    }
+    const a=s.angle,sine=Math.sin(a),sn=Math.abs(sine),cs=Math.cos(a),toe=a<0?-s.toe:s.toe;
+    const base=a>=stop?0:Math.max(0,s.base-10*s.clock*s.clock),origin=z?g.z:g.x;
+    const along=z===!!g.side,radius=along?1.5:s.toe,across=along?g.depth*.5:1.5;
+    const reach=cs*radius+sn*1.5,last=oldC*radius+oldS*1.5;
+    const ry=sn*radius+cs*1.5,oldY=oldS*radius+oldC*1.5;
+    let left=false;
+    for(const b of s.rooms){
+      if(b.state!=="falling")continue;
+      const h=b.oy-s.base;
+      if(!landed){
+        const px=b.x,py=b.y,pz=b.z,u=sign*((z?b.oz:b.ox)-origin);
+        const pos=origin+sign*(toe+(u-toe)*cs+h*sine);
+        if(z)b.z=pos;else b.x=pos;
+        b.y=base+h*cs-(u-toe)*sine;
+        b.vx=(b.x-px)/dt;b.vy=(b.y-py)/dt;b.vz=(b.z-pz)/dt;
+        b.age+=dt;b.roll=z?0:-sign*a;b.pitch=z?sign*a:0;
+        if(fallNeighbour(b,px,pz,z?across:reach,z?reach:across,z?across:last,z?last:across,b.y-ry,py-oldY))continue;
+        if(a<stop){left=true;continue;}
+      }
+      const bottom=b.y-ry,lag=(s.height-h)*.004+Math.max(0,bottom)*.012;
+      if(s.clock<lag){left=true;continue;}
+      b.offset=0;b.y=Math.max(b.h*.5,b.y);
+      detach(b,b.vx*.52,bottom<.05?-b.vy*b.material.bounce*.36:b.vy*.44,b.vz*.52);
+      world.shake=.14;sound("crack");
+    }
+    if(!left)g.swing=null;
+    return left;
+  }
+
   function checkLoads(g) {
     const bays=g.rows.flat(),strength=m=>m?.state==="fixed"?Math.max(0,255-Math.floor(m.damage*255)):0;
     const cells=bays.map(b=>({fixed:b.state==="fixed"?1:0,mass:Math.round(b.material.mass*16),steel:b.beam?1:0,
@@ -1937,6 +2016,7 @@ function salvageYard(sound,job=0,hub=false) {
       }
     }
     g.standing=0;for(const b of bays)if(b.state==="fixed")g.standing=b.j+1;
+    if(fractured)swingStart(g,bays,cells);
     g.dirty=fractured;g.loadPending=pending;g.loadDelay=pending?.1:0;
     if(!g.fall&&g.standing<=1){
       if(g===tower)world.towerDown=true;
@@ -1944,8 +2024,8 @@ function salvageYard(sound,job=0,hub=false) {
     }
   }
   function collapse(g,dt) {
-    g.fall.age+=dt;let remaining=false;
-    for(const row of g.rows)for(const b of row)if(b.state==="falling"){
+    g.fall.age+=dt;let remaining=swingStep(g,dt);
+    for(const row of g.rows)for(const b of row)if(b.state==="falling"&&b.offset>=0){
       const prevX=b.x,prevZ=b.z;
       let sr=Math.abs(Math.sin(b.roll)),cr=Math.cos(b.roll),st=Math.abs(Math.sin(b.pitch)),ct=Math.cos(b.pitch);
       let h=sr*b.w+cr*b.h;

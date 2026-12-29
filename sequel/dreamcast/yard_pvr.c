@@ -510,10 +510,17 @@ static void construction_face(const Corner source[4],int material,unsigned color
         }
     }
 }
+/* Turn the daylight gradient with the surface normal. A side wall that
+   comes to rest facing the sky gets the same light as a flat deck. */
+static unsigned sky_tint(unsigned color,float vertical,float distance){
+    unsigned light=(unsigned)(198.f+(distance>0?-vertical:vertical)*58.f);
+    return ((((color&0xff00ffu)*light)>>8)&0xff00ffu)|((((color&0xff00u)*light)>>8)&0xff00u);
+}
 static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int hidden){
     Vec d=sub(p,eye),mid=rotate(d);
     float dx,dy,dz;
-    Vec x,y,z;
+    Vec x,y,z,vertical={0};
+    int lit=0;
     if(!roll && !tilt){
         if(mid.z<nearZ && mid.z+dot(r,extent[0])<nearZ)return;
         float u=fabsf(mid.x)-mid.z*halfX,v=fabsf(mid.y)-mid.z*halfY;
@@ -531,18 +538,20 @@ static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int h
         float c=rotation->cr,s=rotation->sr,a=rotation->ct,b=rotation->st;
         x=(Vec){c,s*a,s*b};y=(Vec){-s,c*a,c*b};z=(Vec){0,-b,a};
         dx=dot(d,x);dy=dot(d,y);dz=dot(d,z);
+        vertical=(Vec){x.y,y.y,z.y};
+        lit=mat==WINDOW||mat==GLASS||mat==BRICK||mat==CONCRETE||mat==PLATE;
         x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
     }
     if(!(hidden&4) && fabsf(dz)>r.z)
-        face(dz>0?sub(mid,z):sum(mid,z),dz>0?x:scale(x,-1),y,mat,color);
+        face(dz>0?sub(mid,z):sum(mid,z),dz>0?x:scale(x,-1),y,mat,lit?sky_tint(color,vertical.z,dz):color);
     if(!(hidden&1) && fabsf(dx)>r.x){
         int side=mat==TRAM || mat==EXPRESS || mat==VAN?DARK:mat;
-        face(dx>0?sub(mid,x):sum(mid,x),dx>0?scale(z,-1):z,y,side,shade(color));
+        face(dx>0?sub(mid,x):sum(mid,x),dx>0?scale(z,-1):z,y,side,lit?sky_tint(color,vertical.x,dx):shade(color));
     }
     if(!(hidden&2) && fabsf(dy)>r.y){
         unsigned roof=mat==WHITE?color:shade(color);
         int top=mat==WOOD || mat==TILE || mat==PLATE || mat==BRICK || mat==CONCRETE || mat==STONE?mat:WHITE;
-        face(dy>0?sub(mid,y):sum(mid,y),x,z,top,dy>0?shade(roof):roof);
+        face(dy>0?sub(mid,y):sum(mid,y),x,z,top,lit?sky_tint(color,vertical.y,dy):dy>0?shade(roof):roof);
     }
 }
 static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
@@ -708,44 +717,45 @@ static int native_material(int material){
     static const uint8_t map[]={CONCRETE,BRICK,GLASS,PLATE,STONE,WOOD,TILE};
     return (unsigned)material<sizeof map?map[material]:WHITE;
 }
-static int structural_band(const Piece *b){
-    float dx=b->p.x-eye.x,dy=b->p.y-eye.y,dz=b->p.z-eye.z,dist=dx*dx+dy*dy+dz*dz;
-    if(dist>180.f*180.f)return -1;
-    if(b->state!=Y_FIXED && b->state!=Y_FALL && b->broken)return -1;
-    Vec mid=rotate(sub(b->p,eye));
+static int structural_visible(const Piece *b,float *distance){
+    if(b->state!=Y_FIXED && b->state!=Y_FALL && b->broken)return 0;
+    Vec delta=sub(b->p,eye);*distance=dot(delta,delta);
+    if(*distance>180.f*180.f)return 0;
+    Vec mid=rotate(delta);
     float radius=b->r.x+b->r.y+b->r.z+1.1f;
     if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
-       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return -1;
-    return dist<28.f*28.f?0:dist<52.f*52.f?1:2;
+       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return 0;
+    return 1;
 }
-static void structural_building(const Yard *y,const Piece *b,int index,int allowance){
+static void structural_building(const Yard *y,const Piece *b,int index,int allowance,float dist){
     const Facade *g=&y->building[b->group];
-    float dx=b->p.x-eye.x,dy=b->p.y-eye.y,dz=b->p.z-eye.z,dist=dx*dx+dy*dy+dz*dz;
-    if(dist>180.f*180.f)return;
     if(b->state!=Y_FIXED && b->state!=Y_FALL){
         /* The old mission proxy is not an additional solid cube. Only
            test-injected debris that did not release members needs a fallback. */
         if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,STONE,b->color);
         return;
     }
-    if(b->state==Y_FIXED && !b->broken && !yard_construction_partial(b) &&
-       (dist>36.f*36.f || (dist>12.f*12.f && allowance<100))){
-        solid(b->p,b->r,0,0,WINDOW,b->color,covered(y,b));
+    /* A distant moving bay can have a tiny vertex allowance. Show all
+       its outside faces before detail rather than truncating at the
+       first couple of columns. No shared faces are assumed in motion. */
+    int moving=b->state==Y_FALL;
+    int shell=moving?dist>12*12 && index!=g->first+g->width/2:
+        dist>36*36 || (dist>12*12 && allowance<100);
+    if(shell && !b->broken && !yard_construction_partial(b)){
+        solid(b->p,b->r,b->roll,b->tilt,WINDOW,b->color,moving?0:covered(y,b));
         if(index+g->width>=g->end&&yard_construction_pitched(g))for(int part=0;part<2;part++){
             YardMember roof;
             if(yard_construction_part(g,b,index,15,part,&roof))
-                construction_solid(roof,NULL,native_material(roof.material),roof.color);
+                construction_solid(roof,b,native_material(roof.material),roof.color);
         }
         return;
     }
-    /* Cull once for the complete storey before member submission. */
-    Vec mid=rotate(sub(b->p,eye));
-    float radius=b->r.x+b->r.y+b->r.z+1.1f;
-    if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
-       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
-    for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
-        /* Distant broken frames retain their floor and support silhouette. */
-        if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15 &&
+    /* Exposed frames retain both deck halves and any surviving glazing.
+       Submit the wide surfaces before small fittings under pressure. */
+    static const uint8_t priority[]={9,10,0,16,1,2,3,4,15,13,14,7,8,11,12,5,6,17,18,19,20,21,22,23};
+    for(int k=0;k<Y_MEMBER_COUNT&&sceneVertices+5<=faceLimit;k++){
+        int slot=moving?priority[k]:k;
+        if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15 && slot!=16 &&
            !b->layersBroken[slot])continue;
         YardMember base;if(!yard_member(g,b,index,slot,&base))continue;
         int count=yard_construction_count_from_base(g,slot);
@@ -1064,8 +1074,9 @@ static void architecture(const Yard *y){
     DrawCandidate rooms[Y_BODIES];int remaining=0,reserve=0;
     for(int i=0;i<y->count;i++){
         const Piece *b=y->body+i;
-        if(b->kind!=Y_ROOM || b->group<0 || structural_band(b)<0)continue;
-        Vec d=sub(b->p,eye);insert_candidate(rooms,&remaining,Y_BODIES,i,dot(d,d));
+        float distance;
+        if(b->kind!=Y_ROOM || b->group<0 || !structural_visible(b,&distance))continue;
+        insert_candidate(rooms,&remaining,Y_BODIES,i,distance);
         reserve+=coarse_reservation(y,b);
     }
     int count=remaining,urgent=0;
@@ -1089,7 +1100,7 @@ static void architecture(const Yard *y){
         int available=Y_WORLD_VERTEX_LIMIT-sceneVertices;
         if(available<5)break;
         int allowance=available>900?900:available;
-        faceLimit=sceneVertices+allowance;structural_building(y,b,id,allowance);
+        faceLimit=sceneVertices+allowance;structural_building(y,b,id,allowance,rooms[i].distance);
         reserve-=coarse_reservation(y,b);rooms[i].id=-1;remaining--;urgent++;
     }
     /* Remaining detail stays within the established world-vertex cap. */
@@ -1120,7 +1131,7 @@ static void architecture(const Yard *y){
         if(allowance>maximum)allowance=maximum;
         --remaining;if(allowance<5)continue;
         faceLimit=sceneVertices+allowance;
-        structural_building(y,y->body+rooms[i].id,rooms[i].id,allowance);
+        structural_building(y,y->body+rooms[i].id,rooms[i].id,allowance,rooms[i].distance);
     }
     faceLimit=0;
 }
@@ -1515,7 +1526,7 @@ static void hud(const Yard *y){
         static const char *const tips[Y_POWERS]={"HOLD X TO LAUNCH","X IN AIR FOR JET","GLIDE FURTHER",
             "GOO ON IMPACT","FASTER LAUNCH","DIVE FOR QUAKE","PIERCE ONE WALL","X IN AIR TO BURP","WIDER BODY HIT"};
         int mode=y->flying?y->flight:y->power;
-        int grab=fragment&&y->targetDistance<=4&&!y->flying&&!y->charging&&fabsf(y->vy)<.5f;
+        int grab=fragment&&y->targetDistance<=yard_grip_reach(y)&&!y->flying&&!y->charging&&fabsf(y->vy)<.5f;
         const char *prompt=held?"RELEASE X TO THROW":hooked?"HOLD X TO CATCH":grab?"HOLD X TO GRAB":
             y->diving?"BELLY SLAM":y->flying?
             (!y->airAction && mode==Y_BEANS?"X FART JET":!y->airAction && mode==Y_BURP?"X BURP":"X BELLY SLAM"):

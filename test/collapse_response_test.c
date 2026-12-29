@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "../core/mx.c"
+#include "../core/mx_swing.h"
 static MxWorld W;
 static int bad;
 #define CHECK(c,msg) do{if(!(c)){fprintf(stderr,"COLLAPSE FAIL: %s (line %d)\n",msg,__LINE__);bad++;}}while(0)
@@ -139,7 +140,63 @@ static void destruction_write_parity(void){
     CHECK(W.paper_torn&&!memcmp(expected,W.paper,sizeof expected),"wallpaper footprint or tear flag changed");
   }
 }
+static void structural_swing(void){
+  for(int sign=-1;sign<=1;sign+=2){
+    scene();
+    for(int x=29;x<=31;x++)for(int y=20;y<=45;y++)put(x,y,MX_WOOD);
+    W.brk[IDX(29,37)]|=8;W.brk[IDX(29,36)]|=4;
+    W.grid[IDX(31,37)]=0;
+    wob_strike(&W,30,45,2,RI(12*sign),0);
+    CHECK(W.ovx[IDX(30,32)]*sign>RI(3),"roof failed to follow a side impact");
+    CHECK(!W.ovx[IDX(29,32)]&&!W.ovx[IDX(31,32)],"pulse crossed a crack or void");
+    CHECK(!W.ovx[IDX(30,21)],"pulse exceeded its bounded reach");
+  }
+
+  /* A wide unsupported steel deck with nonzero angular momentum used
+     to overflow both the fixed-point inertia and the release denominator. */
+  scene();
+  for(int y=20;y<23;y++)for(int x=0;x<MX_COLS;x++){
+    put(x,y,MX_STEEL);W.ovy[IDX(x,y)]=RI(x<60?-6:6);
+  }
+  support_pass(&W);
+  CHECK(W.chunks[0].I>=RI(390000)&&W.chunks[0].w>R(.1)&&W.chunks[0].w<R(.2),
+        "wide steel deck lost its angular momentum");
+  /* Rotate a nine-cell floor through 90 degrees, then break off one
+     end. Its visible cells and tangential velocities must stay put. */
+  scene();
+  MxChunk *b=body(0,RI(30),RI(20),0);
+  b->count=9;b->cs=0;b->sn=RI(1);b->w=RI(2);b->vx=RI(2);
+  b->ang=b->pa=R(1.570796);b->px=b->x;b->py=b->y;
+  for(int k=0;k<9;k++){
+    MxCell *a=&b->cells[k];
+    a->m=MX_STEEL;a->lx=RI(k-4);a->ly=0;
+    a->wx=b->x;a->wy=b->y+a->lx;a->dead=k>=6;
+  }
+  clean_chunks(&W,R(.01667));
+  CHECK(b->count==6&&W.score==15,"broken cells scored or compacted incorrectly");
+  CHECK(rabs(b->y-R(18.5))<R(.001)&&rabs(b->vx-RI(5))<R(.001),
+        "pivot or velocity failed to follow surviving mass");
+  CHECK(rabs(b->rad-R(3.5))<R(.01),"new broad phase radius did not fit the slab");
+  for(int k=0;k<6;k++){
+    MxCell *a=&b->cells[k];
+    CHECK(rabs(a->wy-b->y-a->lx)<R(.001),"rebalance moved a visible contact");
+    CHECK(rabs(b->vx-rmul(b->w,a->lx)-RI(2-2*(k-4)))<R(.002),
+          "rebalance changed a surviving point velocity");
+  }
+  MxSwing trails[2];
+  b->w=RI(8);
+  CHECK(mx_swing_trails(b,trails)==2,"swinging tips must both be visible");
+  b->rest=1;
+  CHECK(!mx_swing_trails(b,trails),"resting slab still paints a trail");
+
+  scene();b=body(0,RI(10),RI(20),0);
+  b->px=b->x;b->py=b->y;b->ang=R(.005);b->rad=RI(16);
+  b->sleep=R(.495);b->age=R(.25);
+  clean_chunks(&W,R(.01667));
+  CHECK(b->active&&!b->rest&&!b->sleep,"fast roof welded while its pivot barely moved");
+}
 int main(void){
+  structural_swing();
   support_parity();
   destruction_write_parity();
   sand_parity();
@@ -199,6 +256,6 @@ int main(void){
   a->vx=RI(2);step_chunks(&W,0);
   CHECK(b->rest,"gentle pile contact woke a sleeper and may cause jitter");
   if(bad){fprintf(stderr,"COLLAPSE_RESPONSE_FAIL failures=%d\n",bad);return 1;}
-  puts("COLLAPSE_RESPONSE_PASS first_512=1 remainder=1 progressive_joints=1 hard_wake=1 gentle_rest=1");
+  puts("COLLAPSE_RESPONSE_PASS rib_transfer=1 pivot=1 swing=1 first_512=1 remainder=1 progressive_joints=1 hard_wake=1 gentle_rest=1");
   return 0;
 }

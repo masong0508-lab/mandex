@@ -625,7 +625,7 @@ function marketRenderer(canvas) {
     }
     // Support of an upright box projected onto each frustum plane.
     // This keeps narrow towers out of the reflection when only their
-    // old bounding sphere would graze the camera. Rotation uses spheres.
+    // old bounding sphere would graze the camera.
     const ax=Math.abs(sy),az=Math.abs(cy);
     const rightX=Math.abs(cy*horizontal-sy*cp),rightZ=Math.abs(sy*horizontal+cy*cp);
     const leftX=Math.abs(cy*horizontal+sy*cp),leftZ=Math.abs(sy*horizontal-cy*cp);
@@ -663,8 +663,28 @@ function marketRenderer(canvas) {
     main.clear(p.x,eyeY,p.z,world.time);wetMain.clear(p.x,-eyeY,p.z,world.time);smoke.clear();windows.clear();
     for(const list of construction)list.clear(p.x,eyeY,p.z,world.time);
     for(const list of wetConstruction)list.clear(p.x,-eyeY,p.z,world.time);
+    // The frame turns in XY, then in YZ, in the same order as the shader.
+    // Reuse one basis across its many wall layers and window frames.
+    let frameRoll,framePitch,rc,rs,pc,ps;
+    function frameAxes(roll,pitch){
+      if(frameRoll===roll && framePitch===pitch)return;
+      frameRoll=roll;framePitch=pitch;
+      rc=Math.cos(roll);rs=Math.sin(roll);pc=Math.cos(pitch);ps=Math.sin(pitch);
+    }
     marketObjects(world,(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz)=>{
-      const mask=boxView(x,y,z,w,h,d,roll||anchor?.restRoll,pitch||anchor?.restPitch);
+      let mask;
+      if(anchor?.state==="fixed" && anchor.bay?.state==="falling" && !anchor.restRoll && !anchor.restPitch){
+        frameAxes(roll,pitch);
+        const vertical=Math.abs(rs)*w+Math.abs(rc)*h;
+        mask=boxView(x,y,z,Math.abs(rc)*w+Math.abs(rs)*h,
+          Math.abs(pc)*vertical+Math.abs(ps)*d,Math.abs(ps)*vertical+Math.abs(pc)*d);
+        // Keep the mullions and glazing on attached panes through impact.
+        if(anchor.role==="glass"){
+          skin=anchor.bay.building.plan.kind==="office"?23:22;
+          color=anchor.damage>.4?0xb0b0b0:0xffffff;
+        }
+      }else mask=boxView(x,y,z,w,h,d,roll||anchor?.restRoll,pitch||anchor?.restPitch);
+      if(!mask)return;
       if(anchor?.shape||anchor?.restRoll||anchor?.restPitch){
         const shape=anchor.shape||0;
         if(mask&1)construction[shape].box(x,y,z,w,h,d,color,skin,roll,pitch,floors,anchor,ox,oy,oz);
@@ -695,10 +715,28 @@ function marketRenderer(canvas) {
       contacts.box(x+.19*gap,.018,z+(world.daylight?-.45:.13)*gap,
         w+.52*gap,d+.52*gap,a,0x080917,-4);
     }
-    // Prioritize vehicles, then the visible crowd, then small moving debris.
+    // Prioritize vehicles, the bottom edges of falling buildings, then
+    // the visible crowd and small moving debris. All share the same cap.
     for(const b of world.bodies){
       if(b.building||b.state==="spent"||b.state==="held"||b.y-b.h*.5>2.65)continue;
       contact(b.x,b.y-b.h*.5,b.z,b.w*1.7,b.d*1.55,.59);
+    }
+    for(const b of world.bodies){
+      if(contacts.count>=shadowCap)break;
+      if(!b.building || b.state!=="falling" || b.y>(b.w+b.h+b.d)*.5+2.65)continue;
+      frameAxes(b.roll,b.pitch);
+      const u=b.w*.5,v=b.h*.5,w=b.d*.5;
+      const xRise=rs*pc*u,yRise=rc*pc*v,zRise=-ps*w;
+      const gap=b.y-Math.abs(xRise)-Math.abs(yRise)-Math.abs(zRise);
+      if(gap>2.65)continue;
+      // Project the bottom metre of each local axis. A rocking frame
+      // bears on one edge, then spreads its contact across the new face.
+      const fx=Math.max(0,1-.5/Math.abs(xRise)),fy=Math.max(0,1-.5/Math.abs(yRise)),fz=Math.max(0,1-.5/Math.abs(zRise));
+      const x=-Math.sign(xRise)*fx*u,y=-Math.sign(yRise)*fy*v,z=-Math.sign(zRise)*fz*w;
+      const a=u*(1-fx),c=v*(1-fy),e=w*(1-fz);
+      contact(b.x+rc*x-rs*y,Math.max(0,gap),b.z+ps*(rs*x+rc*y)+pc*z,
+        1.1+2.6*(Math.abs(rc)*a+Math.abs(rs)*c),
+        1.1+2.6*(Math.abs(ps)*(Math.abs(rs)*a+Math.abs(rc)*c)+Math.abs(pc)*e),.66);
     }
     if(world.population)for(const a of world.population.visible){
       if(contacts.count>=shadowCap)break;

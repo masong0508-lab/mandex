@@ -34,6 +34,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include "mx.h"
+#include "mx_swing.h"
 #include "mx_walk_latch.h"
 #include "mx_tile_rows.h"
 #include "mx_tool_feedback.h"
@@ -1019,7 +1020,17 @@ static void draw_rubble_chunks(void){
     if(cx+reach<0 || cx-reach>640 || cy+reach<0 || cy-reach>480)
       continue;
 #endif
-    const float ca=cosf(ch->ang),sa=sinf(ch->ang);
+    /* Physics already resolved this rotation for every contact point. */
+    float ca=ch->cs,sa=ch->sn;
+    if(!ca&&!sa){ca=cosf(ch->ang);sa=sinf(ch->ang);}
+    MxSwing streaks[2];
+    const int count=mx_swing_trails(ch,streaks);
+    for(int i=0;i<count;i+=mx_opt_fx_stride(&console_opt)){
+      const MxSwing *t=&streaks[i];
+      const float x=X(t->x),y=Y(t->y);
+      if(x<0||x>=640||y<0||y>=480)continue;
+      seg(X(t->tx),Y(t->ty),x,y,1.25f,Z_CHUNK-.02f,argb(255,239,200,186));
+    }
     for(int k=0;k<ch->count;k++){
       const MxCell *a=&ch->cells[k];
       if(a->dead)continue;

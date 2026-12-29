@@ -1540,6 +1540,22 @@ function wobKick(cx,cy,r,vx,vy){
   }
   wobOn=true;wobQuiet=0;
 }
+// Carry a bounded horizontal impulse up intact columns, as on console.
+function wobStrike(cx,cy,r,vx,vy){
+  wobKick(cx,cy,r,vx,vy);
+  if(Math.abs(vx)<4||cy<5||cy>=ROWS-1)return;
+  const push=clamp(vx*.375,-5,5),width=r<3?1:2;
+  for(let x=Math.max(0,cx-width);x<=Math.min(COLS-1,cx+width);x++){
+    let y=cy,i=y*COLS+x;
+    while(!grid[i]&&cy-y<r-1){--y;i-=COLS}
+    if(!grid[i]||grid[i]===SAND)continue;
+    const gain=push*(x===cx?.125:.09375);
+    for(let j=1;j<=y&&j<24;j++){
+      if((brk[i]&8)||!grid[i-COLS]||grid[i-COLS]===SAND||(brk[i-COLS]&4))break;
+      i-=COLS;wobAdd(i,gain*Math.min(j,8,24-j),0);
+    }
+  }
+}
 function wobBlast(cx,cy,r,speed){
   // Cache only the common radius-fourteen pulse. Store signed directions
   // from the original formulas rather than reassociating the impulse.
@@ -1800,20 +1816,34 @@ function supportPass(){
   }
 }
 function recompute(ch){
-  let M=0,I=0;ch.hasTnt=false;ch.tntFused=false;ch.tntDirty=false;
+  // After a fracture, rebuild the local frame around the surviving mass
+  // without moving its world-space contact points or changing tip speeds.
+  const fractured=arguments[1]===true;
+  let x=0,y=0;
+  if(fractured){
+    let mass=0;
+    for(const a of ch.cells){const d=MAT[a.m].d;mass+=d;x+=d*a.lx;y+=d*a.ly}
+    x/=mass;y/=mass;
+    const dx=ch.cs*x-ch.sn*y,dy=ch.sn*x+ch.cs*y;
+    ch.x+=dx;ch.y+=dy;ch.vx-=ch.w*dy;ch.vy+=ch.w*dx;
+    const p=previousPose.get(ch);
+    if(p){const c=Math.cos(p.angle),s=Math.sin(p.angle);p.x+=c*x-s*y;p.y+=s*x+c*y}
+  }
+  let M=0,I=0,maxR2=0;ch.hasTnt=false;ch.tntFused=false;ch.tntDirty=false;
   for(const a of ch.cells){if(a.m===TNT&&!a.dead){ch.hasTnt=true;if(a.fuse>0)ch.tntFused=true}
-    const d=MAT[a.m].d;M+=d;I+=d*(a.lx*a.lx+a.ly*a.ly+V*V/6)}
-  ch.m=Math.max(.2,M);ch.I=Math.max(1,I)
+    if(fractured){a.lx-=x;a.ly-=y}
+    const d=MAT[a.m].d,r2=a.lx*a.lx+a.ly*a.ly;M+=d;I+=d*(r2+V*V/6);maxR2=Math.max(maxR2,r2)}
+  ch.m=Math.max(.2,M);ch.I=Math.max(1,I);ch.rad=Math.sqrt(maxR2)+V
 }
 function newChunk(cells){
   let M=0,cx=0,cy=0,mvx=0,mvy=0;
   for(const a of cells){if(a.px===undefined){a.px=a.x*V+V/2;a.py=a.y*V+V/2;a.vx=a.vy=0}const d=MAT[a.m].d;M+=d;cx+=d*a.px;cy+=d*a.py;mvx+=d*a.vx;mvy+=d*a.vy}
-  cx/=M;cy/=M;mvx/=M;mvy/=M;let rad=0,tq=0,ti=0;
+  cx/=M;cy/=M;mvx/=M;mvy/=M;let tq=0,ti=0;
   const ch={id:++chunkId,cells,x:cx,y:cy,vx:clamp(mvx,-WOB_VMAX*V,WOB_VMAX*V),vy:clamp(mvy,-WOB_VMAX*V,WOB_VMAX*V),ang:0,w:0,m:M,I:1,sleep:0,age:0,hitCd:0,rad:0,cs:1,sn:0,cx:0,cy:0,cn:0,tntImpact:0,tntHit:null,tntWarned:false};
-  for(const a of cells){a.fuse=0;a.lx=a.px-cx;a.ly=a.py-cy;a.ch=ch;a.wx=a.px;a.wy=a.py;a.dead=false;rad=Math.max(rad,Math.hypot(a.lx,a.ly));
+  for(const a of cells){a.fuse=0;a.lx=a.px-cx;a.ly=a.py-cy;a.ch=ch;a.wx=a.px;a.wy=a.py;a.dead=false;
     const d=MAT[a.m].d;tq+=d*(a.lx*(a.vy-mvy)-a.ly*(a.vx-mvx));ti+=d*(a.lx*a.lx+a.ly*a.ly)}
   ch.w=ti>64?clamp(tq/ti,-6,6):0;   // the sway becomes a topple
-  ch.rad=rad+V;recompute(ch);chunks.push(ch);return ch}
+  recompute(ch);chunks.push(ch);return ch}
 const OFFS=[[0,0],[0,-1],[-1,0],[1,0],[0,-2],[-1,-1],[1,-1],[-2,0],[2,0]];
 function settleRaw(ch,keep){
   let ang=keep?0:ch.ang;const q=Math.round(ang/(Math.PI/2))*(Math.PI/2);if(Math.abs(ang-q)<.4)ang=q;
@@ -1836,7 +1866,7 @@ function resolveStatic(ch,a,nx,ny,pen,ci,cj){
     const tx=-ny,ty=nx,vt=(ch.vx-ch.w*ry)*tx+(ch.vy+ch.w*rx)*ty,rt=rx*ty-ry*tx,jt=clamp(-vt/(1/ch.m+rt*rt/ch.I),-MP.fric*j,MP.fric*j);
     ch.vx+=jt*tx/ch.m;ch.vy+=jt*ty/ch.m;ch.w+=rt*jt/ch.I;
     if(-vn>(a.m===GLASS?72:170))impactDamage(ch,a,ci,cj,-vn);
-    if(-vn>56){const kf=clamp(ch.m/200,.03,.4);wobKick(ci,cj,2,nx*vn/V*kf,ny*vn/V*kf)}}   // the thing that got hit wobbles
+    if(-vn>56){const kf=clamp(ch.m/200,.03,.4);wobStrike(ci,cj,2,nx*vn/V*kf,ny*vn/V*kf)}}   // the thing that got hit wobbles
   ch.cx+=nx*pen;ch.cy+=ny*pen;ch.cn++}
 function impactDamage(ch,a,ci,cj,vn){
   const dmg=(vn-(a.m===GLASS?57:160))*.07,surface=inb(ci,cj)?grid[idx(ci,cj)]:0;
@@ -1967,12 +1997,13 @@ function cleanChunks(dt){
       for(let i=n+1;i<ch.cells.length;i++){const a=ch.cells[i];if(a.dead){score+=5;continue}ch.cells[n++]=a}
 
       ch.cells.length=n;
-      if(!n){chunks.splice(k,1);continue}recompute(ch)
+      if(!n){chunks.splice(k,1);continue}recompute(ch,true)
     }
     if(ch.hitCd>0)ch.hitCd-=dt;
     if(ch.tntFused){ch.sleep=0;continue} // the fuse cannot vanish when rubble welds
     if(ch.x<-250||ch.x>WW+250||ch.y>WH+300){chunks.splice(k,1);continue}
-    const sp=(ch.vx===0&&ch.vy===0?0:Math.hypot(ch.vx,ch.vy))+Math.abs(ch.w)*18;
+    const arm=Math.max(18,Math.min(12*V,ch.rad-V));
+    const sp=(ch.vx===0&&ch.vy===0?0:Math.hypot(ch.vx,ch.vy))+Math.abs(ch.w)*arm;
     if(ch.rest){
       if(!live()||sp>30||(ch.restT+=dt)>2.4+(ch.id%7)*.3)wake(ch);else{ch.vx=ch.vy=ch.w=0;continue}}
     if(sp>40&&live()&&sleepersPossible){
@@ -2003,7 +2034,7 @@ function bounceRubber(){
     let d=Math.sqrt(d2),nx,ny;
     if(d>.08){nx=dx/d;ny=dy/d}else{const sp=Math.hypot(m.vx,m.vy);if(sp<=0)continue;nx=-m.vx/sp;ny=-m.vy/sp;d=0}
     m.x+=nx*(R-d);m.y+=ny*(R-d);const vn=m.vx*nx+m.vy*ny;
-    if(vn<0){const k=1.92*vn;m.vx-=k*nx;m.vy-=k*ny;wobKick(x,y,5,nx*vn/V*.55,ny*vn/V*.55);
+    if(vn<0){const k=1.92*vn;m.vx-=k*nx;m.vy-=k*ny;wobStrike(x,y,5,nx*vn/V*.55,ny*vn/V*.55);
       if(m.hitCd<=0){m.hitCd=.1;m.rearT=.4;bankLeft=2;SFX.boing();popText(m.x,m.y-26,'BOING!','#ff7eb0',26);ring(m.x,m.y,38,'#ff9ec8');for(let k=0;k<6;k++)chip(m.x,m.y,'#ff9ec8',(rnd()-.5)*300,-rnd()*260)}
       shake=Math.max(shake,2)}}}
 function explodeMan(){const m=man;ST().pops++;pdTouch();men--;
@@ -2134,7 +2165,7 @@ function manPlow(){
     if(dx*dx+dy*dy<reach*reach&&!batBlock(t,m))killTarget(t,false,true);
   }
   if(touched){const spent=E0-E,sc=spent/64;
-    if(sc>20){const f=Math.min(.55,sc/2400);wobKick(Math.floor(m.x/V),Math.floor(m.y/V),5,m.vx/V*f,m.vy/V*f)}   // what the man gave up is shoved into the structure
+    if(sc>20){const f=Math.min(.55,sc/2400);wobStrike(Math.floor(m.x/V),Math.floor(m.y/V),5,m.vx/V*f,m.vy/V*f)}   // what the man gave up is shoved into the structure
     if(spent>2000&&m.hitCd<=0){m.hitCd=.06;SFX.crunch(Math.min(1,spent/160000));shake=Math.max(shake,Math.min(9,spent/28000));spark(m.x,m.y,4,200);dust(m.x,m.y,2,9)}
     if(spent>110000&&freeze<1)freeze=2;
     const s2=Math.sqrt(2*E/mass),f=s/(s||1);if(s>0){const k2=s2/s;m.vx*=k2;m.vy*=k2}
@@ -5855,6 +5886,33 @@ function scenePose(body,angle,limit){
   }
   return out;
 }
+// Up to two short arcs from the fastest ends of a rotating floor.
+// Sample a fixed number of cells and draw in interpolated world space.
+function drawSwingTrails(ch,pose){
+  let near=null,far=null,d0=2*V*V,d1=d0;
+  const stride=(ch.cells.length+15)>>4;
+  for(let k=0;k<ch.cells.length;k+=stride){
+    const a=ch.cells[k];if(a.dead||a.fuse)continue;
+    const d=a.lx*a.lx+a.ly*a.ly;
+    if(a.lx+a.ly<0){if(d>d1){far=a;d1=d}}
+    else if(d>d0){near=a;d0=d}
+  }
+  const c=Math.cos(pose.angle),s=Math.sin(pose.angle);
+  let started=false;
+  for(let i=0;i<2;i++){
+    const a=i?far:near;if(!a)continue;
+    const rx=c*a.lx-s*a.ly,ry=s*a.lx+c*a.ly;
+    const vx=ch.vx-ch.w*ry,vy=ch.vy+ch.w*rx;
+    if(Math.abs(vx)+Math.abs(vy)<14*V)continue;
+    if(!started){ctx.beginPath();started=true}
+    const x=pose.x+rx,y=pose.y+ry;
+    const dt=Math.min(1/16,.35/Math.abs(ch.w),3*V/Math.max(Math.abs(vx),Math.abs(vy)));
+    const curve=ch.w*ch.w*dt*dt*.5;
+    ctx.moveTo(x-vx*dt-rx*curve,y-vy*dt-ry*curve);
+    ctx.quadraticCurveTo(x-vx*dt*.5,y-vy*dt*.5,x,y);
+  }
+  if(started){ctx.strokeStyle='rgba(255,240,203,.78)';ctx.lineWidth=1.5;ctx.stroke()}
+}
 /* Zero-copy view of the current voxel grid. Rebuild only when a level
    replaces its typed array; destruction and welding are visible immediately.
    Non-aligned views and non-typed fixtures keep the original scalar scan. */
@@ -5944,7 +6002,10 @@ function draw(){
     const turn=pose.angle-ch.ang;
     const swing=turn?2*ch.rad*Math.abs(Math.sin(turn*.5)):0;
     const dx=pose.x-ch.x,dy=pose.y-ch.y;
-    ctx.save();ctx.translate(pose.x,pose.y);ctx.rotate(pose.angle);
+    ctx.save();
+    if(Math.abs(ch.w)>=.35&&!ch.rest&&ch.rad>=3*V&&ch.cells.length>=5&&!webEcoFX)
+      drawSwingTrails(ch,pose);
+    ctx.translate(pose.x,pose.y);ctx.rotate(pose.angle);
     for(const a of ch.cells){
       if(a.dead)continue; // shattered fragments are neither visible nor collidable
       if(rubbleCull&&(a.wx+dx<rubbleX0-V-swing||a.wx+dx>rubbleX1+V+swing||

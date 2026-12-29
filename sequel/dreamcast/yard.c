@@ -1523,7 +1523,7 @@ static Vec fall_velocity(Yard *y,const Facade *g,int index,Vec bias){
     bias.x=limit(bias.x,-8,8);bias.z=limit(bias.z,-8,8);return bias;
 }
 
-/* The fall solver limits both angles to 1.18 radians. Evaluate the
+/* The fall solver rotates through at most a quarter turn. Evaluate the
    absolute rotating extents without four trigonometric calls per bay.
    These even/odd polynomials cover just that interval. */
 static inline float fall_sin(float x){
@@ -1630,6 +1630,106 @@ static void structural_fall(Yard *y,Facade *g,int index){
     g->direction=1;
     if(g==y->building&&y->job==Y_NIGHT&&!y->tools&&y->eye.z>16&&!y->cutaway)y->cutaway=3.1f;
 }
+/* Only newly disconnected, still joined rooms can rock as a frame.
+   A broken beam, a missing story or an earlier fall separates islands.
+   Use the spare landing height (-1) while the room belongs to a pivot. */
+static void swing_start(Yard *y,Facade *g,const GhStructureCell *cell){
+    int w=g->width,n=g->end-g->first;
+    if(g->standing||g->swing.axis||n<4*w)return;
+    uint8_t seen[GS_CELLS]={0},queue[GS_CELLS];
+    Piece *room=y->body+g->first;
+    for(int root=0;root<n;root++){
+        if(seen[root]||room[root].state!=Y_FALL||room[root].age!=0)continue;
+        int count=1,low=root/w,high=low,feet=0;float vx=0,vz=0,spread=0;
+        queue[0]=(uint8_t)root;seen[root]=1;
+        for(int a=0;a<count;a++){
+            int k=queue[a],col=k%w;
+            if(k/w>high)high=k/w;
+            if(k/w==low)feet++;
+            vx+=room[k].v.x;vz+=room[k].v.z;
+            spread+=fabsf(room[k].v.x)+fabsf(room[k].v.z);
+            const int next[]={col?k-1:-1,col+1<w?k+1:-1,k-w,k+w};
+            for(int d=0;d<4;d++){
+                int j=next[d];if(j<0||j>=n||seen[j]||room[j].state!=Y_FALL||room[j].age!=0)continue;
+                if(d<2){
+                    if(!(cell[k].beam[0]&&cell[j].beam[0])&&!(cell[k].beam[1]&&cell[j].beam[1]))continue;
+                }else{
+                    const uint8_t *p=cell[k>j?k:j].column;
+                    if(!(p[0]|p[1]|p[2]|p[3]))continue;
+                }
+                seen[j]=1;queue[count++]=(uint8_t)j;
+            }
+        }
+        if(high-low<3)continue;
+        vx/=count;vz/=count;spread=spread/count-fabsf(vx)-fabsf(vz);
+        float kick=fmaxf(fabsf(vx),fabsf(vz));
+        /* A centred cut has no moment. A broad, evenly sheared base
+           slides under a light hit; a narrow or split footing rocks. */
+        if(kick<.08f||(feet==w&&spread<.12f&&kick<3))continue;
+        int z=fabsf(vz)*.65f>fabsf(vx),sign=(z?vz:vx)<0?-1:1;
+        int along=z==!!g->side;
+        float toe=along?w*1.5f:(g->depth?g->depth:7)*.5f;
+        float origin=(z?room[root].p.z:room[root].p.x)-(along?(root%w-(w-1)*.5f)*3:0);
+        g->swing=(YardSwing){.axis=(z?2:1)*sign,.base=low*3,.height=(high-low+1)*3,
+            .toe=toe,.origin=origin,.rate=feet==w?-.62f:-.89f,.drive=1.62f+fminf(kick*.17f,.95f)};
+        for(int a=0;a<count;a++)room[queue[a]].offset=-1;
+        return;
+    }
+}
+/* A damped counter-swing loads the foot. Once it yields, rotate about
+   its outer edge. Gravity accelerates the mass as its centre passes the
+   bearing. Share one angular solve and one set of bounds across floors. */
+static int swing_step(Yard *y,Facade *g,float dt){
+    YardSwing *s=&g->swing;if(!s->axis)return 0;
+    int z=s->axis==2||s->axis==-2,sign=s->axis<0?-1:1,along=z==!!g->side;
+    float a=s->angle,oldS=fall_sin(a),oldC=fall_cos(a);
+    const float stop=1.5707963f;
+    int landed=a>=stop;
+    float gap=s->base-10*s->clock*s->clock;
+    s->clock+=dt;
+    if(!landed){
+        if(s->clock<.54f)s->rate+=(34*(.072f-a)-3.2f*s->rate)*dt;
+        else s->rate+=(s->drive+(oldS-2*s->toe/s->height*oldC)*30/s->height)*dt;
+        /* Arrest the first roll when the outer footing slams down. */
+        if(s->base>3&&gap>0&&10*s->clock*s->clock>=s->base&&a<.24f)s->rate*=-.34f;
+        a=s->angle=fminf(stop,a+s->rate*dt);
+        if(a>=stop)s->clock=0;
+    }
+    float sn=fall_sin(a),cs=fall_cos(a),sine=a<0?-sn:sn,toe=a<0?-s->toe:s->toe;
+    float base=a>=stop?0:fmaxf(0,s->base-10*s->clock*s->clock),inv=1/dt;
+    float radius=along?1.5f:s->toe,across=along?(g->depth?g->depth:7)*.5f:1.5f;
+    float reach=cs*radius+sn*1.5f,last=oldC*radius+oldS*1.5f;
+    Vec extent={z?across:reach,sn*radius+cs*1.5f,z?reach:across};
+    Vec prior={z?across:last,oldS*radius+oldC*1.5f,z?last:across};
+    int left=0;
+    for(int k=0;k<g->end-g->first;k++){
+        Piece *b=y->body+g->first+k;
+        if(b->state!=Y_FALL||b->offset>=0)continue;
+        Vec previous=b->p;
+        float u=along?sign*(k%g->width-(g->width-1)*.5f)*3:0;
+        float h=k/g->width*3+1.5f-s->base;
+        if(!landed){
+            float pos=s->origin+sign*(toe+(u-toe)*cs+h*sine);
+            if(z)b->p.z=pos;else b->p.x=pos;
+            b->p.y=base+h*cs-(u-toe)*sine;
+            b->v=(Vec){(b->p.x-previous.x)*inv,(b->p.y-previous.y)*inv,(b->p.z-previous.z)*inv};
+            b->age+=dt;b->roll=z?0:-sign*a;b->tilt=z?sign*a:0;
+            float bottom=b->p.y-extent.y;
+            if(fall_neighbour(y,b,g,previous,extent,prior,bottom,previous.y-prior.y))continue;
+            if(a<stop){left=1;continue;}
+        }
+        /* The leading edge stops first. A fracture travels back down
+           the frame, carrying impact velocities into the loose debris. */
+        float bottom=b->p.y-extent.y;
+        float lag=(s->height-h)*.004f+fmaxf(0,bottom)*.012f;
+        if(s->clock<lag){left=1;continue;}
+        b->offset=0;b->p.y=fmaxf(b->r.y,b->p.y);
+        detach(y,b,(Vec){b->v.x*.52f,bottom<.05f?-b->v.y*profile[b->material].bounce*.36f:b->v.y*.44f,b->v.z*.52f});
+    }
+    if(!left)s->axis=0;
+    return left;
+}
+
 /* Rebuild only the damaged frame's small graph. Fixed buildings do no
    structural work. Continued overload is sampled at 10 Hz; breaking a
    connection wakes the next solve immediately, including during a fall. */
@@ -1663,6 +1763,7 @@ static void structural_loads(Yard *y,Facade *g){
     }
     g->standing=0;
     for(int k=0;k<count;k++)if(y->body[g->first+k].state==Y_FIXED)g->standing=k/g->width+1;
+    if(fractured)swing_start(y,g,cells);
     g->dirty=fractured?1:pending?2:0;g->lean=pending?.1f:0;
 }
 static void structure(Yard *y,Facade *g,float dt){
@@ -1674,9 +1775,9 @@ static void structure(Yard *y,Facade *g,float dt){
             if(y->job==Y_ARCADE&&g-y->building<2&&!g->side)y->progress|=1u<<(g-y->building);
         }return;
     }
-    g->age+=dt;int left=0;
+    g->age+=dt;int left=swing_step(y,g,dt);
     for(int index=g->first;index<g->end;index++){
-        Piece *b=y->body+index;if(b->state!=Y_FALL)continue;
+        Piece *b=y->body+index;if(b->state!=Y_FALL||b->offset<0)continue;
         Vec previous=b->p;
         Vec prior=fall_bounds(b);float oldBottom=b->p.y-prior.y;
         b->age+=dt;
@@ -2340,7 +2441,7 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
     int debrisGrip=!y->tools&&(y->heldFragment>=0||y->hookFragment>=0);
     if(!y->tools&&!debrisGrip&&!y->flying&&!y->charging&&(pressed&Y_X)&&fabsf(y->vy)<.5f){
         float range=trace(y);
-        debrisGrip=range<=4&&fragment_valid(y,y->targetFragment,y->targetFragmentSerial);
+        debrisGrip=range<=yard_grip_reach(y)&&fragment_valid(y,y->targetFragment,y->targetFragmentSerial);
     }
     if(!y->tools&&!debrisGrip)body_controls(y,keys,pressed,dt);
     int gliding=y->flying && y->flight==Y_TOWEL && y->airtime+dt<1.8f && !y->diving;

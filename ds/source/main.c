@@ -20,6 +20,7 @@
 #include <stddef.h>
 #include <string.h>
 #include "mx.h"
+#include "mx_swing.h"
 #include "mx_walk_latch.h"
 #include "mx_meta.h"
 #include "mx_replay_bind.h"
@@ -1068,6 +1069,14 @@ static void draw_chunks_window(const View *v,int lo,int hi){
     if(cx+reach<=0 || cx-reach>=256 || cy+reach<=0 || cy-reach>=192)
       continue;
 #endif
+    MxSwing streaks[2];
+    const int count=mx_swing_trails(ch,streaks);
+    for(int i=0;i<count;i+=mx_opt_fx_stride(&opt)){
+      const MxSwing *t=&streaks[i];
+      const int x=vx(v,t->x),y=vy(v,t->y);
+      if((unsigned)x>=256||(unsigned)y>=192)continue;
+      gfx_line(v->buf,vx(v,t->tx),vy(v,t->ty),x,y,C_WHITE);
+    }
     for(int k=0;k<ch->count;k++){
       const MxCell *a=&ch->cells[k];
       if(a->dead)continue;

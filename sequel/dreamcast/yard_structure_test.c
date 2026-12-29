@@ -160,12 +160,37 @@ static void persisted_fall(void){
     puts("YARD_STRUCTURE_PERSIST_PASS mid-fall pose, velocity, load clock and broken members survive return");
 }
 
+/* Drive the mass away from a clear frontage. While the frame rolls,
+   adjacent floors must stay three units apart, including on a side lot. */
+static void rocking_frame(int hz,int side,int sign){
+    frame(3,9,side);Facade *g=world.building;float dt=1.f/hz;
+    Vec impulse=city_axis(g,(Vec){0,0,sign*16});
+    for(int i=0;i<3;i++)detach(&world,world.body+i,impulse);
+    int counter=0,recovered=0,sideways=0,staged=0;
+    Piece *roof=world.body+25,*next=roof-3;
+    for(int tick=1;tick<=hz*3;tick++){
+        structure(&world,g,dt);
+        if(roof->state!=Y_FALL){if(world.body[4].state==Y_FALL)staged=1;continue;}
+        assert(next->state==Y_FALL);
+        float dx=roof->p.x-next->p.x,dz=roof->p.z-next->p.z,dy=roof->p.y-next->p.y;
+        assert(fabsf(dx*dx+dy*dy+dz*dz-9)<.002f);
+        float travel=(side?-side*roof->p.x:roof->p.z)*sign;
+        if(travel<-.5f)counter=1;
+        if(counter&&travel>1)recovered=1;
+        if(recovered&&travel>20&&dy<1)sideways=1;
+    }
+    assert(sideways&&staged&&!g->direction&&!g->swing.axis);bounded();
+}
+
+
 int main(void){
     actual_corner();disconnected_wing();impacted_core();persisted_fall();
     for(int hz=30;hz<=120;hz*=2){
+        for(int side=-1;side<=1;side++)for(int sign=-1;sign<=1;sign+=2)rocking_frame(hz,side,sign);
         arcade_cascade(hz,0);arcade_cascade(hz,-16);arcade_cascade(hz,16);
     }
     arcade_cascade(60,8); /* A grazing blow at the normal game timestep. */
     puts("YARD_STRUCTURE_CASCADE_PASS inward fold, miss, graze and delayed neighbour collapse");
+    puts("YARD_STRUCTURE_ROCK_PASS counter-swing, rigid storeys, overturn and progressive breakup");
     puts("YARD_STRUCTURE_PASS");return 0;
 }

@@ -46,3 +46,26 @@ function arcadeCascade(hz,speed){
 for(const hz of [30,60,120])for(const speed of [0,-16,16])arcadeCascade(hz,speed);
 arcadeCascade(60,8); // A grazing blow at the normal game timestep.
 console.log('Glass Arcade passed inward fold, miss, graze and delayed neighbour collapse.');
+
+// Tip the west tower out into the open. A real counter-swing reverses
+// direction while the two upper storeys keep their separation.
+function rockingFrame(hz,sign){
+  const w=yard(()=>{},4),g=w.buildings[0],roof=g.rows.at(-1)[1],next=g.rows.at(-2)[1];
+  for(const bay of g.rows[0])w.detach(bay,0,0,sign*16);
+  let counter=false,recovered=false,sideways=false,staged=false;
+  for(let tick=1;tick<=3*hz;tick++){
+    if(g.dirty)w.checkLoads(g);
+    if(g.fall)w.collapse(g,1/hz);
+    if(roof.state!=="falling"){if(g.rows[1][1].state==="falling")staged=true;continue;}
+    assert.equal(next.state,"falling");
+    const dy=roof.y-next.y,travel=sign*(roof.z-roof.oz);
+    assert(Math.abs(Math.hypot(roof.x-next.x,dy,roof.z-next.z)-3)<1e-6);
+    if(travel<-.5)counter=true;
+    if(counter&&travel>1)recovered=true;
+    if(recovered&&travel>20&&dy<1)sideways=true;
+  }
+  assert(sideways&&staged&&!g.fall&&!g.swing);
+}
+for(const hz of [30,60,120])for(const sign of [-1,1])rockingFrame(hz,sign);
+console.log('Glass Arcade passed counter-swing, rigid storeys, overturn and progressive breakup.');
+

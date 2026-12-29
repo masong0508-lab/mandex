@@ -55,7 +55,7 @@ const man={x:100,y:100,R:16,vx:60,vy:40,dive:false,inf:0,bel:0,hitCd:0,mode:'fly
 let shake=0,freeze=0,stuck=0,dustCount=0,sfx=0;
 const idx=(x,y)=>y*COLS+x,inb=()=>false,clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const bounceRubber=()=>{},chip=()=>{},rnd=()=>.5;
-const applyImpulse=()=>{},wobKick=()=>{},spark=()=>{};
+const applyImpulse=()=>{},wobKick=()=>{},wobStrike=wobKick,spark=()=>{};
 const dust=()=>{dustCount++},stick=()=>{stuck++;man.mode='stuck'};
 const SFX={crunch(){sfx++}};
 `;

@@ -126,9 +126,14 @@ typedef struct {
     int railSupport[3]; /* one-based support identities; zero means foundation */
 } Piece;
 typedef struct {
+    int axis; /* signed world X (1) or Z (2) */
+    float base,height,toe,origin,rate,angle,drive,clock;
+} YardSwing;
+typedef struct {
     int first,end,width,standing,dirty,side,direction;
     float x,z,age,lean;
     int plan,front;float depth;
+    YardSwing swing;
 } Facade;
 /* Stable member indices: slab, four load-bearing columns, two beams,
    two sills, two glazed/roller-door panels, lintels, end walls and roof.
@@ -265,6 +270,10 @@ struct Yard {
     /* Appended native profile status; all earlier observer offsets stay stable. */
     int profileSave;
 };
+
+/* Keep the longer ground pickup while looking down. Aiming above
+   the horizon favours launching past rubble beyond punching range. */
+static inline float yard_grip_reach(const Yard *y){return y->pitch>0?3.4f:4.f;}
 
 static inline int yard_can_continue(const Yard *y){
     return y->story==2?y->campaignEarned:y->story==1&&y->done;

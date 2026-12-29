@@ -950,6 +950,15 @@ static void classify_rooms(const Yard *y){
         float distance=dx*dx+dy*dy+dz*dz;
         room_band[i]=(uint8_t)(i==y->interior||distance<near_limit*near_limit?0:distance<detail_limit*detail_limit?1:2);
 #endif
+        /* Reserve a separate pass for the outline of a moving structure.
+           Never fill a blown-out wall, a missing deck or the lobby door.
+           Use the real camera here, including the impact-view pullback. */
+        const unsigned shellParts=1u|(((1u<<19)-1u)&~((1u<<7)-1u)); /* deck 0 and slots 7..18 */
+        if(b->state==Y_FALL&&i!=y->interior&&!(b->broken&shellParts)&&!yard_construction_partial(b)){
+            const Facade *g=y->building+b->group;
+            Vec v=subv(b->p,render.eye);
+            if(i!=g->first+g->width/2&&v.x*v.x+v.y*v.y+v.z*v.z>81)room_band[i]=3;
+        }
     }
 #ifdef GH_DS_GPU
     classify_merged_rooms(y);
@@ -1075,6 +1084,43 @@ static void distant_roof(const Yard *y,int index,int whole){
     render.object_cache=previous;render.object_slot=previousSlot;
 #endif
 }
+/* Keep the texture phase tied to the original bay, even on a near
+   horizontal frame. Sampling the moving centre causes visible crawling. */
+static Vec room_origin(const Facade *g,int i){
+    int index=i-g->first;
+    float u=(index%g->width-(g->width-1)*.5f)*3;
+    return (Vec){g->x+(g->side?0:u),1.5f+3*(index/g->width),g->z+(g->side?u:0)};
+}
+static int facing_pane(const Facade *g,const Piece *b){
+    Vec v=subv(render.eye,b->p);
+    const YardRenderRotation *r=yard_construction_render_rotation(b->roll,b->tilt);
+    /* Inverse of the bay's XY roll followed by YZ tilt. Side streets
+       also exchange the local facade direction and the world X axis. */
+    float across=g->side?-g->side*(v.x*r->cr+r->sr*(v.y*r->ct+v.z*r->st)):v.z*r->ct-v.y*r->st;
+    return across<0?9:10;
+}
+static void moving_shells(const Yard *y){
+    for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++)if(room_band[i]==3){
+        const Piece *b=y->body+i;const Facade *g=y->building+b->group;
+        Vec origin=room_origin(g,i);
+        int slot=facing_pane(g,b);YardMember m;
+        if(yard_member(g,b,i,slot,&m)){
+            /* Draw near glass first so it wins ties in the 16-bit depth
+               buffer. This also avoids shading the wall behind it. */
+            float side=slot==9?-.09f:.09f;
+            if(g->side)m.p.x-=g->side*side;else m.p.z+=side;
+            if(m.material==YM_GLASS)m.color=0x41647a;
+            construction_box(m,origin,b);
+        }
+        YardPlan plan=yard_plan(g->plan);
+        box(b->p,b->r,b->roll,b->tilt,plan.wall,plan.kind==YP_OFFICE?YM_CONCRETE:YM_BRICK,origin);
+        if(i+g->width>=g->end){
+            int count=yard_construction_pitched(g)?2:1;
+            for(int part=0;part<count;part++)if(yard_construction_part(g,b,i,15,part,&m))
+                construction_box(m,origin,b);
+        }
+    }
+}
 static void room(const Yard *y,int i,int pass){
     const Piece *b=y->body+i;const Facade *g=y->building+b->group;
     /* The current bay and nearby collidable parts receive the face budget
@@ -1093,7 +1139,10 @@ static void room(const Yard *y,int i,int pass){
     if(b->state!=Y_FIXED&&b->state!=Y_FALL){
         if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,b->color,b->material,(Vec){i*2.f,0,0});
     }else if(!pass||(!render.low&&!render.compact&&pass==1)||b->broken||yard_construction_partial(b)||b->state==Y_FALL){
+        Vec offset=b->state==Y_FALL?subv(room_origin(g,i),b->p):(Vec){0};
+        int priorPane=pass&&render.compact?facing_pane(g,b):-1;
         for(int slot=0;slot<Y_MEMBER_COUNT&&render.stats.faces<(unsigned)render.limit;slot++){
+            if(priorPane>=0&&(slot==0||slot==16||slot==priorPane))continue;
             if(slot>=19&&slot<=22)continue; /* Actual12treads are drawn by stairs(). */
             YardMember base;if(!yard_member(g,b,i,slot,&base))continue;
             int count=yard_construction_count_from_base(g,slot);
@@ -1104,7 +1153,7 @@ static void room(const Yard *y,int i,int pass){
                 if(!yard_construction_render_from_base(g,b,slot,part,&base,&m))continue;
                 if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))
                     m.color=((m.color&0xfefefe)>>1)+((m.color&0xfcfcfc)>>2);
-                construction_box(m,m.p,b);
+                construction_box(m,addv(m.p,offset),b);
             }
         }
     }else{
@@ -1122,24 +1171,21 @@ static void room(const Yard *y,int i,int pass){
 }
 static void rooms(const Yard *y,int pass){
     for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++)if(room_band[i]==pass&&i!=y->interior){
-        /* A collapsing tower may carry dozens of moving bays. A lost
-           support beam does not imply a missing window. Keep the intact
-           outward face at distance and turn it with its own falling bay.
-           Holes, missing panes and damaged skins stay on the exact path. */
+        /* Give damaged outlines their surviving panes and both landings
+           before spending the remaining budget on studs and trim. */
         if(pass&&render.compact){
             const Piece *b=y->body+i;
             if(b->state!=Y_FIXED||b->broken||yard_construction_partial(b)){
                 if(b->state!=Y_FALL&&b->state!=Y_FIXED)continue;
                 const Facade *g=y->building+b->group;
-                float delta=g->side?render.eye.x-b->p.x:render.eye.z-b->p.z;
-                int side=delta<0?-1:1,slot=side<0?7:8;
-                unsigned mask=(1u<<slot)|(1u<<(slot+2))|(1u<<(slot+4));
-                if((b->broken&mask)||b->layersBroken[slot]||b->layersBroken[slot+4])continue;
-                YardMember pane;
-                if(!yard_member(g,b,i,slot+2,&pane))continue;
-                pane.p.y=b->p.y;pane.r.y=1.36f;
-                if(g->side)pane.r.z=1.42f;else pane.r.x=1.42f;
-                construction_box(pane,pane.p,b);
+                int slots[]={facing_pane(g,b),0,16};
+                Vec offset=b->state==Y_FALL?subv(room_origin(g,i),b->p):(Vec){0};
+                for(int k=0;k<3;k++){
+                    int slot=slots[k];YardMember m;
+                    if(!yard_member(g,b,i,slot,&m))continue;
+                    if(b->memberDamage[slot]>128)m.color=((m.color&0xfefefe)>>1)+((m.color&0xfcfcfc)>>2);
+                    construction_box(m,addv(m.p,offset),b);
+                }
                 continue;
             }
         }
@@ -1261,7 +1307,7 @@ static void fragments(const Yard *y){
 }
 typedef struct {const char *fixture,*room;} HudLabels;
 static int can_grab_fragment(const Yard *y){
-    return selected_fragment(y,y->targetFragment,y->targetFragmentSerial)&&y->targetDistance<=4&&
+    return selected_fragment(y,y->targetFragment,y->targetFragmentSerial)&&y->targetDistance<=yard_grip_reach(y)&&
         !y->flying&&!y->charging&&fabsf(y->vy)<.5f;
 }
 static HudLabels hud_labels(const Yard *y){
@@ -1455,6 +1501,7 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     render.limit=budget;
     ground(y);now=render_clock();render.stats.stages[3]=now-stage;stage=now;
     render.compact=render.stats.faces>(unsigned)budget/2;
+    moving_shells(y);
     rooms(y,1);rooms(y,2);
     if(render.compact){
         for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++){
