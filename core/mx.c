@@ -605,6 +605,23 @@ static void wob_strike(MxWorld *w,int cx,int cy,int radius,real vx,real vy){
       i-=MX_COLS;
     }
     if(height<8)continue;
+    /* The extra cantilever motion is for slender uprights. At the
+       first full-amplitude row, five connected columns already span
+       the whole strike. On solid walls the local spring lattice alone
+       distributes the hit, so adjacent columns don't get it twice. */
+    const int peak=i+(height-8)*MX_COLS;
+    int span=1;
+    for(int k=0;k<x&&span<5;k++){
+      const int a=peak-k;
+      if(!wob_flex[w->grid[a-1]]||(w->brk[a]&2)||(w->brk[a-1]&1))break;
+      span++;
+    }
+    for(int k=0;x+k+1<MX_COLS&&span<5;k++){
+      const int a=peak+k;
+      if(!wob_flex[w->grid[a+1]]||(w->brk[a]&1)||(w->brk[a+1]&2))break;
+      span++;
+    }
+    if(span>=5)continue;
     const real gain=rmul(rmul(push,x==cx?R(.125):R(.09375)),flex);
     for(int j=height;j>0;j--,i+=MX_COLS)
       wob_add(w,i,gain*(j<8?j:j>16?24-j:8),0);
@@ -2259,7 +2276,12 @@ static MX_HOT void man_plow(MxWorld *w){
     real spent = E0 - E;
     if(spent > RI(20)){                          /* what the man gave up is shoved into the structure */
       real f = rdiv(spent, RI(2400)); if(f > R(0.55)) f = R(0.55);
-      wob_strike(w, rfloor(m->x), rfloor(m->y), 5, rmul(m->vx, f), rmul(m->vy, f));
+      /* Ploughing can hit the same support several times per tick.
+         Keep the local hit but launch one bending wave per impact. */
+      const int x=rfloor(m->x),y=rfloor(m->y);
+      const real vx=rmul(m->vx,f),vy=rmul(m->vy,f);
+      if(m->hitCd>0)wob_kick(w,x,y,5,vx,vy);
+      else wob_strike(w,x,y,5,vx,vy);
     }
     if(spent > RI(31) && m->hitCd <= 0){
       m->hitCd = R(0.06);

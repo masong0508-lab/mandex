@@ -765,6 +765,17 @@ static void street_contacts(const Yard *y,float road_x,float road_z){
 #endif
     }
 }
+#ifndef GH_DS_GPU
+/* Reserve three visible faces per box. Drawing the road after the city
+   avoids shading the pavement through every solid roof in the pullback.
+   The cross street is the uppermost surface and wins equal-depth ties. */
+static void pavement(const Yard *y){
+    float x=yard_cell(y->eye.x)*96.f,z=yard_cell(y->eye.z-4)*96.f+4;
+    box((Vec){y->eye.x,-.028f,z},(Vec){180,.035f,7},0,0,0x485662,YM_CONCRETE,(Vec){0});
+    box((Vec){x,-.035f,y->eye.z},(Vec){9,.035f,180},0,0,0x465665,YM_CONCRETE,(Vec){0});
+    box((Vec){y->eye.x,-.3f,y->eye.z},(Vec){180,.25f,180},0,0,0x53645e,YM_STONE,(Vec){0});
+}
+#endif
 static void ground(const Yard *y){
     if(render.stats.faces>=(unsigned)render.limit)return;
     int cell_x=yard_cell(y->eye.x),cell_z=yard_cell(y->eye.z-4);
@@ -773,10 +784,6 @@ static void ground(const Yard *y){
     ground_surface((Vec){y->eye.x,-.3f,y->eye.z},(Vec){180,.25f,180},0x53645e,YM_STONE);
     ground_surface((Vec){x,-.035f,y->eye.z},(Vec){9,.035f,180},0x465665,YM_CONCRETE);
     ground_surface((Vec){y->eye.x,-.028f,z},(Vec){180,.035f,7},0x485662,YM_CONCRETE);
-#else
-    box((Vec){y->eye.x,-.3f,y->eye.z},(Vec){180,.25f,180},0,0,0x53645e,YM_STONE,(Vec){0});
-    box((Vec){x,-.035f,y->eye.z},(Vec){9,.035f,180},0,0,0x465665,YM_CONCRETE,(Vec){0});
-    box((Vec){y->eye.x,-.028f,z},(Vec){180,.035f,7},0,0,0x485662,YM_CONCRETE,(Vec){0});
 #endif
     for(int side=-1;side<=1;side+=2){
 #ifdef GH_DS_GPU
@@ -1171,6 +1178,44 @@ static void room(const Yard *y,int i,int pass){
         distant_roof(y,i,0);
     }
 }
+#ifndef GH_DS_GPU
+/* In the aerial view, eliminate internal faces of intact distant blocks.
+   A single missing, rotated or misaligned room takes the ordinary path.
+   No cache survives the frame, including after a hit or town change. */
+static void aerial_blocks(const Yard *y){
+    for(int k=0;k<y->buildingCount;k++){
+        const Facade *g=&y->building[k];
+        int n=g->end-g->first;
+        if(g->width<=0||n<2||n%g->width||g->first<0||g->end>y->count)continue;
+        const Piece *base=y->body+g->first;
+        if(base->r.y!=1.5f||(g->side?base->r.z:base->r.x)!=1.5f)continue;
+        int whole=1,seen=0;
+        for(int i=g->first;i<g->end;i++){
+            const Piece *b=y->body+i;
+            int u=i-g->first;
+            if(!room_band[i]||b->kind!=Y_ROOM||b->state!=Y_FIXED||b->broken||b->roll||b->tilt||
+               yard_construction_partial(b)||b->r.x!=base->r.x||b->r.y!=base->r.y||b->r.z!=base->r.z||
+               b->p.y!=base->p.y+3*(u/g->width)||b->p.x!=base->p.x+(g->side?0:3*(u%g->width))||
+               b->p.z!=base->p.z+(g->side?3*(u%g->width):0)){whole=0;break;}
+            seen|=room_band[i]!=255;
+        }
+        if(!whole||!seen)continue;
+        if(render.limit-(int)render.stats.faces<12)break;
+        YardPlan plan=yard_plan(g->plan);
+        int office=plan.kind==YP_OFFICE;
+        render.limit-=12;
+        for(int i=g->first;i<g->end;i++){
+            if(room_band[i]==1||(office&&room_band[i]==2))distant_window(g,y->body+i);
+            room_band[i]=255;
+        }
+        render.limit+=12;
+        const Vec span=mulv(subv(y->body[g->end-1].p,base->p),.5f);
+        Vec p=addv(base->p,span);
+        distant_roof(y,g->first,1);
+        box(p,addv(base->r,span),0,0,plan.wall,office?YM_CONCRETE:YM_BRICK,base->p);
+    }
+}
+#endif
 static void rooms(const Yard *y,int pass){
     for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++)if(room_band[i]==pass&&i!=y->interior){
         /* Give damaged outlines their surviving panes and both landings
@@ -1501,9 +1546,18 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     part=now;objects(y);now=render_clock();render.stats.objects_ticks=now-part;
     render.stats.stages[2]=now-stage;stage=now;
     render.limit=budget;
+#ifndef GH_DS_GPU
+    render.limit-=9;
+#endif
     ground(y);now=render_clock();render.stats.stages[3]=now-stage;stage=now;
     render.compact=render.stats.faces>(unsigned)budget/2;
     moving_shells(y);
+#ifndef GH_DS_GPU
+    if(render.eye.y>24&&render.sp<-.25f){
+        render.compact=1;
+        aerial_blocks(y);
+    }
+#endif
     rooms(y,1);rooms(y,2);
     if(render.compact){
         for(int i=0;i<y->count&&render.stats.faces<(unsigned)render.limit;i++){
@@ -1512,6 +1566,9 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
             if(b->state!=Y_FIXED||b->broken||yard_construction_partial(b))room(y,i,room_band[i]);
         }
     }
+#ifndef GH_DS_GPU
+    render.limit=budget;pavement(y);
+#endif
     now=render_clock();render.stats.stages[4]=now-stage;stage=now;
 #ifdef GH_DS_GPU
     hud_cached(dst,y);

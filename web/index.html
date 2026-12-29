@@ -1559,6 +1559,21 @@ function wobStrike(cx,cy,r,vx,vy){
       i-=COLS;
     }
     if(height<8)continue;
+    // A solid wall spanning the strike already distributes the local
+    // hit through its springs. Reserve extra bending for slender ribs.
+    const peak=i+(height-8)*COLS;
+    let span=1;
+    for(let k=0;k<x&&span<5;k++){
+      const a=peak-k;
+      if(!grid[a-1]||MAT[grid[a-1]].K<3600||(brk[a]&2)||(brk[a-1]&1))break;
+      span++;
+    }
+    for(let k=0;x+k+1<COLS&&span<5;k++){
+      const a=peak+k;
+      if(!grid[a+1]||MAT[grid[a+1]].K<3600||(brk[a]&1)||(brk[a+1]&2))break;
+      span++;
+    }
+    if(span>=5)continue;
     const gain=push*(x===cx?.125:.09375)*(stiffness>3600?3600/stiffness:1);
     for(let j=height;j>0;j--,i+=COLS)wobAdd(i,gain*Math.min(j,8,24-j),0);
   }
@@ -2172,7 +2187,12 @@ function manPlow(){
     if(dx*dx+dy*dy<reach*reach&&!batBlock(t,m))killTarget(t,false,true);
   }
   if(touched){const spent=E0-E,sc=spent/64;
-    if(sc>20){const f=Math.min(.55,sc/2400);wobStrike(Math.floor(m.x/V),Math.floor(m.y/V),5,m.vx/V*f,m.vy/V*f)}   // what the man gave up is shoved into the structure
+    if(sc>20){
+      // Keep every local contact but avoid repeating the full bending
+      // wave while a single hit ploughs through several adjacent cells.
+      const f=Math.min(.55,sc/2400),kick=m.hitCd>0?wobKick:wobStrike;
+      kick(Math.floor(m.x/V),Math.floor(m.y/V),5,m.vx/V*f,m.vy/V*f);
+    }
     if(spent>2000&&m.hitCd<=0){m.hitCd=.06;SFX.crunch(Math.min(1,spent/160000));shake=Math.max(shake,Math.min(9,spent/28000));spark(m.x,m.y,4,200);dust(m.x,m.y,2,9)}
     if(spent>110000&&freeze<1)freeze=2;
     const s2=Math.sqrt(2*E/mass),f=s/(s||1);if(s>0){const k2=s2/s;m.vx*=k2;m.vy*=k2}
