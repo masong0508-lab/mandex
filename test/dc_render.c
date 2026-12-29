@@ -95,6 +95,12 @@ int stub_snd_plays;
 #define main dc_main_unused
 #include "../dreamcast/main.c"
 #undef main
+#ifdef MX_NATIVE_POLISH_WORK
+#define REPLAY_PORT "DC"
+#define REPLAY_OPTIONS console_opt
+#define REPLAY_SAVE dc_save_sync
+#include "native_replay_probe.h"
+#endif
 static void dump(const char*fn){ FILE*f=fopen(fn,"wb"); fprintf(f,"P6\n640 480\n255\n"); fwrite(fb,1,sizeof fb,f); fclose(f); }
 static void frame(const char*fn){ memset(fb,0,sizeof fb); cur_hdr=0; draw_all(); dump(fn); }
 static void tick(int calm){ mx_update(&world,DT); handle_events(); fx_step(calm,0); }
@@ -902,6 +908,9 @@ static int result_maple_step(void){
 #endif
 #include "dc_gamepad_probe.h"
 int main(void){
+#ifdef MX_NATIVE_POLISH_WORK
+  if(getenv("MX_NATIVE_REPLAY_PROBE"))return native_replay_probe();
+#endif
   if(getenv("DC_GAMEPAD_PROBE"))return dc_main_unused(0,0);
 #ifdef MX_RESULT_TEST
   if(getenv("DC_RESULT_PROBE"))return dc_main_unused(0,0);

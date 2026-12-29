@@ -187,12 +187,22 @@ static void wreck_hud(const GhState *s){
     gh_four_digits(w->number,num);
     count[0]+=(char)w->done;count[2]+=(char)w->count;
     rect(0,0,256,17,UI_INK);
-    if(s->town.active){char addr[]="NO 00";int a=gh_town_address(w->number);addr[3]=(char)('0'+a/10);addr[4]=(char)('0'+a%10);gh_text(surface,5,5,addr,UI_AMBER,1);}
+    if(s->campaign.active){gh_text(surface,5,5,num,UI_AMBER,1);gh_text(surface,29,5,"/1001",UI_MUTED,1);}
+    else if(s->town.active){char addr[]="NO 00";int a=gh_town_address(w->number);addr[3]=(char)('0'+a/10);addr[4]=(char)('0'+a%10);gh_text(surface,5,5,addr,UI_AMBER,1);}
     else {gh_text(surface,5,5,num,UI_AMBER,1);gh_text(surface,29,5,"/1001",UI_MUTED,1);}
     const char *district=s->town.active?gh_town_property(s->town.route,gh_town_address(w->number)-1):gh_chapter_name(w->theme+1);
+    char short_name[22];
+    if(s->campaign.active){
+        int n=0;while(district[n]&&n<21){short_name[n]=district[n];++n;}short_name[n]=0;district=short_name;
+    }
     gh_text(surface,133-3*label_length(district),5,district,w->link?UI_MINT:UI_TEXT,1);
     disk(217,8,5,gh_wreck_all(w)?JADE:BRASS);disk(217,8,3,INK);plot(217,8,CREAM);
     gh_text(surface,229,5,count,gh_wreck_all(w)?AQUA:GOLD,1);
+    if(s->campaign.active){
+        int within=(w->number-1)%250;
+        rect(0,15,256,2,UI_SLATE);
+        rect(0,15,w->number==1001?256:within*256/250,2,UI_MINT);
+    }
     rect(0,162,256,30,UI_INK);
     gh_text(surface,5,165,"CART",UI_MINT,1);
     for(int i=0;i<GH_WRECK_CAP;++i)

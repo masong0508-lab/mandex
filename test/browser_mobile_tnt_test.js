@@ -26,6 +26,7 @@ const tests=String.raw`
 function make(x=200,y=200,id=0){
   const a={m:TNT,h:8,dead:false,fuse:0,lx:0,ly:0,wx:x,wy:y};
   const ch={id,x,y,rad:V,tntImpact:0,tntWarned:false,cells:[a],m:1,I:1,rest:false};
+  a.ch=ch;
   recompute(ch);chunks=[ch];return [ch,a];
 }
 let tests=0;

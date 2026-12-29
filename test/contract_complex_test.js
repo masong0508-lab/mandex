@@ -21,6 +21,7 @@ const build=new Function(`
  MAT=Array.from({length:9},()=>({hp:2})),rnd=()=>.5,idx=(x,y)=>120*y+x,
  inb=(x,y)=>x>=0&&x<120&&y>=0&&y<60;
  let grid,hp,anch,interiors,targets,pads,tubes;
+ ${section('let simulationSeed=','function killTarget(')}
  ${section('function set(x,y,m)','const LEVELS=[')}
  ${section('// BEGIN RECOVERED CONTRACTS','// END RECOVERED CONTRACTS')}
  return i=>{

@@ -492,6 +492,23 @@ static void make_palette(void){
     setc(p + SH_CRACK, r * 3 / 10, g * 3 / 10, b * 3 / 10);
     setc(p + SH_DARK, r * 8 / 10, g * 8 / 10, b * 8 / 10);
   }
+  /* Story inks occupy 123..158 between scenery and both character atlases.
+     Keep this order in sync with the FILM_ inks in intro.c. */
+  static const u8 story[][3]={
+    {25,19,41},{37,32,62},{57,39,69}, /* INK NIGHT PLUM */
+    {83,64,102},{129,90,118},{190,119,138}, /* IRIS HEATHER MAUVE */
+    {113,38,66},{188,55,82},{236,82,114}, /* WINE CHERRY ROSE */
+    {255,145,165},{255,188,149},{255,136,94}, /* PETAL PEACH CANTALOUPE */
+    {255,182,87},{255,220,132},{255,242,206}, /* AMBER YELLOW PAPER */
+    {107,57,69},{154,80,80},{193,110,96}, /* BROWN SEPIA BRICK */
+    {225,152,120},{255,190,145},{255,222,192}, /* TAN SKIN LIGHT */
+    {255,237,208},{52,50,77},{65,71,106}, /* PALE DUSK BLUE */
+    {85,101,138},{150,154,193},{197,219,228}, /* AZURE MIST ICE */
+    {25,48,63},{33,80,100},{44,120,123}, /* PINE TEAL JADE */
+    {68,151,137},{135,203,179},{182,235,206}, /* LEAF MINT FOAM */
+    {103,67,99},{169,119,163},{236,57,60}, /* SMOKE LILAC RED */
+  };
+  for(unsigned i=0;i<sizeof story/sizeof story[0];i++)setc(C_SUN2+1+i,story[i][0],story[i][1],story[i][2]);
   for(int k = 0; k < MS_NPAL; k++) setc(C_MAN0 + k, MS_PAL[k][0], MS_PAL[k][1], MS_PAL[k][2]);   /* the man's own colours */
   gfx_man_rim_palette();
   setc(MATPAL(MX_GLASS) + SH_CRACK, 235, 250, 255);         /* glass cracks show white */

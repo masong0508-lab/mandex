@@ -38,20 +38,19 @@ static unsigned close_hash(void){
         h=(h^pages[0][2+y*GH_WIDTH+x])*16777619u;
     return h;
 }
-/* Column 69 is outside the guest portrait. Mandex reaches across
-   this gap, holds the other hand, and withdraws before the cut. */
+/* The hands meet in the centre of the window. Nobody crosses the
+   gap before the reach or after release. Check both wrists during the hold. */
 static void farewell(void){
-    uint16_t gap[50];
-    pose.bench_ticks=GH_BENCH_OUTRO;
-    compare();
-    for(int i=0;i<50;i++)gap[i]=pages[0][2+(85+i)*GH_WIDTH+69];
-    for(int tick=1;tick<60;tick++){
-        pose.bench_ticks=GH_BENCH_OUTRO-tick;
+    for(int t=0;t<60;t++){
+        pose.bench_ticks=GH_BENCH_OUTRO-t;
         compare();
-        int changed=0;
-        for(int i=0;i<50;i++)changed+=gap[i]!=pages[0][2+(85+i)*GH_WIDTH+69];
-        if(tick>=22 && tick<=45)assert(changed>=10);
-        if(tick==59)assert(changed==0);
+        int contact=0;
+        for(int y=87;y<122;y++)for(int x=126;x<=130;x++){
+            unsigned c=pages[0][2+y*GH_WIDTH+x];
+            if(c!=0xa1d7u && (c&31)>19 && (c&31)>((c>>10)&31)+4)++contact;
+        }
+        if(t>=22 && t<=45)assert(contact>=10);
+        if(t==0||t==59)assert(contact==0);
     }
 }
 int main(void){

@@ -59,7 +59,7 @@ let shake=0,seed=0x31415926;
 const rnd=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
 const chip=(...a)=>events.push(['chip',...a]),dust=(...a)=>events.push(['dust',...a]);
 const damageCell=(...a)=>events.push(['damage',...a]);
-const wobKick=(...a)=>events.push(['wobble',...a]);
+const wobKick=(...a)=>events.push(['wobble',...a]),wobStrike=wobKick;
 const lordShock=(...a)=>events.push(['shock',...a]);
 // The actual browser physics now wakes a sleeping piece after a hard hit.
 const wake=ch=>{ch.rest=false;ch.sleep=0;ch.restT=0;ch.age=Math.max(ch.age,.2)};

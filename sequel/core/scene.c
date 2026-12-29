@@ -812,7 +812,8 @@ static void market(const GhState *s) {
     int x=GH_LANDING-cam;
     rect(x+2,67,2,28,BRASS); rect(x+4,67,17,9,TEAL);
     rect(x+4,67,18,1,JADE); sign(x+6,69,"LAND",CREAM);
-    lantern(x+9,57,1); pot(GH_POT-cam,s->frame,s->won);
+    lantern(x+9,57,1);
+    if(!s->chapter_ticks)pot(GH_POT-cam,s->frame,s->won);
     wharf_door(GH_WHARF_DOOR-cam,s->won);
     pavement(cam,0);
     /* Merchant's handcart and boxes frame the start of the street. */
@@ -1999,6 +2000,10 @@ static void seated_guest(int x,int sink,int head_dx,int head_dy,int hand_x,int h
     joint(elbow_x,elbow_y,hand_x,hand_y,4,p[LOW],p[SKIN]);
     plot(elbow_x+2,elbow_y-1,p[LIGHT]); hand_at(hand_x+1,hand_y,p[SKIN],p[LIGHT]);
 }
+#ifndef GH_CLASSIC_INVITATION
+#define GH_CLASSIC_INVITATION 0
+#endif
+static void nov_approach_turn(int,int,int);
 static void approach_turn(int x,int hip,int tilt);
 static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int bare,int tick,int turn) {
     const Color *p=man_colors;
@@ -2014,7 +2019,8 @@ static void dancing_mandex(int x,int hip_y,int flex,int tilt,int hand_lift,int b
     rect(knee_x-2,knee_y-1,3,1,p[LIGHT]); plot(knee_x+1,knee_y+1,p[MID]);
     int torso_x=x+tilt;
     if(turn) {
-        approach_turn(x,hip_y,tilt);
+        if(GH_CLASSIC_INVITATION)approach_turn(x,hip_y,tilt);
+        else nov_approach_turn(x,hip_y,tilt);
     } else {
         cel(torso_x-7,hip_y-17,1,turned_body,14,p);
         int brow=hip_y-27-(flex>4);
@@ -2550,6 +2556,8 @@ static void invitation_portrait(int guest,int tick,int duration,int farewell) {
 }
 
 #include "after_hours.h"
+#include "november_stage.h"
+#include "lantern_duet.h"
 
 static void invitation_interlude(const GhState *s) {
     int t=s->bench_ticks;
@@ -2853,108 +2861,7 @@ static void sling_guide(const GhState *s) {
 /* Optional in-world contact cinematic. First shot establishes the real
    district, second previews the actual route, third returns to the office.
    The copied camera never moves the live actor or changes simulation. */
-/* The district cast wear distinctive work clothes in medium close-ups.
-   All drawing uses the shared RGB555 surface, without an extra buffer. */
-typedef struct {Color skin,light,shadow,hair,hairlight,coat,collar;int style;} GhCineLook;
-static void cinema_speaker(int role,int tick,int duration,Color trim){
-    static const GhCineLook look[GH_CINE_COUNT]={
-        {C(0xd89368),C(0xf3ba85),C(0x95534b),C(0x51312b),C(0x925b3c),WINE,RED,3},
-        {BRASS,GOLD,RUST,INK,WOOD,TEAL,JADE,0},
-        {C(0xb58066),C(0xe0ac83),C(0x80504a),C(0x59525a),STONE,TEAL,BRASS,2},
-        {C(0xb98061),C(0xe3ac7d),C(0x795044),C(0x302529),C(0x59423c),C(0x454c55),JADE,3},
-        {C(0xe1a887),C(0xf1ca9a),C(0x99625f),C(0x835347),C(0xb27553),C(0x36596e),AQUA,1},
-        {C(0xc49578),C(0xe8bb8d),C(0x845f52),C(0x342d38),C(0x655264),C(0x444d66),LILAC,4},
-        {C(0xab7458),C(0xdca37a),C(0x714940),C(0x352a31),C(0x664b43),C(0x4e575e),GOLD,2},
-        {C(0x99624d),C(0xd2936a),C(0x673f40),C(0x292733),C(0x554252),C(0x335b60),JADE,1},
-        {C(0xc58d6b),C(0xe6ae7c),C(0x884a40),C(0x674538),C(0xa66c4a),C(0x5d3837),RUST,3},
-        {C(0xe3b08d),C(0xffd5ab),C(0xa96d5b),C(0x4d362c),C(0x936c45),C(0x416052),JADE,5},
-        {C(0xb37a68),C(0xe2ab8a),C(0x875350),C(0x4f465e),C(0x82738c),C(0x4c4162),LILAC,4},
-        {C(0xd2a082),C(0xf2c49a),C(0x96645a),C(0x68616b),C(0xb5a7a1),C(0xbdb3a1),WINE,6}
-    };
-    const GhCineLook *p=&look[role];
-    GhCinePose q=gh_cine_pose(role,tick,duration);
-    int left=q.left,cx=left+GH_CINE_PANEL_W/2,f=q.facing;
-    int hy=70+q.bob,neck=hy+18,shoulder=104+q.bob;
-    rect(left,38,GH_CINE_PANEL_W,94,UI_INK);
-    rect(left+3,40,GH_CINE_PANEL_W-6,90,SHADE);
-    disk(cx,81,36,PLUM);disk(cx,81,30,DEEP);
-    for(int j=0;j<3;++j)rect(left+4,45+25*j,GH_CINE_PANEL_W-8,1,SLATE);
-    if(role==GH_CINE_STEW){
-        int y=90+q.bob;
-        for(int side=-1;side<=1;side+=2){
-            disk(cx+side*29,y+7,8,INK);disk(cx+side*29,y+7,5,BRASS);
-        }
-        rect(cx-24,y,49,29,INK);disk(cx,y+17,22,INK);
-        rect(cx-21,y+2,43,24,WOOD);disk(cx,y+17,19,BRASS);
-        rect(cx-27,y-3,55,6,GOLD);rect(cx-23,y-1,47,3,DEEP);
-        disk(cx-11,y+9,5,CREAM);disk(cx-11,y+9,2,INK);
-        line(cx+6,y+10,cx+14,y+(q.blink?10:7),INK);
-        rect(cx-3,y+17,q.mouth?8:5,q.mouth?3:1,INK);
-        for(int j=0;j<3;++j){
-            int x=cx-12+j*12+gh_support_wave(tick,duration,3);
-            line(x,80-j*3,x+3,70-j*3,LILAC);line(x+3,70-j*3,x,63-j*3,CREAM);
-        }
-    }else{
-        /* Rounded overlapping shoulder masses and a connected neck. */
-        disk(cx-18,shoulder+8,16,INK);disk(cx+18,shoulder+8,16,INK);
-        rect(cx-22,shoulder,45,27-q.bob,INK);
-        disk(cx-18,shoulder+8,13,p->coat);disk(cx+18,shoulder+8,13,p->coat);
-        rect(cx-20,shoulder+1,41,24-q.bob,p->coat);
-        rect(cx-9,neck-4,19,16,INK);rect(cx-7,neck-3,15,14,p->skin);
-        rect(cx-7,neck-3,5,12,p->shadow);
-        line(cx-17,shoulder,cx-6,122,p->collar);
-        line(cx+17,shoulder,cx+5,122,p->collar);
-        rect(cx-3,shoulder+7,7,20-q.bob,DEEP);plot(cx,shoulder+14,GOLD);
-        int hx=cx+f*q.nod/2;
-        if(role==GH_CINE_MANDEX){
-            /* Retain Mandex's canonical swept hair and aviators. */
-            int x0=hx-f*19;
-            for(int y=0;y<13;++y)for(int x=0;head_cel[y][x];++x)
-                if(head_cel[y][x]!=' ')rect(x0+f*x*3-(f<0?2:0),hy-20+y*3,3,3,man_colors[ink_index(head_cel[y][x])]);
-            if(q.mouth)rect(hx+f*11-2,hy+9,5,2,CREAM);
-        }else{
-            disk(hx,hy,21,INK);disk(hx,hy,19,p->skin);
-            disk(hx+f*4,hy-2,15,p->light);
-            rect(hx-13,hy+5,27,11,p->skin);disk(hx+f*3,hy+10,11,p->skin);
-            disk(hx-f*17,hy+2,5,p->shadow);disk(hx-f*17,hy+2,3,p->skin);
-            disk(hx-f*3,hy-12,15,p->hair);disk(hx-f*12,hy-8,8,p->hair);
-            rect(hx-13,hy-20,25,5,p->hair);
-            line(hx-10,hy-17,hx+6,hy-19,p->hairlight);
-            line(hx-13,hy-13,hx+1,hy-17,p->hairlight);
-            if(p->style==1 || p->style==5){
-                disk(hx-f*14,hy-15,8,p->hair);disk(hx-f*18,hy-4,6,p->hair);
-                line(hx-f*18,hy-6,hx-f*16,hy+8,p->hairlight);
-            }else if(p->style==2 || p->style==6){
-                rect(hx-21,hy-24,43,8,INK);rect(hx-19,hy-25,39,7,p->collar);
-                rect(hx-21,hy-17,43,3,p->coat);
-                if(p->style==6){disk(hx-12,hy-23,8,p->coat);disk(hx,hy-23,9,p->coat);disk(hx+12,hy-23,8,p->coat);}
-            }
-            int ey=hy-1+q.nod/2;
-            for(int i=0;i<2;++i){
-                int x=hx+f*(i?10:-4);
-                rect(x-3,ey-5,7,2,p->hair);rect(x-2,ey,5,q.blink?1:2,INK);
-                if(!q.blink)plot(x+f,ey,CREAM);
-            }
-            if(p->style==4){
-                for(int i=0;i<2;++i){int x=hx+f*(i?10:-4);rect(x-4,ey-3,9,1,BRASS);rect(x-4,ey+3,9,1,BRASS);rect(x-4,ey-2,1,5,BRASS);rect(x+4,ey-2,1,5,BRASS);}
-                line(hx+f,ey,hx+f*5,ey,BRASS);
-            }
-            line(hx+f*4,ey+1,hx+f*8,ey+6,p->shadow);plot(hx+f*7,ey+5,p->light);
-            if(p->style==3){disk(hx+f*3,hy+12,11,p->hair);rect(hx-8,hy+7,19,4,p->hair);}
-            rect(hx+f*4-4,hy+11,9,q.mouth?3:1,INK);
-            if(q.mouth)rect(hx+f*4-3,hy+11,7,1,CREAM);
-        }
-        /* The open-hand gesture is anchored to a clothed arm. */
-        int ex=cx+f*26,ey=shoulder+14,handx=cx+f*(29+q.gesture/3),handy=ey-q.gesture;
-        stroke(cx+f*18,shoulder+5,ex,ey,10,INK);
-        stroke(cx+f*18,shoulder+5,ex,ey,7,p->coat);
-        stroke(ex,ey,handx,handy,8,INK);stroke(ex,ey,handx,handy,5,p->coat);
-        disk(handx,handy,4,p->skin);plot(handx+f,handy-2,p->light);
-    }
-    rect(left,38,GH_CINE_PANEL_W,2,trim);rect(left,130,GH_CINE_PANEL_W,2,trim);
-    rect(left,38,2,94,trim);rect(left+GH_CINE_PANEL_W-2,38,2,94,trim);
-}
-
+#include "cinema_cast.h"
 static void story_briefing(const GhState *s){
     int elapsed=GH_BRIEF_TOTAL-s->briefing_ticks;
     int beat=elapsed/GH_BRIEF_BEAT,local=elapsed%GH_BRIEF_BEAT;
@@ -2971,7 +2878,7 @@ static void story_briefing(const GhState *s){
     worksite(&shot);physics_bodies(&shot);
     if(beat!=1){
         actors(&shot);
-        cinema_speaker(gh_cine_role(gh_story_contact(s->work_story)),local,GH_BRIEF_BEAT,trim);
+        cinema_speaker(gh_cine_role(gh_story_contact(s->work_story)),local,GH_BRIEF_BEAT,trim,beat);
     }
     rect(0,0,256,24,INK);rect(0,23,256,1,trim);
     gh_text(surface,8,4,gh_chapter_name(s->work_story),trim,1);
@@ -3001,42 +2908,18 @@ static void story_briefing(const GhState *s){
         plot(16+p->terminal*224/p->width,54,CREAM);
     }
 }
-/* Chapter endings share the real environments and the same authored
-   art as gameplay. A short camera move and a ten-light route strip
-   connect each resolution to the rest of the night. */
+#include "cinema_stage.h"
 static void chapter_cinematic(const GhState *s){
     int chapter=s->chapter_scene;
     int beat=gh_chapter_beat_index(chapter,s->chapter_ticks);
     int elapsed=gh_chapter_duration(chapter)-s->chapter_ticks;
     int local=elapsed%GH_CHAPTER_BEAT;
     GhChapterBeat b=gh_chapter_beat(chapter,beat);
-    GhState shot=*s;
-    int offset=gh_support_wave(local,GH_CHAPTER_BEAT,12);
-    shot.camera=gh_phys_clamp(s->camera+(beat&1?-offset:offset),0,gh_world_width(s)-GH_WIDTH);
     Color trim=work_trim[chapter-1];
-    if(s->area==GH_WORKSITE)worksite(&shot);
-    else if(s->area==GH_WHARF)wharf(&shot);
-    else market(&shot);
-    physics_bodies(&shot);actors(&shot);
-    cinema_speaker(gh_cine_role(b.speaker),local,GH_CHAPTER_BEAT,trim);
-    rect(0,0,GH_WIDTH,34,INK);
-    rect(0,33,GH_WIDTH,1,trim);
-    char heading[]="CHAPTER 00 / 10";
-    heading[8]=(char)('0'+chapter/10);heading[9]=(char)('0'+chapter%10);
-    gh_text(surface,8,4,heading,GOLD,1);
-    gh_text(surface,8,15,gh_chapter_title(chapter),CREAM,1);
-    if(chapter>=3 && (s->crises_clean&(1u<<(chapter-3))))gh_text(surface,188,4,"CLEAN",AQUA,1);
-    for(int i=0;i<GH_CHAPTERS;++i){
-        int x=8+i*24;
-        rect(x,26,20,3,i<chapter?trim:SHADE);
-        if(i==chapter-1)plot(x+9,25,CREAM);
-    }
-    rect(0,133,GH_WIDTH,59,INK);rect(0,133,GH_WIDTH,1,trim);
-    gh_text(surface,8,138,b.speaker,GOLD,1);
-    gh_text(surface,8,149,b.line,CREAM,1);
-    gh_text(surface,8,175,chapter==10&&beat==gh_chapter_beats(chapter)-1?"USE TO RETURN - CONTACTS STAY OPEN":"MOVE OR USE TO CONTINUE",LILAC,1);
-    rect(8,187,240,2,SHADE);
-    rect(8,187,elapsed*240/gh_chapter_duration(chapter),2,trim);
+    night_stage(chapter,elapsed);
+    cinema_chapter(chapter,beat,local,trim);
+    int clean=chapter>=3 && (s->crises_clean&(1u<<(chapter-3)));
+    night_frame(chapter,beat,elapsed,clean,b,trim);
 }
 /* Two adult regulars share the world rather than opening a separate menu.
    Their compact, fully dressed sprites use the existing clipped rasterizer. */
@@ -3234,6 +3117,47 @@ static void crisis_scene(const GhState *s){
 
 #include "wreck_scene.h"
 
+static void campaign_scene(const GhState *s){
+    int cursor=s->campaign.cursor,job=gh_campaign_mission_at(cursor);
+    int cleared=cursor-gh_campaign_jobs_before(cursor),done=cursor==GH_CAMPAIGN_END;
+    wreck_sky(0,done?9:job>=0?job:0,s->frame);
+    rect(10,12,236,170,UI_INK);rect(10,12,236,3,UI_AMBER);
+    gh_text(surface,22,23,done?"CAMPAIGN COMPLETE":"THE ROAD TO THE GRAND BANQUET",UI_MINT,1);
+    const char *title=gh_campaign_mission_title(job);
+    gh_text(surface,128-label_length(title)*6,39,title,CREAM,2);
+    static const char *const line1[]={
+        "The tram blocks the city's first road.",
+        "The first 250 properties are clear.",
+        "Five hundred addresses delivered.",
+        "The dock routes are the next obstacle.",
+        "A thousand properties. Two towers left.",
+        "The final estate is cleared."};
+    static const char *const line2[]={
+        "Drop it, then bring down Crown Tower.",
+        "Throw Express 08 through its depot.",
+        "Use debris to ring both foundry bells.",
+        "Topple the rows and the warehouse.",
+        "Break both independent support frames.",
+        "Drop the span and three marked cars."};
+    static const char *const next[]={"NEXT: PROPERTIES 1-250","NEXT: PROPERTIES 251-500",
+        "NEXT: PROPERTIES 501-750","NEXT: PROPERTIES 751-1000",
+        "NEXT: THE FINAL PROPERTY 1001","NEXT: THE GRAND BANQUET"};
+    gh_text(surface,22,65,done?"The last freight reaches the banquet.":job>=0?line1[job]:"The next property is ready.",UI_TEXT,1);
+    gh_text(surface,22,78,done?"Crown's runaway feast engine rests.":job>=0?line2[job]:"Continue the road through the city.",UI_TEXT,1);
+    gh_text(surface,22,96,done?"ALL 1001 PROPERTIES / ALL SIX JOBS":job>=0?next[job]:"USE TO CONTINUE",UI_AMBER,1);
+    char number[5];gh_four_digits(cleared,number);
+    gh_text(surface,22,113,number,UI_MINT,1);gh_text(surface,49,113,"/ 1001 PROPERTIES",UI_MUTED,1);
+    int jobs=gh_campaign_jobs_before(cursor);
+    for(int i=0;i<6;i++){
+        rect(22+i*36,128,29,5,i<jobs?UI_MINT:i==job?UI_AMBER:UI_SLATE);
+        char label[2]={(char)('1'+i),0};gh_text(surface,33+i*36,136,label,i<jobs?CREAM:UI_MUTED,1);
+    }
+    const char *saved=s->campaign.save_status==GH_CAMPAIGN_SAVED?"Checkpoint saved":
+        s->campaign.save_status==GH_CAMPAIGN_SAVE_FAILED?"Save failed - keep this session open":"Checkpoint kept for this session";
+    gh_text(surface,22,150,saved,s->campaign.save_status==GH_CAMPAIGN_SAVE_FAILED?UI_AMBER:UI_MUTED,1);
+    gh_text(surface,22,166,done?"USE  Explore the hub":"USE  Begin mission   PUNCH  Hub",UI_TEXT,1);
+}
+
 #ifdef GH_DS_VRAM
 void gh_draw_page(uint16_t *page) {
     surface=page;
@@ -3241,15 +3165,18 @@ void gh_draw_page(uint16_t *page) {
 void gh_draw(void) {
 #endif
     const GhState *s=gh_state();
+    if(s->area==GH_CAMPAIGN){campaign_scene(s);return;}
     if(s->area==GH_WRECK){wreck_scene(s);return;}
     if(s->area==GH_TOWN){town_scene(s);return;}
     if(s->crisis.active){crisis_scene(s);return;}
     if(s->chapter_ticks && s->chapter_scene>=1 && s->chapter_scene<=GH_CHAPTERS){chapter_cinematic(s);return;}
     if(s->board_open){contract_board(s);return;}
     if(s->area==GH_WORKSITE && s->work_story && s->briefing_ticks){story_briefing(s);return;}
+    if(!GH_CLASSIC_INVITATION && s->area==GH_BATH && s->bench_ticks>0){ld_scene(s);return;}
     /* Retain the street-scale lean on the way in and on release. */
     if(s->area==GH_BATH && s->kiss_ticks>4 && s->kiss_ticks<=GH_KISS_TICKS-4){
-        lantern_kiss(GH_KISS_TICKS-4-s->kiss_ticks,GH_KISS_TICKS-8,0);
+        if(GH_CLASSIC_INVITATION)lantern_kiss(GH_KISS_TICKS-4-s->kiss_ticks,GH_KISS_TICKS-8,0);
+        else ld_kiss(GH_KISS_TICKS-4-s->kiss_ticks,GH_KISS_TICKS-8);
     } else if(s->area==GH_BATH && (s->bench_ticks>GH_BENCH_CORE ||
                             (s->bench_ticks>0 && s->bench_ticks<=GH_BENCH_OUTRO))) {
         invitation_interlude(s);

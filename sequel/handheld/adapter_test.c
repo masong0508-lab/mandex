@@ -42,13 +42,15 @@ void gfxScreenSwapBuffers(gfxScreen_t screen,bool stereo){assert(!stereo);if(scr
 void gspWaitForVBlank(void){}
 void gfxExit(void){exited=1;}
 int main(void){
-    press(KEY_START);press(KEY_DDOWN);press(KEY_A);press(KEY_A);
+    press(KEY_START);press(KEY_DDOWN);press(KEY_A);
+    command(0,0,100,8);press(KEY_Y);press(KEY_DDOWN);press(KEY_DDOWN);press(KEY_A);press(KEY_A);
     command(0,0,100,5);press(KEY_DRIGHT);
     for(int job=1;job<6;job++){press(KEY_Y);press(KEY_DDOWN);press(KEY_A);command(0,75,0,3);}
     press(KEY_Y);press(KEY_B);command(KEY_B,0,0,3);command(0,0,0,2);
+    command(0,0,100,8);press(KEY_Y);press(KEY_DDOWN);press(KEY_A);
     command(KEY_L|KEY_R|KEY_START,0,0,1);
     assert(handheld_3ds_main()==0&&exited&&polls>30&&swaps>15);
-    assert(!handheld.yard.active&&handheld.yard.job==5&&!handheld.menu);
+    assert(!handheld.yard.active&&handheld.yard.hub&&!handheld.menu);
     assert(gh_state()->area==GH_MARKET&&gh_state()->x==32);
     assert(stub_snd_plays>5&&!gh_audio.available);
     stub_ndsp_result=-1;memset(&gh_audio,0,sizeof gh_audio);ghh_audio_init();
@@ -56,6 +58,6 @@ int main(void){
     int nonzero=0;for(unsigned i=0;i<sizeof bottom_image/sizeof *bottom_image;i++)nonzero+=bottom_image[i]!=0;
     assert(nonzero>1000);
     for(int x=0;x<40;x++)for(int y=0;y<240;y++)assert(!top_image[x*240+y]&&!top_image[(x+360)*240+y]);
-    printf("HH_3DS_ADAPTER_PASS actualmain all6jobs,%dpolls,%dpresentations,RGB565 output\n",polls,swaps);
+    printf("HH_3DS_ADAPTER_PASS actualmain physical hub,all6jobs,%dpolls,%dpresentations,RGB565 output\n",polls,swaps);
     return 0;
 }

@@ -175,6 +175,15 @@ def run(rom, address, output, walk_rooms=True, diagnostic=False):
         assert value("menu") == 1
         tap("DOWN")
         tap("A")
+        assert value("active") == 1 and value("board") == 0
+        capture("native-city-hub")
+        walk(0, -12.8, .35)
+        tap("Y")
+        assert value("board") == 4
+        capture("native-city-dispatch")
+        tap("DOWN")
+        tap("DOWN")
+        tap("A")
         assert value("active") == 1 and value("board") == 1
         capture("native-job-board")
         for job in range(6):
@@ -272,6 +281,12 @@ def run(rom, address, output, walk_rooms=True, diagnostic=False):
 
         tap("Y")
         tap("B")
+        assert value("active") == 1 and value("board") == 0
+        walk(0, -12.8, .35)
+        tap("Y")
+        assert value("board") == 4
+        tap("DOWN")
+        tap("A")
         assert not value("active") and not value("menu")
         capture("native-return-to-campaign")
         if gameplay_polls:

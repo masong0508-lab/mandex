@@ -15,12 +15,27 @@ static uint16_t source[GH_WIDTH*GH_HEIGHT];
 static uint16_t *uploaded,*last_texture;
 static int vertices,frame=-1,steps,draws,vblanks,presented,initialized;
 static GhState state;
+static const Yard *native_yard;
 static maple_device_t controller;
 static cont_state_t pad;
-enum { SKIP=0, GAME=1, MENU=2, BOARD=3, JOB=4, FROZEN=-1 };
+enum { SKIP=0, GAME=1, MENU=2, BOARD=3, JOB=4, OBJECTIVE=5, LEGACY_KIT=6,
+       DAWN_LAUNCH=7, RUSH_LAUNCH=8, FROZEN=-1 };
+enum { FIXTURE_L=1u<<20 }; /* Delivered through the real analogue trigger. */
+enum { LEGACY_KIT_TOGGLE=4, LEGACY_RESET_FRAME=9 };
 /* One virtual VBlank per poll. A frozen menu must never call gh_step;
    an unchanged menu must also skip drawing and uploading a texture. */
 static const struct { int connected,stick,stick_y;unsigned keys;int expected,paint,scale; } input[]={
+    /* Restored campaign entitlement must reach a direct original-story
+       bridge before the player has ever opened the hub. */
+    {1,0,0,CONT_X,FROZEN,LEGACY_KIT,0},
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,0,FROZEN,BOARD,0}, /* R equips the restored kit. */
+    {1,0,0,CONT_X,FROZEN,LEGACY_KIT,0}, /* Rebuild retains it. */
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,CONT_B,FROZEN,GAME,GH_DC_PIXEL},
     {0,0,0,0,0,GAME,GH_DC_PIXEL},
     {1,0,0,CONT_DPAD_LEFT,GH_LEFT,GAME,GH_DC_PIXEL},
     {1,0,0,CONT_DPAD_RIGHT|CONT_A,GH_RIGHT|GH_JUMP,GAME,GH_DC_PIXEL},
@@ -99,16 +114,118 @@ static const struct { int connected,stick,stick_y;unsigned keys;int expected,pai
     {1,0,0,CONT_DPAD_UP,FROZEN,MENU,0},
     {1,0,0,0,FROZEN,SKIP,0},
     {1,0,0,CONT_DPAD_UP,FROZEN,MENU,0},
+    /* Physical hub -> Practice, then mandatory launch, abort, real done
+       edge, rebuild after earning it, and B -> Hub -> dispatch -> next. */
+    {1,0,0,CONT_A,FROZEN,JOB,0},
+    {1,0,0,CONT_A,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_DPAD_DOWN,FROZEN,BOARD,1},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_DPAD_DOWN,FROZEN,BOARD,2},
     {1,0,0,CONT_A,FROZEN,BOARD,0},
     {1,0,0,CONT_A,FROZEN,SKIP,0},
     {1,0,0,CONT_DPAD_DOWN,FROZEN,BOARD,1},
     {1,0,0,CONT_A,FROZEN,JOB,1},
     {1,0,0,CONT_A,FROZEN,JOB,1},
     {1,0,0,CONT_START,FROZEN,BOARD,1},
-    {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL},
-    {1,0,0,CONT_B,0,GAME,GH_DC_PIXEL},
-    {1,0,0,0,0,GAME,GH_DC_PIXEL},
-    {1,0,0,CONT_B,GH_PUNCH,GAME,GH_DC_PIXEL},
+    {1,0,0,CONT_B,FROZEN,JOB,0},
+    {1,0,0,CONT_B,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_A,FROZEN,GAME,0},
+    {1,0,0,CONT_A,0,GAME,0},
+    {1,0,0,0,0,GAME,0},
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,CONT_B,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_A,FROZEN,GAME,0},
+    {1,0,0,0,0,GAME,0},
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,OBJECTIVE,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,CONT_B,FROZEN,JOB,0},
+    {1,0,0,CONT_B,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_DPAD_UP,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,0},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_A,FROZEN,GAME,0},
+    {1,0,0,CONT_A,0,GAME,0},
+    {1,0,0,0,0,GAME,0},
+    {1,0,0,CONT_B,GH_PUNCH,GAME,0},
+    {1,0,0,0,0,GAME,0},
+    /* A later required Dawn launch cannot inherit Midnight's result.
+       Pending L is rejected; pending Start opens Jobs. After acceptance,
+       two Rebuilds and a repeated physical clear still award only once. */
+    {1,0,0,CONT_X,FROZEN,DAWN_LAUNCH,1},
+    {1,0,0,CONT_X,FROZEN,JOB,1},
+    {1,0,0,0,FROZEN,JOB,1},
+    {1,0,0,CONT_Y,FROZEN,BOARD,1},
+    {1,0,0,FIXTURE_L,FROZEN,SKIP,0},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_A,FROZEN,JOB,1},
+    {1,0,0,CONT_START,FROZEN,BOARD,1},
+    {1,0,0,0,FROZEN,SKIP,0},
+    {1,0,0,CONT_A,FROZEN,JOB,1},
+    {1,0,0,0,FROZEN,OBJECTIVE,1},
+    {1,0,0,0,FROZEN,JOB,1},
+    {1,0,0,CONT_Y,FROZEN,BOARD,1},
+    {1,0,0,CONT_X,FROZEN,JOB,1},
+    {1,0,0,0,FROZEN,OBJECTIVE,1},
+    {1,0,0,0,FROZEN,JOB,1},
+    {1,0,0,CONT_Y,FROZEN,BOARD,1},
+    {1,0,0,CONT_X,FROZEN,JOB,1},
+    {1,0,0,CONT_Y,FROZEN,BOARD,1},
+    {1,0,0,FIXTURE_L,FROZEN,GAME,0}, /* Explicit L Continue after Rebuild. */
+    {1,0,0,FIXTURE_L,0,GAME,0},
+    {1,0,0,0,0,GAME,0},
+    /* Rush Hour Continue reaches ending, including Start and B held
+       together across the native-to-side-view handoff. */
+    {1,0,0,CONT_X,FROZEN,RUSH_LAUNCH,0},
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,0,FROZEN,OBJECTIVE,0},
+    {1,0,0,0,FROZEN,JOB,0},
+    {1,0,0,CONT_Y,FROZEN,BOARD,5},
+    {1,0,0,CONT_X,FROZEN,JOB,0},
+    {1,0,0,CONT_START|CONT_B,FROZEN,GAME,0},
+    {1,0,0,CONT_START|CONT_B,0,GAME,0},
+    {1,0,0,CONT_START,0,GAME,0},
+    {1,0,0,0,0,GAME,0},
+    {1,0,0,CONT_B,GH_PUNCH,GAME,0},
     {1,0,0,CONT_START,FROZEN,MENU,0},
     {1,0,0,0,FROZEN,SKIP,0},
     {1,0,0,0,FROZEN,MENU,0}, /* L mutes */
@@ -118,6 +235,7 @@ static const struct { int connected,stick,stick_y;unsigned keys;int expected,pai
 };
 enum { MUTE_FRAME=sizeof input/sizeof input[0]-4 };
 static unsigned total_steps,total_draws,total_skips,total_paused;
+static unsigned campaign_begins,campaign_completions,campaign_suspends;
 static const uint16_t colors[]={0x801f,0x83e0,0xfc00,0xffff};
 
 maple_device_t *maple_enum_type(int index,int function){
@@ -136,6 +254,9 @@ maple_device_t *maple_enum_type(int index,int function){
     }
     if(++frame==(int)(sizeof input/sizeof input[0])){
         assert(stub_snd_plays>0 && sound_enabled());
+        assert(campaign_begins==4&&campaign_completions==3&&campaign_suspends==2);
+        assert(state.campaign.cursor==1007&&state.campaign.active&&!state.campaign.ticket&&state.area==GH_CAMPAIGN);
+        assert(native_yard&&!native_yard->active&&!native_yard->campaignEarned);
         int before=stub_snd_plays;
         sound_play(Y_LOW,32);sound_play(Y_LOW,32);sound_play(Y_HIGH,224);
         assert(stub_snd_plays==before+2);
@@ -143,15 +264,30 @@ maple_device_t *maple_enum_type(int index,int function){
         assert(stub_snd_plays==before+3);
         printf("GH_DC_ADAPTER_PASS polls=%d ticks=%u draws=%u skipped=%u frozen=%u\n",
                frame,total_steps,total_draws,total_skips,total_paused);
+        puts("GH_DC_CAMPAIGN_EXIT_PASS actual main; B Hub/dispatch/next; pending Dawn; rebuilt L/Start Continue; duplicate clear; ending; held B/Start");
         exit(0);
+    }
+    if(frame==LEGACY_RESET_FRAME){
+        assert(state.campaign.cursor==251&&!state.campaign.active&&state.story_done==2);
+        state=(GhState){0}; /* Start the independent original input fixture. */
+    }
+    if(input[frame].paint==DAWN_LAUNCH||input[frame].paint==RUSH_LAUNCH){
+        assert(native_yard&&!native_yard->active&&!native_yard->campaignEarned);
+        assert(state.campaign.active&&!state.campaign.ticket&&state.area==GH_WRECK);
+        assert(state.campaign.cursor==(input[frame].paint==DAWN_LAUNCH?1:252));
+        /* Seed only the next fixture's schedule boundary. Adapter and
+           Yard allocations remain live, so stale acceptance is visible. */
+        state.campaign.cursor=input[frame].paint==DAWN_LAUNCH?251:1006;
+        state.area=GH_CAMPAIGN;
     }
     steps=draws=vblanks=presented=0;
     return input[frame].connected?&controller:NULL;
 }
 void *maple_dev_status(maple_device_t *device){
     assert(device==&controller);
-    pad.buttons=input[frame].keys;pad.joyx=input[frame].stick;pad.joyy=input[frame].stick_y;
-    pad.ltrig=(frame==MUTE_FRAME || frame==MUTE_FRAME+1 || frame==MUTE_FRAME+3)?255:0;
+    pad.buttons=input[frame].keys&~FIXTURE_L;pad.joyx=input[frame].stick;pad.joyy=input[frame].stick_y;
+    pad.ltrig=(input[frame].keys&FIXTURE_L)||frame==MUTE_FRAME||frame==MUTE_FRAME+1||frame==MUTE_FRAME+3?255:0;
+    pad.rtrig=frame==LEGACY_KIT_TOGGLE?255:0;
     return &pad;
 }
 static uint16_t dc_reference(unsigned v){
@@ -176,8 +312,38 @@ static void check_vertical_stick(void){
         assert(d==(y>32?GH_DC_DOWN:y<=-64?GH_DC_UP:0));
     }
 }
-void gh_init(void){check_pixel_pairs();check_vertical_stick();initialized=1;}
+void gh_init(void){
+    check_pixel_pairs();check_vertical_stick();initialized=1;
+    state.campaign.cursor=251;state.story_done=2;state.wharf_done=1;state.area=GH_WHARF;
+    state.x=GH_STORY_GATE;state.y=GH_GROUND;state.grounded=1;
+}
 const GhState *gh_state(void){return &state;}
+/* Contract doubles let the real console loop exercise the shared service
+   without replacing its own input, pause, native world or result edge. The
+   full scheduler/codec is covered by core and handheld real-core tests. */
+int gh_campaign_cursor(void){return state.campaign.cursor;}
+int gh_campaign_missions(void){return gh_campaign_jobs_before(state.campaign.cursor);}
+int gh_campaign_cleared(void){return state.campaign.cursor-gh_campaign_missions();}
+int gh_campaign_save_status(void){return GH_CAMPAIGN_MEMORY;}
+int gh_campaign_active(void){return state.campaign.active;}
+int gh_campaign_job(void){return state.campaign.active&&state.area==GH_CAMPAIGN?gh_campaign_mission_at(state.campaign.cursor):-1;}
+void gh_campaign_resume(void){
+    state.campaign.active=1;state.campaign.ticket=0;
+    state.area=state.campaign.cursor==1007||gh_campaign_mission_at(state.campaign.cursor)>=0?GH_CAMPAIGN:GH_WRECK;
+}
+void gh_campaign_suspend(void){
+    if(!state.campaign.active)return;
+    campaign_suspends++;state.campaign.active=state.campaign.ticket=0;state.area=GH_MARKET;
+}
+void gh_hub_districts(void){state.campaign.active=0;state.area=GH_TOWN;}
+int gh_campaign_begin_job(int job){
+    assert(job>=0&&job<6&&gh_campaign_job()==job&&!state.campaign.ticket);
+    campaign_begins++;state.campaign.ticket=job+1;return 1;
+}
+int gh_campaign_complete_job(int job){
+    assert(job>=0&&job<6&&gh_campaign_job()==job&&state.campaign.ticket==job+1);
+    campaign_completions++;state.campaign.cursor++;state.campaign.ticket=0;return 1;
+}
 void gh_step(unsigned keys){
     assert(initialized&&steps==0&&input[frame].expected!=FROZEN);
     assert(keys==(unsigned)input[frame].expected);
@@ -254,8 +420,28 @@ static struct {unsigned flags;} display,*vid_mode=&display;
 static int pvr_get_vbl_count(void){return frame;}
 #include "main.c"
 void yard_draw(const Yard *y){
+    native_yard=y;
     assert(y->active && y->eye.y==1.86f && !presented && !draws);
-    assert(input[frame].paint==(y->board?BOARD:JOB));
+    assert(input[frame].paint==(y->board?BOARD:JOB)||(!y->board&&(input[frame].paint==OBJECTIVE||
+        input[frame].paint==LEGACY_KIT||input[frame].paint==DAWN_LAUNCH||input[frame].paint==RUSH_LAUNCH)));
     assert(input[frame].scale==(y->board?y->cursor:y->express));
+    if(input[frame].paint==LEGACY_KIT){
+        assert(y->story==1&&y->job==Y_NIGHT&&y->campaignKit&&y->unlocked&&!y->cleared);
+        if(frame>LEGACY_KIT_TOGGLE)assert(y->tools);
+    }
+    if(input[frame].paint==OBJECTIVE){
+        /* Deliver completed physical objective flags; the next real yard
+           tick must generate done, then the adapter credits it immediately. */
+        assert(y->story==2&&!y->done);
+        Yard *result=(Yard *)(void *)y;
+        if(y->job==Y_NIGHT)result->trainDown=result->towerDown=1;
+        else if(y->job==Y_DAWN)result->trainDown=result->delivered=1;
+        else{assert(y->job==Y_RUSH);result->progress=7;}
+    }
+    if(y->hub)assert(!y->campaignEarned&&!y->story);
+    if(y->story==2){
+        static const int boundaries[]={0,251,502,753,1004,1006};
+        assert(!y->cleared&&y->campaignEarned==(state.campaign.cursor==boundaries[y->job]+1));
+    }
     ++draws;++presented;vid_waitvbl();
 }

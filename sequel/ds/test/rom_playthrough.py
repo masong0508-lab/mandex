@@ -8,6 +8,8 @@ import argparse
 import os
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
+from shutil import copyfile
 
 from desmume.controls import Keys, keymask
 from desmume.emulator import DeSmuME
@@ -71,6 +73,7 @@ def play(rom, state):
         raise AssertionError(f"Walk stopped at {position} on the way to {target}")
 
     def punch_wall(field):
+        assert value(field) == 0, f"{field} damaged before first input: {value(field)}"
         for hits in range(1, 4):
             tap(b)
             assert value(field) == hits, f"{field} expected {hits}, got {value(field)}"
@@ -106,8 +109,15 @@ def play(rom, state):
         advance(0, 100)
         assert value("bath_complete") and value("y") == 95
 
+        # Native profiles retain the earned eel visit across Restart, as
+        # checked by handheld/profile_adapter_test.c. The active scene and
+        # actor position must still return to the market entrance.
+        assert value("visits") == 1, "Missing earned eel visit before Restart"
         tap(keymask(Keys.KEY_START) | keymask(Keys.KEY_SELECT))
-        assert (value("area"), value("visits"), value("x")) == (0, 0, 32)
+        restarted = (value("area"), value("visits"), value("x"))
+        assert restarted == (0, 1, 32), (
+            "Restart must reset area/position and preserve the earned eel visit", restarted)
+        print(f"DS Restart profile passed: area={restarted[0]}, visits={restarted[1]}, x={restarted[2]}.")
         walk(345)
         punch_wall("shutter_hits")
         walk(397)
@@ -276,4 +286,11 @@ if __name__ == "__main__":
                            if line.endswith(" b state")), 16)
     os.environ.setdefault("SDL_VIDEODRIVER", "dummy")
     os.environ.setdefault("SDL_AUDIODRIVER", "dummy")
-    play(args.rom, address)
+    # The clock test punches the market shutter. DeSmuME keys battery
+    # saves by cartridge name, including when it uses a shared save folder.
+    # Use identical bytes under a fresh name. Keep saves within this run.
+    with TemporaryDirectory(prefix="gh-route-") as workspace:
+        isolated = Path(workspace) / (Path(workspace).name + ".nds")
+        copyfile(args.rom, isolated)
+        assert isolated.read_bytes() == args.rom.read_bytes()
+        play(isolated, address)

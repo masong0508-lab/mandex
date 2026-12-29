@@ -6,6 +6,10 @@ const source=path.resolve(process.argv[2]||path.join(__dirname,'../web'));
 let program,vao,arrayBuffer,frame={};
 const names=['city','main','smoke','fork','windows','wetCity','wetMain','chips','figure'];
 const capacity={city:2400,main:12000,smoke:168,fork:72,windows:1200,wetCity:2400,wetMain:12000,chips:384};
+for(const prefix of ['construction','wetConstruction'])for(let i=0;i<5;i++){
+  names.push(prefix+i);capacity[prefix+i]=i?512:1024;
+}
+names.push('contacts');capacity.contacts=192;
 const vaos=[],programs=[],uniforms='eye right up look lens mirror tiles flashPoint flash dawn normals relief wet reflectRoad clouds foundry docks placement'.split(' ');
 const gl=new Proxy({
   createShader(type){return {type};},shaderSource(s,text){s.source=text;},
@@ -25,8 +29,8 @@ const gl=new Proxy({
   drawElementsInstanced(mode,vertices,type,offset,count){
     if(!vao?.name||!(vao.name in capacity))return;
     assert(count<=capacity[vao.name],`${vao.name}: submitted ${count} instances`);
-    if(vao.name==='main'||vao.name==='wetMain'){
-      assert.equal(vao.buffer.data.length,count*15,'The full instance stride must be uploaded');
+    if(vao.name==='main'||vao.name==='wetMain'||vao.name.includes('onstruction')){
+      assert.equal(vao.buffer.data.length,count*(vao.name.includes('onstruction')?17:15),'The full instance stride must be uploaded');
       frame[vao.name]={count,data:vao.buffer.data.slice()};
     }else frame[vao.name]={count};
   }
@@ -50,6 +54,7 @@ function draw(scene){
 // Fill each opaque list with small distant candidates, then submit the
 // closest substantial piece. It must survive regardless of input order.
 const originalObjects=vm.runInContext('marketObjects',context);
+{
 const fixtureScene=yard(()=>{},0);fixtureScene.renderTier=2;
 Object.assign(fixtureScene.player,{x:0,y:1.86,z:0,yaw:0,pitch:-.08});
 context.capacityBoxes=Array.from({length:12250},(_,i)=>[(i%70-35)*.02,1,100+(Math.floor(i/70)%30)*.2,.04,.04,.04,0x454b51]);
@@ -71,6 +76,21 @@ for(const reverse of [false,true]){
 }
 context.marketObjects=originalObjects;
 
+// A cloud of small fragments cannot evict a close physical panel from its
+// own bounded prism batch, including the reflected view.
+context.capacityBoxes=Array.from({length:600},(_,i)=>[(i%30-15)*.02,1,100+Math.floor(i/30)*.02,
+  .04,.04,.022,0x454b51,0,0,0,1,{shape:1}]);
+context.capacityBoxes.push([0,1,6,1.2,1.2,.022,0xfedc89,0,0,0,1,{shape:1,state:'held'}]);
+vm.runInContext('marketObjects=(_world,box)=>{for(const b of capacityBoxes)box(...b);};',context);
+const panels=draw(fixtureScene);
+for(const name of ['construction1','wetConstruction1']){
+  assert.equal(panels[name]?.count,512);
+  let near=0;for(let i=0;i<panels[name].data.length;i+=17)if(panels[name].data[i]===0&&panels[name].data[i+1]===1&&panels[name].data[i+2]===6)near++;
+  assert.equal(near,1,'A carried panel must survive its prism draw-budget selection');
+}
+context.marketObjects=originalObjects;
+
+}
 // Use actual bay destruction and the real finite furniture inventory. This
 // reproduces the previously overflowing end-of-demolition view in every job.
 const views=[
@@ -90,9 +110,11 @@ for(let job=0;job<6;job++){
     Object.assign(canvas,{clientWidth:view.w,clientHeight:view.h});
     Object.assign(scene.player,view);scene.renderTier=view.tier;
     const result=draw(scene);
+    assert((result.contacts?.count||0)<=[42,88,192][view.tier],"Contact shadow tier overflow");
     assert(result.main?.count>0,`${job}/${view.name}: the destroyed site disappeared`);
     assert.equal(bays.reduce((n,b)=>n+b.members.length,0),count,'Render selection must preserve the physical inventory');
   }
   jobs.push({job,members:count,active:scene.activeMembers.length});
 }
+assert(peaks.contacts>0,"No street contacts were rendered");
 console.log(JSON.stringify({check:'bounded destruction rendering',frames,peaks,jobs}));

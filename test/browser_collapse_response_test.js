@@ -99,3 +99,48 @@ for(let mask=0;mask<256;mask++){
   assert(b.identity,'live cell identity changed');
 }
 console.log('BROWSER_RUBBLE_BUDGET_PASS impacts='+impactCases+' sand_worlds='+sandCases+' sand_steps=8 cleanup_masks=256');
+
+/* Exercise the real spring pulse, fracture compaction, interpolation and
+   trail painter together. Production code is extracted from the game. */
+const swingFixture=String.raw`
+const V=8,TNT=5,SAND=8,COLS=120,ROWS=60,WW=960,WH=480,WOB_VMAX=45;
+const MAT=[null,{d:.6},{d:1},{d:1.6},{d:.5},{d:.8},{d:2}];
+const grid=new Uint8Array(COLS*ROWS),brk=grid.slice();
+const ovx=new Float32Array(grid.length),ovy=ovx.slice();
+const idx=(x,y)=>y*COLS+x,clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+const previousPose=new WeakMap(),live=()=>true;
+let wobOn=false,wobQuiet=0,score=0,strokes=0,arcs=0;
+const ctx={beginPath(){},moveTo(){},quadraticCurveTo(...a){
+  assert(a.every(Number.isFinite));arcs++;
+},stroke(){strokes++}};
+`;
+const swingCases=String.raw`
+for(let x=29;x<=31;x++)for(let y=20;y<=45;y++)grid[idx(x,y)]=1;
+brk[idx(29,37)]=8;brk[idx(29,36)]=4;grid[idx(31,37)]=0;
+for(const sign of [-1,1]){
+  ovx.fill(0);wobStrike(30,45,2,sign*12,0);
+  assert(ovx[idx(30,32)]*sign>3,'roof did not follow strong impact');
+  assert(!ovx[idx(29,32)]&&!ovx[idx(31,32)]&&!ovx[idx(30,21)],'broken rib propagated');
+}
+const cells=Array.from({length:9},(_,k)=>({m:6,dead:k>=6,lx:(k-4)*V,ly:0,wx:240,wy:160+(k-4)*V}));
+const ch={id:1,cells,x:240,y:160,ang:Math.PI/2,cs:0,sn:1,vx:16,vy:0,w:2,age:0,sleep:0,hitCd:0};
+const chunks=[ch];previousPose.set(ch,{x:240,y:160,angle:0});
+cleanChunks(1/60);
+assert(cells.length===6&&score===15&&ch.y===148&&ch.vx===40&&ch.rad===28,'incorrect pivot or radius');
+assert(previousPose.get(ch).x===228&&previousPose.get(ch).y===160,'previous pose jumped');
+cells.forEach((a,k)=>{
+  assert.strictEqual(a.wy,ch.y+a.lx,'contact moved');
+  assert.strictEqual(ch.vx-ch.w*a.lx,(2-2*(k-4))*V,'tip velocity changed');
+});
+ch.w=8;drawSwingTrails(ch,{x:ch.x,y:ch.y,angle:ch.ang});
+assert(strokes===1&&arcs===2,'both fast tips should share one stroke');
+ch.w=.3;ch.rad=16*V;ch.age=.25;ch.sleep=.495;ch.vx=0;
+cleanChunks(1/60);
+assert(!ch.rest&&!ch.sleep,'long rotating body froze');
+`;
+new Function('assert',swingFixture+section('function wobAdd(','function wobBlast(')
+  +section('function recompute(ch){','function newChunk(cells){')
+  +section('function cleanChunks(dt){','// =====================================================================\n//  THE MAN:')
+  +section('function drawSwingTrails(','/* Zero-copy view of the current voxel grid.')
+  +swingCases)(assert);
+console.log('BROWSER_STRUCTURAL_SWING_PASS rib_transfer=1 pivot=1 tip_speed=1 interpolation=1 arcs=2');

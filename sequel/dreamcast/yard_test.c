@@ -60,6 +60,7 @@ static int textureAllocations;
 static int bumpUploads,bumped,bumpFrame,bumpPeak,isBump;
 static int inspect;
 static unsigned coeff[128],profiles;
+static unsigned watchedColor,watchedVertices;
 static uint64_t frameHash;
 static int morton(int x,int y){
     int t=0;
@@ -153,6 +154,7 @@ int pvr_prim(void *data,int size){
     for(int i=0;i<size/32;i++,v++){
         assert(isfinite(v->x) && isfinite(v->y) && v->z>0 && v->z<=8);
         assert(v->u>=0 && v->u<=1 && v->v>=0 && v->v<=1);
+        if(watchedColor&&!translucent&&(v->argb&0xffffff)==watchedColor)watchedVertices++;
         if(isBump){
             assert(v->oargb && !y.board && !(y.settings&Y_NO_BUMP));
             if(inspect){
@@ -568,7 +570,9 @@ static void lighting_test(void){
     unsigned lit[128];int count,changed=0;
     y.eye=(Vec){0,1.86f,-14};y.yaw=0;y.pitch=0;
     yard_draw(&y);count=bumpFrame;
-    assert(count>=8 && (profiles&(1u<<2)));
+    /* Close walls now expose painted timber cladding. Keep the same
+       live normal/light gate on that actual surface profile. */
+    assert(count>=8 && (profiles&(1u<<7)));
     for(int i=0;i<count;i++)lit[i]=coeff[i];
     for(int j=0;j<Y_LAMPS;j++)y.lamp[j]=1.5f;
     yard_draw(&y);
@@ -624,9 +628,28 @@ static void furnished_render_test(void){
     printf("GH_PVR_FURNISHINGS_PASS visible=%d finite parts, three rooms, repeatable frames, interior relief\n",visible);
     y=(Yard){0};
 }
+static void carried_fragment_render_test(void){
+    y=(Yard){0};body_job(Y_NIGHT);
+    y.eye=(Vec){0,1.86f,0};y.yaw=y.pitch=0;
+    y.settings=Y_HIDE_HINTS|Y_NO_BUMP;
+    y.fragments=(YFragmentPool){.count=YF_CAP};
+    for(int i=0;i<YF_CAP;i++)y.fragments.body[i]=(YFragment){
+        .p={0,1.86f,4+i*.003f},.r={.24f,.24f,.1f},.state=2,
+        .serial=(uint32_t)i+1,.material=YM_WOOD,.color=0x806040};
+    YFragment *part=y.fragments.body;
+    part->p.z=2;part->color=0xf13a91;watchedColor=part->color;
+    for(int hook=0;hook<2;hook++){
+        y.heldFragment=hook?-1:0;y.hookFragment=hook?0:-1;
+        y.heldFragmentSerial=y.hookFragmentSerial=part->serial;part->state=hook?1:3;
+        watchedVertices=0;yard_draw(&y);assert(watchedVertices>=4);
+    }
+    watchedColor=0;y=(Yard){0};
+    puts("GH_PVR_FRAGMENT_PRIORITY_PASS held and hooked old slots draw under a full debris pool");
+}
 int main(void){
     lighting_test();
     furnished_render_test();
+    carried_fragment_render_test();
     fragment_response();
     country_return_trip();
     material_response();
@@ -675,4 +698,5 @@ int main(void){
     assert(uploads==1 && bumpUploads==1 && bumped>500);
     printf("GH_PVR_BUMP_PASS peak=%d vertices, %d total\n",bumpPeak,bumped);
     printf("GH_DC_3D_PASS frames=%d max_vertices=%d bridge=2 jobs=6 kits=2 powers=8 recall=2 relay=1\n",frames,peak);
+    return 0;
 }

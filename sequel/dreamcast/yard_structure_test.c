@@ -103,6 +103,44 @@ static void impacted_core(void){
     puts("YARD_STRUCTURE_IMPACT_PASS lower stair strips break and resting rider wakes");
 }
 
+/* Break only the west foundation. Advance the two frames in isolation so
+   no projectile, loose car or secondary player action can touch the east. */
+static void arcade_cascade(int hz,int speed){
+    Yard *y=&world;memset(y,0,sizeof *y);yard_enter_story(y,Y_ARCADE,(YardPad){.connected=1});
+    yp_configure(y,0,0);yp_configure(y,1,0);
+    Facade *west=y->building,*east=west+1;
+    assert(west->width==3&&east->standing==11&&east->end-east->first==33);
+    Piece *left=y->body+west->end-west->width,*right=y->body+west->end-1;
+    float span=right->p.x-left->p.x;
+    for(int i=0;i<west->width;i++)detach(y,y->body+west->first+i,(Vec){speed,0,0});
+    int contact=0,failure=0;
+    for(int tick=1;tick<=3*hz;tick++){
+        structure(y,west,1.f/hz);structure(y,east,1.f/hz);
+        if(!speed&&tick==hz/2){
+            /* A symmetric loss folds the two sides in opposite directions. */
+            assert(left->state==Y_FALL&&right->state==Y_FALL);
+            assert(left->roll<-.03f&&right->roll>.03f&&right->p.x-left->p.x<span-.4f);
+        }
+        for(int i=east->first;i<east->end;i++)if(y->body[i].strain>0&&!contact)contact=tick;
+        if(east->standing<11&&!failure)failure=tick;
+    }
+    assert(!west->standing&&!west->direction&&!east->direction);
+    assert(y->progress==(speed==16?3:1));
+    if(speed>0)assert(contact>hz/4);
+    else assert(!contact);
+    if(speed==16)assert(failure>contact&&east->standing==0);
+    else assert(!failure&&east->standing==11);
+    for(int i=east->first;i<east->end;i++){
+        Piece *b=y->body+i;
+        assert((b->state==Y_FIXED)==(speed!=16));
+        if(speed<=0){
+            assert(!b->broken);
+            for(int k=0;k<Y_MEMBER_COUNT;k++)assert(!b->memberDamage[k]);
+        }
+    }
+    bounded();
+}
+
 static void persisted_fall(void){
     Yard *y=&world;memset(y,0,sizeof *y);yard_enter_story(y,Y_NIGHT,(YardPad){.connected=1});
     yp_configure(y,0,0);yp_configure(y,1,0);
@@ -122,7 +160,37 @@ static void persisted_fall(void){
     puts("YARD_STRUCTURE_PERSIST_PASS mid-fall pose, velocity, load clock and broken members survive return");
 }
 
+/* Drive the mass away from a clear frontage. While the frame rolls,
+   adjacent floors must stay three units apart, including on a side lot. */
+static void rocking_frame(int hz,int side,int sign){
+    frame(3,9,side);Facade *g=world.building;float dt=1.f/hz;
+    Vec impulse=city_axis(g,(Vec){0,0,sign*16});
+    for(int i=0;i<3;i++)detach(&world,world.body+i,impulse);
+    int counter=0,recovered=0,sideways=0,staged=0;
+    Piece *roof=world.body+25,*next=roof-3;
+    for(int tick=1;tick<=hz*3;tick++){
+        structure(&world,g,dt);
+        if(roof->state!=Y_FALL){if(world.body[4].state==Y_FALL)staged=1;continue;}
+        assert(next->state==Y_FALL);
+        float dx=roof->p.x-next->p.x,dz=roof->p.z-next->p.z,dy=roof->p.y-next->p.y;
+        assert(fabsf(dx*dx+dy*dy+dz*dz-9)<.002f);
+        float travel=(side?-side*roof->p.x:roof->p.z)*sign;
+        if(travel<-.5f)counter=1;
+        if(counter&&travel>1)recovered=1;
+        if(recovered&&travel>20&&dy<1)sideways=1;
+    }
+    assert(sideways&&staged&&!g->direction&&!g->swing.axis);bounded();
+}
+
+
 int main(void){
     actual_corner();disconnected_wing();impacted_core();persisted_fall();
+    for(int hz=30;hz<=120;hz*=2){
+        for(int side=-1;side<=1;side++)for(int sign=-1;sign<=1;sign+=2)rocking_frame(hz,side,sign);
+        arcade_cascade(hz,0);arcade_cascade(hz,-16);arcade_cascade(hz,16);
+    }
+    arcade_cascade(60,8); /* A grazing blow at the normal game timestep. */
+    puts("YARD_STRUCTURE_CASCADE_PASS inward fold, miss, graze and delayed neighbour collapse");
+    puts("YARD_STRUCTURE_ROCK_PASS counter-swing, rigid storeys, overturn and progressive breakup");
     puts("YARD_STRUCTURE_PASS");return 0;
 }

@@ -5,6 +5,8 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const source=fs.readFileSync(__dirname+'/../web/salvage.js','utf8');
 const yard=vm.runInNewContext(source+'\nsalvageYard');
+// Keep unrelated worlds collectible between large simulation checks.
+{
 const w=yard(()=>{},4);
 function ticks(n){while(n--)w.step(1/60,0,0,false,false);}
 w.grab();ticks(45);w.release();ticks(70);
@@ -22,6 +24,8 @@ assert.equal(next.cutaway,0);
 assert(!next.lamps.some(Boolean));
 console.log('Glass Arcade passed impact view, settling, lamp damage and fresh street.');
 
+}
+{
 const rush=yard(()=>{},5);
 const taxi=rush.bodies.find(b=>b.kind==='van' && b.vz>1);
 assert(taxi);
@@ -29,6 +33,8 @@ const start=taxi.z;
 for(let i=0;i<120;i++)rush.step(1/60,0,0,false,false);
 assert(taxi.z>start+4);
 
+}
+{
 const lane=yard(()=>{},0);
 function walk(n,f,s){while(n--)lane.step(1/60,f,s,false,false);}
 walk(53,1,0);walk(33,0,1);walk(180,0,0);
@@ -42,8 +48,10 @@ walk(1,0,0);
 assert(Math.abs(lane.player.yaw+.196)<1e-6);
 console.log('Traffic yields to Mandex and a full turn preserves the camera heading.');
 
+}
 // Drive the production contact functions at exact distances without camera rounding.
 const probe=vm.runInNewContext(source.replace('world,{step,trace','world,{kick,movingContacts,step,trace')+'\nsalvageYard');
+{
 const city=probe(()=>{},0);
 const room=city.tower.rows[0][3];
 const graze={x:room.x,y:room.y,z:room.z-room.d/2-3.5,v:{x:0,z:1}};
@@ -60,6 +68,7 @@ for(const z of [-38,49]){
   b.x=.9;b.vx=-4;
   city.movingContacts();
   assert(a.vx<0 && b.vx>0);
+}
 }
 for(let job=0;job<6;job++){
   const street=yard(()=>{},job),p=street.player;
@@ -104,6 +113,7 @@ for(const hz of [30,60,120]){
   assert(onTower.every(b=>b.state==="loose" && !b.support));
   assert(onNeighbors.every(b=>b.state==="rest" && b.support.state==="fixed"));
 }
+{
 const materials=probe(()=>{},0);
 const samples=['concrete','brick','glazed frame','steel','stone'].map(name=>{
   const b=materials.bodies.find(o=>o.material?.name===name);
@@ -116,6 +126,8 @@ assert(samples[3].strain<samples[4].strain && samples[4].strain<samples[0].strai
 
 // Travel east through the rail crossing, collapse an outlying building,
 // unload it and return. The central mission must remain independent.
+}
+{
 const trip=probe(()=>{},4);
 const original=trip.bodies.length;
 Object.assign(trip.player,{x:24,z:4,yaw:0});
@@ -157,6 +169,7 @@ for(const i of [1,2,5]){
 assert.deepEqual(places,new Set(["City","Village","Town"]));
 console.log("Outer settlements, bounded active physics and return-trip damage passed.");
 
+}
 // Actual step path, including the broad phase and contact dispatch.
 for(const hz of [30,60,120]){
   function impact(vx,vz,kind="crate",index=3){
@@ -165,7 +178,7 @@ for(const hz of [30,60,120]){
     Object.assign(b,{x:wall.x,y:1.5,z:wall.z-(wall.d+b.d)/2-vz*(vz<0?1.1:.5)/hz,
       state:"loose",vx,vy:0,vz,age:1});
     scene.step(1/hz,0,0,false,false);
-    return {wall,b};
+    return {wall:{state:wall.state,strain:wall.strain,vz:wall.vz},b:{vx:b.vx,vz:b.vz}};
   }
   const glance=impact(20,4),square=impact(0,20),steel=impact(0,20,"crate",0);
   assert.equal(glance.b.vx,20);
@@ -276,6 +289,7 @@ console.log("Street entry, landings, return paths, damaged stairs and intact wal
   assert(shelf.x>x&&shelf.state==="loose"&&bay.state==="fixed");
 }
 
+{
 const occupied=yard(()=>{},0);
 occupied.population.configure({pedestrians:3,enemies:3,ragdoll:2});
 occupied.step(1/60,0,0,false,false);
@@ -293,6 +307,8 @@ occupied.step(1/60,0,0,false,false);
 assert.equal(occupied.population.people.length,0);
 console.log("Population settings and articulated impacts passed.");
 
+}
+{
 const metro=yard(()=>{},0),pop=metro.population;
 pop.configure({pedestrians:3,enemies:3,multiplier:4,ragdoll:2,ragdollCapacity:3});
 Object.assign(metro.player,{x:576,z:4,y:1.86,vy:0});
@@ -325,6 +341,7 @@ assert.equal(pop.people.length,0);
 console.log("Metropolitan roster, 192 articulated bodies, live budget changes, and resident identity passed.");
 
 
+}
 // Ragdoll impulses and damping must not depend on adapter tick rates.
 function crowdPose(hz){
   const scene=yard(()=>{},0);

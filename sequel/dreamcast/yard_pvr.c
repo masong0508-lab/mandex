@@ -2,7 +2,11 @@
    across jobs. Generate its lettering with the campaign's own font. */
 #include <kos.h>
 #include <math.h>
+#include <stdio.h>
 #include "yard.h"
+#include "../core/campaign.h"
+#include "../handheld/native_profile.h"
+#include "yard_construction.h"
 #include "../core/scene_text.h"
 
 enum { WHITE, WINDOW, DARK, STORE, VAN, CARGO, PIER, FREIGHT, TRAM, EXPRESS, ROAD, CROWN, DEPOT, FOUNDRY, SKYLINE, STONE, LANTERN, GLASS, OPEN_BAY, BRICK, PLATE, WOOD, TILE, CONCRETE };
@@ -464,10 +468,59 @@ static void face(Vec mid,Vec right,Vec up,int material,unsigned color){
 static unsigned shade(unsigned color){
     return ((color&0xfefefe)>>1)+((color&0xfcfcfc)>>2);
 }
+/* A cut panel is a convex prism, not its enclosing box. Clip its actual
+   face before perspective division; the same four/five-vertex strips and
+   bounded bump list as ordinary boxes remain in use. */
+static void construction_face(const Corner source[4],int material,unsigned color){
+    if(faceLimit&&sceneVertices+5>faceLimit)return;
+    unsigned outside=31;
+    Vec mid={0};
+    for(int i=0;i<4;i++){
+        Vec p=source[i].p;mid=sum(mid,scale(p,.25f));
+        outside&=(p.z<nearZ?1u:0)|(p.x< -p.z*halfX?2u:0)|(p.x>p.z*halfX?4u:0)|
+            (p.y< -p.z*halfY?8u:0)|(p.y>p.z*halfY?16u:0);
+    }
+    if(outside)return;
+    Corner clipped[6],previous=source[3];int n=0;
+    for(int i=0;i<4;i++){
+        Corner current=source[i];
+        if((current.p.z>=nearZ)!=(previous.p.z>=nearZ)){
+            float t=(nearZ-previous.p.z)/(current.p.z-previous.p.z);
+            Vec p=sum(previous.p,scale(sub(current.p,previous.p),t));p.z=nearZ;
+            clipped[n++]=(Corner){p,previous.u+t*(current.u-previous.u),previous.v+t*(current.v-previous.v)};
+        }
+        if(current.p.z>=nearZ)clipped[n++]=current;
+        previous=current;
+    }
+    if(n<3)return;
+    if(used+n>=512)flush();
+    UV uv=coords[material];int first=used;
+    for(int i=0;i<n;i++){
+        Corner c=clipped[strip_index(i,n)];
+        project(c.p,uv.l+(uv.r-uv.l)*c.u,uv.t+(uv.b-uv.t)*c.v,color,i==n-1);
+    }
+    if(bumpEnabled&&mid.z<32){
+        float u=source[1].u-source[0].u,v=source[1].v-source[0].v;
+        float a=source[3].u-source[0].u,b=source[3].v-source[0].v,den=u*b-v*a;
+        if(fabsf(den)>.0001f){
+            Vec x=sub(source[1].p,source[0].p),y=sub(source[3].p,source[0].p);
+            Vec right=scale(sub(scale(x,b),scale(y,v)),.5f/den);
+            Vec up=scale(sub(scale(y,u),scale(x,a)),-.5f/den);
+            queue_bump(batch+first,n,material,mid,right,up,clipped);
+        }
+    }
+}
+/* Turn the daylight gradient with the surface normal. A side wall that
+   comes to rest facing the sky gets the same light as a flat deck. */
+static unsigned sky_tint(unsigned color,float vertical,float distance){
+    unsigned light=(unsigned)(198.f+(distance>0?-vertical:vertical)*58.f);
+    return ((((color&0xff00ffu)*light)>>8)&0xff00ffu)|((((color&0xff00u)*light)>>8)&0xff00u);
+}
 static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int hidden){
     Vec d=sub(p,eye),mid=rotate(d);
     float dx,dy,dz;
-    Vec x,y,z;
+    Vec x,y,z,vertical={0};
+    int lit=0;
     if(!roll && !tilt){
         if(mid.z<nearZ && mid.z+dot(r,extent[0])<nearZ)return;
         float u=fabsf(mid.x)-mid.z*halfX,v=fabsf(mid.y)-mid.z*halfY;
@@ -479,33 +532,61 @@ static void solid(Vec p,Vec r,float roll,float tilt,int mat,unsigned color,int h
         float radius=r.x+r.y+r.z;
         if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
            fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
-        /* Adjacent falling bays share a floor rotation. Cache only world
-           angles, never camera-space axes. Skip the unused axis entirely. */
-        static float lastRoll,lastTilt,c=1,s,a=1,b;
-        if(roll!=lastRoll){
-            lastRoll=roll;c=roll?cosf(roll):1;s=roll?sinf(roll):0;
-        }
-        if(tilt!=lastTilt){
-            lastTilt=tilt;a=tilt?cosf(tilt):1;b=tilt?sinf(tilt):0;
-        }
+        /* Adjacent roof slopes and falling bays repeat a small set of
+           world rotations. Camera-space axes remain live every frame. */
+        const YardRenderRotation *rotation=yard_construction_render_rotation(roll,tilt);
+        float c=rotation->cr,s=rotation->sr,a=rotation->ct,b=rotation->st;
         x=(Vec){c,s*a,s*b};y=(Vec){-s,c*a,c*b};z=(Vec){0,-b,a};
         dx=dot(d,x);dy=dot(d,y);dz=dot(d,z);
+        vertical=(Vec){x.y,y.y,z.y};
+        lit=mat==WINDOW||mat==GLASS||mat==BRICK||mat==CONCRETE||mat==PLATE;
         x=rotate(scale(x,r.x));y=rotate(scale(y,r.y));z=rotate(scale(z,r.z));
     }
     if(!(hidden&4) && fabsf(dz)>r.z)
-        face(dz>0?sub(mid,z):sum(mid,z),dz>0?x:scale(x,-1),y,mat,color);
+        face(dz>0?sub(mid,z):sum(mid,z),dz>0?x:scale(x,-1),y,mat,lit?sky_tint(color,vertical.z,dz):color);
     if(!(hidden&1) && fabsf(dx)>r.x){
         int side=mat==TRAM || mat==EXPRESS || mat==VAN?DARK:mat;
-        face(dx>0?sub(mid,x):sum(mid,x),dx>0?scale(z,-1):z,y,side,shade(color));
+        face(dx>0?sub(mid,x):sum(mid,x),dx>0?scale(z,-1):z,y,side,lit?sky_tint(color,vertical.x,dx):shade(color));
     }
     if(!(hidden&2) && fabsf(dy)>r.y){
         unsigned roof=mat==WHITE?color:shade(color);
         int top=mat==WOOD || mat==TILE || mat==PLATE || mat==BRICK || mat==CONCRETE || mat==STONE?mat:WHITE;
-        face(dy>0?sub(mid,y):sum(mid,y),x,z,top,dy>0?shade(roof):roof);
+        face(dy>0?sub(mid,y):sum(mid,y),x,z,top,lit?sky_tint(color,vertical.y,dy):dy>0?shade(roof):roof);
     }
 }
 static void box(Vec p,Vec r,float roll,float tilt,int mat,unsigned color){
     solid(p,r,roll,tilt,mat,color,0);
+}
+static void construction_solid(YardMember m,const Piece *parent,int material,unsigned color){
+    int moving=parent&&(parent->roll||parent->tilt);
+    const YardRenderRotation *rotation=yard_construction_render_rotation(moving?parent->roll:0,moving?parent->tilt:0);
+    Vec center=m.p;
+    if(moving)center=sum(parent->p,yard_construction_render_turn(sub(center,parent->p),rotation));
+    if(m.shape==YC_BOX&&!m.restRoll&&!m.restTilt&&(!moving||(!m.roll&&!m.tilt))){
+        solid(center,m.r,m.roll+(moving?parent->roll:0),m.tilt+(moving?parent->tilt:0),material,color,0);
+        return;
+    }
+    Vec mid=rotate(sub(center,eye));float radius=m.r.x+m.r.y+m.r.z;
+    if(mid.z+radius<nearZ||fabsf(mid.x)>mid.z*halfX+radius*1.37f||
+       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
+    Vec point[8];yard_construction_vertices(&m,point);
+    for(int i=0;i<8;i++){
+        if(moving)point[i]=sum(parent->p,yard_construction_render_turn(sub(point[i],parent->p),rotation));
+        point[i]=rotate(sub(point[i],eye));
+    }
+    for(int faceIndex=0;faceIndex<6;faceIndex++){
+        const uint8_t *indices=yard_construction_faces[faceIndex];
+        Vec a=point[indices[0]],u=sub(point[indices[1]],a),v=sub(point[indices[2]],a);
+        Vec normal={u.y*v.z-u.z*v.y,u.z*v.x-u.x*v.z,u.x*v.y-u.y*v.x};
+        if(dot(normal,a)>=0)continue;
+        int axis=faceIndex/2,ua=axis==0?2:0,va=axis==1?2:1;
+        float extent[]={m.r.x,m.r.y,m.r.z};Corner q[4];
+        for(int k=0;k<4;k++){
+            Vec local=yard_construction_corner(&m,indices[k]);float coordinate[]={local.x,local.y,local.z};
+            q[k]=(Corner){point[indices[k]],.5f+.5f*coordinate[ua]/extent[ua],.5f-.5f*coordinate[va]/extent[va]};
+        }
+        construction_face(q,material,axis==0||(axis==1&&!(faceIndex&1))?shade(color):color);
+    }
 }
 /* Rooms share their inner walls. Only omit the camera-facing side if
    its adjacent room is still attached and flush with the same grid. */
@@ -636,52 +717,57 @@ static int native_material(int material){
     static const uint8_t map[]={CONCRETE,BRICK,GLASS,PLATE,STONE,WOOD,TILE};
     return (unsigned)material<sizeof map?map[material]:WHITE;
 }
-static int structural_band(const Piece *b){
-    float dx=b->p.x-eye.x,dy=b->p.y-eye.y,dz=b->p.z-eye.z,dist=dx*dx+dy*dy+dz*dz;
-    if(dist>180.f*180.f)return -1;
-    if(b->state!=Y_FIXED && b->state!=Y_FALL && b->broken)return -1;
-    Vec mid=rotate(sub(b->p,eye));
-    float radius=b->r.x+b->r.y+b->r.z+.4f;
+static int structural_visible(const Piece *b,float *distance){
+    if(b->state!=Y_FIXED && b->state!=Y_FALL && b->broken)return 0;
+    Vec delta=sub(b->p,eye);*distance=dot(delta,delta);
+    if(*distance>180.f*180.f)return 0;
+    Vec mid=rotate(delta);
+    float radius=b->r.x+b->r.y+b->r.z+1.1f;
     if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
-       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return -1;
-    return dist<28.f*28.f?0:dist<52.f*52.f?1:2;
+       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return 0;
+    return 1;
 }
-static void structural_building(const Yard *y,const Piece *b,int index,int allowance){
+static void structural_building(const Yard *y,const Piece *b,int index,int allowance,float dist){
     const Facade *g=&y->building[b->group];
-    float dx=b->p.x-eye.x,dy=b->p.y-eye.y,dz=b->p.z-eye.z,dist=dx*dx+dy*dy+dz*dz;
-    if(dist>180.f*180.f)return;
     if(b->state!=Y_FIXED && b->state!=Y_FALL){
         /* The old mission proxy is not an additional solid cube. Only
            test-injected debris that did not release members needs a fallback. */
         if(!b->broken)box(b->p,(Vec){b->r.x*.8f,.18f,b->r.z*.8f},b->roll,b->tilt,STONE,b->color);
         return;
     }
-    if(b->state==Y_FIXED && !b->broken &&
-       (dist>36.f*36.f || (dist>12.f*12.f && allowance<100))){
-        solid(b->p,b->r,0,0,WINDOW,b->color,covered(y,b));
+    /* A distant moving bay can have a tiny vertex allowance. Show all
+       its outside faces before detail rather than truncating at the
+       first couple of columns. No shared faces are assumed in motion. */
+    int moving=b->state==Y_FALL;
+    int shell=moving?dist>12*12 && index!=g->first+g->width/2:
+        dist>36*36 || (dist>12*12 && allowance<100);
+    if(shell && !b->broken && !yard_construction_partial(b)){
+        solid(b->p,b->r,b->roll,b->tilt,WINDOW,b->color,moving?0:covered(y,b));
+        if(index+g->width>=g->end&&yard_construction_pitched(g))for(int part=0;part<2;part++){
+            YardMember roof;
+            if(yard_construction_part(g,b,index,15,part,&roof))
+                construction_solid(roof,b,native_material(roof.material),roof.color);
+        }
         return;
     }
-    /* Cull once for the complete storey before member submission. */
-    Vec mid=rotate(sub(b->p,eye));
-    float radius=b->r.x+b->r.y+b->r.z+.4f;
-    if(mid.z+radius<nearZ || fabsf(mid.x)>mid.z*halfX+radius*1.37f ||
-       fabsf(mid.y)>mid.z*halfY+radius*1.23f)return;
-    float c=b->roll?cosf(b->roll):1,s=b->roll?sinf(b->roll):0;
-    float a=b->tilt?cosf(b->tilt):1,t=b->tilt?sinf(b->tilt):0;
-    for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
-        /* Distant broken frames retain their floor and support silhouette. */
-        if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15)continue;
-        YardMember m;
-        if(!yard_member(g,b,index,slot,&m))continue;
-        Vec offset=sub(m.p,b->p);
-        float u=offset.x*s+offset.y*c;
-        m.p.x=b->p.x+offset.x*c-offset.y*s;
-        m.p.y=b->p.y+u*a-offset.z*t;
-        m.p.z=b->p.z+u*t+offset.z*a;
-        int mat=native_material(m.material);
-        unsigned color=m.color;
-        if(b->memberDamage[slot]>128)color=shade(color);
-        solid(m.p,m.r,b->roll,b->tilt,mat,color,0);
+    /* Exposed frames retain both deck halves and any surviving glazing.
+       Submit the wide surfaces before small fittings under pressure. */
+    static const uint8_t priority[]={9,10,0,16,1,2,3,4,15,13,14,7,8,11,12,5,6,17,18,19,20,21,22,23};
+    for(int k=0;k<Y_MEMBER_COUNT&&sceneVertices+5<=faceLimit;k++){
+        int slot=moving?priority[k]:k;
+        if((dist>36.f*36.f || allowance<100) && slot>=5 && slot!=9 && slot!=10 && slot!=15 && slot!=16 &&
+           !b->layersBroken[slot])continue;
+        YardMember base;if(!yard_member(g,b,index,slot,&base))continue;
+        int count=yard_construction_count_from_base(g,slot);
+        int hidden=yard_construction_hidden_skin(b,slot,&base,eye);
+        for(int part=0;part<count&&sceneVertices+5<=faceLimit;part++){
+            if(part==hidden)continue;
+            YardMember m;
+            if(!yard_construction_render_from_base(g,b,slot,part,&base,&m))continue;
+            unsigned color=m.color;
+            if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))color=shade(color);
+            construction_solid(m,b,native_material(m.material),color);
+        }
     }
     /* Fixed parts use the authored room recipe. Detached parts have their
        own world positions and are submitted separately, including pieces
@@ -689,7 +775,7 @@ static void structural_building(const Yard *y,const Piece *b,int index,int allow
        with a solid proxy merely because the detail budget is nearly full. */
     if(dist<24.f*24.f && sceneVertices+5<=faceLimit){
         YardFurnishing parts[Y_FURNITURE_SLOTS];
-        int n=yard_furnishings(y,index,parts);
+        int n=yard_furnishings_fixed(y,index,parts);
         for(int i=0;i<n && sceneVertices+5<=faceLimit;i++){
             const YardFurnishing *p=parts+i;
             if(p->state!=Y_FIXED)continue;
@@ -958,7 +1044,7 @@ static void population(const Yard *y,int limit){
     }
 }
 static int coarse_reservation(const Yard *y,const Piece *b){
-    if(b->state!=Y_FIXED || b->broken)return 15;
+    if(b->state!=Y_FIXED || b->broken||yard_construction_partial(b))return 15;
     Vec d=sub(b->p,eye);int hidden=covered(y,b),faces=0;
     if(!(hidden&1) && fabsf(d.x)>b->r.x)faces++;
     if(!(hidden&2) && fabsf(d.y)>b->r.y)faces++;
@@ -966,17 +1052,44 @@ static int coarse_reservation(const Yard *y,const Piece *b){
     /* A floor in the middle of a facade usually exposes one face, not
        three. Over-reserving all three for hundreds of distant bays can
        otherwise starve the actual room the player is standing in. */
-    return faces*5;
+    const Facade *g=y->building+b->group;
+    int roof=(int)(b-y->body)+g->width>=g->end&&yard_construction_pitched(g);
+    return faces*5+(roof?30:0);
+}
+static const YFragment *selected_fragment(const Yard *y,int index,uint32_t serial){
+    if((unsigned)index>=(unsigned)y->fragments.count||!serial)return NULL;
+    const YFragment *f=y->fragments.body+index;
+    return f->state&&f->serial==serial?f:NULL;
+}
+static int fragment_solid(const YFragment *f){
+    if(!f||!f->state)return 0;
+    Vec d=sub(f->p,eye);if(dot(d,d)>52*52)return 0;
+    int before=sceneVertices;
+    YardMember member={.p=f->p,.r=f->r,.roll=f->roll,.tilt=f->tilt,.shape=f->shape,
+        .restRoll=f->restRoll,.restTilt=f->restTilt};
+    construction_solid(member,NULL,native_material(f->material),f->color);
+    return sceneVertices>before;
 }
 static void architecture(const Yard *y){
     DrawCandidate rooms[Y_BODIES];int remaining=0,reserve=0;
     for(int i=0;i<y->count;i++){
         const Piece *b=y->body+i;
-        if(b->kind!=Y_ROOM || b->group<0 || structural_band(b)<0)continue;
-        Vec d=sub(b->p,eye);insert_candidate(rooms,&remaining,Y_BODIES,i,dot(d,d));
+        float distance;
+        if(b->kind!=Y_ROOM || b->group<0 || !structural_visible(b,&distance))continue;
+        insert_candidate(rooms,&remaining,Y_BODIES,i,distance);
         reserve+=coarse_reservation(y,b);
     }
     int count=remaining,urgent=0;
+    const YFragment *held=selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
+    const YFragment *hook=selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
+    /* Protect visible carry feedback as well as the underlying identity.
+       Charge these faces to the existing fragment/world budget. */
+    int priorityStart=sceneVertices;
+    faceLimit=sceneVertices+60;
+    if(faceLimit>Y_WORLD_VERTEX_LIMIT)faceLimit=Y_WORLD_VERTEX_LIMIT;
+    int priorityDrawn=fragment_solid(held);
+    if(hook!=held)priorityDrawn+=fragment_solid(hook);
+    int priorityVertices=sceneVertices-priorityStart;
     /* The occupied bay and adjacent interaction rooms must never lose
        their collidable furniture to a reservation for distant scenery. */
     for(int pass=0;pass<2;pass++)for(int i=0;i<count && urgent<4;i++){
@@ -987,7 +1100,7 @@ static void architecture(const Yard *y){
         int available=Y_WORLD_VERTEX_LIMIT-sceneVertices;
         if(available<5)break;
         int allowance=available>900?900:available;
-        faceLimit=sceneVertices+allowance;structural_building(y,b,id,allowance);
+        faceLimit=sceneVertices+allowance;structural_building(y,b,id,allowance,rooms[i].distance);
         reserve-=coarse_reservation(y,b);rooms[i].id=-1;remaining--;urgent++;
     }
     /* Remaining detail stays within the established world-vertex cap. */
@@ -1000,13 +1113,11 @@ static void architecture(const Yard *y){
     if(spare>0)population(y,sceneVertices+(spare>1000?1000:spare));
     spare=Y_WORLD_VERTEX_LIMIT-sceneVertices-reserve;
     if(spare>0){
-        faceLimit=sceneVertices+(spare>Y_FRAGMENT_VERTEX_LIMIT?Y_FRAGMENT_VERTEX_LIMIT:spare);
-        for(int i=y->fragments.count-1,drawn=0;i>=0 && drawn<110 && sceneVertices+5<=faceLimit;i--){
-            const YFragment *f=y->fragments.body+i;Vec d=sub(f->p,eye);
-            if(dot(d,d)>52*52)continue;
-            int before=sceneVertices;
-            box(f->p,f->r,f->roll,f->tilt,native_material(f->material),f->color);
-            drawn+=sceneVertices>before;
+        int available=Y_FRAGMENT_VERTEX_LIMIT-priorityVertices;
+        faceLimit=sceneVertices+(spare>available?available:spare);
+        for(int i=y->fragments.count-1,drawn=priorityDrawn;i>=0 && drawn<110 && sceneVertices+5<=faceLimit;i--){
+            const YFragment *f=y->fragments.body+i;
+            if(f!=held&&f!=hook)drawn+=fragment_solid(f);
         }
     }
     for(int i=0;i<count;i++){
@@ -1020,7 +1131,7 @@ static void architecture(const Yard *y){
         if(allowance>maximum)allowance=maximum;
         --remaining;if(allowance<5)continue;
         faceLimit=sceneVertices+allowance;
-        structural_building(y,y->body+rooms[i].id,rooms[i].id,allowance);
+        structural_building(y,y->body+rooms[i].id,rooms[i].id,allowance,rooms[i].distance);
     }
     faceLimit=0;
 }
@@ -1097,6 +1208,23 @@ static void ticket(int job,unsigned accent){
     panel(x,y+106,246,5,7,accent,accent);
 }
 static void board(const Yard *y){
+    if(y->hub&&y->board==4){
+        panel(36,23,568,434,5,0x232441,0x10172b);bar(36,23,568,4,GOLD3);
+        label(66,45,"CITY DISPATCH",3,GOLD3);
+        char status[64];snprintf(status,sizeof status,"%d / 1001 PROPERTIES   %d / 6 MISSIONS",y->hubLevels,y->hubMissions);
+        label(66,87,status,2,MINT3);
+        label(66,111,y->hubSave==GH_CAMPAIGN_SAVED?"PROGRESS SAVED":y->hubSave==GH_CAMPAIGN_SAVE_FAILED?"SAVE FAILED - PROGRESS IN MEMORY":
+              y->hubSave==GH_PROFILE_SAVING?"SAVING - KEEP POWER ON":"SESSION PROGRESS",2,PAPER3);
+        int count=yard_hub_rows(y);
+        const char *const rows[]={y->hubLevels||y->hubMissions?"CONTINUE CAMPAIGN":"START CAMPAIGN",
+            "ORIGINAL STORY","PRACTICE JOBS","DISTRICT STREETS",count==6?"RETRY SAVE":"KEEP EXPLORING","KEEP EXPLORING"};
+        for(int i=0;i<count;i++){
+            bar(66,145+i*39,508,33,i==y->cursor?0x314b65:0x1d2840);
+            label(88,156+i*39,rows[i],2,i==y->cursor?GOLD3:PAPER3);
+        }
+        label(66,401,"A SELECT   B EXPLORE",2,MINT3);
+        yard_hub_next(y,status);label(66,428,status,2,PAPER3);return;
+    }
     static const char *const title[]={"MIDNIGHT SALVAGE","DAWN EXPRESS","FOUNDRY CHIMES","DOMINO DOCKS","GLASS ARCADE","RUSH HOUR"};
     static const char *const hint[][3]={
         {"DROP THE TRAM","THEN AIM LOW AT","CROWN TOWER"},
@@ -1111,7 +1239,8 @@ static void board(const Yard *y){
     panel(36,23,568,434,5,0x232441,0x10172b);
     bar(36,23,568,4,GOLD3);
     for(int i=0;i<3;i++)for(int j=0;j<5;j++)bar(59+11*i-j*2,40+5*j,7,5,i==2?GOLD3:0xfa7058);
-    label(102,42,"WRECK RUN",3,PAPER3);label(282,42,"3D",3,GOLD3);
+    label(102,42,y->hub?"CITY HUB":y->story==2?"CAMPAIGN":"WRECK RUN",3,PAPER3);
+    if(!y->hub)label(282,42,"3D",3,GOLD3);
     int done=0;
     for(int i=0;i<Y_JOBS;i++){
         int won=y->cleared&(1<<i);
@@ -1124,6 +1253,7 @@ static void board(const Yard *y){
     label(60,82,"<",2,MINT3);label(568,82,">",2,MINT3);
     for(int i=0;i<3;i++){
         int x=84+159*i,selected=y->board==i+1;
+        if(y->hub&&!i)continue;
         bar(x,75,153,28,selected?0x2a4d62:0x23304a);
         if(selected)panel(x,100,153,3,7,MINT3,MINT3);
         label(x+22,82,tabs[i],2,selected?GOLD3:PAPER3);
@@ -1152,7 +1282,7 @@ static void board(const Yard *y){
             label(464,row+8,value,2,MINT3);
         }
         label(91,369,y->option<5?"1-5 OF 10   DOWN FOR MORE":"SCROLL UP FOR DISPLAY OPTIONS",2,GOLD3);
-        label(91,390,"SETTINGS LAST UNTIL POWER OFF",1,0xb5c5d6);
+        label(91,390,gh_native_profile_label(y->profileSave),1,0xb5c5d6);
         bar(66,404,508,36,0x273d54);
         label(100,415,"UP DOWN SELECT   A CHANGE   B BACK",2,MINT3);
         return;
@@ -1180,12 +1310,12 @@ static void board(const Yard *y){
     label(338,239,y->cleared&(1<<n)?"JOB CLEARED":n==y->job && y->time>0?"IN PROGRESS":"YOUR JOB",2,hue[n]);
     for(int i=0;i<3;i++)label(338,263+i*21,hint[n][i],2,PAPER3);
     bar(63,342,509,2,0x52627a);
-    label(77,356,y->done?"L PLAY NEXT JOB":y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
+    label(77,356,yard_can_continue(y)?"L CONTINUE":!y->story&&y->done?"L PLAY NEXT JOB":y->tools?"HOLD X PULL   RELEASE TO THROW":"HOLD X CHARGE   RELEASE TO FLY",2,PAPER3);
     label(77,379,!y->unlocked?"CLEAR A JOB TO UNLOCK THE WINCH":y->flying?"LAND TO CHANGE KIT":
         y->tools?"R SWITCH TO MANDEX":"R EQUIP WINCH AND PULSE",2,0xffba83);
     bar(63,406,510,36,0x243e54);
     label(78,417,y->cursor==y->job && y->time>0?"A RESUME":"A PLAY",2,MINT3);
-    label(218,417,"X REBUILD    B CAMPAIGN",2,PAPER3);
+    label(218,417,y->story==1?"X REBUILD    B LEAVE":"X REBUILD    B CITY HUB",2,PAPER3);
 }
 static void sight(int x,int y,int length,int gap,unsigned color){
     bar(x-length,y-1,length-gap,3,color);bar(x+gap,y-1,length-gap,3,color);
@@ -1249,10 +1379,28 @@ static void fists(const Yard *y){
     }
 }
 static void hud(const Yard *y){
+    if(y->hub){
+        panel(28,24,584,69,5,INK3,0x1d283c);bar(28,24,4,69,GOLD3);
+        label(44,35,"CITY HUB",2,GOLD3);
+        label(44,61,yard_hub_dispatch(y)?"Y DISPATCH: CAMPAIGN / STORY / PRACTICE":"FIND THE GOLD DISPATCH SIGN - Y TO TALK",2,PAPER3);
+        char progress[48];snprintf(progress,sizeof progress,"%d / 1001   %d / 6",y->hubLevels,y->hubMissions);
+        label(350,35,progress,2,MINT3);
+        if(y->tools)serving_fork(y,y->held>=0||y->hook>=0);else fists(y);
+        sight(320,240,11,5,PAPER3);
+        if(y->talkTicks>0){
+            panel(48,337,544,71,5,INK3,0x1d283c);label(64,349,yard_hub_name(y),2,GOLD3);
+            label(64,378,yard_hub_line(y),2,PAPER3);
+        }
+        if(y->guardWarning>0)label(44,109,"GUARDS ALERT",2,0xff9983);
+        if(!(y->settings&Y_HIDE_HINTS)){
+            bar(48,424,544,30,INK3);label(64,432,"Y TALK / DISPATCH   START OPTIONS",2,PAPER3);
+        }
+        return;
+    }
     int foundry=y->job==Y_FOUNDRY;
     int docks=y->job==Y_DOCKS,arcade=y->job==Y_ARCADE,rush=y->job==Y_RUSH;
     unsigned accent=docks?0x80f3db:y->express?MINT3:foundry?0xff9377:GOLD3;
-    const char *goal=y->done?(y->story?"START: CONTINUE STORY":"JOB COMPLETE"):arcade?
+    const char *goal=yard_can_continue(y)?(y->story==2?"START: CONTINUE CAMPAIGN":"START: CONTINUE STORY"):y->done?"JOB COMPLETE":arcade?
         (y->progress==1?"TOPPLE EAST TOWER":y->progress==2?"TOPPLE WEST TOWER":"TOPPLE BOTH TOWERS"):
         rush?(y->body[y->bridge+2].state==Y_FIXED?"BREAK A RED PIER":"DROP THE GOLD CARS"):docks?
         (y->lanes==3?"BRING DOWN CROWN":y->lanes==1?"TIP THE TEAL ROW":y->lanes==2?"TIP THE GOLD ROW":"TIP BOTH ROWS"):foundry?
@@ -1303,7 +1451,7 @@ static void hud(const Yard *y){
             if(!yard_furniture_remaining(y,bay))label(269,97,"CLEARED",1,GOLD3);
         }
     }
-    if(y->cutaway>.25f && y->cutaway<2.95f)return;
+    if(yard_impact_active(y))return;
     if(arcade || rush){
         int n=arcade?2:3;
         for(int i=0;i<n;i++){
@@ -1337,8 +1485,10 @@ static void hud(const Yard *y){
         Vec p=rotate(sub(y->body[y->bell+i].p,eye));
         if(p.z>nearZ)sight(320+lens*p.x/p.z,240-lens*p.y/p.z,18,12,i?MINT3:GOLD3);
     }
-    int attached=y->held>=0 || y->hook>=0;
-    if(y->tools)serving_fork(y,attached);else if(!y->cutaway || y->cutaway>2.95f || y->cutaway<.25f)fists(y);
+    int held=y->held>=0||selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
+    int hooked=y->hook>=0||selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
+    int attached=held||hooked;
+    if(y->tools)serving_fork(y,attached);else if(!yard_impact_active(y))fists(y);
     if(y->tools && (attached || y->flash>0)){
         for(int j=0;j<14;j++)bar(330+j*12,250+j*10,7,5,attached?MINT3:GOLD3);
     }
@@ -1352,7 +1502,15 @@ static void hud(const Yard *y){
     sight(320,240,13,4,INK3);sight(320,240,11,5,attached?MINT3:PAPER3);
     bar(319,239,3,3,accent);
     if(y->settings&Y_HIDE_HINTS)return;
-    if(y->targetPart>=0 && y->target>=0){
+    const YFragment *fragment=selected_fragment(y,y->targetFragment,y->targetFragmentSerial);
+    if(fragment||(y->targetLayer>=0&&y->targetMember>=0&&y->target>=0&&y->target<y->count)){
+        const char *name=fragment?yard_construction_name(fragment->member,fragment->part):
+            yard_construction_name(y->targetMember,y->targetLayer);
+        int n=0;while(name[n])n++;
+        int width=n*6+18;if(width<162)width=162;
+        bar(320-width/2,292,width,36,INK3);label(320-n*3,299,name,1,PAPER3);
+        label(253,313,fragment?"LOOSE COMPONENT":"BREAK TO RELEASE",1,MINT3);
+    }else if(y->targetPart>=0 && y->target>=0){
         YardFurnishing part;
         if(yard_furniture_at(y,y->target,y->targetPart,&part) && part.state!=Y_SPENT){
             const char *name=yard_furniture_name(part.fixture);int n=0;
@@ -1368,25 +1526,29 @@ static void hud(const Yard *y){
         static const char *const tips[Y_POWERS]={"HOLD X TO LAUNCH","X IN AIR FOR JET","GLIDE FURTHER",
             "GOO ON IMPACT","FASTER LAUNCH","DIVE FOR QUAKE","PIERCE ONE WALL","X IN AIR TO BURP","WIDER BODY HIT"};
         int mode=y->flying?y->flight:y->power;
-        const char *prompt=y->diving?"BELLY SLAM":y->flying?
+        int grab=fragment&&y->targetDistance<=yard_grip_reach(y)&&!y->flying&&!y->charging&&fabsf(y->vy)<.5f;
+        const char *prompt=held?"RELEASE X TO THROW":hooked?"HOLD X TO CATCH":grab?"HOLD X TO GRAB":
+            y->diving?"BELLY SLAM":y->flying?
             (!y->airAction && mode==Y_BEANS?"X FART JET":!y->airAction && mode==Y_BURP?"X BURP":"X BELLY SLAM"):
             y->charging?(y->charge>=1?"FULL   RELEASE X":
                 y->express && !y->trainDown?"CHARGE TO FULL":"RELEASE X TO FLY"):
             y->done && !mode?"Y OPEN JOB MENU":tips[mode];
         panel(213,357,214,61,5,INK3,0x22283f);
-        label(229,367,names[mode],2,GOLD3);
+        label(229,367,held?"CARRYING PART":hooked?"GRABBING PART":grab?"LOOSE COMPONENT":names[mode],2,GOLD3);
         label(223,392,prompt,2,PAPER3);
         if(y->charge>0)bar(213,413,(int)(214*y->charge),5,MINT3);
         bar(75,424,490,30,INK3);
-        label(90,432,y->charging?"B CANCEL   R POWER   L SLOW   Y JOBS":
+        label(90,432,attached?"RELEASE X THROW   A JUMP   Y JOBS":
+             y->charging?"B CANCEL   R POWER   L SLOW   Y JOBS":
              y->flying?"PAD STEER   X AIR MOVE   L SLOW   Y JOBS":
              "A JUMP  B PUNCH  R POWER  L SLOW  Y JOBS",2,PAPER3);
         return;
     }
-    const char *hint=y->held>=0?"RELEASE X TO THROW":y->hook>=0?"WINCHING":
-        y->targetPart>=0?"X PULL PART  B BREAK":
+    const char *hint=held?"RELEASE X TO THROW":hooked?"WINCHING":
+        fragment?"HOLD X TO PULL":
         y->express && y->trainDown && !y->done?"HOLD X TO RECALL":
         foundry && !y->done && y->body[y->weight].state!=Y_FIXED?"HOLD X TO RECALL":
+        y->targetPart>=0||yard_construction_target_layer(y)?"X PULL PART  B BREAK":
         foundry && y->target==y->weight?"HOLD X FOR WEIGHT":
         foundry && y->target>=0 && y->body[y->target].kind==Y_BELL?"HIT WITH A THROW":
         docks && y->target>=0 && y->body[y->target].kind==Y_SLAB?"B TIP SLAB":
@@ -1396,7 +1558,7 @@ static void hud(const Yard *y){
         while(hint[len])len++;
         int top=foundry?339:270;
         bar(312-len*6,top,len*12+16,26,INK3);label(321-len*6,top+6,hint,2,accent);
-        if(y->hook>=0)bar(264,top+26,(int)(y->pull*325),4,MINT3);
+        if(hooked)bar(264,top+26,(int)(y->pull*325),4,MINT3);
     }
     bar(75,424,490,30,INK3);
     label(90,432,"PAD MOVE   STICK LOOK   L FOCUS   Y JOBS",2,PAPER3);
@@ -1411,11 +1573,10 @@ void yard_draw(const Yard *y){
     pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(&header,sizeof header);
     float t=y->cutaway;
-    float cut=t>0?fminf(1,fminf((3.1f-t)*2.8f,t*1.8f)):0;
+    float cut=t>0?fminf(1,fminf((yard_impact_duration(y)-t)*2.8f,t*1.8f)):0;
     cut=cut*cut*(3-2*cut);
-    float yaw=y->yaw*(1-cut),pitch=y->pitch*(1-cut)+.24f*cut;
+    float yaw,pitch;eye=yard_impact_view(y,cut,&yaw,&pitch);
     sy=sinf(yaw);cy=cosf(yaw);sp=sinf(pitch);cp=cosf(pitch);
-    eye=(Vec){y->eye.x*(1-.55f*cut),y->eye.y+4.3f*cut,y->eye.z-16*cut};
     view_axes();
     int foundry=y->job==Y_FOUNDRY;
     int day=y->express || y->job==Y_ARCADE;
@@ -1437,6 +1598,19 @@ void yard_draw(const Yard *y){
     nRaised=nCandidates=weakest=0;
     bumpEnabled=bumpTexture && !y->board && !(y->settings&Y_NO_BUMP);
     street(y);
+    if(y->hub){
+        box((Vec){0,.95f,-10},(Vec){.07f,.95f,.07f},0,0,PLATE,0x36495a);
+        box((Vec){0,2.35f,-10},(Vec){.94f,.46f,.10f},0,0,PLATE,GOLD3);
+        for(int letter=0;letter<8;letter++)for(int row=0;row<5;row++){
+            unsigned bits=yard_dispatch_row(letter,row);
+            for(int col=0;col<3;){
+                if(!(bits&(4u>>col))){col++;continue;}
+                int first=col++;while(col<3&&(bits&(4u>>col)))col++;
+                box((Vec){-.75f+letter*.2f+(first+col-1)*.025f,2.49f-row*.07f,-10.12f},
+                    (Vec){(col-first)*.025f,.035f,.012f},0,0,WHITE,INK3);
+            }
+        }
+    }
     architecture(y);
     if(nCandidates)light_faces(y,day,sun);
     if(y->board)board(y);

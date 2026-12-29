@@ -41,33 +41,45 @@ static float original_furniture(const Yard *y,Vec eye,Vec aim,float best,int *ba
 static float original_trace(Yard *y){
     Vec v=y->aim,p=y->eye;
     float ix=reciprocal(v.x),iy=reciprocal(v.y),iz=reciprocal(v.z),best=86;
-    y->target=y->targetPart=y->targetMember=-1;
+    y->target=y->targetPart=y->targetMember=y->targetLayer=y->targetFragment=-1;
     for(int i=0;i<y->count;i++){
         Piece *b=y->body+i;float lo=0,hi=best;
         if((b->kind==Y_SLAB&&b->state!=Y_FIXED)||(b->kind==Y_ROOM&&b->broken&&b->state!=Y_FIXED&&b->state!=Y_FALL))continue;
         if(i!=y->held&&b->group>=0&&b->state==Y_FIXED){
             Facade *g=y->building+b->group;
-            if(!slab(b->p.z-p.z,b->r.z,iz,&lo,&hi)||!slab(b->p.x-p.x,b->r.x,ix,&lo,&hi)||
-               !slab(b->p.y-p.y,b->r.y+.25f,iy,&lo,&hi))continue;
+            if(!slab(b->p.z-p.z,b->r.z+.04f,iz,&lo,&hi)||!slab(b->p.x-p.x,b->r.x+.04f,ix,&lo,&hi)||
+               !slab(b->p.y-p.y,b->r.y+1.25f,iy,&lo,&hi))continue;
             for(int slot=0;slot<Y_MEMBER_COUNT;slot++){
-                YardMember m;if(!yard_member(g,b,i,slot,&m))continue;lo=0;hi=best;
-                if(slab(m.p.z-p.z,m.r.z,iz,&lo,&hi)&&slab(m.p.x-p.x,m.r.x,ix,&lo,&hi)&&
-                   slab(m.p.y-p.y,m.r.y,iy,&lo,&hi)&&hi>0&&lo<best){y->target=i;y->targetMember=slot;best=lo;}
+                int count=yard_construction_count(g,b,i,slot);
+                for(int part=0;part<count;part++){
+                    YardMember m;if(!yard_construction_part(g,b,i,slot,part,&m))continue;
+                    if(member_ray(&m,p,v,best,&lo)){y->target=i;y->targetMember=slot;y->targetLayer=part;best=lo;}
+                }
             }
             continue;
         }
         if(i!=y->held&&slab(b->p.z-p.z,b->r.z,iz,&lo,&hi)&&slab(b->p.x-p.x,b->r.x,ix,&lo,&hi)&&
-           slab(b->p.y-p.y,b->r.y,iy,&lo,&hi)&&hi>0&&lo<best){y->target=i;y->targetMember=-1;best=lo;}
+           slab(b->p.y-p.y,b->r.y,iy,&lo,&hi)&&hi>0&&lo<best){y->target=i;y->targetMember=y->targetLayer=-1;best=lo;}
     }
     best=original_furniture(y,p,v,best,&y->target,&y->targetPart);
-    if(y->targetPart>=0)y->targetMember=-1;
+    if(y->targetPart>=0)y->targetMember=y->targetLayer=-1;
+    for(int i=0;i<y->fragments.count;i++){
+        const YFragment *f=y->fragments.body+i;if(!f->state||f->state==3)continue;
+        YardMember m=fragment_member(f);float distance;
+        if(member_ray(&m,p,v,best,&distance)){
+            best=distance;y->target=y->targetPart=y->targetMember=y->targetLayer=-1;
+            y->targetFragment=i;y->targetFragmentSerial=f->serial;
+        }
+    }
     return best;
 }
 static void compare(Vec eye,Vec aim){
     world.eye=eye;world.aim=aim;
     float expected=original_trace(&world);int body=world.target,part=world.targetPart,member=world.targetMember;
+    int layer=world.targetLayer,fragment=world.targetFragment;
     float actual=trace(&world);cases++;
-    if(actual!=expected||world.target!=body||world.targetPart!=part||world.targetMember!=member){
+    if(actual!=expected||world.target!=body||world.targetPart!=part||world.targetMember!=member||
+       world.targetLayer!=layer||world.targetFragment!=fragment){
         fprintf(stderr,"Ray mismatch case=%u eye=%g,%g,%g aim=%g,%g,%g actual=%g/%d/%d/%d expected=%g/%d/%d/%d\n",
             cases,eye.x,eye.y,eye.z,aim.x,aim.y,aim.z,actual,world.target,world.targetPart,world.targetMember,expected,body,part,member);
         assert(0);

@@ -23,7 +23,7 @@ const hit=new Function('power','moving','speed',`
   ${cut('function kill(x,y,bvx,bvy){','// ---------- OPTION:')}
   ${cut('function movedTntBoom(a){','function armMovingTnt(')}
   const DX=[1,-1,0,0],DY=[0,0,1,-1];
-  const bounceRubber=()=>{},damageCell=()=>{},wobKick=()=>{},spark=()=>{},stick=()=>{};
+  const bounceRubber=()=>{},damageCell=()=>{},wobKick=()=>{},wobStrike=wobKick,spark=()=>{},stick=()=>{};
   ${cut('function manPlow(){','//  WALK MODE')}
   manPlow();
   return {remaining:moving?a.h:hp[4],vx:man.vx,dead:moving?!!a.dead:!grid[4],booms:explQ.length};

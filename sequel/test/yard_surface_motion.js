@@ -75,14 +75,16 @@ function recordInstance(scene, center, extent, label) {
   return found[0];
 }
 for (const [name, choose] of [
-  ['brick', m => m.role === 'wall' && m.material === 'masonry'],
+  ['brick', m => m.role === 'parapet' && m.material === 'masonry'],
   ['floor', m => m.role === 'floor'],
   ['steel', m => m.material === 'steel']
 ]) {
   const scene = yard(() => {}, 0);
   scene.population.configure({pedestrians: 0, enemies: 0});
-  const building = scene.buildings.find(g => g.plan.kind === 'retail');
-  const bay = building.rows[0][0], member = bay.members.find(choose);
+  // Wall infill now has painted and plaster skins. The retained hotel
+  // parapet is actual brickwork and exercises the same six metric faces.
+  const building = scene.buildings.find(g => g.plan.kind === (name === 'brick' ? 'hotel' : 'retail'));
+  const bay = (name === 'brick' ? building.rows.at(-1) : building.rows[0])[0], member = bay.members.find(choose);
   if (!member) throw Error('Missing test member: ' + name);
   bay.members = [member]; scene.bodies = [bay]; scene.renderTier = 2; scene.bump = true;
   const original = {x: member.x, y: member.y, z: member.z};

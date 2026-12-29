@@ -253,6 +253,22 @@ int main(int argc,char **argv){
       for(int y=44;y<129;++y)for(int x=frame.left+3;x<frame.left+GH_CINE_PANEL_W-3;++x)
           motion+=samples[2][y*GH_WIDTH+x]!=gh_pixels()[y*GH_WIDTH+x];
       if(motion<12)return EXIT_FAILURE;
+      /* Both sides stay in the same real space. A listener can react
+         to an accent, but must not mouth the active actor's words. */
+      int audience=0;
+      int other=role==GH_CINE_MANDEX?145:7;
+      for(int y=52;y<115;++y)for(int x=other+15;x<other+90;++x)
+          audience+=samples[2][y*GH_WIDTH+x]!=gh_pixels()[y*GH_WIDTH+x];
+      if(audience<16)return EXIT_FAILURE;
+      const char *line=gh_chapter_beat(chapter,beat).line;
+      unsigned voiced=0,blinks=0,peak=0;
+      for(int t=0;t<GH_CHAPTER_BEAT;t++){
+          GhCinePose active=gh_cine_act(role,t,GH_CHAPTER_BEAT,beat,1,line);
+          GhCinePose quiet=gh_cine_act(role,t,GH_CHAPTER_BEAT,beat,0,line);
+          if(quiet.mouth || quiet.gesture || active.mouth<0 || active.mouth>3)return EXIT_FAILURE;
+          voiced+=active.mouth>0;blinks+=active.blink==2;peak+=active.gesture>=18;
+      }
+      if(!voiced||!blinks||!peak)return EXIT_FAILURE;
       ++chapter_shots;
     }
   }

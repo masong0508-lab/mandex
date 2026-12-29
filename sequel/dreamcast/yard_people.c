@@ -33,7 +33,28 @@ static uint8_t pack_expiry(float now,float duration){
 static float remaining(const YPResident *r,int timer,float now){
     return r->timer[timer]?fmaxf(0,(floorf(r->updated*10+.0001f)+r->timer[timer])*.1f-now):0;
 }
-static int16_t pack_pos(float p,float origin){return (int16_t)clampf(roundf((p-origin)*64),-32768,32767);}
+static int16_t pack_pos(float p,float origin){
+#if defined(GH_HANDHELD_DS) && FLT_RADIX == 2 && FLT_MANT_DIG == 24 && FLT_MAX_EXP == 128
+    /* The Q6 product is an exact power-of-two scale. Round its binary32
+       significand directly, avoiding eight roundf/compare/conversion chains
+       per resident on ARM9. The subtraction still rounds as before. */
+    float delta=p-origin;uint32_t bits;memcpy(&bits,&delta,sizeof bits);
+    unsigned exponent=(bits>>23)&255u;
+    if(exponent<120u)return 0; /* Magnitude below one half of a Q6 unit. */
+    if(exponent>=136u){
+        /* Keep the original nonfinite path, including its NaN behavior. */
+        if(exponent==255u)return (int16_t)clampf(roundf(delta*64),-32768,32767);
+        return bits>>31?INT16_MIN:INT16_MAX;
+    }
+    unsigned shift=144u-exponent; /* 9..24: discard Q6 fractional bits. */
+    uint32_t magnitude=(((bits&UINT32_C(0x7fffff))|UINT32_C(0x800000))+
+        (UINT32_C(1)<<(shift-1)))>>shift;
+    if(bits>>31)return (int16_t)-(int32_t)magnitude;
+    return magnitude>INT16_MAX?INT16_MAX:(int16_t)magnitude;
+#else
+    return (int16_t)clampf(roundf((p-origin)*64),-32768,32767);
+#endif
+}
 static float origin_x(const YardCrowd *c){return c->x*96.f;}
 static float origin_z(const YardCrowd *c){return c->z*96.f+4;}
 static void clear_rig(YardCrowd *c,YPerson *a){
@@ -477,13 +498,18 @@ static void threats(const Yard *y,ThreatGrid *grid){
     const int first[]={0,Y_BODIES,Y_BODIES+YF_CAP};
     const int count[]={y->count,y->fragments.count,y->furnitureActive};
     for(int kind=0;kind<3;kind++)for(int id=first[kind];id<first[kind]+count[kind];id++){
-        /* Keep the overwhelmingly common stationary-body path in this
-           compact loop, outside the three-kind shape decoder. Falling
-           newly falling rooms must enter the grid on their first tick. */
-        if(!kind&&y->body[id].state!=Y_FALL&&!velocity_nonzero(y->body[id].v))continue;
+        /* Attached structural bays cannot move independently. Reject them
+           using adjacent metadata before loading their velocity cache line;
+           old motion metadata must not turn a fixed wall into a projectile.
+           Moving fixed vehicles and newly falling rooms remain eligible. */
+        if(!kind){
+            const Piece *b=y->body+id;
+            if(b->state==Y_FIXED&&b->kind==Y_ROOM)continue;
+            if(b->state!=Y_FALL&&!velocity_nonzero(b->v))continue;
+        }
         Threat t;if(!threat_data(y,id,&t,0))continue;
         if(fabsf(t.p.x-y->eye.x)>68||fabsf(t.p.z-y->eye.z)>68)continue;
-        int x=(int)floorf(t.p.x/TP_CELL),z=(int)floorf(t.p.z/TP_CELL);unsigned b=threat_hash(x,z);
+        int x=yard_floor_int(t.p.x/TP_CELL),z=yard_floor_int(t.p.z/TP_CELL);unsigned b=threat_hash(x,z);
         if(grid->count[b]>=TP_CELL_CAP)continue;
         grid->x[id]=x;grid->z[id]=z;
         grid->count[b]++;grid->next[id]=grid->head[b];grid->head[b]=(int16_t)(id+1);
@@ -501,7 +527,7 @@ static void sense(Yard *y,YPerson *a,const ThreatGrid *grid){
             if(fabsf(a->p.x-g->x)<rx&&fabsf(a->p.z-g->z)<rz){alert(c,a,g->x,g->z,.9f,0);break;}
         }
     }
-    int cx=(int)floorf(a->p.x/TP_CELL),cz=(int)floorf(a->p.z/TP_CELL),horizon=scan?2:1;
+    int cx=yard_floor_int(a->p.x/TP_CELL),cz=yard_floor_int(a->p.z/TP_CELL),horizon=scan?2:1;
     for(int j=-horizon;j<=horizon;j++)for(int i=-1;i<=1;i++){
         int x=cx+i,z=cz+j,checked=0;
         for(int node=grid->head[threat_hash(x,z)];node&&checked<TP_CELL_CAP;node=grid->next[node-1]){
@@ -559,10 +585,15 @@ static void walk(Yard *y,YPerson *a,float dt,int active){
     int building;float floor=yard_walk_at(y,a->p,&building);a->building=(int16_t)building;
     if(a->p.y>floor+.31f){a->fall+=20*dt;a->p.y=fmaxf(floor,a->p.y-a->fall*dt);return;}
     a->p.y=floor;a->fall=0;
-    float d=length2(a->p.x-y->eye.x,a->p.z-y->eye.z);
+    float d=0;
     int chase=active&&a->enemy&&!a->alarm&&!a->evading&&!a->brace&&
-        (y->people.x||y->people.z||y->done||a->provoked)&&
-        d<(a->memory||a->investigate?11:7)&&fabsf(y->eye.y-a->p.y-1.86f)<1.2f&&can_see(y,a,d);
+        (y->people.x||y->people.z||y->done||a->provoked);
+    /* Only pursuit uses this distance. Keep its exact arithmetic after
+       the earlier gates so civilians and unavailable guards need no root. */
+    if(chase){
+        d=length2(a->p.x-y->eye.x,a->p.z-y->eye.z);
+        chase=d<(a->memory||a->investigate?11:7)&&fabsf(y->eye.y-a->p.y-1.86f)<1.2f&&can_see(y,a,d);
+    }
     if(chase){a->memory=3.4f;a->lastSeenX=y->eye.x;a->lastSeenZ=y->eye.z;}
     int investigate=active&&a->enemy&&!a->alarm&&!a->evading&&(a->memory||a->investigate);
     Vec target=a->dir>0?a->b:a->a;float rate=1;

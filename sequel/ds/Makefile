@@ -13,6 +13,7 @@ ARM9 := -mcpu=arm946e-s -marm -DARM9 -DGH_DS_VRAM -DGH_HANDHELD_DS
 ARM7 := -mcpu=arm7tdmi -marm
 CFLAGS := -std=gnu11 -O2 -Wall -ffunction-sections -fdata-sections -I$(BARE) -MMD -MP
 GAME := $(addprefix $(BUILD)/,crt0_9.o main.o market.o scene.o hw9.o heap.o cache.o yard.o yard_furniture.o yard_people.o yard_render.o yard_hands.o yard_gpu.o)
+CAMPAIGN_HEADERS := campaign_save.h profile_save.h ../core/campaign_storage.h ../core/campaign.h ../core/profile.h ../core/profile_storage.h ../handheld/native_profile.h ../handheld/profile_runtime.h
 
 .PHONY: all clean
 all: $(TARGET).nds
@@ -21,6 +22,7 @@ $(BUILD):
 	mkdir -p $@
 
 vpath %.c $(CORE) $(BARE) ../dreamcast ../handheld
+$(BUILD)/main.o: main.c $(CAMPAIGN_HEADERS)
 $(BUILD)/%.o: %.c | $(BUILD)
 	$(CC) $(CFLAGS) $(ARM9) -c $< -o $@
 

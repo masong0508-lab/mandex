@@ -370,9 +370,9 @@ static void queue_moving_tnt(MxWorld *w, real x, real y){
   w->expl[w->nexpl][1]=(int16_t)cy;
   w->nexpl++;
 }
-static void destroy_moving_tnt(MxWorld *w, MxCell *a){
+static void destroy_moving_tnt(MxWorld *w, MxChunk *ch, MxCell *a){
   if(a->dead)return;
-  a->dead=1;a->fuse=0;
+  a->dead=1;a->fuse=0;ch->tnt_dirty=1;
   ev(w,EV_CELL,a->wx,a->wy,MX_TNT,0,0);
   queue_moving_tnt(w,a->wx,a->wy);
 }
@@ -504,7 +504,7 @@ static void shockwave(MxWorld *w, real px, real py, real rad, real power){
 #ifndef MX_WOB_JOINT_EARLY_REJECT
 #define MX_WOB_JOINT_EARLY_REJECT 1
 #endif
-static real invd[MX_NMAT];
+static real invd[MX_NMAT],wob_flex[MX_NMAT];
 #if MX_WOB_JOINT_EARLY_REJECT
 /* Smallest possible fracture strain across all nonempty materials,
    including the most damaged joints. Derived with the SAME real math. */
@@ -518,6 +518,9 @@ static void init_mats(void){
 #endif
   for(int m = 1; m < MX_NMAT; m++){
     invd[m] = rdiv(RI(1), MATS[m].d);
+    /* Use wood as the reference beam. Rubber and granular material
+       dissipate the shove locally instead of transmitting bending. */
+    wob_flex[m]=MATS[m].K<MATS[MX_WOOD].K?0:RI(MATS[MX_WOOD].K)/MATS[m].K;
 #if MX_WOB_JOINT_EARLY_REJECT
     real weak = rmul(MATS[m].ymax,R(0.70));
     if(weak < wob_min_joint) wob_min_joint=weak;
@@ -575,6 +578,54 @@ static void wob_kick(MxWorld *w, int cx, int cy, int r, real vx, real vy){
     }
   }
   w->wob_on = 1; w->wob_quiet = 0;
+}
+/* A strong side blow also bends the connected uprights above it. The
+   local collision still supplies the sharp impulse. Carry a softer,
+   horizontal pulse up at most five ribs, tapering in and out to avoid a
+   shear discontinuity. Gaps, broken joints and loose sand end each rib.
+   No traversal, storage or random numbers on quiet frames. */
+static void wob_strike(MxWorld *w,int cx,int cy,int radius,real vx,real vy){
+  wob_kick(w,cx,cy,radius,vx,vy);
+  if(!w->wob_enabled || rabs(vx)<RI(4) || cy<5 || cy>=MX_ROWS-1)return;
+  const real push=rclamp(rmul(vx,R(.375)),-RI(5),RI(5));
+  const int width=radius<3?1:2;
+  for(int x=cx-width;x<=cx+width;x++){
+    if((unsigned)x>=MX_COLS)continue;
+    int y=cy,i=IDX(x,y);
+    /* A ploughing shot may already have punched through its centre.
+       Start at the nearest surviving voxel inside the local kick. */
+    while(y>0&&!w->grid[i]&&cy-y<radius-1){--y;i-=MX_COLS;}
+    const real flex=wob_flex[w->grid[i]];
+    if(!flex||y<8)continue;
+    /* Only a rib long enough for the full eight-cell ramp gets a
+       second impulse. A low stop already feels the local hit above. */
+    int height=0;
+    for(;height<y&&height<23;height++){
+      if((w->brk[i]&8)||(w->brk[i-MX_COLS]&4)||!wob_flex[w->grid[i-MX_COLS]])break;
+      i-=MX_COLS;
+    }
+    if(height<8)continue;
+    /* The extra cantilever motion is for slender uprights. At the
+       first full-amplitude row, five connected columns already span
+       the whole strike. On solid walls the local spring lattice alone
+       distributes the hit, so adjacent columns don't get it twice. */
+    const int peak=i+(height-8)*MX_COLS;
+    int span=1;
+    for(int k=0;k<x&&span<5;k++){
+      const int a=peak-k;
+      if(!wob_flex[w->grid[a-1]]||(w->brk[a]&2)||(w->brk[a-1]&1))break;
+      span++;
+    }
+    for(int k=0;x+k+1<MX_COLS&&span<5;k++){
+      const int a=peak+k;
+      if(!wob_flex[w->grid[a+1]]||(w->brk[a]&1)||(w->brk[a+1]&2))break;
+      span++;
+    }
+    if(span>=5)continue;
+    const real gain=rmul(rmul(push,x==cx?R(.125):R(.09375)),flex);
+    for(int j=height;j>0;j--,i+=MX_COLS)
+      wob_add(w,i,gain*(j<8?j:j>16?24-j:8),0);
+  }
 }
 /* an outward pulse (explosions) */
 static void wob_blast(MxWorld *w, int cx, int cy, int r, real speed){
@@ -1097,6 +1148,9 @@ static void blast_moving_tnt(MxWorld *w,real x,real y){
 }
 /* Once per GAME frame, never once per physics substep. Inactive chunks and
    TNT-free chunks are skipped, so normal stages incur no cell scan. */
+#ifdef MX_TNT_SCAN_PROFILE
+static unsigned tnt_scan_cells;
+#endif
 static void update_moving_tnt(MxWorld *w){
   /* Keep the HUD honest at almost zero cost: reuse the same per-charge
      loop that already decrements every fuse once per frame. */
@@ -1118,13 +1172,25 @@ static void update_moving_tnt(MxWorld *w){
         else if(!ch->tnt_warned){ev(w,EV_TNT_SAFE,a->wx,a->wy,0,0,0);ch->tnt_warned=1;}
       }
     }
+    /* Most detached charges are safely unarmed. Their fuse state cannot
+       change without arm_moving_tnt or a marked charge death, so avoid a
+       whole rubble-body walk until one of those events happens. Keep the
+       impact assessment above: a new hit must still ignite this frame. */
+#ifndef MX_REFERENCE_IDLE_TNT_SCAN
+    if(!ch->tnt_fused&&!ch->tnt_dirty){
+      ch->tnt_impact=0;ch->tnt_hit=-1;continue;
+    }
+#endif
     int still_fused=0,any_tnt=0;
     for(int k=0;k<ch->count;k++){
+#ifdef MX_TNT_SCAN_PROFILE
+      ++tnt_scan_cells;
+#endif
       MxCell *a=&ch->cells[k];
       if(a->dead||a->m!=MX_TNT)continue;
       if(a->fuse){
         a->fuse--;
-        if(!a->fuse)destroy_moving_tnt(w,a);
+        if(!a->fuse)destroy_moving_tnt(w,ch,a);
         else {
           still_fused=1;
           w->tnt_live++;
@@ -1138,6 +1204,7 @@ static void update_moving_tnt(MxWorld *w){
        no further per-frame cell scans for exhausted bodies. */
     ch->has_tnt=(uint8_t)any_tnt;
     ch->tnt_fused=(uint8_t)still_fused;
+    ch->tnt_dirty=0;
     ch->tnt_impact=0;ch->tnt_hit=-1;
   }
 }
@@ -1158,22 +1225,55 @@ static void process_expl(MxWorld *w){
 }
 
 /* ---- structural integrity: overhang-limited support, unsupported -> rigid chunk ---- */
-static void recompute(MxChunk *ch){
-  real M = 0, I = 0;
-  ch->has_tnt=ch->tnt_fused=0;
+static inline void recompute_frame(MxChunk *ch,int shift,real lx,real ly){
+  real M=0,max_r2=0;
+#ifdef MX_FIXED
+  int64_t I=0; /* long, heavy floors can exceed 20.12 before the clamp */
+#else
+  real I=0;
+#endif
+  ch->has_tnt=ch->tnt_fused=ch->tnt_dirty=0;
   for(int i = 0; i < ch->count; i++){
     MxCell *a = &ch->cells[i];
     if(a->m==MX_TNT&&!a->dead){ch->has_tnt=1;if(a->fuse)ch->tnt_fused=1;}
     real d = MATS[a->m].d;
     M += d;
-    I += rmul(d, rmul(a->lx, a->lx) + rmul(a->ly, a->ly) + R(0.17));
+    if(shift){a->lx-=lx;a->ly-=ly;}
+    const real r2=rmul(a->lx,a->lx)+rmul(a->ly,a->ly);
+    if(shift&&r2>max_r2)max_r2=r2;
+    I+=rmul(d,r2+R(.17));
   }
+  if(shift)ch->rad=rsqrt(max_r2)+RI(1);
   if(M < R(0.2)) M = R(0.2);
   if(I < R(1)) I = R(1);
 #ifdef MX_FIXED
   if(I > R(400000)) I = R(400000);   /* keep 20.12 headroom for heavy chunks */
 #endif
-  ch->m = M; ch->I = I;
+  ch->m=M;ch->I=(real)I;
+}
+static void recompute(MxChunk *ch){recompute_frame(ch,0,0,0);}
+
+/* Breaking off a wall changes the pivot. Basing future impulses on the
+   old centre made the surviving tower balance on vanished masonry.
+   Transform the same displacement into world coordinates for velocity
+   and sleep history. Cached live contacts stay exactly where they were. */
+static void rebalance_chunk(MxChunk *ch){
+  real mass=0,mx=0,my=0;
+  for(int i=0;i<ch->count;i++){
+    MxCell *a=&ch->cells[i];
+    const real d=MATS[a->m].d;
+    a->edge=1; /* an interior surface may now be exposed */
+    mass+=d;mx+=rmul(d,a->lx);my+=rmul(d,a->ly);
+  }
+  const real lx=ch->count==1?ch->cells[0].lx:rdiv(mx,mass);
+  const real ly=ch->count==1?ch->cells[0].ly:rdiv(my,mass);
+  const real dx=rmul(ch->cs,lx)-rmul(ch->sn,ly);
+  const real dy=rmul(ch->sn,lx)+rmul(ch->cs,ly);
+  ch->x+=dx;ch->y+=dy;
+  ch->vx-=rmul(ch->w,dy);ch->vy+=rmul(ch->w,dx);
+  ch->px+=dx;ch->py+=dy;
+  if(ch->wt>0){ch->rx+=dx;ch->ry+=dy;}
+  recompute_frame(ch,1,lx,ly);
 }
 
 static void settle(MxWorld *w, MxChunk *ch, int keep_upright);
@@ -1315,19 +1415,28 @@ static MX_HOT void support_pass(MxWorld *w){
       wob_zero(w, gi); clear_links(w, gi);
     }
     cx = rdiv(cx, M); cy = rdiv(cy, M);
-    real rad2 = 0, tq = 0, ti = 0, cvx = rdiv(mvx, M), cvy = rdiv(mvy, M);
+    real rad2=0,cvx=rdiv(mvx,M),cvy=rdiv(mvy,M);
+#ifdef MX_FIXED
+    int64_t tq=0,ti=0;
+#else
+    real tq=0,ti=0;
+#endif
     for(int k = 0; k < n; k++){
       MxCell *c = &ch->cells[k];
       real d = MATS[c->m].d, rx = c->lx + R(0.5) - cx, ry = c->ly + R(0.5) - cy;
-      tq += rmul(d, rmul(rx, c->wy - cvy) - rmul(ry, c->wx - cvx)); ti += rmul(d, rmul(rx, rx) + rmul(ry, ry));
+      const real r2=rmul(rx,rx)+rmul(ry,ry);
+      tq+=rmul(d,rmul(rx,c->wy-cvy)-rmul(ry,c->wx-cvx));ti+=rmul(d,r2);
       c->lx = rx; c->ly = ry; c->wx = c->lx + cx; c->wy = c->ly + cy;
-      real r2 = rmul(c->lx, c->lx) + rmul(c->ly, c->ly);
       if(r2 > rad2) rad2 = r2;
     }
     ch->rest = 0; ch->restT = 0;
     ch->active = 1; ch->count = n; ch->x = cx; ch->y = cy; ch->ang = 0;
     ch->vx = rclamp(cvx, -WOB_VMAX, WOB_VMAX); ch->vy = rclamp(cvy, -WOB_VMAX, WOB_VMAX);
-    ch->w = ti > R(1) ? rclamp(rdiv(tq, ti), -RI(6), RI(6)) : 0;   /* the sway becomes a topple */
+#ifdef MX_FIXED
+    /* Keep the ratio on long steel spans whose inertia exceeds 20.12. */
+    while(ti>INT32_MAX||tq>INT32_MAX||tq<INT32_MIN){ti/=2;tq/=2;}
+#endif
+    ch->w = ti > R(1) ? rclamp(rdiv((real)tq,(real)ti), -RI(6), RI(6)) : 0;
     ch->sleep = ch->age = ch->hitCd = ch->wt = 0; ch->rad = rsqrt(rad2) + R(1); ch->cs = RI(1); ch->sn = 0;
     ch->px = cx; ch->py = cy; ch->pa = 0;
     ch->tnt_hit=-1;
@@ -1347,7 +1456,7 @@ static void impact_damage(MxWorld *w, MxChunk *ch, MxCell *a, int ci, int cj, re
     fracture=rmul(fracture,R(0.22));
   a->h-=fracture;
   if(a->h<=0){
-    if(a->m==MX_TNT)destroy_moving_tnt(w,a);
+    if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);
     else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,0,0);}
   }
   real s = rdiv(rmul(vn, ch->m), RI(375));
@@ -1424,7 +1533,7 @@ static MX_HOT void resolve_static(MxWorld *w, MxChunk *ch, MxCell *a, real nx, r
     if(-vn > (a->m == MX_GLASS ? R(9) : R(21.25))) impact_damage(w, ch, a, ci, cj, -vn);
     if(-vn > R(7)){                                          /* the thing that got hit wobbles */
       real kf = rclamp(contact_div(ch->m, RI(200)), R(0.03), R(0.4));
-      wob_kick(w, ci, cj, 2, rmul(nx, rmul(vn, kf)), rmul(ny, rmul(vn, kf)));
+      wob_strike(w, ci, cj, 2, rmul(nx, rmul(vn, kf)), rmul(ny, rmul(vn, kf)));
     }
   }
   ch->cx += rmul(nx, pen); ch->cy += rmul(ny, pen); ch->cn++;
@@ -1706,8 +1815,8 @@ static MX_HOT void step_chunks(MxWorld *w, real dt){
               real dm=rmul(-vn-R(22.5),R(0.04));
               a->h-=rmul(dm,(a->m==MX_TNT && (o->m==MX_RUBBER||o->m==MX_SAND))?R(0.22):RI(1));
               o->h-=rmul(dm,(o->m==MX_TNT && (a->m==MX_RUBBER||a->m==MX_SAND))?R(0.22):RI(1));
-              if(a->h<=0){if(a->m==MX_TNT)destroy_moving_tnt(w,a);else a->dead=1;}
-              if(o->h<=0){if(o->m==MX_TNT)destroy_moving_tnt(w,o);else o->dead=1;}
+              if(a->h<=0){if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);else a->dead=1;}
+              if(o->h<=0){if(o->m==MX_TNT)destroy_moving_tnt(w,och,o);else o->dead=1;}
             }
           }
 #ifdef MX_REFERENCE_CONTACT_COST
@@ -1789,7 +1898,7 @@ static void settle(MxWorld *w, MxChunk *ch, int keep_upright){
   for(int i = 0; i < ch->count; i++){
     MxCell *a = &ch->cells[i];
     if(a->dead) continue;
-    if(a->m==MX_TNT && a->fuse){destroy_moving_tnt(w,a);continue;}
+    if(a->m==MX_TNT && a->fuse){destroy_moving_tnt(w,ch,a);continue;}
     real wx,wy;
     chunk_cell_world(ch->x,ch->y,cs,sn,a->lx,a->ly,&wx,&wy);
     int gx = rfloor(wx), gy = rfloor(wy), ok = 0;
@@ -1837,14 +1946,16 @@ static void clean_chunks(MxWorld *w, real dt){
 #endif
     if(lost){
       ch->count = n; if(!n){ ch->active = 0; continue; }
-      for(int i = 0; i < n; i++) ch->cells[i].edge = 1;   /* interior may now be exposed */
-      recompute(ch);
+      rebalance_chunk(ch);
     }
     if(ch->hitCd > 0) ch->hitCd -= dt;
     if(ch->tnt_fused){ch->sleep=0;continue;} /* fuse must finish before welding */
     if(ch->x < RI(-30) || ch->x > RI(150) || ch->y > RI(90)){ ch->active = 0; continue; }
+    /* A long slab can be swinging through an arc while its centre
+       barely moves. Measure travel out to twelve cells from the pivot. */
+    const real arm=rclamp(ch->rad-RI(1),R(2.25),RI(12));
     if(ch->rest){                                       /* collapsible buildings: a sleeper stays solid until something wakes it */
-      real spr = rabs(ch->vx) + rabs(ch->vy) + rmul(rabs(ch->w), R(2.25));
+      real spr = rabs(ch->vx) + rabs(ch->vy) + rmul(rabs(ch->w), arm);
       ch->restT += dt;
       if(!live(w) || spr > R(3.75) || ch->restT > R(2.4) + rmul(RI(c % 7), R(0.3))) wake_chunk(ch);
       else { ch->vx = ch->vy = ch->w = 0; ch->px = ch->x; ch->py = ch->y; ch->pa = ch->ang; continue; }
@@ -1874,7 +1985,7 @@ static void clean_chunks(MxWorld *w, real dt){
     }
     /* asleep = barely moved this frame (judge displacement, not velocity: resting contacts
        keep a small residual velocity, especially in fixed point) */
-    real moved = rabs(ch->x - ch->px) + rabs(ch->y - ch->py) + rmul(rabs(ch->ang - ch->pa), R(2.25));
+    real moved = rabs(ch->x - ch->px) + rabs(ch->y - ch->py) + rmul(rabs(ch->ang - ch->pa), arm);
     ch->px = ch->x; ch->py = ch->y; ch->pa = ch->ang;
 #ifdef MX_REFERENCE_BUCKET_BOUNDS
     real sp = rdiv(moved, dt);
@@ -1904,7 +2015,7 @@ static void clean_chunks(MxWorld *w, real dt){
     if(ch->wt <= 0){ ch->rx = ch->x; ch->ry = ch->y; ch->ra = ch->ang; }
     ch->wt += dt;
     if(ch->wt >= RI(1)){
-      real mv = rabs(ch->x - ch->rx) + rabs(ch->y - ch->ry) + rmul(rabs(ch->ang - ch->ra), R(2.25));
+      real mv = rabs(ch->x - ch->rx) + rabs(ch->y - ch->ry) + rmul(rabs(ch->ang - ch->ra), arm);
       ch->wt = 0;
       if(mv < R(0.75) && ch->age > RI(1)){
         if(live(w)){
@@ -2078,7 +2189,7 @@ static void bounce_rubber(MxWorld *w){
     if(vn < 0){
       real k = rmul(RI(1) + R(0.92), vn);
       m->vx -= rmul(k, nx); m->vy -= rmul(k, ny);
-      wob_kick(w, x, y, 5, rmul(nx, rmul(vn, R(0.55))), rmul(ny, rmul(vn, R(0.55))));
+      wob_strike(w, x, y, 5, rmul(nx, rmul(vn, R(0.55))), rmul(ny, rmul(vn, R(0.55))));
       if(m->hitCd <= 0){ m->hitCd = R(0.1); m->rear_t=MX_REAR_ROLL_T; w->bank_left = RI(2); ev(w, EV_BOUNCE, m->x, m->y, 0, -vn, 0); }
       if(w->shake < R(2)) w->shake = R(2);
     }
@@ -2140,7 +2251,7 @@ static MX_HOT void man_plow(MxWorld *w){
       touched = 1; hit = 1; ax += a->wx; ay += a->wy; cnt++;
       real cost = rmul(a->h, cost_per_hp);
       if(E >= cost){ E -= cost;
-        if(a->m==MX_TNT)destroy_moving_tnt(w,a);
+        if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);
         else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,rmul(m->vx,R(0.25)),rmul(m->vy,R(0.25)));}
       }
       else { a->h -= rdiv(E, cost_per_hp); E = 0; }
@@ -2165,7 +2276,12 @@ static MX_HOT void man_plow(MxWorld *w){
     real spent = E0 - E;
     if(spent > RI(20)){                          /* what the man gave up is shoved into the structure */
       real f = rdiv(spent, RI(2400)); if(f > R(0.55)) f = R(0.55);
-      wob_kick(w, rfloor(m->x), rfloor(m->y), 5, rmul(m->vx, f), rmul(m->vy, f));
+      /* Ploughing can hit the same support several times per tick.
+         Keep the local hit but launch one bending wave per impact. */
+      const int x=rfloor(m->x),y=rfloor(m->y);
+      const real vx=rmul(m->vx,f),vy=rmul(m->vy,f);
+      if(m->hitCd>0)wob_kick(w,x,y,5,vx,vy);
+      else wob_strike(w,x,y,5,vx,vy);
     }
     if(spent > RI(31) && m->hitCd <= 0){
       m->hitCd = R(0.06);
@@ -2810,7 +2926,7 @@ static real walk_hit(MxWorld *w, real cx, real cy, real hw, real hh, real dmg, i
       if(dy<0)dy=0;
       if(rmul(dx,dx)+rmul(dy,dy)>=rmul(RC,RC))continue;
       hit = 1; dealt += a->h < dmg ? a->h : dmg; a->h -= dmg;
-      if(a->h <= 0){if(a->m==MX_TNT)destroy_moving_tnt(w,a);else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,0,0);} }
+      if(a->h <= 0){if(a->m==MX_TNT)destroy_moving_tnt(w,ch,a);else {a->dead=1;ev(w,EV_CELL,a->wx,a->wy,a->m,0,0);} }
     }
     if(hit) wake_chunk(ch);
   }
@@ -3825,6 +3941,15 @@ static void man_jiggle(MxWorld *w, real dt){
     m->rvx -= rmul(dvx, JIG_RGAIN); m->rvy -= rmul(dvy, JIG_RGAIN);
     if(mag > RI(20)){ m->sq = RI(1); m->sqx = dvx; m->sqy = dvy; }        /* hard hit: squash along the impact */
   }
+  /* Pressure braces the upper abdomen. Lower tissue settles later,
+     and the hips counter the torso before rebounding independently. */
+  real fill = rclamp(m->inf,0,RI(1));
+  real load = rmul(fill,fill);
+  real lower = m->mode==MAN_FLY ? 0 : rmul(load,R(0.31));
+  m->bvy += rmul(rmul(RI(400),lower)+rmul(rmul(RI(95),fill),lower-m->by),dt);
+  m->bvx -= rmul(rmul(rmul(RI(95),fill),m->bx),dt);
+  m->rvx -= rmul(rmul(RI(42),m->bx),dt);
+  m->rvy += rmul(rmul(RI(36),m->by-lower)-rmul(RI(23),load),dt);
   m->bvx += rmul(rmul(-RI(400), m->bx) - rmul(RI(7), m->bvx), dt); m->bvy += rmul(rmul(-RI(400), m->by) - rmul(RI(7), m->bvy), dt);
   m->rvx += rmul(rmul(-RI(250), m->rx) - rmul(RI(6), m->rvx), dt); m->rvy += rmul(rmul(-RI(250), m->ry) - rmul(RI(6), m->rvy), dt);
   m->bx = rclamp(m->bx + rmul(m->bvx, dt), -JIG_MAX, JIG_MAX); m->by = rclamp(m->by + rmul(m->bvy, dt), -JIG_MAX, JIG_MAX);
