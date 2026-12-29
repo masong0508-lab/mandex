@@ -946,7 +946,7 @@ static void classify_rooms(const Yard *y){
 #else
         Vec bounds=b->r;if(roof)bounds.y+=1.1f;
         if(!visible(b->p,bounds,render.low?96:144))continue;
-        float dx=b->p.x-y->eye.x,dy=b->p.y-y->eye.y,dz=b->p.z-y->eye.z;
+        float dx=b->p.x-render.eye.x,dy=b->p.y-render.eye.y,dz=b->p.z-render.eye.z;
         float distance=dx*dx+dy*dy+dz*dz;
         room_band[i]=(uint8_t)(i==y->interior||distance<near_limit*near_limit?0:distance<detail_limit*detail_limit?1:2);
 #endif
@@ -1163,8 +1163,10 @@ static void room(const Yard *y,int i,int pass){
 #ifdef GH_DS_GPU
         cached_room(y,i,pass,0);
 #else
-        box(b->p,b->r,0,0,yard_plan(g->plan).wall,YM_BRICK,b->p);
-        if(pass==1)distant_window(g,b);
+        YardPlan plan=yard_plan(g->plan);
+        int office=plan.kind==YP_OFFICE;
+        if(pass==1||office)distant_window(g,b);
+        box(b->p,b->r,0,0,plan.wall,office?YM_CONCRETE:YM_BRICK,b->p);
 #endif
         distant_roof(y,i,0);
     }
@@ -1340,6 +1342,7 @@ void yard_handheld_display_reset(void){
 #endif
 }
 static void hud_paint(uint16_t *dst,const Yard *y,HudLabels labels){
+    if(yard_impact_active(y))return;
     char line[48];
     ghh_rect(dst,0,0,256,23,0x172639);ghh_text(dst,5,4,y->hub?"CITY HUB":ghh_jobs[y->job],0xffd18a,1);
     if(y->hub){
@@ -1394,7 +1397,7 @@ static void hud_cached(uint16_t *dst,const Yard *y){
         .hub=y->hub,.dispatch=yard_hub_dispatch(y),.talk=y->talk,.talkKind=y->talkKind,.talkVisible=y->talkTicks>0,
         .hubLevels=y->hubLevels,.hubMissions=y->hubMissions,.hubSave=y->hubSave,
         .targetMode=(selected_fragment(y,y->targetFragment,y->targetFragmentSerial)?2u:yard_construction_target_layer(y)?1u:0u)|
-            (can_grab_fragment(y)?4u:0u),
+            (can_grab_fragment(y)?4u:0u)|(yard_impact_active(y)?8u:0u),
         .interior=y->interior,.floor=y->floor,.persistence=y->persistenceFull,.guard=y->guardWarning>0,
         .tools=y->tools,.charging=y->charging,.flying=y->flying,.power=y->power,.stamina=(int)y->stamina,
         .diving=y->flying?y->diving:0,.settings=y->settings,.charge=charge.u,
@@ -1436,11 +1439,10 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
     render.stats.scratch_bytes+=sizeof depth+sizeof small_image+sizeof pigment;
 #endif
     render.lens=render.w*.82f;render.hx=render.w*.5f/render.lens;render.hy=render.h*.5f/render.lens;
-    float cut=y->cutaway>0?clampf(fminf((3.1f-y->cutaway)*2.8f,y->cutaway*1.8f),0,1):0;cut=cut*cut*(3-2*cut);
-    float yaw=y->yaw*(1-cut),pitch=y->pitch*(1-cut)+.24f*cut;
+    float cut=y->cutaway>0?clampf(fminf((yard_impact_duration(y)-y->cutaway)*2.8f,y->cutaway*1.8f),0,1):0;cut=cut*cut*(3-2*cut);
+    float yaw,pitch;render.eye=yard_impact_view(y,cut,&yaw,&pitch);
     render.sy=sinf(yaw);render.cy=cosf(yaw);render.sp=sinf(pitch);render.cp=cosf(pitch);
     view_basis();
-    render.eye=(Vec){y->eye.x*(1-.55f*cut),y->eye.y+4.3f*cut,y->eye.z-16*cut};
 #ifdef GH_DS_GPU
     render.eye_fixed[0]=fixed(render.eye.x,7);render.eye_fixed[1]=fixed(render.eye.y,7);render.eye_fixed[2]=fixed(render.eye.z,7);
     for(int a=0;a<3;a++){

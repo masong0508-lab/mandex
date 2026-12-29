@@ -574,7 +574,7 @@ function midnightSalvage(clearCampaign,onStoryComplete,campaign) {
     const goal=w.arcade?w.fronts[w.progress&1]:w.rush?(span?w.piers[0]:
       w.cars.find(car=>car.mark && !(w.progress&car.mark)) || w.tram):w.docks?(slab || w.tower):w.foundry?w.bells[w.rung&1]:w.trainDown?(w.express?w.dock:w.tower):w.tram;
     byId("next-job").hidden=hub||!(campaignJob>=0?campaignEarned:w.finished)||(!!w.finished&&w.time-w.finished<.55);
-    section.toggleAttribute("data-impact",w.impactView && !reduced.matches && w.cutaway>.25 && w.cutaway<2.95);
+    section.toggleAttribute("data-impact",w.impactView && !reduced.matches && w.cutaway>.25 && w.cutaway<(w.arcade?4.05:2.95));
     section.toggleAttribute("data-charging",w.charging);
     if(tools)write("pull3d","Pull");
     else{

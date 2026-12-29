@@ -601,11 +601,16 @@ function marketRenderer(canvas) {
     // Pull clear of the tram on impact. This camera never feeds back
     // into the launch arc, and any fresh input returns to the sight.
     const t=reduced || !world.impactView?0:world.cutaway;
-    const cut=Math.max(0,Math.min(1,(3.1-t)*2.8,t*1.8));
+    const cut=Math.max(0,Math.min(1,((world.arcade?4.2:3.1)-t)*2.8,t*1.8));
     const blend=cut*cut*(3-2*cut);
-    const p=blend?{x:player.x*(1-.55*blend),y:player.y+4.3*blend,z:player.z-16*blend}:player;
-    const yaw=player.yaw*(1-blend)+.06*jolt*Math.sin(world.time*96);
-    const pitch=player.pitch*(1-blend)+.24*blend+.11*jolt*Math.sin(world.time*76)+world.flash*(reduced?0:.012);
+    // Pull back beyond the Arcade roof sweep. Keep player coordinates
+    // untouched so aiming or moving can immediately restore control.
+    const wide=blend&&world.arcade;
+    const p=wide?{x:player.x*(1-blend)-10*blend,y:player.y*(1-blend)+39*blend,z:player.z*(1-blend)-26*blend}:
+      blend?{x:player.x*(1-.55*blend),y:player.y+4.3*blend,z:player.z-16*blend}:player;
+    const yaw=player.yaw*(1-blend)+(wide?.235*blend:0)+.06*jolt*Math.sin(world.time*96);
+    const follow=Math.min(1,Math.max(0,(3.1-t)*.5));
+    const pitch=player.pitch*(1-blend)+(wide?-.436-.23*follow*follow*(3-2*follow):.24)*blend+.11*jolt*Math.sin(world.time*76)+world.flash*(reduced?0:.012);
     const sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     const lens=Math.min(1.47,1.14*canvas.width/canvas.height);
     const aspect=canvas.width/canvas.height;

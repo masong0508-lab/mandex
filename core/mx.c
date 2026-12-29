@@ -504,7 +504,7 @@ static void shockwave(MxWorld *w, real px, real py, real rad, real power){
 #ifndef MX_WOB_JOINT_EARLY_REJECT
 #define MX_WOB_JOINT_EARLY_REJECT 1
 #endif
-static real invd[MX_NMAT];
+static real invd[MX_NMAT],wob_flex[MX_NMAT];
 #if MX_WOB_JOINT_EARLY_REJECT
 /* Smallest possible fracture strain across all nonempty materials,
    including the most damaged joints. Derived with the SAME real math. */
@@ -518,6 +518,9 @@ static void init_mats(void){
 #endif
   for(int m = 1; m < MX_NMAT; m++){
     invd[m] = rdiv(RI(1), MATS[m].d);
+    /* Use wood as the reference beam. Rubber and granular material
+       dissipate the shove locally instead of transmitting bending. */
+    wob_flex[m]=MATS[m].K<MATS[MX_WOOD].K?0:RI(MATS[MX_WOOD].K)/MATS[m].K;
 #if MX_WOB_JOINT_EARLY_REJECT
     real weak = rmul(MATS[m].ymax,R(0.70));
     if(weak < wob_min_joint) wob_min_joint=weak;
@@ -591,15 +594,20 @@ static void wob_strike(MxWorld *w,int cx,int cy,int radius,real vx,real vy){
     int y=cy,i=IDX(x,y);
     /* A ploughing shot may already have punched through its centre.
        Start at the nearest surviving voxel inside the local kick. */
-    while(!w->grid[i]&&cy-y<radius-1){--y;i-=MX_COLS;}
-    if(!w->grid[i]||w->grid[i]==MX_SAND)continue;
-    const real gain=rmul(push,x==cx?R(.125):R(.09375));
-    for(int j=1;j<=y && j<24;j++){
-      if((w->brk[i]&8)||!w->grid[i-MX_COLS]||w->grid[i-MX_COLS]==MX_SAND||
-         (w->brk[i-MX_COLS]&4))break;
+    while(y>0&&!w->grid[i]&&cy-y<radius-1){--y;i-=MX_COLS;}
+    const real flex=wob_flex[w->grid[i]];
+    if(!flex||y<8)continue;
+    /* Only a rib long enough for the full eight-cell ramp gets a
+       second impulse. A low stop already feels the local hit above. */
+    int height=0;
+    for(;height<y&&height<23;height++){
+      if((w->brk[i]&8)||(w->brk[i-MX_COLS]&4)||!wob_flex[w->grid[i-MX_COLS]])break;
       i-=MX_COLS;
-      wob_add(w,i,gain*(j<8?j:j>16?24-j:8),0);
     }
+    if(height<8)continue;
+    const real gain=rmul(rmul(push,x==cx?R(.125):R(.09375)),flex);
+    for(int j=height;j>0;j--,i+=MX_COLS)
+      wob_add(w,i,gain*(j<8?j:j>16?24-j:8),0);
   }
 }
 /* an outward pulse (explosions) */

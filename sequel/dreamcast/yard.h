@@ -275,6 +275,26 @@ struct Yard {
    the horizon favours launching past rubble beyond punching range. */
 static inline float yard_grip_reach(const Yard *y){return y->pitch>0?3.4f:4.f;}
 
+static inline float yard_impact_duration(const Yard *y){return y->job==Y_ARCADE?4.2f:3.1f;}
+static inline int yard_impact_active(const Yard *y){
+    return y->cutaway>.25f&&y->cutaway<yard_impact_duration(y)-.15f;
+}
+
+/* Frame both roofs and the landing strip from outside the arc of a
+   falling tower. This changes the view only. Input cancels the cut. */
+static inline Vec yard_impact_view(const Yard *y,float blend,float *yaw,float *pitch){
+    float live=1-blend;
+    *yaw=y->yaw*live;*pitch=y->pitch*live;
+    if(y->job==Y_ARCADE&&blend>0){
+        float follow=(3.1f-y->cutaway)*.5f;
+        follow=follow<0?0:follow>1?1:follow;
+        *yaw+=.235f*blend;*pitch-=(.436f+.23f*follow*follow*(3-2*follow))*blend;
+        return (Vec){y->eye.x*live-10*blend,y->eye.y*live+39*blend,y->eye.z*live-26*blend};
+    }
+    *pitch+=.24f*blend;
+    return (Vec){y->eye.x*(1-.55f*blend),y->eye.y+4.3f*blend,y->eye.z-16*blend};
+}
+
 static inline int yard_can_continue(const Yard *y){
     return y->story==2?y->campaignEarned:y->story==1&&y->done;
 }

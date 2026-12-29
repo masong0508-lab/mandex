@@ -1451,7 +1451,7 @@ static void hud(const Yard *y){
             if(!yard_furniture_remaining(y,bay))label(269,97,"CLEARED",1,GOLD3);
         }
     }
-    if(y->cutaway>.25f && y->cutaway<2.95f)return;
+    if(yard_impact_active(y))return;
     if(arcade || rush){
         int n=arcade?2:3;
         for(int i=0;i<n;i++){
@@ -1488,7 +1488,7 @@ static void hud(const Yard *y){
     int held=y->held>=0||selected_fragment(y,y->heldFragment,y->heldFragmentSerial);
     int hooked=y->hook>=0||selected_fragment(y,y->hookFragment,y->hookFragmentSerial);
     int attached=held||hooked;
-    if(y->tools)serving_fork(y,attached);else if(!y->cutaway || y->cutaway>2.95f || y->cutaway<.25f)fists(y);
+    if(y->tools)serving_fork(y,attached);else if(!yard_impact_active(y))fists(y);
     if(y->tools && (attached || y->flash>0)){
         for(int j=0;j<14;j++)bar(330+j*12,250+j*10,7,5,attached?MINT3:GOLD3);
     }
@@ -1573,11 +1573,10 @@ void yard_draw(const Yard *y){
     pvr_scene_begin();pvr_list_begin(PVR_LIST_OP_POLY);
     pvr_prim(&header,sizeof header);
     float t=y->cutaway;
-    float cut=t>0?fminf(1,fminf((3.1f-t)*2.8f,t*1.8f)):0;
+    float cut=t>0?fminf(1,fminf((yard_impact_duration(y)-t)*2.8f,t*1.8f)):0;
     cut=cut*cut*(3-2*cut);
-    float yaw=y->yaw*(1-cut),pitch=y->pitch*(1-cut)+.24f*cut;
+    float yaw,pitch;eye=yard_impact_view(y,cut,&yaw,&pitch);
     sy=sinf(yaw);cy=cosf(yaw);sp=sinf(pitch);cp=cosf(pitch);
-    eye=(Vec){y->eye.x*(1-.55f*cut),y->eye.y+4.3f*cut,y->eye.z-16*cut};
     view_axes();
     int foundry=y->job==Y_FOUNDRY;
     int day=y->express || y->job==Y_ARCADE;

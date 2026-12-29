@@ -1547,13 +1547,20 @@ function wobStrike(cx,cy,r,vx,vy){
   const push=clamp(vx*.375,-5,5),width=r<3?1:2;
   for(let x=Math.max(0,cx-width);x<=Math.min(COLS-1,cx+width);x++){
     let y=cy,i=y*COLS+x;
-    while(!grid[i]&&cy-y<r-1){--y;i-=COLS}
-    if(!grid[i]||grid[i]===SAND)continue;
-    const gain=push*(x===cx?.125:.09375);
-    for(let j=1;j<=y&&j<24;j++){
-      if((brk[i]&8)||!grid[i-COLS]||grid[i-COLS]===SAND||(brk[i-COLS]&4))break;
-      i-=COLS;wobAdd(i,gain*Math.min(j,8,24-j),0);
+    while(y>0&&!grid[i]&&cy-y<r-1){--y;i-=COLS}
+    if(y<8||!grid[i])continue;
+    // Rubber stops and loose sand take the local kick only. Stiffer
+    // building materials bend in proportion to their compliance.
+    const stiffness=MAT[grid[i]].K;
+    if(stiffness<3600)continue;
+    let height=0;
+    for(;height<y&&height<23;height++){
+      if((brk[i]&8)||(brk[i-COLS]&4)||!grid[i-COLS]||MAT[grid[i-COLS]].K<3600)break;
+      i-=COLS;
     }
+    if(height<8)continue;
+    const gain=push*(x===cx?.125:.09375)*(stiffness>3600?3600/stiffness:1);
+    for(let j=height;j>0;j--,i+=COLS)wobAdd(i,gain*Math.min(j,8,24-j),0);
   }
 }
 function wobBlast(cx,cy,r,speed){

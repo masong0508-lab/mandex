@@ -1628,7 +1628,7 @@ static void structural_fall(Yard *y,Facade *g,int index){
     yp_react(y,b->p,YP_EVENT_STRUCTURE,3);
     if(!g->direction){g->age=0;cue(y,Y_RUMBLE,b->p.x,b->p.z);}
     g->direction=1;
-    if(g==y->building&&y->job==Y_NIGHT&&!y->tools&&y->eye.z>16&&!y->cutaway)y->cutaway=3.1f;
+    if(g==y->building&&y->job==Y_NIGHT&&!y->tools&&y->eye.z>16&&!y->cutaway)y->cutaway=yard_impact_duration(y);
 }
 /* Only newly disconnected, still joined rooms can rock as a frame.
    A broken beam, a missing story or an earlier fall separates islands.
@@ -1640,12 +1640,13 @@ static void swing_start(Yard *y,Facade *g,const GhStructureCell *cell){
     Piece *room=y->body+g->first;
     for(int root=0;root<n;root++){
         if(seen[root]||room[root].state!=Y_FALL||room[root].age!=0)continue;
-        int count=1,low=root/w,high=low,feet=0;float vx=0,vz=0,spread=0;
+        int count=1,low=root/w,high=low,feet=0,bearing=0,columns=0;float vx=0,vz=0,spread=0;
         queue[0]=(uint8_t)root;seen[root]=1;
         for(int a=0;a<count;a++){
             int k=queue[a],col=k%w;
             if(k/w>high)high=k/w;
-            if(k/w==low)feet++;
+            columns+=col;
+            if(k/w==low){feet++;bearing+=col;}
             vx+=room[k].v.x;vz+=room[k].v.z;
             spread+=fabsf(room[k].v.x)+fabsf(room[k].v.z);
             const int next[]={col?k-1:-1,col+1<w?k+1:-1,k-w,k+w};
@@ -1662,6 +1663,10 @@ static void swing_start(Yard *y,Facade *g,const GhStructureCell *cell){
         }
         if(high-low<3)continue;
         vx/=count;vz/=count;spread=spread/count-fabsf(vx)-fabsf(vz);
+        /* Even when broken supports have stopped moving, a narrow
+           remaining edge can be well outside the upper mass centre. */
+        float eccentric=3*((float)columns/count-(float)bearing/feet);
+        if(g->side)vz+=eccentric;else vx+=eccentric;
         float kick=fmaxf(fabsf(vx),fabsf(vz));
         /* A centred cut has no moment. A broad, evenly sheared base
            slides under a light hit; a narrow or split footing rocks. */
@@ -2257,7 +2262,7 @@ static void fly(Yard *y,float dt,int f,int strafe,float sy,float cy){
     /* A wall kicks Mandex back out of the falling facade. Use the
        impact heading, independent of where the player looks next. */
     int rebound=hit && hit->kind==Y_ROOM;
-    if(rebound && hit->group<Y_HOME_BUILDINGS && !y->building[hit->group].side)y->cutaway=3.1f;
+    if(rebound && hit->group<Y_HOME_BUILDINGS && !y->building[hit->group].side)y->cutaway=yard_impact_duration(y);
     y->impact=hit && hit->kind==Y_SLAB?.52f:rebound?.38f:0;y->vy=rebound?3:0;
     y->flying=y->diving=y->flight=0;
 }

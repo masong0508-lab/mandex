@@ -1681,7 +1681,7 @@ function salvageYard(sound,job=0,hub=false) {
     if(flight===BREAKER && hit?.building && !airAction && player.y>1.86){
       airAction=true;velocity.x*=.8;velocity.z*=.8;return;
     }
-    if(hit?.building && !hit.building.side)world.cutaway=3.1;
+    if(hit?.building && !hit.building.side)world.cutaway=arcade?4.2:3.1;
     world.impact=hit?.kind==="slab" ? .52 : hit?.building ? .38 : 0;player.vy=hit?.building?3:0;
     world.flying=world.diving=false;world.power=powers[selected];flight=0;
   }
@@ -1913,12 +1913,13 @@ function salvageYard(sound,job=0,hub=false) {
     for(let root=0;root<bays.length;root++){
       if(seen[root]||bays[root].state!=="falling"||bays[root].age!==0)continue;
       const queue=[root],low=bays[root].j;
-      let high=low,feet=0,vx=0,vz=0,spread=0;
+      let high=low,feet=0,bearing=0,columns=0,vx=0,vz=0,spread=0;
       seen[root]=1;
       for(let a=0;a<queue.length;a++){
         const k=queue[a],b=bays[k];
         high=Math.max(high,b.j);
-        if(b.j===low)feet++;
+        columns+=b.i;
+        if(b.j===low){feet++;bearing+=b.i;}
         vx+=b.vx;vz+=b.vz;spread+=Math.abs(b.vx)+Math.abs(b.vz);
         for(const j of [b.i?k-1:-1,b.i+1<w?k+1:-1,k-w,k+w]){
           const o=bays[j];if(!o||seen[j]||o.state!=="falling"||o.age!==0)continue;
@@ -1931,6 +1932,8 @@ function salvageYard(sound,job=0,hub=false) {
       if(high-low<3)continue;
       vx/=queue.length;vz/=queue.length;
       spread=spread/queue.length-Math.abs(vx)-Math.abs(vz);
+      const eccentric=3*(columns/queue.length-bearing/feet);
+      if(g.side)vz+=eccentric;else vx+=eccentric;
       const kick=Math.max(Math.abs(vx),Math.abs(vz));
       if(kick<.08||(feet===w&&spread<.12&&kick<3))continue;
       const z=Math.abs(vz)*.65>Math.abs(vx),sign=(z?vz:vx)<0?-1:1;
@@ -2004,7 +2007,7 @@ function salvageYard(sound,job=0,hub=false) {
         for(const m of b.members)if(m.riders)loseMemberSupport(m);
         population.react(b,"structure",3);
         if(!g.fall){g.fall={age:0};sound("rumble");}
-        if(g===tower&&!job&&!world.tools&&player.z>16&&!world.cutaway)world.cutaway=3.1;
+        if(g===tower&&!job&&!world.tools&&player.z>16&&!world.cutaway)world.cutaway=arcade?4.2:3.1;
         fractured=true;continue;
       }
       for(let q=0;q<8;q++)if(r.damage[q]){
