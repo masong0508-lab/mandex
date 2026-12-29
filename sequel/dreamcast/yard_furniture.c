@@ -680,7 +680,8 @@ static void dependencies(Yard *y,int bay){
 }
 static void wake_supports(Yard *y){
     for(unsigned word=0;word<(Y_BODIES+31)/32;word++){
-        uint32_t dirty=y->furnitureSupportDirty[word];y->furnitureSupportDirty[word]=0;
+        uint32_t dirty=y->furnitureSupportDirty[word];if(!dirty)continue;
+        y->furnitureSupportDirty[word]=0;
         while(dirty){
             unsigned bit=(unsigned)__builtin_ctz(dirty),bay=word*32+bit;dirty&=dirty-1;
             if(bay>=Y_BODIES)continue;
@@ -693,13 +694,25 @@ static void wake_supports(Yard *y){
         }
     }
 }
+/* A quiet street has no dependency flags. Read only live bays, accepting
+   any nonzero byte. Leave the ordered walk and its cursor untouched when
+   there is work, including after the interior releases another fitting. */
+static int dependencies_pending(const Yard *y){
+    int i=0;
+    for(;i+4<=y->count;i+=4){
+        uint32_t flags;memcpy(&flags,y->furnitureDirty+i,sizeof flags);
+        if(flags)return 1;
+    }
+    for(;i<y->count;i++)if(y->furnitureDirty[i])return 1;
+    return 0;
+}
 static void dependency_work(Yard *y){
     /* Parent chains are local and ordered within each authored recipe.
        Limit rooms inspected in detail, keeping a fair cursor across a
        large simultaneous collapse. The first-person room goes first. */
     int current=y->interior;
     if(current>=0&&current<y->count&&y->furnitureDirty[current]){dependencies(y,current);y->furnitureDependencyWork++;}
-    if(y->count<=0)return;
+    if(!dependencies_pending(y))return;
     int bay=y->furnitureDependencyCursor%y->count;
     for(int n=0;n<y->count&&y->furnitureDependencyWork<Y_FURNITURE_DEPEND;n++){
         int next=bay+1;if(next==y->count)next=0;
@@ -1082,8 +1095,11 @@ static void pending_gravity(Yard *y,float dt){
 }
 void yard_furniture_step(Yard *y,float dt){
     if(!y->furnitureTickOpen)yard_furniture_begin_tick(y);
-    priority_changed(y);wake_supports(y);dependency_work(y);admit_pending(y);
-    pending_gravity(y,dt);
+    priority_changed(y);wake_supports(y);dependency_work(y);
+    if(y->furniturePendingCount){admit_pending(y);pending_gravity(y,dt);}
+    /* Wakes and deferred admissions can populate an initially empty pool.
+       After those steps, skip clearing pair buffers if it is still empty. */
+    if(!y->furnitureActive){y->furnitureTickOpen=0;return;}
     int16_t head[128]={0},next[Y_FURNITURE_ACTIVE];
     Vec bounds[Y_FURNITURE_ACTIVE],starts[Y_FURNITURE_ACTIVE];
     float inverseMass[Y_FURNITURE_ACTIVE],floors[Y_FURNITURE_ACTIVE];

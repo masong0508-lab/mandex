@@ -35,11 +35,9 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  browser:
-    name: Gameplay and offline browser playthrough
+  simulation:
+    name: Market and native simulation checks
     runs-on: ubuntu-latest
-    # Slow package mirrors have consumed 16 minutes before browser testing.
-    # Leave time for the complete unchanged route and recording assertions.
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
@@ -131,6 +129,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           overwrite: true
+
+  browser:
+    name: Gameplay and offline browser playthrough
+    runs-on: ubuntu-latest
+    # Slow package mirrors have consumed 16 minutes before browser testing.
+    # Leave time for the complete unchanged route and recording assertions.
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
       - name: Install the WebAssembly toolchain and browser
         run: |
           sudo apt-get update -qq
@@ -279,17 +289,20 @@ jobs:
           retention-days: 7
           overwrite: true
 
-  package:
-    name: DS emulator and verified all-platform ZIP
-    needs: [browser, handhelds, dreamcast]
+  # Qualify the DS binary as soon as it exists. A slow desktop browser
+  # run must not delay the feedback on native frame time.
+  ds-emulator:
+    name: DS emulator playthrough and frame cadence
+    needs: handhelds
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      rom-sha: ${{ steps.qualified.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: gh-input-*
-          merge-multiple: true
+          name: gh-input-handhelds
           path: pack
       - uses: actions/setup-python@v7
         with:
@@ -359,6 +372,28 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
           overwrite: true
+      - name: Identify the tested DS ROM
+        id: qualified
+        run: echo "sha=$(sha256sum pack/gastronomical-horrors.nds | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+  package:
+    name: Verified all-platform ZIP
+    needs: [simulation, browser, handhelds, dreamcast, ds-emulator]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gh-input-*
+          merge-multiple: true
+          path: pack
+      - name: Match the package to the DS emulator run
+        env:
+          TESTED_ROM: ${{ needs.ds-emulator.outputs.rom-sha }}
+        run: |
+          test -n "$TESTED_ROM"
+          echo "$TESTED_ROM  pack/gastronomical-horrors.nds" | sha256sum --strict -c -
       - name: Package and verify the four editions
         shell: bash
         run: |

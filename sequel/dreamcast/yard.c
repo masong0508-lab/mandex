@@ -2416,6 +2416,7 @@ static int fragment_supported(const void *world,unsigned support){
     return yard_support_alive(world,support);
 }
 static float stick(int val){
+    if(!val)return 0;
     float n=limit((fabsf((float)val)-12)/115,0,1);
     return (val<0?-n:n)*(.48f+.52f*n);
 }
@@ -2431,8 +2432,25 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
     if(y->yaw>3.14159265f)y->yaw-=6.28318531f;
     if(y->yaw< -3.14159265f)y->yaw+=6.28318531f;
     y->pitch=limit(y->pitch-stick(pad.y)*.019f*turn,-1.22f,1.35f);
-    float sy=sinf(y->yaw),cy=cosf(y->yaw),cp=cosf(y->pitch);
-    y->aim=(Vec){sy*cp,sinf(y->pitch),cy*cp};
+    float sy,cy;
+#ifdef GH_HANDHELD_DS
+    /* A DS frame can step the same view four times. Cache by the actual
+       angles, including signed zero, so teleports and edits to the camera
+       are handled even with a neutral stick. */
+    static struct {uint32_t yaw,pitch;int ready;float sy,cy;Vec aim;} view;
+    uint32_t yawBits,pitchBits;
+    memcpy(&yawBits,&y->yaw,sizeof yawBits);memcpy(&pitchBits,&y->pitch,sizeof pitchBits);
+    if(view.ready&&view.yaw==yawBits&&view.pitch==pitchBits){
+        sy=view.sy;cy=view.cy;y->aim=view.aim;
+    }else
+#endif
+    {
+        sy=sinf(y->yaw);cy=cosf(y->yaw);float cp=cosf(y->pitch);
+        y->aim=(Vec){sy*cp,sinf(y->pitch),cy*cp};
+#ifdef GH_HANDHELD_DS
+        view.yaw=yawBits;view.pitch=pitchBits;view.ready=1;view.sy=sy;view.cy=cy;view.aim=y->aim;
+#endif
+    }
     yf_focus(&y->fragments,y->eye,y->aim);
     yard_furniture_begin_tick(y);
     int f=!!(keys&Y_UP)-!!(keys&Y_DOWN),s=!!(keys&Y_RIGHT)-!!(keys&Y_LEFT);
@@ -2473,10 +2491,12 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
         if(p->y<1.86f+ground){p->y=1.86f+ground;y->vy=0;}
     }
     country_stream(y);
-    /* The immutable footprint index is valid through local fracture:
-       every query still checks live fixed/member masks. Build it before
-       releasing any collapse debris, not after the expensive burst. */
-    support_begin(y);
+    /* Avoid rebuilding the support grid on quiet streets. Tools and
+       existing debris still get the index before contact. A new fracture
+       can populate the pools later in this very tick. */
+    if(y->fragments.count||y->furnitureActive||y->furnitureChangedCount||
+       y->furniturePendingCount||y->tools||y->flying||(keys&(Y_B|Y_PULSE)))support_begin(y);
+    else supportWorld.owner=NULL;
     float rate=1/dt;
     sling_step(&y->pose,dt,(p->x-start.x)*rate,y->flying?y->velocity.y:y->vy,(p->z-start.z)*rate,
         sy,cy,gliding?6:20,p->y>1.86f,y->charging,y->flying,y->diving,
@@ -2539,10 +2559,12 @@ static void tick(Yard *y,YardPad pad,unsigned pressed,int refreshTarget){
     if(moving){
     moving_contacts(y);
     }
+    if(!supportWorld.owner&&(y->fragments.count||y->furnitureActive||
+       y->furnitureChangedCount||y->furniturePendingCount))support_begin(y);
     yf_step_supported(&y->fragments,y->eye,dt,y,fragment_floor,fragment_supported);
     int fragments=y->fragments.count;
     for(int i=0;i<fragments;i++)fragment_structure_contact(y,i,dt);
-    fragment_body_contacts(y,(Vec){(p->x-start.x)/dt,0,(p->z-start.z)/dt});
+    if(fragments)fragment_body_contacts(y,(Vec){(p->x-start.x)/dt,0,(p->z-start.z)/dt});
     for(int i=0;i<y->fragments.count;i++)if(yf_active(y->fragments.body+i,y->eye)){
         YFragment *f=y->fragments.body+i;yard_furniture_impact(y,f->p,yf_cached_bounds(&y->fragments,i),&f->v,1/f->invMass,-1,-1);
     }

@@ -31,7 +31,7 @@ typedef struct { float x,y,q,uq,vq; } Projected;
 #endif
 typedef struct {
     uint16_t *pixels;
-    int w,h,low,bump,limit,material_level,compact;
+    int w,h,low,bump,limit,material_level,compact,has_moving_shells;
     float lens,hx,hy,sy,cy,sp,cp;
     Vec eye;
     Vec view[3];
@@ -964,7 +964,9 @@ static void classify_rooms(const Yard *y){
         if(b->state==Y_FALL&&i!=y->interior&&!(b->broken&shellParts)&&!yard_construction_partial(b)){
             const Facade *g=y->building+b->group;
             Vec v=subv(b->p,render.eye);
-            if(i!=g->first+g->width/2&&v.x*v.x+v.y*v.y+v.z*v.z>81)room_band[i]=3;
+            if(i!=g->first+g->width/2&&v.x*v.x+v.y*v.y+v.z*v.z>81){
+                room_band[i]=3;render.has_moving_shells=1;
+            }
         }
     }
 #ifdef GH_DS_GPU
@@ -1010,7 +1012,38 @@ static int covered_room_face(const Yard *y,int neighbor,int axis,int sign,const 
         (p[a]-r[a]>center[a]-extent[a]||p[a]+r[a]<center[a]+extent[a]))return 0;
     return 1;
 }
-static void cached_room(const Yard *y,int index,int pass,int windows_only){
+static void window_packets(FarPacket *cache,const Facade *g,const int center[3],int depth){
+    for(int s=0;s<2;s++){
+        int sign=s?1:-1,a=g->side?0:2,u=g->side?2:0;GhDsFixedVertex v[4];
+        for(int k=0;k<4;k++){
+            int p[3];for(int j=0;j<3;j++)p[j]=center[j]-render.origin_fixed[j];
+            p[a]+=sign*(depth+3);p[u]+=(k==1||k==2)?148:-148;p[1]+=15+(k>=2?90:-90);
+            v[k]=(GhDsFixedVertex){p[0],p[1],p[2],(k==1||k==2)?256:0,k>=2?256:0};
+        }
+        gh_ds_gpu_packet(cache->face+6+s,v,0x7396a0,YM_GLASS,g->side?-49:-62,99,sign*(g->side?-62:-49),3,render.bump);
+    }
+}
+/* The merged wall has already been submitted. Its individual windows
+   use constant detail and only the depth axis of the bay extent. A
+   negative key keeps a glass-only entry distinct from a complete bay
+   after damage or a switch back to separate walls. */
+static void merged_window(const Yard *y,int index){
+    const Piece *b=y->body+index;const Facade *g=y->building+b->group;
+    int a=g->side?0:2,depth=fixed(g->side?b->r.x:b->r.z,7);
+    int center[]={fixed(b->p.x,7),fixed(b->p.y,7),fixed(b->p.z,7)};
+    int toward=render.eye_fixed[a]-center[a];
+    render.stats.boxes++;
+    if((toward>=-depth-3&&toward<=depth+3)||render.stats.faces>=(unsigned)render.limit)return;
+    FarPacket *cache=far_packet+(index&(FAR_PACKETS-1));
+    if(cache->key!=-index-1||cache->bump!=render.bump||cache->side!=g->side||cache->extent[a]!=depth||
+       memcmp(cache->center,center,sizeof center)||memcmp(cache->origin,render.origin_fixed,sizeof cache->origin)){
+        cache->key=-index-1;cache->bump=render.bump;cache->side=g->side;cache->extent[a]=depth;
+        memcpy(cache->center,center,sizeof center);memcpy(cache->origin,render.origin_fixed,sizeof cache->origin);
+        window_packets(cache,g,center,depth);
+    }
+    gh_ds_gpu_submit(cache->face+6+(toward>0));render.stats.faces++;render.stats.triangles+=2;
+}
+static void cached_room(const Yard *y,int index,int pass){
     const Piece *b=y->body+index;const Facade *g=y->building+b->group;
     int center[]={fixed(b->p.x,7),fixed(b->p.y,7),fixed(b->p.z,7)};
     int extent[]={fixed(b->r.x,7),fixed(b->r.y,7),fixed(b->r.z,7)};
@@ -1045,17 +1078,9 @@ static void cached_room(const Yard *y,int index,int pass,int windows_only){
             }
             gh_ds_gpu_packet(cache->face+f,v,color,YM_BRICK,light[ua],light[va],sign*light[a],detail,render.bump);
         }
-        for(int s=0;s<2;s++){
-            int sign=s?1:-1,a=g->side?0:2,u=g->side?2:0;GhDsFixedVertex v[4];
-            for(int k=0;k<4;k++){
-                int p[3];for(int j=0;j<3;j++)p[j]=center[j]-render.origin_fixed[j];
-                p[a]+=sign*(extent[a]+3);p[u]+=(k==1||k==2)?148:-148;p[1]+=15+(k>=2?90:-90);
-                v[k]=(GhDsFixedVertex){p[0],p[1],p[2],(k==1||k==2)?256:0,k>=2?256:0};
-            }
-            gh_ds_gpu_packet(cache->face+6+s,v,0x7396a0,YM_GLASS,g->side?-49:-62,99,sign*(g->side?-62:-49),3,render.bump);
-        }
+        window_packets(cache,g,center,extent[g->side?0:2]);
     }
-    for(int f=0;!windows_only&&f<6&&render.stats.faces<(unsigned)render.limit;f++){
+    for(int f=0;f<6&&render.stats.faces<(unsigned)render.limit;f++){
         int a=f/2,sign=f&1?1:-1;if(-sign*rel[a]<=extent[a])continue;
         if(covered_room_face(y,cache->neighbor[f],a,sign,center,extent))continue;
         gh_ds_gpu_submit(cache->face+f);render.stats.faces++;render.stats.triangles+=2;
@@ -1064,7 +1089,7 @@ static void cached_room(const Yard *y,int index,int pass,int windows_only){
         int sign=s?1:-1,a=g->side?0:2;if(-sign*rel[a]<=extent[a]+3)continue;
         gh_ds_gpu_submit(cache->face+6+s);render.stats.faces++;render.stats.triangles+=2;
     }
-    room_shell_drawn[index]=(uint8_t)(!windows_only&&render.stats.faces<(unsigned)render.limit);
+    room_shell_drawn[index]=(uint8_t)(render.stats.faces<(unsigned)render.limit);
     render.stats.boxes++;
 }
 #endif
@@ -1160,7 +1185,7 @@ static void room(const Yard *y,int i,int pass){
                 if(!yard_construction_render_from_base(g,b,slot,part,&base,&m))continue;
                 if(b->memberDamage[slot]>128||(b->layersHurt[slot]&(1u<<part)))
                     m.color=((m.color&0xfefefe)>>1)+((m.color&0xfcfcfc)>>2);
-                construction_box(m,addv(m.p,offset),b);
+                construction_box(m,b->state==Y_FALL?addv(m.p,offset):m.p,b);
             }
         }
     }else{
@@ -1168,7 +1193,7 @@ static void room(const Yard *y,int i,int pass){
            Entering their interaction range restores every authored member;
            a damaged bay always retains its exact surviving silhouette. */
 #ifdef GH_DS_GPU
-        cached_room(y,i,pass,0);
+        cached_room(y,i,pass);
 #else
         YardPlan plan=yard_plan(g->plan);
         int office=plan.kind==YP_OFFICE;
@@ -1231,7 +1256,7 @@ static void rooms(const Yard *y,int pass){
                     int slot=slots[k];YardMember m;
                     if(!yard_member(g,b,i,slot,&m))continue;
                     if(b->memberDamage[slot]>128)m.color=((m.color&0xfefefe)>>1)+((m.color&0xfcfcfc)>>2);
-                    construction_box(m,addv(m.p,offset),b);
+                    construction_box(m,b->state==Y_FALL?addv(m.p,offset):m.p,b);
                 }
                 continue;
             }
@@ -1247,20 +1272,37 @@ static void rooms(const Yard *y,int pass){
             }
             /* Window positions preserve each building's readable scale.
                Close interaction bays retain the full authored structure. */
-            if(pass==1)cached_room(y,i,pass,1);
+            if(pass==1)merged_window(y,i);
             continue;
         }
 #endif
         room(y,i,pass);
     }
 }
+#ifdef GH_DS_GPU
+/* Bound all twelve tread tests before building any soft-float geometry.
+   Centres are within 2.57 m along the run and 1.375 m vertically of
+   mid-flight. The largest plane normal is 1.18 and a tread's Q7 radius
+   is below 1.28 m. Six metres also covers the fixed-point rounding. */
+static int flight_visible(const Facade *g,int floor){
+    int center[]={fixed(g->x,7)-render.eye_fixed[0],floor*384+192-render.eye_fixed[1],
+                  fixed(g->z,7)-render.eye_fixed[2]};
+    if(!(g->width&1))center[g->side?2:0]+=192;
+    return visible_fixed(center,6*128,105*128);
+}
+#endif
 static void stairs(const Yard *y){
     for(int i=0;i<y->buildingCount&&render.stats.faces<(unsigned)render.limit;i++){
         const Facade *g=y->building+i;
         if(fabsf(g->x-y->eye.x)>22||fabsf(g->z-y->eye.z)>22)continue;
         int floor=(int)(y->eye.y/3);
-        for(int f=floor-1;f<=floor+1;f++)for(int step=0;step<12;step++){
-            YardMember m;if(yard_stair(y,i,f,step,&m))member_box(m,m.p);
+        for(int f=floor-1;f<=floor+1;f++){
+#ifdef GH_DS_GPU
+            if(f<0||f>=g->standing-1||!flight_visible(g,f))continue;
+#endif
+            for(int step=0;step<12;step++){
+                YardMember m;if(yard_stair(y,i,f,step,&m))member_box(m,m.p);
+            }
         }
     }
 }
@@ -1551,7 +1593,7 @@ void yard_handheld_draw(const Yard *y,uint16_t *dst,int low){
 #endif
     ground(y);now=render_clock();render.stats.stages[3]=now-stage;stage=now;
     render.compact=render.stats.faces>(unsigned)budget/2;
-    moving_shells(y);
+    if(render.has_moving_shells)moving_shells(y);
 #ifndef GH_DS_GPU
     if(render.eye.y>24&&render.sp<-.25f){
         render.compact=1;
